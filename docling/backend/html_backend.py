@@ -1059,7 +1059,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             binary_hash=self.document_hash,
         )
         doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
+        self.convert_into(doc)
+        return doc
 
+    def convert_into(self, doc: DoclingDocument) -> None:
+        """Append the converted content to the body of `doc`."""
         if cast(HTMLBackendOptions, self.options).render_page:
             self._render_with_browser()
             if self._rendered_html:
@@ -1159,7 +1163,6 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self.ctx = _Context()
         self._captioned_figure_ids.clear()
         self._walk(content, doc)
-        return doc
 
     @staticmethod
     def _is_header_in_cell_or_item(header: Tag) -> bool:
