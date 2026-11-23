@@ -123,6 +123,7 @@ class InputFormat(str, Enum):
     METS_GBS = "mets_gbs"
     MEDIAWIKI = "mediawiki"
     JSON_DOCLING = "json_docling"
+    OXR = "oxr"
     AUDIO = "audio"
     VIDEO = "video"
     VTT = "vtt"
@@ -179,6 +180,9 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.METS_GBS: ["tar.gz"],
     InputFormat.MEDIAWIKI: ["wiki", "wikitext", "xml.gz", "wiki.gz", "wikitext.gz"],
     InputFormat.JSON_DOCLING: ["json"],
+    # OXR responses are JSON too, so they need a name suffix that cannot be
+    # confused with a Docling JSON document.
+    InputFormat.OXR: ["oxr.json"],
     InputFormat.AUDIO: ["wav", "mp3", "m4a", "aac", "ogg", "flac"],
     InputFormat.VIDEO: ["mp4", "avi", "mov", "mkv", "webm"],
     InputFormat.VTT: ["vtt"],
@@ -256,6 +260,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     InputFormat.METS_GBS: ["application/mets+xml"],
     InputFormat.MEDIAWIKI: ["text/plain", "application/xml"],
     InputFormat.JSON_DOCLING: ["application/json"],
+    InputFormat.OXR: ["application/json"],
     InputFormat.AUDIO: [
         "audio/x-wav",
         "audio/mpeg",
