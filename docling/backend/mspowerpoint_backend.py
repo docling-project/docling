@@ -370,6 +370,7 @@ class _OpenList:
     Attributes:
         group: The list group that items at ``level`` are added to.
         level: The paragraph level (``a:pPr/@lvl``) of the group's items.
+        kind: Whether the group's items are numbered, and their numbering scheme.
         counter: The number of enumerated items added to the group so far.
         last_item: The most recent item in the group, which parents any list
             nested below it.
@@ -377,6 +378,7 @@ class _OpenList:
 
     group: ListGroup
     level: int
+    kind: tuple[bool, Optional[str]]
     counter: int = 0
     last_item: Optional[ListItem] = None
 
@@ -1315,6 +1317,15 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
                 while len(open_lists) > 1 and open_lists[-1].level > level:
                     open_lists.pop()
+                # PowerPoint numbers each run of paragraphs with the same numbering
+                # scheme on its own, so a change starts a new list.
+                kind = (enumerated, auto_number_scheme)
+                if (
+                    open_lists
+                    and open_lists[-1].level >= level
+                    and open_lists[-1].kind != kind
+                ):
+                    open_lists.pop()
                 if not open_lists:
                     open_lists.append(
                         _OpenList(
@@ -1324,6 +1335,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                                 content_layer=content_layer,
                             ),
                             level=level,
+                            kind=kind,
                         )
                     )
                 elif level > open_lists[-1].level:
@@ -1335,6 +1347,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                                 content_layer=content_layer,
                             ),
                             level=level,
+                            kind=kind,
                         )
                     )
                 current = open_lists[-1]
