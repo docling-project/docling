@@ -1308,7 +1308,7 @@ def test_msg_recovers_body_via_ole_on_decode_error():
         )
     )
     with patch.object(OxMsgMessage, "body", body_mock):
-        rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+        rfc822, _, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
 
     in_doc = InputDocument(
         path_or_stream=BytesIO(rfc822),
@@ -1344,7 +1344,7 @@ def test_msg_loads_when_html_body_raises_unicode_decode_error():
         )
     )
     with patch.object(OxMsgMessage, "html_body", html_mock):
-        rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+        rfc822, _, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
 
     backend = EmailDocumentBackend(
         in_doc=InputDocument(
@@ -1376,7 +1376,7 @@ def test_msg_loads_when_subject_raises_lookup_error():
         side_effect=LookupError("unknown encoding: windows-950")
     )
     with patch.object(OxMsgMessage, "subject", subject_mock):
-        rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+        rfc822, _, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
 
     backend = EmailDocumentBackend(
         in_doc=InputDocument(
@@ -1402,7 +1402,7 @@ def test_msg_to_rfc822_keeps_attachment_metadata_without_payload():
     payloads = [a.file_bytes for a in OxMsgMessage.load(data).attachments]
     assert len(payloads) == 2
 
-    rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+    rfc822, _, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
     lowered = rfc822.lower()
 
     for name, mime in (
@@ -1420,3 +1420,67 @@ def test_msg_to_rfc822_keeps_attachment_metadata_without_payload():
     for payload in meaningful:
         assert payload not in rfc822
         assert b64encode(payload) not in flat
+
+
+def _convert_msg_bytes(data: bytes) -> str:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(data),
+        format=InputFormat.EMAIL,
+        backend=EmailDocumentBackend,
+        filename="exchange.msg",
+    )
+    backend = EmailDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(data))
+    assert backend.is_valid()
+    assert backend.is_msg
+    return backend.convert().export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Bob Example", "To: Bob Example"),
+        ("Example, Bo", 'To: "Example, Bo"'),
+    ],
+)
+def test_msg_exchange_recipient_keeps_display_name(name, expected):
+    """A recipient with only a legacy Exchange DN keeps its display name.
+
+    The fixture is msg_simple.msg with the recipient address rewritten to a
+    legacy DN of the same length, so the .msg streams stay valid.
+    """
+    data = Path("tests/data/email/sources/msg_simple.msg").read_bytes()
+    dn = "/O=EX/OU=H/CN=1"
+    for codec in ("utf-16-le", "ascii"):
+        data = data.replace("bob@example.com".encode(codec), dn.encode(codec))
+    assert dn.encode("utf-16-le") in data or dn.encode("ascii") in data
+    if name != "Bob Example":
+        for codec in ("utf-16-le", "ascii"):
+            data = data.replace("Bob Example".encode(codec), name.encode(codec))
+
+    markdown = _convert_msg_bytes(data)
+
+    assert expected in markdown
+    assert "/O=EX" not in markdown
+    assert "From: Alice Example &lt;alice@example.com&gt;" in markdown
+    assert "Hello Bob," in markdown
+
+
+def test_msg_exchange_recipient_ignores_parentheses_in_legacy_dn():
+    """A real legacy DN holds "(FYDIBOHF23SPDLT)"; it must not reach the name."""
+    from unittest.mock import PropertyMock, patch
+
+    from oxmsg.recipient import Recipient
+
+    dn = (
+        "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP (FYDIBOHF23SPDLT)"
+        "/CN=RECIPIENTS/CN=4F5E6A7B8C9D-JDOE"
+    )
+    data = Path("tests/data/email/sources/msg_simple.msg").read_bytes()
+    with patch.object(Recipient, "email_address", PropertyMock(return_value=dn)):
+        rfc822, _, fallbacks = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+        markdown = _convert_msg_bytes(data)
+
+    assert fallbacks == {"To": "Bob Example"}
+    assert b"FYDIBOHF23SPDLT" not in rfc822
+    assert "To: Bob Example" in markdown
+    assert "FYDIBOHF23SPDLT" not in markdown
