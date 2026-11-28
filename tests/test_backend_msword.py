@@ -1296,6 +1296,49 @@ def test_vertical_merge_survives_grid_before_row(tmp_path):
     assert merged.end_row_offset_idx == 2
 
 
+@pytest.mark.parametrize(
+    ("header_rows", "expected_columns"),
+    [
+        ((0, 1), ["Region.Region", "Sales.2023", "Sales.2024"]),
+        ((0,), ["Region", "Sales", "Sales"]),
+        ((), ["Region", "Sales", "Sales"]),
+        ((1,), ["Region", "Sales", "Sales"]),
+    ],
+)
+def test_table_header_rows_follow_repeat_header_rows(
+    tmp_path: Path, header_rows: tuple[int, ...], expected_columns: list[str]
+) -> None:
+    """The leading rows marked ``w:tblHeader`` are the column header rows.
+
+    A row marked later in the table cannot repeat as a header, and a table
+    without a marked first row keeps its first row as the header.
+    """
+    doc = Document()
+    table = doc.add_table(rows=3, cols=3)
+    for (r, c), txt in {
+        (0, 0): "Region",
+        (0, 1): "Sales",
+        (1, 1): "2023",
+        (1, 2): "2024",
+        (2, 0): "North",
+        (2, 1): "120",
+        (2, 2): "135",
+    }.items():
+        table.cell(r, c).text = txt
+    table.cell(0, 0).merge(table.cell(1, 0))
+    table.cell(0, 1).merge(table.cell(0, 2))
+    for r in header_rows:
+        table.rows[r]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    docx_path = tmp_path / "header_rows.docx"
+    doc.save(docx_path)
+
+    converted = _convert(docx_path)
+    frame = converted.tables[0].export_to_dataframe(doc=converted)
+
+    assert list(frame.columns) == expected_columns
+    assert frame.iloc[-1].tolist() == ["North", "120", "135"]
+
+
 def _wrap_cell_in_content_control(table, row: int, col: int) -> None:
     """Move a ``docx.table.Table`` cell under ``w:sdt``/``w:sdtContent``.
 
