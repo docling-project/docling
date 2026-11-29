@@ -673,6 +673,7 @@ def test_colon_in_single_column_values_is_not_a_delimiter(header, value):
     table = result.document.tables[0].data
     assert (table.num_rows, table.num_cols) == (31, 1)
     assert [cell.text for cell in table.table_cells] == rows
+    assert result.document.export_to_markdown().count(value) == 30
 
 
 def test_colon_delimiter_after_quoted_multiline_header_field():
