@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from docling_core.types.doc import (
+    CodeLanguageLabel,
     ContentLayer,
     DocItemLabel,
     DoclingDocument,
@@ -437,6 +438,99 @@ def test_jats_plain_footnote_without_styling_stays_a_single_text_item():
     assert footnotes == ["Plain footnote."]
 
 
+@pytest.mark.parametrize(
+    "notes",
+    [
+        (),
+        ("Author contribution marker.",),
+        ("Author contribution marker.", "Conflict statement marker."),
+    ],
+    ids=["none", "single", "multiple"],
+)
+def test_jats_author_footnotes_are_furniture(notes: tuple[str, ...]):
+    footnote_xml = "".join(f"<fn><p>{note}</p></fn>" for note in notes)
+    author_notes = f"<author-notes>{footnote_xml}</author-notes>" if notes else ""
+    doc = convert_jats_article_meta(
+        f"""
+        <title-group><article-title>Author Footnote Test</article-title></title-group>
+        {author_notes}
+        """,
+        "<p>Body text.</p>",
+    )
+
+    footnotes = [t for t in doc.texts if t.label == DocItemLabel.FOOTNOTE]
+    assert [t.text for t in footnotes] == list(notes)
+    assert all(t.content_layer == ContentLayer.FURNITURE for t in footnotes)
+    assert _furniture_statements(doc) == [[(note, None)] for note in notes]
+    body = ["# Author Footnote Test", "Body text."]
+    assert doc.export_to_markdown() == "\n\n".join(body)
+    assert doc.export_to_markdown(
+        included_content_layers={ContentLayer.BODY, ContentLayer.FURNITURE}
+    ) == "\n\n".join([*body, *notes])
+
+
+def test_jats_author_footnote_preserves_formatting_link_formula_and_paragraphs():
+    doc = convert_jats_article_meta(
+        """
+        <title-group><article-title>Author Footnote Test</article-title></title-group>
+        <author-notes>
+          <fn><label>1</label><p>See <italic><ext-link
+            xlink:href="https://example.org/statement">disclosure</ext-link></italic>
+            and <inline-formula><tex-math>x+1</tex-math></inline-formula>.</p>
+            <p>Further details.</p></fn>
+        </author-notes>
+        """
+    )
+
+    footnotes = [t for t in doc.texts if t.label == DocItemLabel.FOOTNOTE]
+    disclosures = [t for t in footnotes if t.text == "disclosure"]
+    assert len(disclosures) == 1
+    disclosure = disclosures[0]
+    assert disclosure.formatting is not None and disclosure.formatting.italic
+    assert str(disclosure.hyperlink) == "https://example.org/statement"
+    assert all(t.content_layer == ContentLayer.FURNITURE for t in footnotes)
+    formula = next(t for t in doc.texts if t.label == DocItemLabel.FORMULA)
+    assert formula.text == "x+1"
+    assert formula.content_layer == ContentLayer.FURNITURE
+    assert disclosure.parent is not None and disclosure.parent == formula.parent
+    group = disclosure.parent.resolve(doc)
+    assert group.label == GroupLabel.INLINE
+    assert group.content_layer == ContentLayer.FURNITURE
+    assert doc.export_to_markdown() == "# Author Footnote Test"
+    markdown = doc.export_to_markdown(
+        included_content_layers={ContentLayer.BODY, ContentLayer.FURNITURE}
+    )
+    assert "Author Notes" not in markdown
+    assert "1 See" in markdown
+    assert "https://example.org/statement" in markdown
+    assert "$x+1$. Further details." in markdown
+
+
+def test_jats_author_footnotes_share_furniture_with_article_statements():
+    doc = convert_jats_article_meta(
+        """
+        <title-group><article-title>Article metadata</article-title></title-group>
+        <author-notes>
+          <fn><p>First author note.</p></fn>
+          <fn><p>Second author note.</p></fn>
+        </author-notes>
+        <permissions><license><license-p>License statement.</license-p></license></permissions>
+        <funding-group><funding-statement>Funding statement.</funding-statement></funding-group>
+        """,
+        "<p>Body text.</p><fn-group><fn><p>Body footnote.</p></fn></fn-group>",
+    )
+
+    assert _furniture_statements(doc) == [
+        [("First author note.", None)],
+        [("Second author note.", None)],
+        [("License statement.", None)],
+        [("Funding statement.", None)],
+    ]
+    body_footnote = next(t for t in doc.texts if t.text == "Body footnote.")
+    assert body_footnote.label == DocItemLabel.FOOTNOTE
+    assert body_footnote.content_layer == ContentLayer.BODY
+
+
 _FOOTNOTE = (
     "<label>1</label>{sep}<p>See <italic>ibid</italic> for <bold>details</bold>.</p>"
 )
@@ -471,6 +565,63 @@ def test_jats_footnote_styling_is_preserved(sep: str):
         (DocItemLabel.FOOTNOTE, ".", None),
     ]
     assert doc.export_to_markdown().endswith("- 1 See *ibid* for **details**.")
+
+
+def test_jats_footnote_group_keeps_external_link_target():
+    xml = JATS_WRAPPER.format(
+        content=(
+            "<front><article-meta><title-group><article-title>Back Matter Test"
+            "</article-title></title-group></article-meta></front>"
+            "<body><p>Body text.</p></body>"
+            "<back><fn-group><fn><p>See "
+            '<ext-link ext-link-type="uri" xlink:href="https://example.org/data">'
+            "the data</ext-link> now.</p></fn></fn-group></back>"
+        )
+    )
+    stream = DocumentStream(name="back-fn-test.nxml", stream=BytesIO(xml.encode()))
+    doc = get_converter().convert(stream).document
+
+    links = [t for t in doc.texts if t.text == "the data"]
+    assert len(links) == 1
+    assert links[0].label == DocItemLabel.FOOTNOTE
+    assert str(links[0].hyperlink) == "https://example.org/data"
+    for text in ("See ", " now."):
+        run = next(t for t in doc.texts if t.text == text)
+        assert run.hyperlink is None
+    assert "https://example.org/data" in doc.export_to_markdown()
+
+
+def test_jats_section_heading_keeps_title_next_to_label():
+    doc = convert_jats_body(
+        """
+        <sec><label>1.</label><title>Introduction</title><p>Intro text.</p>
+          <sec><label>1.1.</label><title>Background</title><p>Background text.</p></sec>
+        </sec>
+        <sec><title>Methods</title><p>Methods text.</p></sec>
+        <sec><label>3.</label><p>Unnamed section text.</p></sec>
+        <sec><label>4.</label><title/><p>Empty title text.</p></sec>
+"""
+    )
+
+    md = doc.export_to_markdown()
+    assert "## 1. Introduction\n\nIntro text." in md
+    assert "### 1.1. Background\n\nBackground text." in md
+    assert "## Methods\n\nMethods text." in md
+    assert "## 3.\n\nUnnamed section text." in md
+    assert "## 4.\n\nEmpty title text." in md
+
+
+def test_jats_abstract_section_heading_keeps_title_next_to_label():
+    doc = convert_jats_article_meta(
+        """
+      <title-group><article-title>Labelled Abstract Test</article-title></title-group>
+      <abstract>
+        <sec><label>1.</label><title>Background</title><p>Background text.</p></sec>
+      </abstract>
+"""
+    )
+
+    assert "### 1. Background\n\nBackground text." in doc.export_to_markdown()
 
 
 def test_jats_nested_lists_are_preserved():
@@ -785,6 +936,18 @@ def test_jats_external_link_boundaries_are_preserved():
     ]
 
 
+def test_jats_malformed_external_link_keeps_text_without_hyperlink():
+    doc = convert_jats_body(
+        "<sec><title>T</title><p>Before <ext-link "
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xlink:href="https://api.example.com:{port}/v1">API</ext-link> after.'
+        "</p></sec>"
+    )
+
+    assert "Before API after." in [item.text for item in doc.texts]
+    assert all(item.hyperlink is None for item in doc.texts)
+
+
 def test_jats_adjacent_external_links_with_different_targets_do_not_merge():
     doc = convert_jats_body(
         '<sec><title>T</title><p xmlns:xlink="http://www.w3.org/1999/xlink">'
@@ -945,6 +1108,49 @@ def test_jats_empty_display_formula_does_not_drop_following_content():
     assert "After the equation." in md
     # The empty display formula produced no FORMULA item.
     assert [t.text for t in doc.texts if t.label == DocItemLabel.FORMULA] == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "<p>Run it:</p><preformat>{code}</preformat><p>Done.</p>", id="in-section"
+        ),
+        pytest.param(
+            "<p>Run it:<preformat>{code}</preformat>Done.</p>", id="in-paragraph"
+        ),
+        pytest.param(
+            "<p>Run it:</p><code>{code}</code><p>Done.</p>", id="code-in-section"
+        ),
+    ],
+)
+def test_jats_preformat_is_code_block(body):
+    # <preformat> and <code> hold verbatim text such as code or console output. A
+    # block in a section was dropped, and one in a paragraph was merged into the
+    # paragraph text without its line breaks.
+    code = "for i in range(3):\n    print(i)"
+    doc = convert_jats_body(f"<sec><title>T</title>{body.format(code=code)}</sec>")
+
+    items = [
+        (t.label, t.text)
+        for t in doc.texts
+        if t.label in (DocItemLabel.TEXT, DocItemLabel.CODE)
+    ]
+    assert items == [
+        (DocItemLabel.TEXT, "Run it:"),
+        (DocItemLabel.CODE, code),
+        (DocItemLabel.TEXT, "Done."),
+    ]
+
+
+def test_jats_code_block_keeps_its_language():
+    doc = convert_jats_body(
+        '<sec><title>T</title><code language="python">print(1)</code></sec>'
+    )
+
+    [code] = [t for t in doc.texts if t.label == DocItemLabel.CODE]
+    assert code.text == "print(1)"
+    assert code.code_language == CodeLanguageLabel.PYTHON
 
 
 def test_jats_table_header_rowspan_without_body_keeps_the_table():
@@ -1661,6 +1867,38 @@ def test_jats_copyright_and_each_license_paragraph_are_kept_in_order():
         if item.formatting is not None and item.formatting.script == Script.SUPER
     ]
     assert superscripts == ["3"]
+
+
+def test_jats_xref_without_rid_does_not_empty_the_document():
+    """@rid is optional, so reading it as a required key lost the whole article.
+
+    The KeyError escaped into the blanket handler in convert(), which returned
+    an empty DoclingDocument and still reported success.
+    """
+    doc = convert_jats_contribs(
+        """<contrib contrib-type="author"><name><given-names>Jane</given-names>"""
+        """<surname>Doe</surname></name><xref ref-type="aff"/></contrib>""",
+        """<aff id="aff1"><label>1</label><addr-line>Example University</addr-line></aff>""",
+    )
+
+    md = doc.export_to_markdown()
+    assert "Author Variant Test" in md
+    assert "Jane Doe" in md
+
+
+def test_jats_xref_rid_naming_several_affiliations_keeps_them_all():
+    """@rid is of type IDREFS, so one xref can name more than one affiliation."""
+    doc = convert_jats_contribs(
+        """<contrib contrib-type="author"><name><given-names>Jane</given-names>"""
+        """<surname>Doe</surname></name>"""
+        """<xref ref-type="aff" rid="aff1 aff2">1,2</xref></contrib>""",
+        """<aff id="aff1"><label>1</label><addr-line>Example University</addr-line></aff>"""
+        """<aff id="aff2"><label>2</label><addr-line>Second Institute</addr-line></aff>""",
+    )
+
+    md = doc.export_to_markdown()
+    assert "Example University" in md
+    assert "Second Institute" in md
 
 
 @pytest.mark.parametrize("use_stream", [False, True])

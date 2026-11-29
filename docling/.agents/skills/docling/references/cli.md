@@ -84,8 +84,17 @@ docling chart.png --from image --to dclx --pipeline vlm --enrich-chart-extractio
 docling report.pdf --pipeline native --from pdf --output /tmp/
 ```
 
-`nemotron_parse_v3_5` runs code from its model repository at a pinned revision.
-Docling refuses to load it until you add `--trust-remote-code` (SDK:
+If the native PDF backend ends early, Docling warns about missing requested
+pages. It writes partial results when pages were converted. Use `--fail-on partial`
+to return exit code 1 when results are partial.
+
+`nemotron_parse_v3_5` selects the native MLX port on Apple Silicon when
+`mlx-vlm` 0.7.11 or later is installed. That release includes the port. With
+an older `mlx-vlm`, auto-inline falls back to Transformers. MLX uses a
+pinned `geoHeil/Nemotron-3.5-Parse-MLX-bf16` checkpoint and does not require
+remote model code. On CUDA it selects Transformers, which runs code from its
+model repository at a pinned revision. That engine requires
+`--trust-remote-code` (SDK:
 `AutoInlineVlmEngineOptions(trust_remote_code=True)`). Review the model code
 first. For vLLM, run NVIDIA's `vllm serve` server and use the API engine; the
 in-process vLLM engine is not supported for this preset.
@@ -156,6 +165,7 @@ docling report.pdf --no-ocr --output /tmp/               # skip OCR (faster)
 docling scan.pdf --ocr-lang eng,deu --output /tmp/       # the engine's own codes
 docling scan.pdf --ocr-lang iso:en,iso:de --output /tmp/ # BCP-47 tags behind `iso:`
 docling scan.pdf --ocr-engine rapidocr --ocr-option model_size=tiny --output /tmp/  # engine-specific field
+docling scan.pdf --ocr-engine tesseract --ocr-lang eng --ocr-option embed_render_dpi=false  # let Tesseract determine the DPI
 ```
 
 `--ocr-option KEY=VALUE` (repeatable) sets any field of the selected OCR engine.

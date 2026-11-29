@@ -1379,6 +1379,7 @@ VLM_CONVERT_NEMOTRON_PARSE_V2 = StageModelPreset(
 
 # The model needs its own repository code; pin the commit the user reviews and trusts.
 _NEMOTRON_PARSE_V3_5_REVISION = "e7ea79242a87ea0ad3919b672bfedb429a683206"
+_NEMOTRON_PARSE_V3_5_MLX_REVISION = "d6a6b5386601e04706e36268e0c003fca9671ade"
 _NEMOTRON_PARSE_V3_5_MAX_TOKENS = 8744
 
 VLM_CONVERT_NEMOTRON_PARSE_V3_5 = StageModelPreset(
@@ -1386,8 +1387,8 @@ VLM_CONVERT_NEMOTRON_PARSE_V3_5 = StageModelPreset(
     name="Nemotron 3.5 Parse",
     description=(
         "NVIDIA Nemotron 3.5 Parse model for document parsing with semantic "
-        "classes, bounding boxes, tables and charts (0.6B parameters). Runs "
-        "code from the pinned model repository: requires trust_remote_code=True"
+        "classes, bounding boxes, tables and charts (0.6B parameters). "
+        "Transformers requires trust_remote_code=True; MLX uses a native port."
     ),
     model_spec=VlmModelSpec(
         name="Nemotron-3.5-Parse",
@@ -1399,11 +1400,27 @@ VLM_CONVERT_NEMOTRON_PARSE_V3_5 = StageModelPreset(
         ),
         response_format=ResponseFormat.NEMOTRON_PARSE_V3_5,
         # In-process vLLM needs NVIDIA's out-of-tree plugin; use its server via API.
-        supported_engines={VlmEngineType.TRANSFORMERS, VlmEngineType.API},
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.MLX,
+            VlmEngineType.API,
+        },
         # Never trusted implicitly: the user opts in on the engine options.
         trust_remote_code=False,
         max_new_tokens=_NEMOTRON_PARSE_V3_5_MAX_TOKENS,
         engine_overrides={
+            VlmEngineType.MLX: EngineModelConfig(
+                repo_id="geoHeil/Nemotron-3.5-Parse-MLX-bf16",
+                revision=_NEMOTRON_PARSE_V3_5_MLX_REVISION,
+                min_engine_version="0.7.11",
+                extra_config={
+                    "extra_generation_config": {
+                        "repetition_penalty": 1.1,
+                        # mlx-vlm uses tokens[-context_size:]; 0 includes all tokens.
+                        "repetition_context_size": 0,
+                    },
+                },
+            ),
             VlmEngineType.TRANSFORMERS: EngineModelConfig(
                 torch_dtype="bfloat16",
                 min_engine_version="5.14.1",
@@ -1952,6 +1969,17 @@ CODE_FORMULA_GRANITE_DOCLING = StageModelPreset(
 # CHANDRA / DOTS VLM_CONVERT PRESETS
 # -----------------------------------------------------------------------------
 
+# The model has no chat template, and its grounding markers are special tokens:
+# without skip_special_tokens=False the layout annotations are stripped from the
+# completion and the page comes back as flat text.
+_UNLIMITED_OCR_API = ApiModelConfig(
+    params={
+        "model": "unlimited-ocr",
+        "max_tokens": 8192,
+        "skip_special_tokens": False,
+    }
+)
+
 VLM_CONVERT_UNLIMITED_OCR = StageModelPreset(
     preset_id="unlimited_ocr",
     name="Unlimited-OCR",
@@ -1963,20 +1991,14 @@ VLM_CONVERT_UNLIMITED_OCR = StageModelPreset(
         response_format=ResponseFormat.UNLIMITED_OCR_MARKDOWN,
         max_new_tokens=8192,
         api_overrides={
-            # The model has no chat template, and its grounding markers are special
-            # tokens: without skip_special_tokens=False the layout annotations are
-            # stripped from the completion and the page comes back as flat text.
-            VlmEngineType.API_OPENAI: ApiModelConfig(
-                params={
-                    "model": "unlimited-ocr",
-                    "max_tokens": 8192,
-                    "skip_special_tokens": False,
-                }
-            ),
+            VlmEngineType.API: _UNLIMITED_OCR_API,
+            VlmEngineType.API_OPENAI: _UNLIMITED_OCR_API,
         },
     ),
     scale=2.0,
-    default_engine_type=VlmEngineType.API_OPENAI,
+    # A self-hosted OpenAI-compatible server: the generic API engine defaults to
+    # a local address, as for the other self-hosted presets.
+    default_engine_type=VlmEngineType.API,
 )
 
 _UNLIMITED_OCR2_API = ApiModelConfig(
@@ -2007,7 +2029,9 @@ VLM_CONVERT_UNLIMITED_OCR2 = StageModelPreset(
         },
     ),
     scale=2.0,
-    default_engine_type=VlmEngineType.API_OPENAI,
+    # A self-hosted OpenAI-compatible server: the generic API engine defaults to
+    # a local address, as for the other self-hosted presets.
+    default_engine_type=VlmEngineType.API,
 )
 
 # The MLX chat template adds the image token, so the prompt keeps only the instruction.
@@ -2296,7 +2320,8 @@ CHART_EXTRACTION_GRANITE_VISION_V4 = StageModelPreset(
             ),
         },
     ),
-    scale=2.0,
+    # Small chart text needs about 288 dpi; at 144 dpi the model invents values.
+    scale=4.0,
     default_engine_type=VlmEngineType.AUTO_INLINE,
     stage_options={"output_format": "granite_vision_charts"},
 )

@@ -3,7 +3,9 @@
 
 """Test the NVIDIA Nemotron 3.5 Parse preset, remote-code gate and output mapper."""
 
+import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from docling_core.types.doc import (
@@ -30,6 +32,7 @@ from docling.datamodel.vlm_engine_options import (
     AutoInlineVlmEngineOptions,
     TransformersVlmEngineOptions,
 )
+from docling.models.inference_engines.vlm.auto_inline_engine import AutoInlineVlmEngine
 from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling.utils.nemotron_parse_v3_5_utils import (
     extract_nemotron_parse_v3_5_blocks,
@@ -64,8 +67,24 @@ def test_preset_pins_revision_and_requires_opt_in() -> None:
     assert spec.prompt == (
         "</s><s><predict_bbox><predict_classes><output_markdown><predict_text_in_pic>"
     )
-    assert spec.supported_engines == {VlmEngineType.TRANSFORMERS, VlmEngineType.API}
-    assert not spec.has_explicit_engine_export(VlmEngineType.MLX)
+    assert spec.supported_engines == {
+        VlmEngineType.TRANSFORMERS,
+        VlmEngineType.MLX,
+        VlmEngineType.API,
+    }
+    assert spec.has_explicit_engine_export(VlmEngineType.MLX)
+
+    mlx_config = spec.get_engine_config(VlmEngineType.MLX)
+    assert (mlx_config.repo_id, mlx_config.revision) == (
+        "geoHeil/Nemotron-3.5-Parse-MLX-bf16",
+        "d6a6b5386601e04706e36268e0c003fca9671ade",
+    )
+    assert mlx_config.min_engine_version == "0.7.11"
+    assert "requires_trust_remote_code" not in mlx_config.extra_config
+    assert spec.get_runtime_input_extra_config(VlmEngineType.MLX) == {
+        "repetition_penalty": 1.1,
+        "repetition_context_size": 0,
+    }
 
     config = spec.get_engine_config(VlmEngineType.TRANSFORMERS)
     assert (config.repo_id, config.revision) == (_REPO_ID, _REVISION)
@@ -86,6 +105,34 @@ def test_preset_pins_revision_and_requires_opt_in() -> None:
         "repetition_penalty": 1.1,
         "skip_special_tokens": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("mlx_version", "expected"),
+    [("0.7.10", VlmEngineType.TRANSFORMERS), ("0.7.11", VlmEngineType.MLX)],
+)
+def test_auto_inline_selects_mlx_only_from_mlx_vlm_0_7_11(
+    monkeypatch: pytest.MonkeyPatch, mlx_version: str, expected: VlmEngineType
+) -> None:
+    engine = AutoInlineVlmEngine(
+        options=AutoInlineVlmEngineOptions(),
+        accelerator_options=AcceleratorOptions(),
+        artifacts_path=None,
+    )
+    engine.model_spec = VlmConvertOptions.get_preset("nemotron_parse_v3_5").model_spec
+    # Simulate Apple Silicon with an installed mlx-vlm release of the given version.
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    monkeypatch.setattr(
+        "docling.models.inference_engines.vlm.auto_inline_engine.decide_device",
+        lambda *args, **kwargs: "mps",
+    )
+    monkeypatch.setitem(sys.modules, "mlx_vlm", ModuleType("mlx_vlm"))
+    monkeypatch.setattr(
+        "docling.models.inference_engines.vlm._utils._installed_engine_version",
+        lambda engine_type: mlx_version,
+    )
+
+    assert engine._select_engine() == expected
 
 
 def test_transformers_engine_refuses_remote_code_without_opt_in(
@@ -229,6 +276,87 @@ def test_table_cell_under_multirow_with_text_ends_the_span() -> None:
 
     grid = [[cell.text for cell in row] for row in data.grid]
     assert grid == [["A", "1"], ["A", "2"], ["B", "3"]]
+
+
+def test_table_multicolumn_crossing_multirow_ends_the_span() -> None:
+    table = (
+        r"\begin{tabular}{ccc}"
+        r"A & \multirow{3}{*}{B} & C\\"
+        r"\multicolumn{2}{c}{Merged} & D\\"
+        r"X & Y & Z\\"
+        r"\end{tabular}"
+    )
+
+    data = _parse(_block("Table", table)).tables[0].data
+
+    assert (data.num_rows, data.num_cols) == (3, 3)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["A", "B", "C"],
+        ["Merged", "Merged", "D"],
+        ["X", "Y", "Z"],
+    ]
+    cell_b = next(c for c in data.table_cells if c.text == "B")
+    assert cell_b.row_span == 1
+
+
+def test_table_empty_multicolumn_partially_under_multirow_keeps_column_alignment() -> (
+    None
+):
+    table = (
+        r"\begin{tabular}{ccc}"
+        r"\multirow{2}{*}{A} & B & C\\"
+        r"\multicolumn{2}{c}{\mbox{}} & D\\"
+        r"\end{tabular}"
+    )
+
+    data = _parse(_block("Table", table)).tables[0].data
+
+    assert (data.num_rows, data.num_cols) == (2, 3)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["A", "B", "C"],
+        ["A", "", "D"],
+    ]
+
+
+def test_table_text_in_later_column_of_wide_multirow_keeps_column_alignment() -> None:
+    table = (
+        r"\begin{tabular}{ccc}"
+        r"\multicolumn{2}{c}{\multirow{2}{*}{AB}} & C\\"
+        r"\mbox{} & Y & D\\"
+        r"\end{tabular}"
+    )
+
+    data = _parse(_block("Table", table)).tables[0].data
+
+    assert (data.num_rows, data.num_cols) == (2, 3)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["AB", "AB", "C"],
+        ["", "Y", "D"],
+    ]
+    cell_ab = next(c for c in data.table_cells if c.text == "AB")
+    assert cell_ab.row_span == 1
+
+
+def test_table_empty_multirow_before_a_cut_keeps_its_row_span() -> None:
+    # Y ends AB on row 1, so the empty \multirow at column 0 is a real cell and
+    # covers row 2, where its placeholder is dropped.
+    table = (
+        r"\begin{tabular}{ccc}"
+        r"\multicolumn{2}{c}{\multirow{3}{*}{AB}} & C\\"
+        r"\multirow{2}{*}{} & Y & D\\"
+        r"\mbox{} & Z & E\\"
+        r"\end{tabular}"
+    )
+
+    data = _parse(_block("Table", table)).tables[0].data
+
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["AB", "AB", "C"],
+        ["", "Y", "D"],
+        ["", "Z", "E"],
+    ]
+    empty = data.grid[1][0]
+    assert (empty.start_row_offset_idx, empty.end_row_offset_idx) == (1, 3)
 
 
 def test_chart_maps_classification_title_and_data() -> None:
