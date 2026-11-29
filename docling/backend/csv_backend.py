@@ -6,7 +6,6 @@ import logging
 import re
 import threading
 import warnings
-from collections.abc import Callable
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Final, Optional, Set, Union, cast
@@ -35,26 +34,33 @@ _MAX_FIELD_SIZE: Final[int] = 2**31 - 1
 _FIELD_SIZE_LIMIT_LOCK: Final[threading.Lock] = threading.Lock()
 
 
-def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialect]:
+def _sniff_dialect(
+    head: str, content: StringIO, sample_start: int
+) -> type[csv.Dialect]:
     """Detect the dialect from the first line, falling back to a larger sample.
 
     The first line is enough for most files and is what the sniffer reads best:
     it rejects samples whose rows hold different numbers of delimiters. A
     successful sniff must also parse as a complete record: a line cut inside a
     quoted field can otherwise mistake its content for a delimiter. Retrying
-    with a sample that closes the quote recovers those. A first line holding
-    several candidate delimiters is also checked against the sample.
-    `read_sample` is only called on those paths.
+    with a sample that closes the quote recovers those. If the sample cuts
+    the record again, try parsing through the end of that record. A first line
+    holding several candidate delimiters is also checked against the sample.
 
     Raises csv.Error if neither can be detected.
     """
+
+    def read_sample() -> str:
+        content.seek(sample_start)
+        return content.read(_SNIFF_SAMPLE_SIZE)
+
     try:
         dialect = csv.Sniffer().sniff(head, _DELIMITERS)
         # Sniffer can succeed on a delimiter inside an unfinished quoted field.
         # Only trust the first-line dialect if it also parses a complete record.
         next(csv.reader([head], dialect=dialect, doublequote=True, strict=True))
     except csv.Error:
-        return csv.Sniffer().sniff(read_sample(), _DELIMITERS)
+        return _sniff_after_incomplete_line(read_sample(), content, sample_start)
 
     # A line holding more than one candidate delimiter is ambiguous on its own:
     # the sniffer then picks the first one in its preference order, e.g. `,`
@@ -84,6 +90,63 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
         ):
             return _with_delimiter(dialect, sample_dialect)
     return dialect
+
+
+def _sniff_after_incomplete_line(
+    sample: str, content: StringIO, sample_start: int
+) -> type[csv.Dialect]:
+    dialect = None
+    try:
+        dialect = csv.Sniffer().sniff(sample, _DELIMITERS)
+        if len(sample) < _SNIFF_SAMPLE_SIZE:
+            return dialect
+
+        with StringIO(sample) as sample_stream:
+            reader = csv.reader(
+                sample_stream, dialect=dialect, doublequote=True, strict=True
+            )
+            next(reader)
+            # EOF in a full sample may be a cut, even just after a closing quote.
+            if reader.line_num > 1 and (
+                sample_stream.tell() < len(sample) or sample.endswith("\n")
+            ):
+                return dialect
+    except csv.Error:
+        if len(sample) < _SNIFF_SAMPLE_SIZE:
+            raise
+
+    dialect = _sniff_long_record(content, sample_start) or dialect
+    if dialect is None:
+        raise csv.Error("Could not determine delimiter")
+    return dialect
+
+
+def _sniff_long_record(
+    content: StringIO, sample_start: int
+) -> type[csv.Dialect] | None:
+    # Use the linear-time parser instead of passing an arbitrarily long record
+    # to the sniffer's regexes. Only a multiline record that extends beyond the
+    # sample and has multiple fields provides new evidence for a delimiter.
+    sample_end = sample_start + _SNIFF_SAMPLE_SIZE
+    with _FIELD_SIZE_LIMIT_LOCK:
+        previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
+        try:
+            for separator in _DELIMITERS:
+                content.seek(sample_start)
+                reader = csv.reader(content, delimiter=separator, strict=True)
+                try:
+                    row = next(reader)
+                except csv.Error:
+                    continue
+                if reader.line_num > 1 and content.tell() > sample_end and len(row) > 1:
+
+                    class _LongRecordDialect(csv.excel):
+                        delimiter = separator
+
+                    return _LongRecordDialect
+        finally:
+            csv.field_size_limit(previous_limit)
+    return None
 
 
 def _with_delimiter(
@@ -169,10 +232,9 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
     def convert(self) -> DoclingDocument:
         """Parse the CSV content into a DoclingDocument.
 
-        Dialect detection sniffs and validates the first line; a larger sample
-        is only read when that fails (e.g. a quoted field spanning multiple
-        lines cuts the first line mid-quote). If sniffing fails entirely, `csv.excel`
-        (comma delimiter) is used as the fallback.
+        Dialect detection sniffs and validates the first line. If needed, it
+        reads a larger sample or checks the full first multiline record. If
+        detection fails entirely, `csv.excel` (comma delimiter) is used.
 
         `doublequote=True` is passed explicitly because `csv.Sniffer` only
         sets it when it actually sees `""` in the sample, and the sample is
@@ -181,7 +243,6 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
         """
         # Rewind before sniffing so repeated conversions use the same dialect.
         self.content.seek(0)
-        # Dialect detection: the larger sample is only read on fallback.
         head = self.content.readline()
         while head in ("\n", "\r\n", "\r"):
             head = self.content.readline()
@@ -191,10 +252,6 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
             data_start = self.content.tell()
             head = self.content.readline()
         sample_start = self.content.tell() - len(head)
-
-        def read_sample() -> str:
-            self.content.seek(sample_start)
-            return self.content.read(_SNIFF_SAMPLE_SIZE)
 
         try:
             dialect: type[csv.Dialect]
@@ -206,7 +263,7 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
 
                 dialect = _SepDialect
             else:
-                dialect = _sniff_dialect(head, read_sample)
+                dialect = _sniff_dialect(head, self.content, sample_start)
             if dialect.delimiter not in _DELIMITERS:
                 raise RuntimeError(
                     f"Cannot convert csv with unknown delimiter {dialect.delimiter}."
