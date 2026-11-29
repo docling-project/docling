@@ -307,7 +307,9 @@ def _body_holds(description: str, body_text: str) -> bool:
     """Return whether the body holds the description, word for word.
 
     The match must not start or end inside a word of the body: a description
-    "Room 4" is not repeated by a body that says "Room 42".
+    "Room 4" is not repeated by a body that says "Room 42". After the first
+    match fails that test, one Knuth-Morris-Pratt pass over the rest of the
+    body finds the others, so the work stays linear in the size of the email.
 
     Args:
         description: The DESCRIPTION value of an entry.
@@ -319,17 +321,43 @@ def _body_holds(description: str, body_text: str) -> bool:
     text = " ".join(description.split())
     if not text:
         return True
-    if len(text) > len(body_text):
+    idx = body_text.find(text)
+    if idx < 0:
         return False
-    start = 0
-    while (idx := body_text.find(text, start)) >= 0:
-        end = idx + len(text)
-        if not (idx > 0 and _is_word_char(body_text[idx - 1])) and not (
-            end < len(body_text) and _is_word_char(body_text[end])
-        ):
-            return True
-        start = idx + 1
+    if _at_word_boundaries(body_text, idx, idx + len(text)):
+        return True
+    borders = _border_lengths(text)
+    matched = 0
+    for pos in range(idx + 1, len(body_text)):
+        char = body_text[pos]
+        while matched and char != text[matched]:
+            matched = borders[matched - 1]
+        if char == text[matched]:
+            matched += 1
+        if matched == len(text):
+            if _at_word_boundaries(body_text, pos + 1 - matched, pos + 1):
+                return True
+            matched = borders[matched - 1]
     return False
+
+
+def _border_lengths(text: str) -> list[int]:
+    """Return the longest proper border of each prefix of the text."""
+    borders = [0] * len(text)
+    length = 0
+    for pos in range(1, len(text)):
+        while length and text[pos] != text[length]:
+            length = borders[length - 1]
+        if text[pos] == text[length]:
+            length += 1
+        borders[pos] = length
+    return borders
+
+
+def _at_word_boundaries(body_text: str, start: int, end: int) -> bool:
+    return not (start > 0 and _is_word_char(body_text[start - 1])) and not (
+        end < len(body_text) and _is_word_char(body_text[end])
+    )
 
 
 def _is_word_char(char: str) -> bool:

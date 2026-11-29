@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import time
 from base64 import b64encode
 from email.headerregistry import HeaderRegistry
 from email.message import EmailMessage
@@ -973,6 +974,24 @@ def test_body_holds_a_description_in_a_long_body():
 
     assert _body_holds("Room 4", body_text)
     assert not _body_holds("Room 4", body_text[: -len("Room 4.")])
+
+
+@pytest.mark.parametrize(
+    ("description", "body_text", "expected"),
+    [
+        ("a" * 100_000, "a" * 200_000, False),
+        ("a " * 50_000 + "b", "a " * 100_000, False),
+        ("ab" * 50_000, "ab" * 100_000 + " " + "ab" * 50_000, True),
+    ],
+)
+def test_body_holds_stays_linear_when_matches_fall_inside_words(
+    description, body_text, expected
+):
+    """Overlapping matches inside words must not make the search quadratic."""
+    start = time.perf_counter()
+
+    assert _body_holds(description, body_text) is expected
+    assert time.perf_counter() - start < 2
 
 
 def test_email_reads_a_calendar_attachment_from_its_bytes():
