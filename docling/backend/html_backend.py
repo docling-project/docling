@@ -29,6 +29,7 @@ from docling_core.types.doc import (
     BoundingBox,
     CodeLanguageLabel,
     CoordOrigin,
+    DescriptionMetaField,
     DocItem,
     DocItemLabel,
     DoclingDocument,
@@ -224,6 +225,7 @@ _BLOCK_TAGS: Final = {
     "figure",
     "footer",
     "img",
+    "svg",
     "h1",
     "h2",
     "h3",
@@ -1077,8 +1079,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 )
 
         assert self.soup is not None
-        # set the title as furniture, since it is part of the document metadata
-        title = self.soup.title
+        # set the title as furniture, since it is part of the document metadata.
+        # soup.title is the first <title> in the tree, which may be an SVG title.
+        title = next(
+            (
+                tag
+                for tag in self.soup.find_all("title")
+                if isinstance(tag, Tag) and tag.find_parent("svg") is None
+            ),
+            None,
+        )
         if title and self.options.add_title:
             title_text = title.get_text(separator=" ", strip=True)
             title_clean = HTMLDocumentBackend._clean_unicode(title_text)
@@ -2162,7 +2172,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         children = table_cell.find_all(recursive=True)  # all descendants of type Tag
         has_input = any(child.name == "input" for child in children)
-        has_image = any(child.name == "img" for child in children)
+        has_image = any(child.name in {"img", "svg"} for child in children)
         has_custom_checkbox = any(
             self._is_custom_checkbox_tag(child) for child in children
         )
@@ -2196,7 +2206,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             ).normalize_whitespace()
             if not annotations:
                 is_rich = bool(
-                    item for item in children if item.name in {"img", "input"}
+                    item for item in children if item.name in {"img", "svg", "input"}
                 )
             elif len(annotations) == 1:
                 anno: AnnotatedText = annotations[0]
@@ -2514,6 +2524,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     im_ref3 = self._emit_image(node, doc)
                     if im_ref3:
                         added_refs.append(im_ref3)
+                elif name == "svg":
+                    if self._is_decorative_svg(node):
+                        continue
+                    _flush_buffer()
+                    svg_ref = self._emit_svg(node, doc)
+                    if svg_ref:
+                        added_refs.append(svg_ref)
                 elif name == "input":
                     _flush_buffer()
                     input_ref = self._emit_input(node, doc)
@@ -2704,6 +2721,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         tag = cast(Tag, item)
         if self._is_suppressed_tag(tag):
+            return AnnotatedTextList()
+        if tag.name == "svg":
+            # Title, desc and visual <text> belong to the picture, not body text.
             return AnnotatedTextList()
         if self._is_checkbox_like_tag(tag):
             return AnnotatedTextList()
@@ -3039,6 +3059,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 im_ref = self._emit_image(img_tag, doc)
                 if im_ref:
                     added_ref.append(im_ref)
+        added_ref.extend(self._emit_svgs_in(tag, doc))
         return added_ref
 
     def _has_list_ancestor(self, elem: Tag, boundary: Tag) -> bool:
@@ -3080,6 +3101,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(elem, Tag):
             if elem.name == "img":
                 self._emit_image(elem, doc)
+            elif elem.name == "svg":
+                if not self._is_decorative_svg(elem):
+                    self._emit_svg(elem, doc)
             elif elem.name in {"ul", "ol", "dl"}:
                 # Only process top-level lists (not nested within other lists)
                 if not self._has_list_ancestor(elem, li):
@@ -3486,10 +3510,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         enumerated=is_ordered,
                         marker=marker,
                     )
-                    if list_item is None and any(
-                        not self._has_list_ancestor(elem, li)
-                        for elem in li.find_all(["table", "img"])
-                    ):
+                    if list_item is None and self._list_item_has_kept_graphic(li):
                         # An item without text still holds its table or image
                         list_item = doc.add_list_item(
                             text="",
@@ -3709,6 +3730,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             for img_tag in tag("img"):
                 if isinstance(img_tag, Tag):
                     self._emit_image(img_tag, doc)
+            added_refs.extend(self._emit_svgs_in(tag, doc))
             for input_tag in tag("input"):
                 if isinstance(input_tag, Tag):
                     input_ref = self._emit_input(input_tag, doc)
@@ -5498,7 +5520,116 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             parent=self.parents[self.level],
         )
 
+    def _is_decorative_svg(self, tag: Tag) -> bool:
+        if self._is_invisible_tag(tag):
+            return True
+        role = tag.get("role")
+        if isinstance(role, str) and role.strip().lower() in {"presentation", "none"}:
+            return True
+        return False
+
+    def _svg_child_text(self, svg_tag: Tag, child_name: str) -> str:
+        for child in svg_tag.children:
+            if isinstance(child, Tag) and child.name == child_name:
+                raw = child.get_text(separator=" ", strip=True)
+                return HTMLDocumentBackend._clean_unicode(raw) if raw else ""
+        return ""
+
+    def _is_nested_svg(self, svg_tag: Tag, boundary: Optional[Tag] = None) -> bool:
+        parent = svg_tag.parent
+        while parent is not None and parent is not boundary:
+            if isinstance(parent, Tag) and parent.name == "svg":
+                return True
+            parent = parent.parent
+        return False
+
+    def _iter_top_level_svgs(self, tag: Tag) -> Iterator[Tag]:
+        for svg_tag in tag("svg"):
+            if isinstance(svg_tag, Tag) and not self._is_nested_svg(
+                svg_tag, boundary=tag
+            ):
+                yield svg_tag
+
+    def _emit_svgs_in(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
+        refs: list[RefItem] = []
+        for svg_tag in self._iter_top_level_svgs(tag):
+            if self._is_decorative_svg(svg_tag):
+                continue
+            svg_ref = self._emit_svg(svg_tag, doc)
+            if svg_ref:
+                refs.append(svg_ref)
+        return refs
+
+    def _list_item_has_kept_graphic(self, li: Tag) -> bool:
+        for elem in li.find_all(["table", "img", "svg"]):
+            if not isinstance(elem, Tag) or self._has_list_ancestor(elem, li):
+                continue
+            if elem.name == "svg" and (
+                self._is_nested_svg(elem, boundary=li) or self._is_decorative_svg(elem)
+            ):
+                continue
+            return True
+        return False
+
+    def _emit_svg(self, svg_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
+        if self._is_decorative_svg(svg_tag):
+            return None
+
+        figure = svg_tag.find_parent("figure")
+        caption: AnnotatedTextList = AnnotatedTextList()
+        caption_prov_tag: Optional[Tag] = None
+        parent = self.parents[self.level]
+
+        if isinstance(figure, Tag) and id(figure) not in self._captioned_figure_ids:
+            caption_tag = figure.find("figcaption", recursive=False)
+            if isinstance(caption_tag, Tag):
+                caption = self._extract_text_and_hyperlink_recursively(
+                    caption_tag, find_parent_annotation=True
+                )
+                caption_prov_tag = caption_tag
+                self._captioned_figure_ids.add(id(figure))
+
+        title_text = self._svg_child_text(svg_tag, "title")
+        if not caption and title_text:
+            caption = AnnotatedTextList([AnnotatedText(text=title_text)])
+            caption_prov_tag = svg_tag
+
+        docling_pic = doc.add_picture(
+            parent=parent,
+            content_layer=self.content_layer,
+            prov=self._make_prov(text="", tag=svg_tag),
+        )
+
+        caption_anno_text = caption.normalize_whitespace().to_single_text_element()
+        if caption_anno_text.text:
+            text_clean = HTMLDocumentBackend._clean_unicode(caption_anno_text.text)
+            prov = self._make_prov(
+                text=text_clean,
+                tag=caption_prov_tag or svg_tag,
+                source_tag_id=caption_anno_text.source_tag_id,
+            )
+            caption_item = doc.add_text(
+                label=DocItemLabel.CAPTION,
+                text=text_clean,
+                orig=caption_anno_text.text,
+                content_layer=self.content_layer,
+                formatting=caption_anno_text.formatting,
+                hyperlink=caption_anno_text.hyperlink,
+                prov=prov,
+                parent=docling_pic,
+            )
+            docling_pic.captions.append(caption_item.get_ref())
+
+        desc_text = self._svg_child_text(svg_tag, "desc")
+        if desc_text:
+            if docling_pic.meta is None:
+                docling_pic.meta = PictureMeta()
+            docling_pic.meta.description = DescriptionMetaField(text=desc_text)
+
+        return docling_pic.get_ref()
+
     def _emit_image(self, img_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
+
         figure = img_tag.find_parent("figure")
         caption: AnnotatedTextList = AnnotatedTextList()
         caption_prov_tag: Optional[Tag] = None
