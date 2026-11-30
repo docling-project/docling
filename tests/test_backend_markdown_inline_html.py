@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from pathlib import Path
+
 import pytest
 from docling_core.types.doc import CodeItem, DocItemLabel, ListItem, TextItem
 
@@ -179,3 +181,19 @@ def test_inline_html_break_preserves_formatted_heading_content() -> None:
     assert runs[1].formatting is not None
     assert runs[1].formatting.bold
     assert doc.body.children[-1].resolve(doc).text == "After"
+
+
+def test_plain_text_keeps_tag_like_text(tmp_path: Path) -> None:
+    """Plain text has no HTML, so text that looks like a tag is kept."""
+    path = tmp_path / "notes.txt"
+    path.write_text(
+        "Press <Enter> to go.\n\n<your name>\n\n- Item <one><br>two\n", encoding="utf-8"
+    )
+
+    doc = DocumentConverter().convert(path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.TEXT, "Press <Enter> to go."),
+        (DocItemLabel.TEXT, "<your name>"),
+        (DocItemLabel.LIST_ITEM, "Item <one><br>two"),
+    ]

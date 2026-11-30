@@ -62,6 +62,7 @@ try:  # pragma: no cover - import-time guard
     import marko.element
     import marko.ext.gfm as _gfm
     import marko.inline
+    import marko.source
     from marko import Markdown
     from marko.ext.gfm import elements as _gfm_el
     from marko.helpers import MarkoExtension
@@ -103,6 +104,21 @@ try:  # pragma: no cover - import-time guard
         ],
         renderer_mixins=_gfm.GFM.renderer_mixins,
     )
+
+    class _NoHTMLBlock(marko.block.HTMLBlock):
+        override = True
+
+        # Not `virtual`: `Paragraph.break_paragraph` calls `HTMLBlock.match` directly.
+        @classmethod
+        def match(cls, source: marko.source.Source) -> bool:
+            return False
+
+    class _NoInlineHTML(marko.inline.InlineHTML):
+        override = True
+        virtual = True
+
+    # Plain text has no HTML, so text that looks like a tag stays literal text.
+    _PLAIN_TEXT_EXTENSION = MarkoExtension(elements=[_NoHTMLBlock, _NoInlineHTML])
 
     _MARKO_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
@@ -1351,7 +1367,10 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         if self.is_valid():
             # The GFM extension gives tables a structured AST with inline
             # children per cell, enabling RichTableCell for formatted content.
-            marko_parser = Markdown(extensions=[_GFM_EXTENSION])
+            extensions = [_GFM_EXTENSION]
+            if self.file.suffix.lower() in (".txt", ".text"):
+                extensions.append(_PLAIN_TEXT_EXTENSION)
+            marko_parser = Markdown(extensions=extensions)
             parsed_ast = marko_parser.parse(self.markdown)
             _merge_adjacent_text_runs(parsed_ast)
             self._iterate_elements(
