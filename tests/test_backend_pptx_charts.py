@@ -175,6 +175,66 @@ def _grid(picture: PictureItem) -> list[list[str]]:
     ]
 
 
+def _save_category_levels(path: Path, depth: int) -> None:
+    """Use python-pptx's category API, including its sparse parent caches."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    data = CategoryChartData()
+    for region in ("North", "South"):
+        parent = data.add_category(region)
+        if depth > 1:
+            for channel in ("Retail", "Online"):
+                child = parent.add_sub_category(channel)
+                if depth > 2:
+                    for product in ("Basic", "Pro"):
+                        child.add_sub_category(product)
+    data.add_series("Sales", tuple(range(10, 10 * (2**depth + 1), 10)))
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED,
+        Inches(1),
+        Inches(1),
+        Inches(6),
+        Inches(4),
+        data,
+    ).chart
+    chart.category_axis.has_title = True
+    chart.category_axis.axis_title.text_frame.text = "Market"
+    prs.save(path)
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    path = tmp_path / "category_levels.pptx"
+    _save_category_levels(path, depth)
+    expected = {
+        1: [["Market", "Sales"], ["North", "10"], ["South", "20"]],
+        2: [
+            ["Market", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ],
+        3: [
+            ["Market", "", "", "Sales"],
+            ["North", "Retail", "Basic", "10"],
+            ["North", "Retail", "Pro", "20"],
+            ["North", "Online", "Basic", "30"],
+            ["North", "Online", "Pro", "40"],
+            ["South", "Retail", "Basic", "50"],
+            ["South", "Retail", "Pro", "60"],
+            ["South", "Online", "Basic", "70"],
+            ["South", "Online", "Pro", "80"],
+        ],
+    }
+    assert _grid(_only_chart(path)) == expected[depth]
+
+
 def _labels(picture: PictureItem) -> list[str]:
     assert picture.meta is not None and picture.meta.classification is not None
     return [p.class_name for p in picture.meta.classification.predictions]

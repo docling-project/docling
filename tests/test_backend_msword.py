@@ -51,6 +51,7 @@ from docling.datamodel.document import (
 )
 from docling.document_converter import DocumentConverter, WordFormatOption
 
+from .test_backend_pptx_charts import _save_category_levels
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
 
@@ -3681,3 +3682,29 @@ def test_xml_comments_in_charts_are_removed(monkeypatch):
     assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == (
         EXPECTED_CHART_GRID
     )
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    """Word charts keep every level of the same native DrawingML chart."""
+    path = tmp_path / "category_levels.pptx"
+    _save_category_levels(path, depth)
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("ppt/charts/chart1.xml").decode("utf-8")
+    stream = DocumentStream(
+        name="category_levels.docx", stream=_docx_with_chart_xml(lambda _: xml)
+    )
+    doc = _chart_converter(render_chart_images=False).convert(stream).document
+    expected = (
+        [["", "Sales"], ["North", "10"], ["South", "20"]]
+        if depth == 1
+        else [
+            ["", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ]
+    )
+    chart = _single_chart_picture(doc)
+    assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == expected

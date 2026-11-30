@@ -14,6 +14,7 @@ from datetime import datetime, time
 from typing import Final
 
 from docling_core.types.doc import PictureClassificationLabel, TableCell, TableData
+from lxml import etree
 
 _log = logging.getLogger(__name__)
 
@@ -239,6 +240,54 @@ def build_chart_grid(
             )
 
     return TableData(num_rows=num_rows, num_cols=num_cols, table_cells=cells)
+
+
+def fill_parent_labels(levels: list[list[str]]) -> list[list[str]]:
+    """Give a row the parent labels of the row above when its outer cells are empty.
+
+    Excel accepts a hierarchy in sparse form: a parent label is only on the first
+    row of its group, and an empty cell means the parent of the row above. Only
+    the empty cells before the first label of a row are filled. An empty cell
+    after it stays empty, because a row can stop at a higher level.
+
+    Args:
+        levels: The labels of each category level, outer level first.
+
+    Returns:
+        The levels, all with the same length, with the parent labels filled in.
+    """
+    num_rows = max((len(level) for level in levels), default=0)
+    filled = [level + [""] * (num_rows - len(level)) for level in levels]
+    for row in range(1, num_rows):
+        first_label = next(
+            (depth for depth, level in enumerate(filled) if level[row]), 0
+        )
+        for depth in range(first_label):
+            filled[depth][row] = filled[depth][row - 1]
+    return filled
+
+
+def read_chart_category_levels(
+    source: etree._Element | None, max_rows: int
+) -> list[list[str]]:
+    """Read classic chart category levels, outer first, with sparse parents filled.
+
+    Point indexes, rather than the declared point count, size each bounded list.
+    """
+    if source is None:
+        return []
+    c = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    levels: list[list[str]] = []
+    for level in source.iterfind(f"{c}multiLvlStrRef/{c}multiLvlStrCache/{c}lvl"):
+        points: dict[int, str] = {}
+        for point in level.iterfind(f"{c}pt"):
+            try:
+                index = int(point.get("idx", "0"))
+            except ValueError:
+                continue
+            points[index] = point.findtext(f"{c}v") or ""
+        levels.append(chart_points_to_list(points, max_rows))
+    return fill_parent_labels(levels[::-1])
 
 
 def datetime_to_iso(moment: datetime) -> str:
