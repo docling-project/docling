@@ -9,7 +9,10 @@ from dataclasses import dataclass, field
 
 from docling.backend.xml.mediawiki import _tokens as tokens
 from docling.backend.xml.mediawiki._tokenizer import Tokenizer
-from docling.backend.xml.mediawiki._tokenizer_state import ParserError
+from docling.backend.xml.mediawiki._tokenizer_state import (
+    ParserError,
+    TokenizerWorkBudget,
+)
 
 _END_TOKENS = {
     tokens.TemplateOpen: (tokens.TemplateClose,),
@@ -32,11 +35,13 @@ class Syntax:
 Node = Syntax | tokens.Token
 
 
-def parse_wikitext(source: str) -> list[Node]:
+def parse_wikitext(
+    source: str, *, work_budget: TokenizerWorkBudget | None
+) -> list[Node]:
     """Group balanced syntax while retaining separators and token fields."""
     root: list[Node] = []
     scopes: list[Syntax] = []
-    for token in Tokenizer().tokenize(source):
+    for token in Tokenizer().tokenize(source, work_budget=work_budget):
         if scopes and isinstance(token, _END_TOKENS[type(scopes[-1].start)]):
             scopes.pop()
             continue

@@ -105,7 +105,7 @@ units, language text, and citations. It retains text from presentation templates
 such as `{{Small|…}}` and `{{Mono|…}}`. It leaves out other templates and all
 Lua modules. The `format-html` extra enables MediaWiki conversion in Docling Slim.
 
-The parser uses these size limits by default. You can set them with
+The parser uses these limits by default. You can set them with
 `MediaWikiBackendOptions`.
 
 | Option | Default | Limit |
@@ -113,12 +113,16 @@ The parser uses these size limits by default. You can set them with
 | `max_total_bytes` | 512 MiB | Input size after any decompression |
 | `max_file_bytes` | 16 MiB | Standalone wikitext size after any decompression |
 | `max_page_chars` | 4,194,304 | Characters in a page revision or standalone wikitext file |
+| `max_total_tokenizer_work` | 33,554,432 | Wikitext tokenizer work units per input, shared across all pages |
 | `max_inline_reference_bytes` | 16 MiB | Total rendered inline citation bytes per input, including repeated citations |
 
 The XML reader limits each retained metadata field to 8,192 characters and
 discards other XML content as it reads. The wikitext parser keeps list markers
-beyond level 32 as text. If parsing exceeds the work limit, Docling logs a
-warning and keeps that page as plain text.
+beyond level 32 as text. If tokenization exceeds the page work limit, Docling
+logs a warning and keeps that page as plain text. The input work limit counts
+the characters scanned before tokenization and the tokenizer reads, including
+work on pages kept as plain text. If the input work limit is exceeded, the
+conversion fails.
 
 By default, MediaWiki conversion omits `<ref>` citations and drops empty
 sections. Regular superscripts remain. Set `preserve_bold=False` or

@@ -19,6 +19,7 @@ from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.html_backend import HTMLDocumentBackend
 from docling.backend.xml.mediawiki._tokenizer_state import (
     ParserError,
+    TokenizerWorkBudget,
     TokenizerWorkLimitError,
 )
 from docling.backend.xml.mediawiki.export import read_wiki_pages
@@ -78,9 +79,12 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
         name = self.file.name
         options = self.mediawiki_options
         reference_budget = InlineReferenceBudget(options.max_inline_reference_bytes)
+        work_budget = TokenizerWorkBudget(options.max_total_tokenizer_work)
         try:
             with open_mediawiki_source(stream, name, options.max_total_bytes) as source:
-                parts = list(self._convert_source(source, reference_budget))
+                parts = list(
+                    self._convert_source(source, reference_budget, work_budget)
+                )
                 origin = DocumentOrigin.model_validate(
                     {
                         "filename": name,
@@ -121,13 +125,20 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
                 item.formatting = None if formatting == Formatting() else formatting
 
     def _convert_source(
-        self, source: MediaWikiSource, reference_budget: InlineReferenceBudget
+        self,
+        source: MediaWikiSource,
+        reference_budget: InlineReferenceBudget,
+        work_budget: TokenizerWorkBudget,
     ) -> Iterator[DoclingDocument]:
         options = self.mediawiki_options
         if source.kind is MediaWikiSourceKind.XML:
             for page in read_wiki_pages(source.stream, options.max_page_chars):
                 yield self._convert_page(
-                    page.wikitext, reference_budget, page.title, page.wiki_base
+                    page.wikitext,
+                    reference_budget=reference_budget,
+                    work_budget=work_budget,
+                    title=page.title,
+                    wiki_base=page.wiki_base,
                 )
             return
 
@@ -136,18 +147,30 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
             raise DocumentLoadError(
                 f"Wikitext input {source.name!r} exceeds max_file_bytes ({options.max_file_bytes})."
             )
-        yield self._convert_page(decode_text(BytesIO(data)), reference_budget)
+        yield self._convert_page(
+            decode_text(BytesIO(data)),
+            reference_budget=reference_budget,
+            work_budget=work_budget,
+        )
 
     def _convert_page(
         self,
         wikitext: str,
+        *,
         reference_budget: InlineReferenceBudget,
+        work_budget: TokenizerWorkBudget,
         title: str = "",
         wiki_base: str | None = None,
     ) -> DoclingDocument:
         """Convert one page and retain its source if tokenization reaches its limit."""
         try:
-            return self._convert_article(wikitext, reference_budget, title, wiki_base)
+            return self._convert_article(
+                wikitext,
+                reference_budget=reference_budget,
+                work_budget=work_budget,
+                title=title,
+                wiki_base=wiki_base,
+            )
         except TokenizerWorkLimitError:
             _log.warning(
                 "MediaWiki page %r exceeded the tokenizer work limit. "
@@ -163,9 +186,11 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
     def _convert_article(
         self,
         wikitext: str,
+        *,
         reference_budget: InlineReferenceBudget,
-        title: str = "",
-        wiki_base: str | None = None,
+        work_budget: TokenizerWorkBudget,
+        title: str,
+        wiki_base: str | None,
     ) -> DoclingDocument:
         options = self.mediawiki_options
         if len(wikitext) > options.max_page_chars:
@@ -180,6 +205,7 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
             preserve_bold=options.preserve_bold,
             preserve_italic=options.preserve_italic,
             reference_budget=reference_budget,
+            work_budget=work_budget,
         )
         if title:
             html = f"<h1>{escape(title)}</h1>{html}"

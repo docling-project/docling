@@ -29,6 +29,7 @@ from docling.backend.xml.mediawiki._tokenizer_state import (
     ParserError,
     Sentinel,
     TagOpenData,
+    TokenizerWorkBudget,
     TokenizerWorkLimitError,
 )
 
@@ -1448,19 +1449,29 @@ class Tokenizer:
                 self._emit_text(this)
             self._head += 1
 
-    def tokenize(self, text: str) -> list[tokens.Token]:
+    def tokenize(
+        self, text: str, *, work_budget: TokenizerWorkBudget | None = None
+    ) -> list[tokens.Token]:
+        self.work = 0
+        self._work_limit = self.MAX_WORK_PER_CHAR * len(text) + 1024
+        if work_budget is not None:
+            # Charge for scanning the text before splitting and indexing it.
+            work_budget.charge(len(text))
+            self._work_limit = min(self._work_limit, work_budget.remaining)
         split = self.regex.split(text)
         self._text = [segment for segment in split if segment]
         self._head = self._global = self._depth = 0
         self._bad_routes = set()
         self._closers = ClosingPositions.from_segments(self._text)
-        self.work = 0
-        self._work_limit = self.MAX_WORK_PER_CHAR * len(text) + 1024
-
         try:
             result = self._parse()
         except BadRoute as exc:  # pragma: no cover (untestable/exceptional case)
             raise ParserError("Python tokenizer exited with BadRoute") from exc
+        finally:
+            if work_budget is not None:
+                # Charge reads before the caller can fall back. If the input
+                # limit stopped the reads, this raises a fatal load error.
+                work_budget.charge(self.work)
         if self._stacks:  # pragma: no cover (untestable/exceptional case)
             err = "Python tokenizer exited with non-empty token stack"
             raise ParserError(err)

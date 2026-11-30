@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from docling.backend.xml.mediawiki._syntax import normalize_tag_name
+from docling.exceptions import DocumentLoadError
 
 
 class ParserError(ValueError):
@@ -17,6 +18,25 @@ class ParserError(ValueError):
 
 class TokenizerWorkLimitError(ParserError):
     """Tokenization exhausted the work budget for this page."""
+
+
+@dataclass
+class TokenizerWorkBudget:
+    """Track wikitext tokenization work across all pages in one input."""
+
+    limit: int
+    used: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.limit - self.used
+
+    def charge(self, work: int) -> None:
+        if work > self.remaining:
+            raise DocumentLoadError(
+                f"MediaWiki input exceeds max_total_tokenizer_work ({self.limit})."
+            )
+        self.used += work
 
 
 class BadRoute(Exception):

@@ -13,6 +13,7 @@ from urllib.parse import quote, urljoin, urlsplit
 from docling.backend.xml.mediawiki import _tokens as tokens
 from docling.backend.xml.mediawiki._emphasis import normalize_emphasis
 from docling.backend.xml.mediawiki._parser import Node, Syntax, parse_wikitext
+from docling.backend.xml.mediawiki._tokenizer_state import TokenizerWorkBudget
 from docling.exceptions import DocumentLoadError
 
 _LIST_CONTAINER = {"*": "ul", "#": "ol", ";": "dl", ":": "dl"}
@@ -780,9 +781,10 @@ def render_wikitext(
     preserve_bold: bool = True,
     preserve_italic: bool = True,
     reference_budget: InlineReferenceBudget | None = None,
+    work_budget: TokenizerWorkBudget | None = None,
 ) -> str:
     """Render wiki structure and text without fetching resources."""
-    nodes = parse_wikitext(source)
+    nodes = parse_wikitext(source, work_budget=work_budget)
     if reference_budget is None:
         reference_budget = InlineReferenceBudget(16 * 1024 * 1024)
     renderer = _Renderer(wiki_base, reference_mode, reference_budget)

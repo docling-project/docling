@@ -78,6 +78,10 @@ class MediaWikiBackendOptions(BaseBackendOptions):
     max_page_chars: PositiveInt = Field(
         4 * 1024 * 1024, description="Maximum wikitext characters per page revision."
     )
+    max_total_tokenizer_work: PositiveInt = Field(
+        32 * 1024 * 1024,
+        description="Maximum wikitext tokenizer work units per input file.",
+    )
     max_inline_reference_bytes: PositiveInt = Field(
         16 * 1024 * 1024,
         description="Maximum rendered inline reference bytes per input file.",

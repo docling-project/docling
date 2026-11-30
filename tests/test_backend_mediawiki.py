@@ -619,6 +619,48 @@ def test_inline_reference_budget_applies_to_the_whole_export() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("body", "limit", "falls_back"),
+    [
+        ("Ordinary text.", 75, False),
+        ("A simple paragraph. " * 60, 6100, True),
+    ],
+    ids=["parsed-pages", "fallback-pages"],
+)
+def test_tokenizer_work_budget_applies_to_the_whole_export(
+    body: str,
+    limit: int,
+    falls_back: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    if falls_back:
+        monkeypatch.setattr(Tokenizer, "MAX_WORK_PER_CHAR", 0)
+    converter = _converter(max_total_tokenizer_work=limit)
+    single = converter.convert_string(body, format=InputFormat.MEDIAWIKI)
+    assert single.status is ConversionStatus.SUCCESS
+    caplog.clear()
+
+    pages = "".join(
+        f"<page><title>{title}</title><revision><text>{body}</text></revision></page>"
+        for title in ("First", "Second", "Third")
+    )
+    result = converter.convert(
+        DocumentStream(
+            name="pages.xml.gz",
+            stream=BytesIO(gzip.compress(f"<mediawiki>{pages}</mediawiki>".encode())),
+        ),
+        raises_on_error=False,
+    )
+
+    assert result.status is ConversionStatus.FAILURE
+    assert any(
+        "max_total_tokenizer_work" in error.error_message for error in result.errors
+    )
+    warning_count = caplog.text.count("exceeded the tokenizer work limit")
+    assert warning_count == (2 if falls_back else 0)
+
+
 def test_mediawiki_preserves_entity_text() -> None:
     doc = (
         _converter()
