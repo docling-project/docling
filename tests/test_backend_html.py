@@ -366,6 +366,53 @@ def test_table_cell_text_skips_html_comments():
     ]
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("<ruby>東<rt>とう</rt></ruby>京へ", "東京へ"),
+        ("<ruby>東<rp>(</rp><rt>とう</rt><rp>)</rp></ruby>京へ", "東京へ"),
+        # The end tags of rb, rt and rp may be omitted. html.parser then nests
+        # the second base inside the first reading, so the removal of that
+        # reading would take the base text with it ("漢を学ぶ").
+        ("<ruby><rb>漢<rt>かん<rb>字<rt>じ</ruby>を学ぶ", "漢字を学ぶ"),
+        (
+            "<ruby>漢<rp>(<rt>かん<rp>)<rb>字<rt>じ<rp>)</ruby>を学ぶ",
+            "漢字を学ぶ",
+        ),
+        # A ruby annotation that starts inside the unclosed reading is a new
+        # annotation: its base is not part of the reading, and neither is the
+        # text after it. Without the "ruby" entry they are removed with the
+        # reading ("東を学ぶ", "漢").
+        ("<ruby>東<rt>とう<ruby>京<rt>きょう</rt></ruby></ruby>を学ぶ", "東京を学ぶ"),
+        ("<ruby>漢<rt>かん<ruby>字<rt>じ</ruby>を学ぶ", "漢字を学ぶ"),
+        (
+            "<ruby>東<rp>(<rt>とう<rp>)<ruby>京<rt>きょう</rt></ruby></ruby>を学ぶ",
+            "東京を学ぶ",
+        ),
+        # A block-level element inside the unclosed reading closes the
+        # paragraph in a browser, so its text is not part of the reading.
+        # Without the move it is removed with the reading ("東").
+        ("<ruby>東<rt>とう<div>京</div>を学ぶ", "東 京 を学ぶ"),
+    ],
+    ids=[
+        "ruby",
+        "ruby-with-rp",
+        "rb-rt-omitted",
+        "rp-rt-rb-omitted",
+        "rt-omitted-nested-ruby",
+        "rt-omitted-nested-ruby-unclosed",
+        "rp-rt-omitted-nested-ruby",
+        "rt-omitted-block",
+    ],
+)
+def test_ruby_reading_is_left_out_of_the_text(body: str, expected: str):
+    # The <rt> of a ruby annotation holds the reading of its base text, and <rp>
+    # holds the parentheses that browsers without ruby support show around it.
+    # Both used to be glued to the base text, as in "東とう京へ".
+    doc = _convert_html(f"<html><body><p>{body}</p></body></html>".encode())
+    assert [text.text for text in doc.texts] == [expected]
+
+
 def test_table_cell_keeps_image_next_to_plain_text():
     # A cell with one plain text run was parsed as a plain TableCell, so an image
     # in the same cell was dropped. With a link, formatting or a second text run
