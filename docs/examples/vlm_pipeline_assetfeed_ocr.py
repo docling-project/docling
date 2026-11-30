@@ -11,7 +11,7 @@
 #   `format-pdf-docling` and `format-markdown` extras.
 # - Create an API key at https://assetfeed.com/api-keys and set it in the
 #   `ASSETFEED_API_KEY` environment variable. Free accounts get 100 credits a
-#   month. See https://assetfeed.com/pricing.
+#   month. See https://assetfeed.com/pricing. Requests paid for with free-plan credits may be stored for up to 24 months and used to train AssetFeed models (inference data policy: https://assetfeed.com/inference-data-policy).
 # - Try the model in the browser first: https://assetfeed.com/models/ocr
 #   (API reference: https://assetfeed.com/models/ocr/api).
 #
