@@ -235,6 +235,33 @@ def test_chart_category_levels(tmp_path: Path, depth: int):
     assert _grid(_only_chart(path)) == expected[depth]
 
 
+def test_category_level_count_is_capped(tmp_path: Path, caplog):
+    """A chart part can declare any number of category levels; the table keeps 16."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+
+    from docling.backend.utils.charts import MAX_CHART_CATEGORY_LEVELS
+
+    path = tmp_path / "many_category_levels.pptx"
+    _save_category_levels(path, 2)
+    prs = Presentation(str(path))
+    chart = next(shape.chart for shape in prs.slides[0].shapes if shape.has_chart)
+    cache = next(chart._chartSpace.iter(qn("c:multiLvlStrCache")))
+    for _ in range(200):
+        level = etree.SubElement(cache, qn("c:lvl"))
+        point = etree.SubElement(level, qn("c:pt"), idx="0")
+        etree.SubElement(point, qn("c:v")).text = "Outer"
+    prs.save(path)
+
+    with caplog.at_level(logging.WARNING):
+        grid = _grid(_only_chart(path))
+
+    assert len(grid[0]) == MAX_CHART_CATEGORY_LEVELS + 1
+    assert grid[1][-3:] == ["North", "Retail", "10"]
+    assert "Dropping 186 chart category levels" in caplog.text
+
+
 def _labels(picture: PictureItem) -> list[str]:
     assert picture.meta is not None and picture.meta.classification is not None
     return [p.class_name for p in picture.meta.classification.predictions]
