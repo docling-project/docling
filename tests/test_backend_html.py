@@ -389,6 +389,12 @@ def test_table_cell_text_skips_html_comments():
             "<ruby>東<rp>(<rt>とう<rp>)<ruby>京<rt>きょう</rt></ruby></ruby>を学ぶ",
             "東京を学ぶ",
         ),
+        # Like "rt-omitted-nested-ruby", with the end tag of the reading written
+        # out. html.parser builds the same tree for both, so the nested ruby is
+        # moved out of the reading here as well and its base is kept, although a
+        # browser puts it inside the reading. Without the "ruby" entry that base
+        # is lost in both forms ("漢を学ぶ").
+        ("<ruby>漢<rt>かん<ruby>字<rt>じ</rt></ruby></rt></ruby>を学ぶ", "漢字を学ぶ"),
         # A block-level element inside the unclosed reading closes the
         # paragraph in a browser, so its text is not part of the reading.
         # Without the move it is removed with the reading ("東").
@@ -402,6 +408,7 @@ def test_table_cell_text_skips_html_comments():
         "rt-omitted-nested-ruby",
         "rt-omitted-nested-ruby-unclosed",
         "rp-rt-omitted-nested-ruby",
+        "nested-ruby-closed-rt",
         "rt-omitted-block",
     ],
 )
