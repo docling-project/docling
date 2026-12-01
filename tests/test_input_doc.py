@@ -413,6 +413,23 @@ def test_guess_format_markdown_extension(tmp_path):
     assert dci._guess_format(markdown_path) is InputFormat.MD
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("../docs/notes.md", InputFormat.MD),
+        ("./notes.md", InputFormat.MD),
+        (".cache/notes.md", InputFormat.MD),
+        (".hidden.md", InputFormat.MD),
+        (".hidden", None),
+        ("../docs/README", None),
+    ],
+)
+def test_guess_format_document_stream_dot_prefixed_names(name, expected):
+    stream = DocumentStream(name=name, stream=BytesIO(b"# Notes\n\nHello\n"))
+    dci = _DocumentConversionInput(path_or_stream_iterator=[stream])
+    assert dci._guess_format(stream) is expected
+
+
 _HTML_PAST_SNIFF_WINDOW = (
     b"<!--\n"
     b"  A licence header comment, longer than the sniff window, that\n"
