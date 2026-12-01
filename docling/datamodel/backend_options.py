@@ -223,6 +223,14 @@ class HTMLBackendOptions(BaseBackendOptions):
             "skipped with a warning."
         ),
     )
+    max_json_ld_total_bytes: PositiveInt = Field(
+        2 * 1024 * 1024,  # 2 MiB
+        description=(
+            "The maximum size in bytes of all the JSON-LD blocks read from one "
+            "page. The block that would go over it and the later blocks are "
+            "skipped with a warning."
+        ),
+    )
     max_json_ld_depth: PositiveInt = Field(
         64,
         description=(

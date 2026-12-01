@@ -1075,6 +1075,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             texts,
             max_blocks=self.options.max_json_ld_blocks,
             max_block_bytes=self.options.max_json_ld_bytes,
+            max_total_bytes=self.options.max_json_ld_total_bytes,
             max_depth=self.options.max_json_ld_depth,
         )
         if not blocks:

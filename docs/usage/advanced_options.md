@@ -840,8 +840,10 @@ blocks = meta.get_custom_part().get("docling__json_ld", []) if meta else []
 A block is skipped with a warning when it is not valid JSON (this includes
 `NaN`, `Infinity`, and out-of-range numbers such as `1e999`), when it is larger
 than `max_json_ld_bytes` (default 1 MiB), or when its arrays and objects nest
-deeper than `max_json_ld_depth` (default 64). Only the first
-`max_json_ld_blocks` blocks (default 100) are read.
+deeper than `max_json_ld_depth` (default 64). Reading stops, with one warning,
+after `max_json_ld_blocks` blocks (default 100) or at the first block that
+would take the page over `max_json_ld_total_bytes` (default 2 MiB), so one page
+never gives more than 2 MiB of JSON-LD text to parse.
 
 Like other custom metadata, the blocks also appear in the Markdown export. To
 leave them out, pass `blocked_meta_names={"docling__json_ld"}` to

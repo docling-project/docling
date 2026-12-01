@@ -192,6 +192,29 @@ def test_oversized_block_is_skipped() -> None:
     assert _json_ld(doc) == [{"a": 1}]
 
 
+def test_blocks_over_the_page_budget_are_not_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Each block is 8 bytes and under the per-block limit; together they are
+    # over the page budget of 20 bytes.
+    with caplog.at_level(logging.WARNING):
+        doc = _convert(
+            _page('{"n": 1}', '{"n": 2}', '{"n": 3}', '{"n": 4}'),
+            extract_json_ld=True,
+            max_json_ld_bytes=10,
+            max_json_ld_total_bytes=20,
+        )
+
+    assert _json_ld(doc) == [{"n": 1}, {"n": 2}]
+    warnings = [
+        r.getMessage() for r in caplog.records if "total limit" in r.getMessage()
+    ]
+    assert warnings == [
+        "JSON-LD blocks from block 3 on are skipped: the page is over the total "
+        "limit of 20 bytes."
+    ]
+
+
 def test_blocks_over_the_count_limit_are_not_read(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

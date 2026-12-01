@@ -684,8 +684,8 @@ the JSON-LD blocks (`<script type="application/ld+json">`) as parsed JSON, in
 document order, in `doc.body.meta.get_custom_part().get("docling__json_ld")`
 (`doc.body.meta` is `None` when the page has no usable block).
 Invalid blocks (also `NaN`/`Infinity`/`1e999`) and blocks over `max_json_ld_bytes`
-(1 MiB) or `max_json_ld_depth` (64) are skipped with a warning; only the first
-`max_json_ld_blocks` (100) are read. The blocks also appear in the Markdown
+(1 MiB) or `max_json_ld_depth` (64) are skipped with a warning; reading stops
+after `max_json_ld_blocks` (100) or at `max_json_ld_total_bytes` (2 MiB) per page. The blocks also appear in the Markdown
 export; leave them out with `export_to_markdown(blocked_meta_names={"docling__json_ld"})`.
 
 ## DOCX, XLSX, PPTX and EPUB size limits

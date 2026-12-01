@@ -79,25 +79,30 @@ def parse_json_ld_blocks(
     *,
     max_blocks: int,
     max_block_bytes: int,
+    max_total_bytes: int,
     max_depth: int,
 ) -> list[Any]:
     """Parse JSON-LD block texts in document order.
 
     Empty blocks are ignored. Blocks that are too large, too deeply nested or
     not valid JSON are skipped with a warning; the other blocks are still
-    returned. Blocks after the first ``max_blocks`` are not read, with one
-    warning. Nothing is fetched: a remote ``@context`` stays a plain string.
+    returned. Reading stops, with one warning, after ``max_blocks`` blocks or
+    at the first block that would take the page over ``max_total_bytes``.
+    Nothing is fetched: a remote ``@context`` stays a plain string.
 
     Args:
         texts: The text of each JSON-LD ``<script>`` element.
         max_blocks: The maximum number of blocks that are read.
         max_block_bytes: The maximum UTF-8 size of one block.
+        max_total_bytes: The maximum UTF-8 size of all the blocks read from
+            one page.
         max_depth: The maximum nesting depth of arrays and objects in one block.
 
     Returns:
         The parsed value of each accepted block.
     """
     blocks: list[Any] = []
+    total_bytes = 0
     for index, text in enumerate(texts):
         if index == max_blocks:
             _log.warning(
@@ -109,13 +114,27 @@ def parse_json_ld_blocks(
             continue
         # A code point takes at least one UTF-8 byte, so a block with too many
         # characters is rejected without encoding it.
-        if len(text) > max_block_bytes or len(text.encode("utf-8")) > max_block_bytes:
+        size = max_block_bytes + 1
+        if len(text) <= max_block_bytes:
+            size = len(text.encode("utf-8"))
+        if size > max_block_bytes:
             _log.warning(
                 "JSON-LD block %d is skipped: larger than the limit of %d bytes.",
                 index + 1,
                 max_block_bytes,
             )
             continue
+        # The page decides how many blocks fit under the per-block limit, so
+        # the blocks of one page also share a budget.
+        if total_bytes + size > max_total_bytes:
+            _log.warning(
+                "JSON-LD blocks from block %d on are skipped: the page is over "
+                "the total limit of %d bytes.",
+                index + 1,
+                max_total_bytes,
+            )
+            break
+        total_bytes += size
         if _nesting_exceeds(text, max_depth):
             _log.warning(
                 "JSON-LD block %d is skipped: nested deeper than %d levels.",
