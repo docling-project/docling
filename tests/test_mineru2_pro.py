@@ -460,21 +460,74 @@ def test_mlx_tied_word_embeddings_uses_embedding_projection(
     assert "lm_head" not in vars(language_model)
 
 
-def test_a_failed_recognition_output_is_reported() -> None:
-    layout = SimpleNamespace(stop_reason=VlmStopReason.END_OF_SEQUENCE.value)
-    recognition = [SimpleNamespace(stop_reason=VlmStopReason.INFERENCE_ERROR.value)]
+class _FailingMinerU2Engine(_MinerU2Engine):
+    """Fails one call: the layout of page 1, or the recognition of one region."""
 
-    assert (
-        VlmConvertModel._mineru2_stop_reason(layout, recognition)
-        == VlmStopReason.INFERENCE_ERROR.value
+    def __init__(self, *, fail_layout: bool = False, fail_region: int | None = None):
+        super().__init__()
+        self.fail_layout = fail_layout
+        self.fail_region = fail_region
+
+    def predict_batch(self, batch):
+        outputs = super().predict_batch(batch)
+        is_layout = batch[0].prompt == MINERU2_LAYOUT_PROMPT
+        index = 0 if is_layout and self.fail_layout else self.fail_region
+        if index is not None and (is_layout == self.fail_layout):
+            outputs[index] = VlmEngineOutput(
+                text="",
+                stop_reason=VlmStopReason.INFERENCE_ERROR.value,
+                metadata={"error": "engine timeout"},
+            )
+        return outputs
+
+
+def _run_mineru2(engine: _MinerU2Engine) -> tuple[list[Page], ConversionStatus, list]:
+    model = VlmConvertModel.__new__(VlmConvertModel)
+    model.enabled = True
+    model.engine = engine
+    model.options = VlmConvertOptions.from_preset(
+        "mineru2_pro", engine_options=AutoInlineVlmEngineOptions()
     )
+    pages = [Page(page_no=1), Page(page_no=2)]
+    for page, red in zip(pages, [10, 20]):
+        page._image_cache = {
+            model.options.scale: Image.new("RGB", (200, 300), (red, 0, 0))
+        }
+        page._default_image_scale = model.options.scale
+    list(model(SimpleNamespace(timings={}), pages))
+
+    pipeline = VlmPipeline.__new__(VlmPipeline)
+    conv_res = SimpleNamespace(errors=[], pages=pages, status=ConversionStatus.STARTED)
+    return pages, pipeline._determine_status(conv_res), conv_res.errors
 
 
-def test_an_inference_error_takes_precedence_over_a_truncated_layout() -> None:
-    layout = SimpleNamespace(stop_reason=VlmStopReason.LENGTH.value)
-    recognition = [SimpleNamespace(stop_reason=VlmStopReason.INFERENCE_ERROR.value)]
+def test_a_failed_region_keeps_the_rest_of_the_page() -> None:
+    # The first page has four regions; the recognition of region 2 fails. The
+    # page must keep the other regions and report the failure with its text.
+    pages, status, errors = _run_mineru2(_FailingMinerU2Engine(fail_region=2))
 
-    assert (
-        VlmConvertModel._mineru2_stop_reason(layout, recognition)
-        == VlmStopReason.INFERENCE_ERROR.value
-    )
+    response = pages[0].predictions.vlm_response
+    assert response is not None
+    assert response.stop_reason != VlmStopReason.INFERENCE_ERROR
+    assert [region["text"] for region in json.loads(response.text)["recognition"]] == [
+        "Text 10",
+        "<fcel>T10<nl>",
+        "",
+        "Text 10",
+    ]
+    assert status == ConversionStatus.PARTIAL_SUCCESS
+    assert [(error.page_no, error.error_message) for error in errors] == [
+        (1, "VLM output incomplete: recognition of region 2 failed: engine timeout.")
+    ]
+
+
+def test_a_failed_layout_fails_the_page() -> None:
+    pages, status, errors = _run_mineru2(_FailingMinerU2Engine(fail_layout=True))
+
+    response = pages[0].predictions.vlm_response
+    assert response is not None
+    assert response.stop_reason == VlmStopReason.INFERENCE_ERROR
+    assert status == ConversionStatus.PARTIAL_SUCCESS
+    assert [(error.page_no, error.error_message) for error in errors] == [
+        (1, "VLM inference failed: engine timeout.")
+    ]

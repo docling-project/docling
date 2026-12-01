@@ -177,18 +177,34 @@ class VlmConvertModel(BasePageModel):
         layout_output: VlmEngineOutput,
         recognition_outputs: list[VlmEngineOutput],
     ) -> str | None:
-        outputs = [layout_output, *recognition_outputs]
-        for output in outputs:
-            if output.stop_reason == VlmStopReason.INFERENCE_ERROR.value:
-                return output.stop_reason
+        # Without a layout there is nothing to parse. A failed region only loses
+        # that region: the page keeps the others and reports the failure through
+        # the merged `error` (see _mineru2_error).
+        if layout_output.stop_reason == VlmStopReason.INFERENCE_ERROR.value:
+            return layout_output.stop_reason
         incomplete_reasons = {
             VlmStopReason.LENGTH.value,
             VlmStopReason.CONTENT_FILTERED.value,
         }
+        outputs = [layout_output, *recognition_outputs]
         for output in outputs:
             if output.stop_reason in incomplete_reasons:
                 return output.stop_reason
         return layout_output.stop_reason
+
+    @staticmethod
+    def _mineru2_error(
+        layout_output: VlmEngineOutput,
+        indexed_recognition_outputs: list[tuple[int, VlmEngineOutput]],
+    ) -> str | None:
+        """Describe the first failed MinerU2 call of a page, if any."""
+        if layout_output.stop_reason == VlmStopReason.INFERENCE_ERROR.value:
+            return layout_output.metadata.get("error") or "layout detection failed"
+        for region_index, output in indexed_recognition_outputs:
+            if output.stop_reason == VlmStopReason.INFERENCE_ERROR.value:
+                detail = output.metadata.get("error") or "unknown error"
+                return f"recognition of region {region_index} failed: {detail}"
+        return None
 
     def _predict_mineru2(self, images: list[PILImage.Image]) -> list[VlmEngineOutput]:
         """Run MinerU2 layout detection followed by region recognition."""
@@ -250,6 +266,9 @@ class VlmConvertModel(BasePageModel):
                     ),
                     stop_reason=self._mineru2_stop_reason(layout_output, page_outputs),
                     metadata={
+                        "error": self._mineru2_error(
+                            layout_output, indexed_page_outputs
+                        ),
                         "generation_time": sum(
                             output.metadata.get("generation_time") or 0
                             for output in all_outputs

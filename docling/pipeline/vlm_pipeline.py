@@ -518,6 +518,24 @@ class VlmPipeline(PaginatedPipeline):
                     )
                 )
                 status = ConversionStatus.PARTIAL_SUCCESS
+            if (
+                vlm_response is not None
+                and vlm_response.stop_reason != VlmStopReason.INFERENCE_ERROR
+                and vlm_response.error_message
+            ):
+                # Part of the page failed (e.g. one MinerU2 region), but the
+                # rest was recognized and is kept.
+                conv_res.errors.append(
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=self.__class__.__name__,
+                        error_message="VLM output incomplete: "
+                        f"{vlm_response.error_message}.",
+                        category=FailureCategory.INFERENCE_FAILURE,
+                        page_no=page.page_no,
+                    )
+                )
+                status = ConversionStatus.PARTIAL_SUCCESS
 
         if conv_res.pages and failed_pages == len(conv_res.pages):
             # No page produced any output: that is a failed conversion, not a
