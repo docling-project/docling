@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Literal
+from typing import TYPE_CHECKING, Callable
 
 from docling_core.types.doc.document import (
     DocItemLabel,
@@ -153,26 +153,21 @@ def _optional_argument_default(argnlist: list) -> str | None:
     return raw[1:-1]
 
 
-def _simple_bracket_prefix(
-    text: str,
-) -> tuple[str, str] | Literal["complex"] | None:
-    index = 0
-    while index < len(text) and text[index].isspace():
-        index += 1
-    if index >= len(text) or text[index] != "[":
-        return None
-    depth = 0
-    for end in range(index, len(text)):
-        char = text[end]
+def _scan_bracket_chars(chars: str, start: int, depth: int) -> tuple[int, int]:
+    """Scan ``chars`` from ``start`` for the ``]`` that closes depth ``depth``.
+
+    Return ``(end, depth)``: ``end`` is the index of the closing ``]`` or -1
+    when the text ends first, and ``depth`` is the bracket depth at that point.
+    """
+    for end in range(start, len(chars)):
+        char = chars[end]
         if char == "[":
             depth += 1
-            if depth > 1:
-                return "complex"
         elif char == "]":
             depth -= 1
             if depth == 0:
-                return text[index + 1 : end], text[end + 1 :]
-    return "complex"
+                return end, 0
+    return -1, depth
 
 
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
@@ -1002,7 +997,14 @@ class MacroHandlerMixin:
 
     def _parse_optional_call(
         self, siblings: list, next_index: int
-    ) -> tuple[str, int, str] | Literal["absent", "complex"]:
+    ) -> tuple[str, int, str] | None:
+        """Read a ``[value]`` that follows a macro call, across sibling nodes.
+
+        Return the value as LaTeX source, the index of the node that holds the
+        closing ``]`` and the text after it in that node, or None when no
+        terminated ``[value]`` follows. Brackets nest, and a ``]`` inside a
+        braced group does not close the value.
+        """
         index = next_index
         while index < len(siblings):
             node = siblings[index]
@@ -1011,14 +1013,29 @@ class MacroHandlerMixin:
                 continue
             break
         if index >= len(siblings) or not isinstance(siblings[index], LatexCharsNode):
-            return "absent"
-        parsed = _simple_bracket_prefix(siblings[index].chars)
-        if parsed is None:
-            return "absent"
-        if parsed == "complex":
-            return "complex"
-        value, remainder = parsed
-        return value, index, remainder
+            return None
+        first = siblings[index].chars
+        open_at = len(first) - len(first.lstrip())
+        if first[open_at] != "[":
+            return None
+
+        parts: list[str] = []
+        depth = 0
+        start = open_at
+        for node_index in range(index, len(siblings)):
+            node = siblings[node_index]
+            if not isinstance(node, LatexCharsNode):
+                parts.append(node.latex_verbatim())
+                continue
+            chars = node.chars
+            end, depth = _scan_bracket_chars(chars, start, depth)
+            if end >= 0:
+                parts.append(chars[start:end])
+                value = "".join(parts)[1:]
+                return value, node_index, chars[end + 1 :]
+            parts.append(chars[start:])
+            start = 0
+        return None
 
     def _optional_macro_call_args(
         self,
@@ -1028,27 +1045,25 @@ class MacroHandlerMixin:
         expected_arg_count: int,
     ) -> tuple[list[str], int, LatexCharsNode | None, str] | None:
         parsed = self._parse_optional_call(siblings, next_index)
-        if parsed == "complex":
-            return None
         chars_node: LatexCharsNode | None = None
         saved_chars = ""
-        if parsed == "absent":
+        if parsed is None:
             value = self._custom_macro_opt_defaults[macro_name]
-            node_index = None
+            node_index = next_index
         else:
+            # Nodes up to the one that holds the closing ``]`` are consumed;
+            # that node keeps only the text after the ``]``.
             value, node_index, remainder = parsed
             chars_node = siblings[node_index]
             saved_chars = chars_node.chars
             chars_node.chars = remainder
 
+        skipped = node_index - next_index
         braced_needed = expected_arg_count - 1
-        if braced_needed == 0:
-            consumed = 0 if node_index is None else node_index - next_index
-            arg_values: list[str] = []
-        else:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, braced_needed
-            )
+        arg_values, braced_consumed = self._extract_custom_macro_invocation_args(
+            siblings, node_index, braced_needed
+        )
+        consumed = skipped + braced_consumed
         if len(arg_values) < braced_needed:
             if chars_node is not None:
                 chars_node.chars = saved_chars

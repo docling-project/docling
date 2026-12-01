@@ -787,26 +787,32 @@ def test_latex_newcommand_optional_argument_declarations():
     ]
 
 
-def test_latex_newcommand_optional_argument_markup_falls_back():
-    """A bracket value with markup or nested brackets stays unparsed."""
-    markup = _latex_body_texts(
+def test_latex_newcommand_optional_argument_spans_nodes():
+    """A bracket value with markup, nested or braced brackets still expands."""
+    texts = _latex_body_texts(
         r"""\documentclass{article}
 \newcommand{\greet}[2][Hello]{#1, #2!}
+\newcommand{\one}[1][def]{<#1>}
 \begin{document}
 \greet[\emph{Hi}]{There}
-\end{document}
-"""
-    )
-    nested = _latex_body_texts(
-        r"""\documentclass{article}
-\newcommand{\greet}[2][Hello]{#1, #2!}
-\begin{document}
+
 \greet[a[b]]{c}
+
+\greet[{x]y}]{z}
+
+\greet[\textbf{a} and [\emph{b}]] {c}
+
+\one[\emph{v}] after
 \end{document}
 """
     )
-    assert markup == ["#1, #2![Hi]There"]
-    assert nested == ["#1, #2![a[b]]c"]
+    assert texts == [
+        "Hi, There!",
+        "a[b], c!",
+        "x]y, z!",
+        "a and [b], c!",
+        "<v> after",
+    ]
 
 
 def test_latex_custom_macro_parameters():
