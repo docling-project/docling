@@ -55,7 +55,13 @@ from docling_core.types.doc import (
     TableItem,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
+from docling_core.types.doc.document import (
+    BaseMeta,
+    ContentLayer,
+    Formatting,
+    ImageRef,
+    Script,
+)
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import AnyUrl, BaseModel
 from typing_extensions import Self, override
@@ -66,6 +72,7 @@ from docling.backend.abstract_backend import (
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
+from docling.backend.utils.json_ld import is_json_ld_type, parse_json_ld_blocks
 from docling.backend.utils.table_spans import (
     MAX_COLSPAN,
     MAX_ROWSPAN,
@@ -1047,6 +1054,35 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         resources = cls._collect_mhtml_resources(related_scope, effective_base)
         return html_bytes, resources, effective_base
 
+    def _add_json_ld(self, doc: DoclingDocument) -> None:
+        """Keep the JSON-LD data blocks of the page in ``doc.body.meta``.
+
+        The blocks go under ``docling__json_ld`` as a list of parsed JSON values
+        in document order. A page without a usable block leaves the metadata
+        unchanged.
+        """
+        assert self.soup is not None
+        texts = (
+            "".join(
+                str(child)
+                for child in script.contents
+                if isinstance(child, NavigableString)
+            )
+            for script in self.soup("script")
+            if is_json_ld_type(str(script.get("type", "")))
+        )
+        blocks = parse_json_ld_blocks(
+            texts,
+            max_blocks=self.options.max_json_ld_blocks,
+            max_block_bytes=self.options.max_json_ld_bytes,
+            max_depth=self.options.max_json_ld_depth,
+        )
+        if not blocks:
+            return
+        if doc.body.meta is None:
+            doc.body.meta = BaseMeta()
+        doc.body.meta.set_custom_field("docling", "json_ld", blocks)
+
     @override
     def convert(self) -> DoclingDocument:
         _log.debug("Starting HTML conversion...")
@@ -1085,6 +1121,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 orig=title_text,
                 content_layer=ContentLayer.FURNITURE,
             )
+        if self.options.extract_json_ld:
+            # Read before the scripts are removed below.
+            self._add_json_ld(doc)
         # remove the tags whose content is never rendered: script and style hold
         # metadata, noscript only applies when scripting is disabled, and the
         # content of a template is an inert fragment until a script clones it. A
