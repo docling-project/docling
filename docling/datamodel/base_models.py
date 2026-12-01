@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Type, Union
 import numpy as np
 from docling_core.types.doc import (
     BoundingBox,
+    CodeLanguageLabel,
     DocItemLabel,
     NodeItem,
     PictureDataType,
@@ -162,7 +163,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.HTML: ["html", "htm", "xhtml"],
     InputFormat.MHTML: ["mhtml", "mht"],
     InputFormat.XML_JATS: ["xml", "nxml"],
-    InputFormat.XML_XBRL: ["xml", "xbrl"],
+    InputFormat.XML_XBRL: ["xml", "xbrl", "htm", "html", "xhtml"],
     InputFormat.XML_DOCLANG: ["dclg", "dclg.xml"],
     InputFormat.DCLX: ["dclx"],
     InputFormat.IMAGE: ["jpg", "jpeg", "png", "tif", "tiff", "bmp", "webp", "gif"],
@@ -372,6 +373,7 @@ class Cluster(BaseModel):
     bbox: BoundingBox
     confidence: float = 1.0
     cells: list[TextCell] = []
+    code_language: CodeLanguageLabel | None = None
     children: list["Cluster"] = []  # Add child cluster support
 
     @field_serializer("confidence")

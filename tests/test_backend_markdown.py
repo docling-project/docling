@@ -1656,6 +1656,22 @@ def test_backslash_escape_in_link_text_keeps_the_hyperlink():
     assert str(doc.texts[0].hyperlink) == "http://x.y/"
 
 
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        pytest.param("[API](https://api.example.com:{port}/v1)", id="bad_port"),
+        pytest.param("[API](http://1.2.3.256/x)", id="bad_ip"),
+        pytest.param("[API]()", id="empty"),
+    ],
+)
+def test_malformed_link_destination_keeps_text_without_hyperlink(markdown: str):
+    """A URL that is not valid is dropped, not read as a path that loses its //."""
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert [(item.text, item.hyperlink) for item in doc.texts] == [("API", None)]
+    assert doc.export_to_markdown() == "API"
+
+
 def test_backslash_escape_in_rich_table_cell_stays_in_its_text_run():
     """The runs inside a rich cell are `z` and `* w`, not `z`, `*` and `w`."""
     doc = _convert_markdown("| h |\n|---|\n| **z**\\* w |", MarkdownBackendOptions())
@@ -1732,3 +1748,33 @@ def test_character_reference_is_decoded_only_when_terminated(
         ("cell", cell.text) for table in doc.tables for cell in table.data.table_cells
     ]
     assert items == expected_items
+
+
+def test_image_caption_is_parented_under_its_picture():
+    """An image caption must be a child of its picture, not at the body top level."""
+    markdown = (
+        '- Item with image ![alt](http://x.y/a.png "List caption")\n'
+        "\n"
+        "| Cell |\n"
+        "| --- |\n"
+        '| ![alt](http://x.y/b.png "Table caption") |\n'
+    )
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert len(captions) == 2
+
+    list_caption = next(c for c in captions if c.text == "List caption")
+    table_caption = next(c for c in captions if c.text == "Table caption")
+
+    list_picture = list_caption.parent.resolve(doc)
+    table_picture = table_caption.parent.resolve(doc)
+
+    assert isinstance(list_picture, PictureItem)
+    assert list_caption.get_ref() in list_picture.captions
+
+    assert isinstance(table_picture, PictureItem)
+    assert table_caption.get_ref() in table_picture.captions
+
+    assert list_picture.parent.cref != "#/body"
+    assert table_picture.parent.cref != "#/body"

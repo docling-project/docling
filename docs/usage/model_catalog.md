@@ -133,7 +133,9 @@ The following table shows all processing stages in Docling, their model families
       <td rowspan="4">Vision-Language Models</td>
       <td>
         <ul>
-          <li><strong>Granite-Docling-258M</strong> ⭐ (DocTags)</li>
+          <li><strong>Granite-Docling-v2-500M</strong> ⭐ (DocLang)</li>
+          <li><strong>Granite-Docling-v2-2B</strong> (DocLang)</li>
+          <li><strong>Granite-Docling-258M</strong> (DocTags)</li>
           <li><strong>SmolDocling-256M</strong> (DocTags)</li>
           <li><strong>DeepSeek-OCR-3B</strong> (Markdown, API-only)</li>
           <li><strong>Granite-Vision-3.3-2B</strong> (Markdown)</li>
@@ -244,6 +246,8 @@ Languages are given as BCP-47 tags for every engine; see
 | Preset ID | Model | Parameters | Transformers | MLX | API (OpenAI-compatible) | vLLM | Output Format |
 |-----------|-------|------------|--------------|-----|-------------------------|------|---------------|
 | `granite_docling` | Granite-Docling-258M | 258M | ✅ | ✅ | Ollama | ❌ | DocTags |
+| `granite_docling_v2_500m` | Granite-Docling-v2-500M | 494M | ✅ | ✅ | vLLM server | ✅ | DocLang |
+| `granite_docling_v2_2b` | Granite-Docling-v2-2B | 2.2B | ✅ | ✅ | vLLM server | ✅ | DocLang |
 | `smoldocling` | SmolDocling-256M | 256M | ✅ | ✅ | ❌ | ❌ | DocTags |
 | `deepseek_ocr` | DeepSeek-OCR-3B | 3B | ❌ | ❌ | Ollama<br/>LM Studio | ❌ | Markdown |
 | `granite_vision` | Granite-Vision-3.3-2B | 2B | ✅ | ❌ | Ollama<br/>LM Studio | ✅ | Markdown |
@@ -253,7 +257,7 @@ Languages are given as BCP-47 tags for every engine; see
 | `qwen` | Qwen2.5-VL-3B | 3B | ✅ | ✅ | ❌ | ❌ | Markdown |
 | `nanonets_ocr2` | Nanonets-OCR2-3B | 3B | ✅ | ✅ | OpenAI-compatible<br/>LM Studio | ✅ | Markdown |
 | `nemotron_parse_v2` | NVIDIA Nemotron Parse 2.0 | 0.9B | ✅ | ✅ | ❌ | ✅ | Native layout with Markdown text and LaTeX tables |
-| `nemotron_parse_v3_5` | NVIDIA Nemotron 3.5 Parse | 0.6B | ✅ | ❌ | OpenAI-compatible | ❌ | Native layout with Markdown text, LaTeX tables, and chart data |
+| `nemotron_parse_v3_5` | NVIDIA Nemotron 3.5 Parse | 0.6B | ✅ | ✅ | OpenAI-compatible | ❌ | Native layout with Markdown text, LaTeX tables, and chart data |
 | `mineru2_pro` | MinerU2.5-Pro-2604 | 1.2B | ✅ | ✅ | OpenAI-compatible<br/>LM Studio | ❌ | Native two-step layout, text, formulas, and OTSL tables |
 | `gemma_12b` | Gemma-3-12B | 12B | ❌ | ✅ | ❌ | ❌ | Markdown |
 | `gemma_27b` | Gemma-3-27B | 27B | ❌ | ✅ | ❌ | ❌ | Markdown |
@@ -265,6 +269,20 @@ Languages are given as BCP-47 tags for every engine; see
 | `lightonocr3_4b` | LightOnOCR-3-4B | 4B | ✅ | ❌ | OpenAI-compatible | ✅ | Markdown with layout blocks, HTML tables, and chart data |
 | `surya_ocr2_5` | Surya-OCR-2.5 | 689M | ✅ | ✅ | OpenAI-compatible | ✅ | Native layout blocks with HTML tables and math |
 | `minicpm_ocr` | MiniCPM-OCR 1.0 | 1.3B | ✅ | ❌ | OpenAI-compatible | ❌ | Markdown |
+
+`granite_docling_v2_500m` and `granite_docling_v2_2b` emit [doclang](https://doclang.ai/) from [`ibm-granite/granite-docling-v2-500m`](https://huggingface.co/ibm-granite/granite-docling-v2-500m) and [`ibm-granite/granite-docling-v2-2b`](https://huggingface.co/ibm-granite/granite-docling-v2-2b). The Transformers engine needs Python 3.11 or later and Transformers 5.23.0 or later, which includes the native `GraniteDoclingForConditionalGeneration` architecture. In-process vLLM and `vllm serve` run the model on vLLM's Transformers modeling backend. They need a vLLM version with DeepStack support in that backend (later than 0.34.0), and Transformers 5.23.0 or later in the same environment. The MLX engine needs mlx-vlm 0.8.1 or later and loads the same repositories; no separate MLX weights are necessary. On Apple Silicon, the automatic engine selection uses MLX when that mlx-vlm version is installed, and Transformers if not. The preset does not run remote code. Decode with `skip_special_tokens=False`. The 500M model has two connector paths: coarse (the default, 64 image tokens per tile) and fine (256 image tokens per tile, for dense pages such as small print, newspapers and large tables). The 2B model has one path, with 256 image tokens per tile. You choose the path with `fine_route` on `options = VlmConvertOptions.from_preset("granite_docling_v2_500m")`:
+
+- **Coarse** (default): set nothing, or `fine_route` to `False`.
+- **Fine**: `options.model_spec.extra_generation_config["extra_processor_kwargs"] = {"fine_route": True}` uses the fine path for every page (Transformers, MLX and in-process vLLM).
+- **Automatic**: `{"fine_route": "auto"}` in the same place lets the model's density router choose the path of each page. The Transformers and MLX engines support it. The in-process vLLM engine cannot ask the router: it logs a warning and uses the processor's default path.
+
+The API engine does not read `extra_processor_kwargs`. For a vLLM server, pass `params={"mm_processor_kwargs": {"fine_route": True}}` to `ApiVlmEngineOptions`; the server accepts that only when it was started with `--trust-request-mm-kwargs`, and answers HTTP 400 if not. To use the fine path for every request, start the server with `vllm serve ibm-granite/granite-docling-v2-500m --mm-processor-kwargs '{"fine_route": true}'`. Docling does not run the router for a server; vLLM's [`granite_docling_density_router_online.py`](https://github.com/vllm-project/vllm/blob/main/examples/generate/multimodal/granite_docling_density_router_online.py) example shows how a client can run the router and choose the path for each request.
+
+The 2B preset allows 16384 new tokens for long pages.
+
+To use a vLLM server, start it with `vllm serve ibm-granite/granite-docling-v2-500m` (or the 2B repository) and pass `engine_options=ApiVlmEngineOptions(engine_type=VlmEngineType.API, url="http://localhost:8000/v1/chat/completions")`; without `url`, the API engine uses the Ollama port 11434. The preset sends `skip_special_tokens=False` and `include_stop_str_in_output=True` with each request, so the reply keeps the closing `</doclang>`. It sends 4 requests at a time, with a timeout of 90 s (500M) or 180 s (2B); `timeout` and `concurrency` on `ApiVlmEngineOptions` override these values. If the server uses `--served-model-name`, pass that name in `params={"model": ...}`.
+
+To extract only some elements, select DocLang tasks: `--doclang-tasks table,layout` on the CLI, or `VlmConvertOptions.from_preset("granite_docling_v2_2b", doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]))` in Python. The prompt becomes `<doclang> [<table>, <layout>]`. The tasks are `ocr`, `layout`, `table`, `picture`, `detailed`, `formula`, `code`, `caption`, `section_header`, `list`, `footnote`, `page_header`, `page_footer`, `smiles`, `classification` and `description`. Without `layout` the elements have no bounding boxes. `detailed` adds picture descriptions. The order has no effect.
 
 `nanonets_ocr2` includes preset API overrides for OpenAI-compatible runtimes and LM Studio, and can also be used with vLLM runtimes.
 
@@ -280,7 +298,29 @@ community-published `carlesonielfa/MinerU2.5-Pro-2604-1.2B-mlx-bf16` conversion 
 OpenDataLab MLX checkpoint is currently available. Image/chart analysis and cross-page table merging
 are not enabled by this preset.
 
-`nemotron_parse_v3_5` runs code from the `nvidia/Nemotron-3.5-Parse` model repository, pinned to
+`nemotron_parse_v3_5` selects MLX on Apple Silicon when `mlx-vlm` 0.7.11 or later is installed.
+Otherwise it selects Transformers, including on CUDA. The MLX engine
+uses the native `mlx-vlm` port and the pinned
+[`geoHeil/Nemotron-3.5-Parse-MLX-bf16`](https://huggingface.co/geoHeil/Nemotron-3.5-Parse-MLX-bf16)
+checkpoint. It does not require `trust_remote_code=True`. The port uses plain greedy decoding;
+it does not use the optional MTP head. The output uses the same native-output mapper as
+Transformers. The [8-bit](https://huggingface.co/geoHeil/Nemotron-3.5-Parse-MLX-8bit)
+and [4-bit](https://huggingface.co/geoHeil/Nemotron-3.5-Parse-MLX-4bit) checkpoints are also available.
+
+The native port is part of the [`mlx-vlm` 0.7.11 release](https://github.com/Blaizzy/mlx-vlm/releases/tag/v0.7.11).
+To use it, upgrade with `pip install "mlx-vlm>=0.7.11"`. With an older `mlx-vlm`, auto-inline falls
+back to Transformers, and explicit MLX selection reports the old version before it downloads model
+weights.
+
+[Local parity results and reproduction commands](https://huggingface.co/geoHeil/Nemotron-3.5-Parse-MLX-bf16/blob/d28803cbe9fa7359f982288adbeafa53e5ecbcb7/PARITY.md)
+compare the uploaded checkpoints against the pinned Transformers reference on three pages.
+The float32 architecture control matches the complete reference output on all three pages.
+The bf16 checkpoint preserves text and classes on the authored text/table page, with coordinate
+differences. Other pages also show class differences; bf16 text similarity after removing geometry
+ranges from 80.477% to 100%. These samples do not establish general accuracy. Full model parity runs
+require Apple Silicon and run locally, outside CI.
+
+The Transformers engine runs code from the `nvidia/Nemotron-3.5-Parse` model repository, pinned to
 revision `e7ea79242a87ea0ad3919b672bfedb429a683206`. Docling does not trust that code by default:
 review it, then set `trust_remote_code=True` on the VLM engine options (for example
 `AutoInlineVlmEngineOptions(trust_remote_code=True)`) or pass `--trust-remote-code` to the CLI.
@@ -399,8 +439,10 @@ python -m sglang.launch_server \
 ```
 
 Keep the CUDA Graph flags. The vendor reports that eager mode can repeat box coordinates. Then
-point the preset at the server in the Python SDK. The CLI has no option for the API URL, so
-`--vlm-model unlimited_ocr2` uses the default OpenAI URL and is not useful without the SDK.
+point the preset at the server in the Python SDK. Without a URL, the preset uses the default
+local address of the generic API engine (`http://localhost:11434/v1/chat/completions`). The CLI
+has no option for the API URL, so `--vlm-model unlimited_ocr2` works only with a server at that
+address.
 
 ```python
 from docling.datamodel.pipeline_options import VlmConvertOptions, VlmPipelineOptions

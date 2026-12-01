@@ -56,6 +56,8 @@ from docling.backend.abstract_backend import (
     AbstractDocumentBackend,
     PaginatedDocumentBackend,
 )
+from docling.backend.utils.archive_limits import ArchiveLimitError, read_member
+from docling.backend.utils.tar_limits import open_tar_gz
 from docling.datamodel.backend_options import (
     BackendOptions,
     MetsGbsBackendOptions,
@@ -81,6 +83,7 @@ from docling.exceptions import DocumentLoadError
 from docling.utils.pdf_outline import _PdfOutlineItem
 from docling.utils.profiling import ProfilingItem
 from docling.utils.utils import create_file_hash, safe_version
+from docling.utils.xbrl_utils import is_ixbrl, is_xbrl
 
 if TYPE_CHECKING:
     from docling.datamodel.base_models import BaseFormatOption
@@ -700,6 +703,19 @@ def _is_macos_archive_metadata(path: PurePosixPath) -> bool:
     return is_metadata
 
 
+def _zip_limit(
+    zip_limit: int, zip_limit_name: str, max_file_size: int
+) -> tuple[int, str]:
+    """Return the effective ZIP expansion limit and the name of the field that sets it.
+
+    A ``max_file_size`` lower than the ZIP-specific limit also applies to the
+    members of a generic ZIP input.
+    """
+    if max_file_size < zip_limit:
+        return max_file_size, "max_file_size"
+    return zip_limit, zip_limit_name
+
+
 class _DocumentConversionInput(BaseModel):
     path_or_stream_iterator: Iterable[Union[Path, str, DocumentStream, HttpSource]]
     headers: Optional[dict[str, str]] = None
@@ -779,63 +795,85 @@ class _DocumentConversionInput(BaseModel):
                             )
                         ]
                         if members:
+                            member_limit, member_limit_name = _zip_limit(
+                                self.limits.max_zip_member_size,
+                                "max_zip_member_size",
+                                self.limits.max_file_size,
+                            )
+                            expanded_limit, expanded_limit_name = _zip_limit(
+                                self.limits.max_zip_expanded_size,
+                                "max_zip_expanded_size",
+                                self.limits.max_file_size,
+                            )
+                            if len(members) > self.limits.max_zip_member_count:
+                                # Reject the archive as a whole before any member
+                                # is read, like the archive limits of the backends.
+                                yield self._build_invalid_input_document(
+                                    name=obj.name,
+                                    format_options=format_options,
+                                    rejection=InputRejection(
+                                        message=(
+                                            f"ZIP archive has {len(members)} "
+                                            "members, exceeding the "
+                                            "max_zip_member_count limit of "
+                                            f"{self.limits.max_zip_member_count}."
+                                        ),
+                                        category=FailureCategory.POLICY,
+                                    ),
+                                )
+                                continue
                             expanded_size = 0
                             for info in members:
                                 member_name = (
                                     f"{obj.name}/{PurePosixPath(info.filename)}"
                                 )
-                                if info.file_size > self.limits.max_file_size:
-                                    yield self._build_invalid_input_document(
-                                        name=member_name,
-                                        format_options=format_options,
-                                        file_size=info.file_size,
-                                        rejection=InputRejection(
-                                            message=(
-                                                f"File size {info.file_size} exceeds "
-                                                f"the max_file_size limit of "
-                                                f"{self.limits.max_file_size} bytes."
+                                rejection_message: Optional[str] = None
+                                if info.file_size > member_limit:
+                                    rejection_message = (
+                                        f"File size {info.file_size} exceeds the "
+                                        f"{member_limit_name} limit of "
+                                        f"{member_limit} bytes."
+                                    )
+                                elif expanded_size + info.file_size > expanded_limit:
+                                    rejection_message = (
+                                        "Expanded ZIP contents exceed the "
+                                        f"{expanded_limit_name} limit of "
+                                        f"{expanded_limit} bytes."
+                                    )
+                                else:
+                                    try:
+                                        # Bound the bytes actually decompressed,
+                                        # not only the size the archive declares.
+                                        member_content = read_member(
+                                            archive,
+                                            info,
+                                            min(
+                                                member_limit,
+                                                expanded_limit - expanded_size,
                                             ),
-                                            category=FailureCategory.POLICY,
-                                        ),
-                                    )
-                                    continue
-                                if (
-                                    expanded_size + info.file_size
-                                    > self.limits.max_file_size
-                                ):
+                                        )
+                                    except ArchiveLimitError as exc:
+                                        rejection_message = str(exc)
+                                    except (
+                                        OSError,
+                                        RuntimeError,
+                                        zipfile.BadZipFile,
+                                    ) as exc:
+                                        rejection_message = (
+                                            f"Could not read ZIP member: {exc}"
+                                        )
+                                if rejection_message is not None:
                                     yield self._build_invalid_input_document(
                                         name=member_name,
                                         format_options=format_options,
                                         file_size=info.file_size,
                                         rejection=InputRejection(
-                                            message=(
-                                                "Expanded ZIP contents exceed the "
-                                                f"max_file_size limit of "
-                                                f"{self.limits.max_file_size} bytes."
-                                            ),
+                                            message=rejection_message,
                                             category=FailureCategory.POLICY,
                                         ),
                                     )
                                     continue
-
-                                try:
-                                    member_content = archive.read(info)
-                                except (
-                                    OSError,
-                                    RuntimeError,
-                                    zipfile.BadZipFile,
-                                ) as exc:
-                                    yield self._build_invalid_input_document(
-                                        name=member_name,
-                                        format_options=format_options,
-                                        file_size=info.file_size,
-                                        rejection=InputRejection(
-                                            message=f"Could not read ZIP member: {exc}",
-                                            category=FailureCategory.POLICY,
-                                        ),
-                                    )
-                                    continue
-                                expanded_size += info.file_size
+                                expanded_size += len(member_content)
                                 member = DocumentStream(
                                     name=member_name,
                                     stream=BytesIO(member_content),
@@ -958,12 +996,17 @@ class _DocumentConversionInput(BaseModel):
                 return InputFormat.XML_DOCLANG
             if _DocumentConversionInput._has_dclx_extension(obj.name):
                 return InputFormat.DCLX
-            mime = filetype.guess_mime(str(obj))
             # Lower-cased so that an upper-case extension (NOTES.VTT, page.HTML)
             # maps to its format the same way it does for a DocumentStream.
             obj_ext = obj.suffix[1:].lower() if obj.suffix else ""
-            if mime is None:
-                mime = _DocumentConversionInput._mime_from_extension(obj_ext)
+            ext_mime = _DocumentConversionInput._mime_from_extension(obj_ext)
+            # Read the head of HTML files to tell iXBRL apart from HTML.
+            if ext_mime is not None and ext_mime.lower() == "text/html":
+                with obj.open("rb") as f:
+                    content = f.read(_CONTENT_SNIFF_BYTES)
+                mime = filetype.guess_mime(content) or ext_mime
+            else:
+                mime = filetype.guess_mime(str(obj)) or ext_mime
             needs_content_sniff = mime is None or (
                 mime is not None
                 and mime.lower()
@@ -1034,6 +1077,8 @@ class _DocumentConversionInput(BaseModel):
         mime = mime or _DocumentConversionInput._detect_calendar(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_csv(content)
         mime = mime or "text/plain"
+        if mime.lower() == "text/html" and is_ixbrl(content):
+            mime = "application/xhtml+xml"
         formats = MimeTypeToFormat.get(mime, [])
         _log.info(f"detected formats: {formats}")
 
@@ -1082,10 +1127,20 @@ class _DocumentConversionInput(BaseModel):
     def _detect_office_mime_from_zip(
         source: Union[Path, BytesIO],
     ) -> Optional[str]:
-        """Detect Office Open XML format by inspecting ZIP archive contents.
+        """Detect Office Open XML or ODF format by inspecting ZIP archive contents.
 
-        Useful when the filename has no extension (e.g. pre-signed URLs)
-        and filetype only reports ``application/zip``.
+        Useful when the filename has no extension (e.g. pre-signed URLs) and
+        filetype only reports ``application/zip``. For Office Open XML formats,
+        only the member list is inspected. For ODF archives, the ``mimetype``
+        member is also read, unless it exceeds ``_ODF_MIMETYPE_MAX_BYTES``.
+
+        Args:
+            source: The ZIP file to inspect, as a path or an in-memory stream.
+                A stream is rewound to position 0 after the call.
+
+        Returns:
+            The MIME type of the Office Open XML or ODF document, or None if
+            the source is not a ZIP archive or has no known Office/ODF structure.
         """
         try:
             with zipfile.ZipFile(source) as zf:
@@ -1143,10 +1198,8 @@ class _DocumentConversionInput(BaseModel):
             # the outcome -- while a strict decode would abort the whole batch.
             content_str = content.decode("utf-8", errors="replace")
 
-            if (
-                InputFormat.XML_XBRL in formats
-                and "http://www.xbrl.org/2003/instance" in content_str
-                and "<xbrl" in content_str.lower()
+            if InputFormat.XML_XBRL in formats and (
+                is_xbrl(content_str) or is_ixbrl(content)
             ):
                 return InputFormat.XML_XBRL
 
@@ -1196,7 +1249,7 @@ class _DocumentConversionInput(BaseModel):
         return input_format
 
     @staticmethod
-    def _mime_from_extension(ext):
+    def _mime_from_extension(ext: Optional[str]) -> Optional[str]:
         mime = None
         if ext in FormatToExtensions[InputFormat.ASCIIDOC]:
             mime = FormatToMimeType[InputFormat.ASCIIDOC][0]
@@ -1404,11 +1457,7 @@ class _DocumentConversionInput(BaseModel):
         member_count = 0
 
         try:
-            with tarfile.open(
-                name=content if isinstance(content, Path) else None,
-                fileobj=content if isinstance(content, BytesIO) else None,
-                mode="r:gz",
-            ) as tar:
+            with open_tar_gz(content) as tar:
                 # Iterate lazily so the member limit applies before all headers are read
                 for member in tar:
                     member_count += 1
