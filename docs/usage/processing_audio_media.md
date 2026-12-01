@@ -637,30 +637,50 @@ Notes:
   saying so. Speaker labels are not part of the OpenAI transcription API, so the items have no speaker.
 - The request waits up to `timeout` seconds (600 by default), which long recordings may need to exceed.
 
+All remote schemas validate segment bounds before conversion: timestamps must be finite
+numbers (not booleans), non-negative, and satisfy `end >= start`. Segment text must be
+a string. Response order is preserved. Overlapping segments are allowed, since speakers
+can overlap. Docling does not infer word alignment from chunk boundaries.
+
 #### FonadaLabs Kapture V3
 
-FonadaLabs can be used through the same remote ASR option. Place a small
-OpenAI-compatible adapter in front of the Fonada REST endpoint. The adapter must
-send `file` and `language_id` to `https://api.fonada.ai/v3/asr/transcribe`, then
-return Fonada's `transcript_chunks` as `segments` in `verbose_json`:
+Select the Fonada response schema explicitly to call the Kapture V3 endpoint directly.
+No adapter is required. The endpoint receives the file as multipart field `file` and
+its language through `params["language_id"]`:
 
 ```python
+import os
+
+from docling.datamodel.pipeline_options_asr_model import AsrResponseSchema
+
 pipeline_options = AsrPipelineOptions(
     asr_options=ApiAsrOptions(
-        url="https://your-fonada-adapter.example/v1/audio/transcriptions",
-        model="kapture-v3",
-        language="en",
-        headers={"Authorization": "Bearer YOUR_ADAPTER_TOKEN"},
+        url="https://api.fonada.ai/v3/asr/transcribe",
+        response_schema=AsrResponseSchema.FONADA_V3,
+        headers={"Authorization": f"Bearer {os.environ['FONADALABS_API_KEY']}"},
+        params={"language_id": "en"},
     ),
     enable_remote_services=True,
 )
 ```
 
-Docling accepts Fonada's provider-specific response directly when it contains
-`transcript_chunks` with real numeric `start_s`, `end_s`, and `text` values. The
-segments are validated for order and positive duration. Docling does not infer
-word timings, confidence, or speaker labels. A missing or malformed timed
-segment fails conversion rather than producing misleading timestamps.
+Use these options with the converter shown above. The Fonada schema sends no fixed
+OpenAI fields. Leave `model`, `language`, `initial_prompt`, and `word_timestamps`
+unset; use `params` for provider-specific fields. The response parser reads
+`transcript_chunks` and maps `start_s`, `end_s`, and `text` to document items with
+chunk-level timestamps. It does not infer word timings, confidence, or speakers.
+Missing or malformed chunks fail the conversion. This is a synchronous, whole-file
+request: Docling does not split uploads, poll a job, or stream this response.
+
+`OPENAI_VERBOSE_JSON` remains the default schema. It reads `segments` and sends
+`response_format=verbose_json`. Docling never guesses the schema from response keys,
+even when an answer contains both `segments` and `transcript_chunks`.
+
+The checked-in `tests/data/asr/fonada_v3.json` fixture is a redacted real response.
+Live verification on 2026-12-01 returned HTTP 200 both with only `language_id=en`
+and with the additional fields `response_format=verbose_json`, `model=kapture-v3`,
+and `language=en`. Acceptance does not imply that these extra fields affect Fonada's
+transcription. The configuration above does not depend on them.
 
 ### From the command line
 

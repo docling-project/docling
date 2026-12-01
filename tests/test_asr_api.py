@@ -6,6 +6,7 @@
 The server is a stand-in running in a thread: no speech model is downloaded or run.
 """
 
+import copy
 import json
 import threading
 from email import message_from_bytes
@@ -14,10 +15,14 @@ from pathlib import Path
 
 import pytest
 from docling_core.types.doc import TrackSource
+from pydantic import ValidationError
 
 from docling.datamodel.base_models import ConversionStatus, InputFormat
 from docling.datamodel.pipeline_options import AsrPipelineOptions, VideoPipelineOptions
-from docling.datamodel.pipeline_options_asr_model import ApiAsrOptions
+from docling.datamodel.pipeline_options_asr_model import (
+    ApiAsrOptions,
+    AsrResponseSchema,
+)
 from docling.document_converter import AudioFormatOption, DocumentConverter
 from docling.exceptions import OperationNotAllowed
 from docling.pipeline.asr_pipeline import AsrPipeline
@@ -166,33 +171,25 @@ class TestApiAsrOptions:
 
 
 class TestApiAsrConversion:
-    def test_fonada_transcript_chunks_become_timed_text_items(self, server):
-        server.body = {
-            "text": "Pump two Go for the switch-over.",
-            "transcript_chunks": [
-                {"text": "Pump two", "start_s": 0.0, "end_s": 3.5},
-                {"text": "Go for the switch-over.", "start_s": 3.5, "end_s": 9.0},
-            ],
-        }
-        conversation = _ApiAsrModel(ApiAsrOptions(url=server.url)).transcribe(
-            SAMPLE_AUDIO
+    def test_real_fonada_response_becomes_timed_document_items(self, server):
+        server.body = json.loads(Path("tests/data/asr/fonada_v3.json").read_text())
+        options = ApiAsrOptions(
+            url=server.url.replace("/v1/audio/transcriptions", "/v3/asr/transcribe"),
+            response_schema=AsrResponseSchema.FONADA_V3,
+            headers={"Authorization": "Bearer test-key"},
+            params={"language_id": "en"},
         )
-        assert [item.text for item in conversation] == [
-            "Pump two",
-            "Go for the switch-over.",
-        ]
-        assert [(item.start_time, item.end_time) for item in conversation] == [
-            (0.0, 3.5),
-            (3.5, 9.0),
-        ]
-
-    def test_invalid_fonada_timing_is_rejected(self, server):
-        server.body = {
-            "text": "hello",
-            "transcript_chunks": [{"text": "hello", "start_s": 3.0, "end_s": 2.0}],
-        }
-        with pytest.raises(RuntimeError, match="invalid timed segment bounds"):
-            _ApiAsrModel(ApiAsrOptions(url=server.url)).transcribe(SAMPLE_AUDIO)
+        result = _converter(options).convert(SAMPLE_AUDIO)
+        assert result.status == ConversionStatus.SUCCESS
+        assert [item.text for item in result.document.texts] == [server.body["text"]]
+        track = result.document.texts[0].source[0]
+        assert isinstance(track, TrackSource)
+        assert (track.start_time, track.end_time) == (0.0, 8.905)
+        request = server.requests[0]
+        assert request["path"] == "/v3/asr/transcribe"
+        assert request["authorization"] == "Bearer test-key"
+        assert request["fields"] == {"language_id": ["en"]}
+        assert request["file"]["size"] == SAMPLE_AUDIO.stat().st_size
 
     def test_audio_file_becomes_timed_text_items(self, server):
         converter = _converter(ApiAsrOptions(url=server.url))
@@ -324,3 +321,123 @@ class TestApiAsrConversion:
 
         assert result.status == ConversionStatus.FAILURE
         assert "JSON" in result.errors[0].error_message
+
+
+@pytest.mark.parametrize("schema", list(AsrResponseSchema))
+class TestExplicitAsrSchemas:
+    @staticmethod
+    def _answer(schema, segments):
+        if schema == AsrResponseSchema.FONADA_V3:
+            return {
+                "transcript_chunks": [
+                    {"text": text, "start_s": start, "end_s": end}
+                    for text, start, end in segments
+                ]
+            }
+        return {
+            "segments": [
+                {"text": text, "start": start, "end": end}
+                for text, start, end in segments
+            ]
+        }
+
+    def test_schema_selects_parser_even_when_both_keys_are_present(self, schema):
+        answer = {
+            "segments": [{"text": "OpenAI", "start": 0, "end": 1}],
+            "transcript_chunks": [{"text": "Fonada", "start_s": 2, "end_s": 3}],
+        }
+        items = _ApiAsrModel(ApiAsrOptions(response_schema=schema))._to_conversation(
+            answer
+        )
+        expected = (
+            ("Fonada", 2, 3)
+            if schema == AsrResponseSchema.FONADA_V3
+            else ("OpenAI", 0, 1)
+        )
+        assert [(item.text, item.start_time, item.end_time) for item in items] == [
+            expected
+        ]
+
+    @pytest.mark.parametrize(
+        "start,end",
+        [
+            (False, True),
+            (0, True),
+            (float("nan"), 1),
+            (0, float("nan")),
+            (0, float("inf")),
+            (float("-inf"), 1),
+            (-1, 1),
+            (3, 2),
+            (None, 1),
+            (0, None),
+            ("0", 1),
+        ],
+    )
+    def test_invalid_bounds_are_rejected_before_coercion(self, schema, start, end):
+        model = _ApiAsrModel(ApiAsrOptions(response_schema=schema))
+        with pytest.raises(RuntimeError, match="invalid timed segment bounds"):
+            model._to_conversation(self._answer(schema, [("hello", start, end)]))
+
+    def test_overlap_zero_duration_and_response_order_are_preserved(self, schema):
+        segments = [
+            ("first", 0, 2),
+            ("overlap", 1.5, 3),
+            ("zero", 3, 3),
+            ("earlier", 0.5, 1),
+        ]
+        items = _ApiAsrModel(ApiAsrOptions(response_schema=schema))._to_conversation(
+            self._answer(schema, segments)
+        )
+        assert [
+            (item.text, item.start_time, item.end_time) for item in items
+        ] == segments
+
+    @pytest.mark.parametrize("text", [None, 42, False, {"text": "hello"}])
+    def test_invalid_text_is_rejected(self, schema, text):
+        with pytest.raises(RuntimeError, match="invalid timed segment text"):
+            _ApiAsrModel(ApiAsrOptions(response_schema=schema))._to_conversation(
+                self._answer(schema, [(text, 0, 1)])
+            )
+
+    @pytest.mark.parametrize("value", [None, {}, "not a list", [None]])
+    def test_malformed_segment_list_fails_clearly(self, schema, value):
+        key = (
+            "transcript_chunks" if schema == AsrResponseSchema.FONADA_V3 else "segments"
+        )
+        with pytest.raises(RuntimeError, match="timed"):
+            _ApiAsrModel(ApiAsrOptions(response_schema=schema))._to_conversation(
+                {key: value}
+            )
+
+    def test_does_not_fall_back_to_another_schema(self, schema):
+        other = (
+            AsrResponseSchema.OPENAI_VERBOSE_JSON
+            if schema == AsrResponseSchema.FONADA_V3
+            else AsrResponseSchema.FONADA_V3
+        )
+        with pytest.raises(RuntimeError, match="no timed"):
+            _ApiAsrModel(ApiAsrOptions(response_schema=schema))._to_conversation(
+                self._answer(other, [("hello", 0, 1)])
+            )
+
+
+def test_unknown_response_schema_is_rejected():
+    with pytest.raises(ValidationError, match="response_schema"):
+        ApiAsrOptions(response_schema="guess")
+
+
+@pytest.mark.parametrize("body", [[], None, "text"])
+def test_non_object_json_is_rejected(server, body):
+    server.body = body
+    with pytest.raises(RuntimeError, match="JSON"):
+        _ApiAsrModel(ApiAsrOptions(url=server.url)).transcribe(SAMPLE_AUDIO)
+
+
+@pytest.mark.parametrize(
+    "words", [[{"word": "hello", "start": False, "end": 1}], [None], "hello"]
+)
+def test_invalid_word_data_is_rejected(server, words):
+    server.body = {**copy.deepcopy(VERBOSE_JSON), "words": words}
+    with pytest.raises(RuntimeError):
+        _ApiAsrModel(ApiAsrOptions(url=server.url)).transcribe(SAMPLE_AUDIO)
