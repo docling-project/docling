@@ -1603,6 +1603,9 @@ def test_format_excel_value_matches_excel_display() -> None:
         (1234.565, '"$"#,##0.00', "$1,234.57"),
         (0, '"$"0;("$"0);"-"', "-"),
         (0, '"$"0;("$"0);', ""),
+        # Keep quoted and escaped question marks in zero sections.
+        (0, '0;[Red]-0;"Pending?"', "Pending?"),
+        (0, r"0;-0;\?", "?"),
         (12.5, '0.00"$"', "12.50$"),
         # Currencies other than $: quoted symbols and [$<symbol>-<locale>] tags.
         (1234.5, '"€"#,##0.00', "€1,234.50"),
