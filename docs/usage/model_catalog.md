@@ -133,7 +133,9 @@ The following table shows all processing stages in Docling, their model families
       <td rowspan="4">Vision-Language Models</td>
       <td>
         <ul>
-          <li><strong>Granite-Docling-258M</strong> ⭐ (DocTags)</li>
+          <li><strong>Granite-Docling-v2-500M</strong> ⭐ (DocLang)</li>
+          <li><strong>Granite-Docling-v2-2B</strong> (DocLang)</li>
+          <li><strong>Granite-Docling-258M</strong> (DocTags)</li>
           <li><strong>SmolDocling-256M</strong> (DocTags)</li>
           <li><strong>DeepSeek-OCR-3B</strong> (Markdown, API-only)</li>
           <li><strong>Granite-Vision-3.3-2B</strong> (Markdown)</li>
