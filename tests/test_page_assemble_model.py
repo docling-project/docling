@@ -179,6 +179,9 @@ class TestSanitizeTextHyphenation:
             ),
             (["the anti-", "American campaign"], "the anti-American campaign"),
             (["before the pre-", "COVID period"], "before the pre-COVID period"),
+            # Trade-off: a lowerCamelCase word split at its capital also keeps
+            # the hyphen. Prefix + proper noun (non-Hodgkin) is far more common.
+            (["use the get-", "Value method"], "use the get-Value method"),
         ],
     )
     def test_attached_hyphen_belonging_to_word_is_kept(self, model, lines, expected):
