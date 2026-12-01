@@ -106,6 +106,20 @@ def test_block_macro_is_not_a_description_term() -> None:
     assert [group for group in doc.groups if group.name == "description list"] == []
 
 
+def test_deeper_description_marker_keeps_the_term_text() -> None:
+    # ":::" marks a nested term. The marker must start at the first colon of the
+    # run, or the term keeps a stray colon ("CPU:"). Nesting itself is not
+    # modelled: the nested term is added to the same list.
+    doc = _convert_adoc(b"Hardware::\nCPU::: The central unit.\nSoft;; Programs.\n")
+    assert [item.text for item in doc.texts if isinstance(item, ListItem)] == [
+        "Hardware",
+        "CPU",
+        "The central unit.",
+        "Soft",
+        "Programs.",
+    ]
+
+
 def test_rowspan_only_cell_specifier_keeps_the_row() -> None:
     # AsciiDoc writes a span as [colspan][.rowspan] followed by "+" or "*", and
     # either number may be omitted, so ".2+" is a rowspan on its own. The cell

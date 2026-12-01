@@ -15,45 +15,34 @@ from docling.backend.asciidoc_tables import is_table_line
 if TYPE_CHECKING:
     from docling.backend.asciidoc_backend import AsciiDocBackend
 
-# A description-list entry: "term:: definition", with the definition on the same
-# line or on the line after a bare "term::". Asciidoctor treats it as a <dl>.
-_DESCRIPTION_ITEM_PATTERN = re.compile(r"^(?P<term>\S.*?)::(?:\s+(?P<definition>.*))?$")
-# Block macros share the "name::target[]" shape but are not description terms.
-_DESCRIPTION_ITEM_MACROS = frozenset(
-    {
-        "audio",
-        "endif",
-        "ifdef",
-        "ifeval",
-        "ifndef",
-        "image",
-        "include",
-        "toc",
-        "video",
-    }
-)
+# A description-list marker: "::" (or the deeper ":::" and "::::", or ";;")
+# followed by whitespace or the end of the line, as in "term:: definition" or a
+# bare "term::" with the definition on the next line. Asciidoctor treats these as
+# a <dl>. Block macros such as "image::target[]" have text right after the
+# "::", so they never match. The lookbehind makes the marker start at the first
+# colon of a run, so "CPU::: x" gives the term "CPU", not "CPU:".
+_DESCRIPTION_MARKER_PATTERN = re.compile(r"(?<![:;])(?:::{1,3}|;;)(?=\s|$)")
 
 
-def is_description_item(line: str) -> re.Match[str] | None:
+def _split_description_item(line: str) -> tuple[str, str] | None:
+    """Return (term, definition) for a description-list line, or None."""
+    if not line or line[0].isspace():
+        return None
+    marker = _DESCRIPTION_MARKER_PATTERN.search(line)
+    if marker is None or marker.start() == 0:
+        return None
+    return line[: marker.start()].strip(), line[marker.end() :].strip()
+
+
+def is_description_item(line: str) -> bool:
     """Is `line` a "term:: definition" entry (and not a block macro)?"""
-    match = _DESCRIPTION_ITEM_PATTERN.match(line)
-    if match is None:
-        return None
-    if match.group("term").lower() in _DESCRIPTION_ITEM_MACROS:
-        return None
-    return match
+    return _split_description_item(line) is not None
 
 
 def parse_description_item(line: str) -> dict[str, str]:
     """Split a description-list line into its term and definition."""
-    match = _DESCRIPTION_ITEM_PATTERN.match(line)
-    if match is None:
-        return {"type": "description_item", "term": "", "definition": ""}
-    return {
-        "type": "description_item",
-        "term": match.group("term").strip(),
-        "definition": (match.group("definition") or "").strip(),
-    }
+    term, definition = _split_description_item(line) or ("", "")
+    return {"type": "description_item", "term": term, "definition": definition}
 
 
 def is_dlist_continuation(backend: AsciiDocBackend, line: str) -> bool:
