@@ -229,7 +229,18 @@ class OcrAutoModel(BaseOcrModel):
                         ", ".join(self.options.lang),
                         detail=f"No installed engine can serve it:\n{listed}",
                     )
-                _log.warning("No OCR engine found. Please review the install details.")
+                if rejected:
+                    listed = "\n".join(
+                        f"  - {rejection.engine}: {rejection.reason}"
+                        for rejection in rejected
+                    )
+                    _log.warning(
+                        "No OCR engine found. Candidates tried:\n%s", listed
+                    )
+                else:
+                    _log.warning(
+                        "No OCR engine found. Please review the install details."
+                    )
 
     def __call__(
         self, conv_res: ConversionResult, page_batch: Iterable[Page]
