@@ -2586,7 +2586,7 @@ requires-dist = [
     { name = "mail-parser", marker = "extra == 'format-email'", specifier = ">=4.8.0,<5.0.0" },
     { name = "marko", marker = "extra == 'format-markdown'", specifier = ">=2.1.2,<3.0.0" },
     { name = "mlx-audio", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'feat-asr-mlx-audio'", specifier = ">=0.6.4,<0.7.0" },
-    { name = "mlx-vlm", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models-vlm-inline'", specifier = ">=0.7.0,<1.0.0" },
+    { name = "mlx-vlm", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models-vlm-inline'", git = "https://github.com/Neywa-Labs/mlx-vlm?rev=c9853d08a2375c1529af82d6a87996abff9d1ff1" },
     { name = "mlx-whisper", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'format-audio'", specifier = ">=0.4.3" },
     { name = "nemotron-ocr", marker = "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'feat-ocr-nemotron'", specifier = ">=2.0.0" },
     { name = "numba", marker = "extra == 'format-audio'", specifier = ">=0.63.0" },
@@ -5845,7 +5845,7 @@ wheels = [
 [[package]]
 name = "mlx-vlm"
 version = "0.8.1"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/Neywa-Labs/mlx-vlm?rev=c9853d08a2375c1529af82d6a87996abff9d1ff1#c9853d08a2375c1529af82d6a87996abff9d1ff1" }
 dependencies = [
     { name = "cryptography" },
     { name = "datasets" },
@@ -5873,10 +5873,6 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "17.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/a6/92a632ff2df0d6d780a0e75db1edd7353051f84fe83e47e6705b237cdb2b/mlx_vlm-0.8.1.tar.gz", hash = "sha256:4cf5387abb2fe14362740fe9db072ac546fbc1244854b861ec619c903c109e9f", size = 3158185, upload-time = "2026-11-23T20:24:48.738Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9e/01/31a455f1bcac38ec3bf247beb964edf080531fe62db6610e19dfec0e21b0/mlx_vlm-0.8.1-py3-none-any.whl", hash = "sha256:00e8b08357f6d86a528039cf97392df3c3f950bb1b83494fd3d331fdf819c3af", size = 3929288, upload-time = "2026-11-23T20:24:46.984Z" },
 ]
 
 [[package]]
