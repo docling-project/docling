@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
-from typing import Final, Optional, Union
+from typing import Any, Final, Optional, Union
 
 from docling_core.types.doc import (
     ContentLayer,
@@ -444,7 +444,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 )
 
                 list_parent = self._get_current_parent(parents)
-                last_list_item = doc.add_list_item(
+                last_list_item = self._add_list_item(
+                    doc,
                     item["text"],
                     enumerated=item["numbered"],
                     marker=self._list_item_marker(item, list_parent, next_list_numbers),
@@ -985,12 +986,21 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 text += line + " "
         return text
 
+    def _add_list_item(self, doc: DoclingDocument, text: str, **kw: Any) -> ListItem:
+        """Add a list item, parsing its links and inline marks as in paragraphs."""
+        runs = self._parse_inline(text)
+        if not any(r.bold or r.italic or r.code or r.hyperlink for r in runs):
+            return doc.add_list_item(text, **kw)
+        item = doc.add_list_item("", **kw)
+        self._flush_text_data(doc=doc, text_data=[text], parent=item)
+        return item
+
     @staticmethod
     def _flush_text_data(
         *,
         doc: DoclingDocument,
         text_data: list[str],
-        parent: GroupItem | None,
+        parent: NodeItem | None,
         bold: bool = False,
     ) -> list[str]:
         if len(text_data) == 0:
@@ -1007,10 +1017,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 formatting=Formatting(bold=True) if bold else None,
             )
             return []
-        # Mixed formatting and links need one item per run, kept together in an
-        # inline group like the Markdown backend does.
-        # Runs keep their boundary whitespace (docling-core joins them with ""); a
-        # code run's edge whitespace moves out into a plain run of its own.
+        # One item per run in an inline group; a code run's edge whitespace moves out.
         spaced: list[_InlineRun] = []
         for run in runs:
             core = run.text.strip()
