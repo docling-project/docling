@@ -1648,6 +1648,16 @@ def test_format_excel_value_matches_excel_display() -> None:
             '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)',
             "$ (1,234.50)",
         ),
+        # Zero-padded integers: ZIP codes, Excel's "Special" formats and IDs.
+        (2134, "00000", "02134"),
+        (21341234, "00000\\-0000", "02134-1234"),
+        (12345678, "000\\-00\\-0000", "012-34-5678"),
+        (42, "000000", "000042"),
+        (7, '"ID-"00000', "ID-00007"),
+        (42.6, "0000", "0043"),
+        (1234567, "00000", "1234567"),
+        (-7, "000", "-007"),
+        (-7, "000;(000)", "(007)"),
         # Unsupported formats retain the value instead of dropping format semantics.
         (timedelta(days=1, hours=2, minutes=7), "[h]:mm:ss", "1 day, 2:07:00"),
         (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "2025-02-01 00:00:00"),
@@ -1701,6 +1711,28 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         (0, "Value"),
         *[(index, expected) for index, (_, _, _, expected) in enumerate(rows, start=1)],
     ]
+
+
+def test_xlsx_keeps_leading_zeros_of_zero_padded_formats(tmp_path: Path) -> None:
+    """ZIP codes and IDs stored as numbers keep the zeros that Excel shows."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Name", "ZIP", "ZIP+4", "Employee ID"])
+    sheet.append(["Boston office", 2134, 21341234, 42])
+    sheet["B2"].number_format = "00000"
+    sheet["C2"].number_format = "00000\\-0000"
+    sheet["D2"].number_format = "000000"
+    file_path = tmp_path / "zero_padded.xlsx"
+    workbook.save(file_path)
+
+    doc = get_converter().convert(file_path).document
+    row = [
+        cell.text
+        for cell in doc.tables[0].data.table_cells
+        if cell.start_row_offset_idx == 1
+    ]
+
+    assert row == ["Boston office", "02134", "02134-1234", "000042"]
 
 
 def test_xlsx_keeps_excel_number_formats(tmp_path: Path) -> None:
