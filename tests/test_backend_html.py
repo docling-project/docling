@@ -531,6 +531,24 @@ def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
         assert text in markdown
 
 
+def test_table_rows_without_cells_stay_proportional_to_the_rows_with_cells():
+    """Keep the grid proportional to the cells, not to the rows without them.
+
+    A rowspan covers every `<tr>` without cells after it. A table keeps at most
+    as many rows without cells as it has rows with cells, so one wide row and
+    many empty `<tr>` elements cannot make the grid grow with the product of
+    the two.
+    """
+    num_cells = 1000
+    row = '<tr><td rowspan="65534">a</td>' + "<td>x</td>" * (num_cells - 1) + "</tr>"
+    doc = _convert_html(f"<table>{row}{'<tr></tr>' * 2000}</table>".encode())
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, num_cells)
+    assert len(data.table_cells) == num_cells
+    assert "a" in doc.export_to_markdown()
+
+
 def test_table_ending_with_a_row_header_row_keeps_its_cells():
     """Give the grid a row for the row headers that follow the last data row."""
     doc = _convert_html(

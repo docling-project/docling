@@ -19,7 +19,7 @@ from functools import cache
 from io import BytesIO
 from itertools import takewhile
 from pathlib import Path, PureWindowsPath
-from typing import Any, Final, Iterator, Literal, Optional, Union, cast
+from typing import Any, Final, Iterator, Literal, NamedTuple, Optional, Union, cast
 from urllib.parse import unquote, urljoin, urlparse
 from urllib.request import url2pathname
 
@@ -350,6 +350,24 @@ def _parse_ol_start(value: str) -> Optional[int]:
         return None
     start = int(digits or "0")
     return start if start <= _OL_START_MAX else None
+
+
+class _TableRow(NamedTuple):
+    """A row of an HTML table that takes part in the table grid.
+
+    Attributes:
+        element: The `<tr>` element.
+        cells: The `<td>` and `<th>` children of the row.
+        column_header: Whether the row holds column headers only.
+        row_header: Whether the row holds row headers only.
+        grid_row: The row of the grid where the row starts.
+    """
+
+    element: Tag
+    cells: list[Tag]
+    column_header: bool
+    row_header: bool
+    grid_row: int
 
 
 def _max_table_columns(num_rows: int) -> int:
@@ -2268,6 +2286,86 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             free_rows += 1
         return free_rows, free_cols
 
+    @staticmethod
+    def _table_rows(element: Tag) -> tuple[int, list[_TableRow]]:
+        """Return the rows of a table that take part in the grid.
+
+        A row of the grid is a `<tr>` with cells, and a `<tr>` without cells
+        while an earlier rowspan covers it. A row without cells holds no
+        content, so a table keeps at most as many of them as it has rows with
+        cells: without that limit, a small document with one wide row and many
+        empty `<tr>` elements makes the grid grow with the product of the two.
+
+        A row of only `<th>` cells that all span several rows is a row header.
+        Its cells share the grid row of the next row with cells, with one row
+        less of rowspan, and its rowspan covers the empty rows after it.
+
+        Args:
+            element: The `<table>` element, with its row groups unwrapped.
+
+        Returns:
+            The number of rows of the grid, and the rows that take part in it.
+        """
+        rows: list[tuple[Tag, list[Tag]]] = []
+        for row in element("tr", recursive=False):
+            if isinstance(row, Tag):
+                cells = cast(list[Tag], row(["td", "th"], recursive=False))
+                rows.append((row, cells))
+        max_rows_without_cells: int = max(sum(1 for _, cells in rows if cells), 1)
+
+        num_rows: int = 0
+        rows_without_cells: int = 0
+        # Row after the last one that the rowspans placed so far cover.
+        covered_until: int = 0
+        header_run: int = 0
+        table_rows: list[_TableRow] = []
+        for row, cells in rows:
+            if not cells:
+                # A row without cells holds no content, so it is a row of the
+                # grid only when an earlier rowspan covers it and it stays
+                # within the number of rows that hold cells.
+                if (
+                    covered_until > num_rows
+                    and rows_without_cells < max_rows_without_cells
+                ):
+                    rows_without_cells += 1
+                    num_rows += 1
+                    header_run = 0
+                continue
+            # Check if cell is in a column header or row header
+            column_header = True
+            row_header = True
+            cell_spans: list[tuple[int, int]] = []
+            for cell in cells:
+                col_span, row_span = HTMLDocumentBackend._get_cell_spans(cell)
+                cell_spans.append((col_span, row_span))
+                if cell.name == "td":
+                    column_header = False
+                    row_header = False
+                elif row_span == 1:
+                    row_header = False
+            grid_row: int
+            max_span: int
+            if row_header:
+                header_run += 1
+                grid_row = num_rows - 1 + header_run
+                max_span = max(row_span - 1 for _, row_span in cell_spans)
+            else:
+                grid_row = num_rows
+                num_rows += 1
+                header_run = 0
+                max_span = max(row_span for _, row_span in cell_spans)
+            covered_until = max(covered_until, grid_row + max_span)
+            table_rows.append(
+                _TableRow(row, cells, column_header, row_header, grid_row)
+            )
+        # The cells of row headers after the last row with cells need grid rows
+        # too, so the grid is as tall as the furthest row it holds.
+        num_rows = max(
+            num_rows, max((row.grid_row + 1 for row in table_rows), default=0)
+        )
+        return num_rows, table_rows
+
     def parse_table_data(
         self,
         element: Tag,
@@ -2275,60 +2373,44 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         docling_table: TableItem,
         num_rows: int,
         num_cols: int,
-    ) -> Optional[TableData]:
+    ) -> TableData:
+        """Fill the cells of an HTML table into the table item.
+
+        The cells go in the rows and columns that `get_html_table_row_col`
+        sizes: a cell takes the first column of its grid row that no earlier
+        cell covers.
+
+        Args:
+            element: The `<table>` element, with its row groups unwrapped.
+            doc: The document that owns the table.
+            docling_table: The table item that receives the cells.
+            num_rows: The number of rows of the grid.
+            num_cols: The number of columns of the grid.
+
+        Returns:
+            The table data of `docling_table`, with the cells of the table.
+        """
         self._unwrap_table_sections(element)
 
         _log.debug(f"The table has {num_rows} rows and {num_cols} cols.")
         grid: list = [[None for _ in range(num_cols)] for _ in range(num_rows)]
         claimed = [[False] * num_cols for _ in range(num_rows)]
-        data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
 
-        # Iterate over the rows in the table
-        start_row_span = 0
-        row_idx = -1
-        # Row after the last one that the declared rowspans placed so far cover.
-        covered_until = 0
+        _, table_rows = self._table_rows(element)
 
-        # We don't want this recursive to support nested tables
-        for row in element("tr", recursive=False):
-            if not isinstance(row, Tag):
-                continue
+        for table_row in table_rows:
+            row = table_row.element
             row_classes = {
                 class_name.lower() for class_name in self._get_tag_classes(row)
             }
             row_is_row_section = _ROW_SECTION_CLASS in row_classes
-            # For each row, find all the column cells (both <td> and <th>)
-            # We don't want this recursive to support nested tables
-            cells = row(["td", "th"], recursive=False)
-            # Check if cell is in a column header or row header
-            col_header = True
-            row_header = True
-            # A row without cells is a data row only when the rowspans of
-            # earlier rows cover it, as in get_html_table_row_col
-            if not cells:
-                if covered_until > row_idx + 1:
-                    row_header = False
-                else:
-                    continue
-            for html_cell in cells:
-                if isinstance(html_cell, Tag):
-                    _, row_span = HTMLDocumentBackend._get_cell_spans(html_cell)
-                    if html_cell.name == "td":
-                        col_header = False
-                        row_header = False
-                    elif row_span == 1:
-                        row_header = False
-            if not row_header:
-                row_idx += 1
-                start_row_span = 0
-            else:
-                start_row_span += 1
+            col_header = table_row.column_header
+            row_header = table_row.row_header
+            grid_row = table_row.grid_row
 
             # Extract the text content of each cell
             col_idx = 0
-            for html_cell in cells:
-                if not isinstance(html_cell, Tag):
-                    continue
+            for html_cell in table_row.cells:
                 cell_classes = {
                     class_name.lower()
                     for class_name in self._get_tag_classes(html_cell)
@@ -2349,7 +2431,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     with self._use_table_cell_context():
                         provs_in_cell = self._walk(html_cell, doc)
 
-                    group_name = f"rich_cell_group_{len(doc.tables)}_{col_idx}_{start_row_span + row_idx}"
+                    group_name = (
+                        f"rich_cell_group_{len(doc.tables)}_{col_idx}_{grid_row}"
+                    )
                     rich_table_cell, ref_for_rich_cell = (
                         HTMLDocumentBackend.process_rich_table_cells(
                             provs_in_cell, group_name, doc, docling_table
@@ -2367,31 +2451,30 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     cell_bbox = rendered_cell.bbox
                 if row_header:
                     row_span -= 1
-                covered_until = max(covered_until, row_idx + start_row_span + row_span)
                 while (
                     col_idx < num_cols
-                    and row_idx + start_row_span < num_rows
-                    and grid[row_idx + start_row_span][col_idx] is not None
+                    and grid_row < num_rows
+                    and grid[grid_row][col_idx] is not None
                 ):
                     col_idx += 1
                 # Keep the cell within the table so the fill below stays
                 # proportional to the table size, not to the declared spans.
-                row_span = min(row_span, max(num_rows - (row_idx + start_row_span), 1))
+                row_span = min(row_span, max(num_rows - grid_row, 1))
                 col_span = min(col_span, max(num_cols - col_idx, 1))
-                for r in range(start_row_span, start_row_span + row_span):
+                for r in range(row_span):
                     for c in range(col_span):
-                        if row_idx + r < num_rows and col_idx + c < num_cols:
-                            grid[row_idx + r][col_idx + c] = text
+                        if grid_row + r < num_rows and col_idx + c < num_cols:
+                            grid[grid_row + r][col_idx + c] = text
                 # The cell record must not cover a slot of another cell, but
                 # the slots it covers in the grid above still decide where the
                 # next cells go, as get_html_table_row_col assumes.
                 row_span, col_span = self._trim_spans_to_free_slots(
-                    claimed, row_idx + start_row_span, col_idx, row_span, col_span
+                    claimed, grid_row, col_idx, row_span, col_span
                 )
-                for r in range(start_row_span, start_row_span + row_span):
+                for r in range(row_span):
                     for c in range(col_span):
-                        if row_idx + r < num_rows and col_idx + c < num_cols:
-                            claimed[row_idx + r][col_idx + c] = True
+                        if grid_row + r < num_rows and col_idx + c < num_cols:
+                            claimed[grid_row + r][col_idx + c] = True
 
                 is_col_header, is_row_header = self._get_cell_header_flags(
                     html_cell, col_header, row_header
@@ -2402,8 +2485,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         bbox=cell_bbox,
                         row_span=row_span,
                         col_span=col_span,
-                        start_row_offset_idx=start_row_span + row_idx,
-                        end_row_offset_idx=start_row_span + row_idx + row_span,
+                        start_row_offset_idx=grid_row,
+                        end_row_offset_idx=grid_row + row_span,
                         start_col_offset_idx=col_idx,
                         end_col_offset_idx=col_idx + col_span,
                         column_header=is_col_header,
@@ -2418,8 +2501,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         bbox=cell_bbox,
                         row_span=row_span,
                         col_span=col_span,
-                        start_row_offset_idx=start_row_span + row_idx,
-                        end_row_offset_idx=start_row_span + row_idx + row_span,
+                        start_row_offset_idx=grid_row,
+                        end_row_offset_idx=grid_row + row_span,
                         start_col_offset_idx=col_idx,
                         end_col_offset_idx=col_idx + col_span,
                         column_header=is_col_header,
@@ -2427,7 +2510,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         row_section=row_section,
                     )
                     doc.add_table_cell(table_item=docling_table, cell=simple_cell)
-        return data
+        return docling_table.data
 
     def _walk(
         self,
@@ -3732,17 +3815,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
     def get_html_table_row_col(tag: Tag) -> tuple[int, int]:
         """Compute the size of the grid of an HTML table, taking spans into account.
 
-        The cells are laid out the way `parse_table_data` places them:
-
-        - A row of only `<th>` cells that all span several rows is a row header.
-          Its cells go in the grid row after the last data row (one row further
-          for each row header before it in the same run), with one row less of
-          rowspan, and the next data row shares that grid row.
-        - A row without cells is a row of the grid only when the rowspans of
-          earlier rows cover it; otherwise it adds no row.
-
-        The row groups of the table (`thead`, `tbody`, `tfoot`) are unwrapped
-        into the table first.
+        `_table_rows` decides which rows take part in the grid and which grid
+        row they start in; this method adds the cells and the width. The row
+        groups of the table (`thead`, `tbody`, `tfoot`) are unwrapped into the
+        table first.
 
         Args:
             tag: The `<table>` element.
@@ -3751,42 +3827,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             The number of rows and the number of columns of the grid.
         """
         HTMLDocumentBackend._unwrap_table_sections(tag)
-        num_rows: int = 0
-        grid_row_cell_spans: list[list[tuple[int, int]]] = []
-        covered_until = 0
-        header_run = 0
-        for row in tag("tr", recursive=False):
-            if not isinstance(row, Tag):
-                continue
-            cells = row(["td", "th"], recursive=False)
-            if not cells:
-                if covered_until > num_rows:
-                    num_rows += 1
-                    header_run = 0
-                continue
+        num_rows, table_rows = HTMLDocumentBackend._table_rows(tag)
+        grid_row_cell_spans: list[list[tuple[int, int]]] = [[] for _ in range(num_rows)]
+        for table_row in table_rows:
             cell_spans: list[tuple[int, int]] = []
-            is_row_header = True
-            for cell in cells:
-                cell_tag = cast(Tag, cell)
-                col_span, row_span = HTMLDocumentBackend._get_cell_spans(cell_tag)
+            for cell in table_row.cells:
+                col_span, row_span = HTMLDocumentBackend._get_cell_spans(cell)
+                if table_row.row_header:
+                    row_span -= 1
                 cell_spans.append((col_span, row_span))
-                if cell_tag.name == "td" or row_span == 1:
-                    is_row_header = False
-            if is_row_header:
-                header_run += 1
-                grid_row = num_rows - 1 + header_run
-                cell_spans = [(cs, rs - 1) for cs, rs in cell_spans]
-            else:
-                grid_row = num_rows
-                num_rows += 1
-                header_run = 0
-            max_span = max(rs for _, rs in cell_spans)
-            covered_until = max(covered_until, grid_row + max_span)
-            while len(grid_row_cell_spans) <= grid_row:
-                grid_row_cell_spans.append([])
-            grid_row_cell_spans[grid_row].extend(cell_spans)
-        # The cells of row headers after the last data row get grid rows too.
-        num_rows = max(num_rows, len(grid_row_cell_spans))
+            grid_row_cell_spans[table_row.grid_row].extend(cell_spans)
         return num_rows, table_width(
             grid_row_cell_spans, max_width=_max_table_columns(num_rows)
         )
