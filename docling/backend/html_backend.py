@@ -56,6 +56,7 @@ from docling_core.types.doc import (
     TextItem,
 )
 from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
+from docling_core.utils.settings import settings
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import AnyUrl, BaseModel
 from typing_extensions import Self, override
@@ -349,6 +350,22 @@ def _parse_ol_start(value: str) -> Optional[int]:
         return None
     start = int(digits or "0")
     return start if start <= _OL_START_MAX else None
+
+
+def _max_table_columns(num_rows: int) -> int:
+    """Return the widest grid that keeps a table within the grid cell limit.
+
+    `TableData` rejects a table that needs more cells than
+    `settings.max_table_cells`, so the width of a table is bounded by the rows
+    it has.
+
+    Args:
+        num_rows: The number of rows of the table.
+
+    Returns:
+        The largest number of columns the table can have.
+    """
+    return max(settings.max_table_cells // max(num_rows, 1), 1)
 
 
 def _has_descendant_named(tag: Tag, names: set[str]) -> bool:
@@ -2209,6 +2226,48 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         return is_rich
 
+    @staticmethod
+    def _trim_spans_to_free_slots(
+        claimed: list[list[bool]],
+        row_idx: int,
+        col_idx: int,
+        row_span: int,
+        col_span: int,
+    ) -> tuple[int, int]:
+        """Shorten the spans of a cell so that they cover no slot of another cell.
+
+        A row header shares its grid rows with the data rows after it, so the
+        rowspan of a data cell can reach a slot that a row header holds. Two
+        cells on one slot hide the text of one of them in the grid.
+
+        Args:
+            claimed: For each slot of the grid, whether a cell holds it.
+            row_idx: The grid row where the cell starts.
+            col_idx: The grid column where the cell starts.
+            row_span: The rows the cell spans, within the grid.
+            col_span: The columns the cell spans, within the grid.
+
+        Returns:
+            The row span and the column span that fit in the free slots.
+        """
+        if row_idx >= len(claimed) or col_idx >= len(claimed[row_idx]):
+            return row_span, col_span
+        free_cols = 1
+        while (
+            free_cols < col_span
+            and col_idx + free_cols < len(claimed[row_idx])
+            and not claimed[row_idx][col_idx + free_cols]
+        ):
+            free_cols += 1
+        free_rows = 1
+        while (
+            free_rows < row_span
+            and row_idx + free_rows < len(claimed)
+            and not any(claimed[row_idx + free_rows][col_idx : col_idx + free_cols])
+        ):
+            free_rows += 1
+        return free_rows, free_cols
+
     def parse_table_data(
         self,
         element: Tag,
@@ -2221,6 +2280,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         _log.debug(f"The table has {num_rows} rows and {num_cols} cols.")
         grid: list = [[None for _ in range(num_cols)] for _ in range(num_rows)]
+        claimed = [[False] * num_cols for _ in range(num_rows)]
         data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
 
         # Iterate over the rows in the table
@@ -2322,6 +2382,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     for c in range(col_span):
                         if row_idx + r < num_rows and col_idx + c < num_cols:
                             grid[row_idx + r][col_idx + c] = text
+                # The cell record must not cover a slot of another cell, but
+                # the slots it covers in the grid above still decide where the
+                # next cells go, as get_html_table_row_col assumes.
+                row_span, col_span = self._trim_spans_to_free_slots(
+                    claimed, row_idx + start_row_span, col_idx, row_span, col_span
+                )
+                for r in range(start_row_span, start_row_span + row_span):
+                    for c in range(col_span):
+                        if row_idx + r < num_rows and col_idx + c < num_cols:
+                            claimed[row_idx + r][col_idx + c] = True
 
                 is_col_header, is_row_header = self._get_cell_header_flags(
                     html_cell, col_header, row_header
@@ -3719,7 +3789,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             grid_row_cell_spans[grid_row].extend(cell_spans)
         # The cells of row headers after the last data row get grid rows too.
         num_rows = max(num_rows, len(grid_row_cell_spans))
-        return num_rows, table_width(grid_row_cell_spans)
+        return num_rows, table_width(
+            grid_row_cell_spans, max_width=_max_table_columns(num_rows)
+        )
 
     def _handle_block(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:  # noqa: C901
         added_refs = []

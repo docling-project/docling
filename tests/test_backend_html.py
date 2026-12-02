@@ -23,6 +23,7 @@ from docling_core.types.doc import (
     RichTableCell,
 )
 from docling_core.types.doc.document import ContentLayer
+from docling_core.utils.settings import settings
 from PIL import Image
 from pydantic import AnyUrl, ValidationError
 
@@ -518,6 +519,151 @@ def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
     assert len(doc.tables) == 1
     data = doc.tables[0].data
     assert (data.num_rows, data.num_cols) == (len(expected_grid), len(expected_grid[0]))
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><td rowspan="2">t1</td></tr>'
+            b'<tr><th rowspan="2">t3</th></tr>'
+            b'<tr><td rowspan="2">t4</td><td rowspan="3">t5</td></tr>'
+            b'<tr><td rowspan="3">t8</td><td>t9</td><td rowspan="2">t10</td></tr>'
+            b"</table>",
+            [
+                ["t1", "", "", "", ""],
+                ["t1", "t3", "t4", "t5", ""],
+                ["t8", "t9", "t4", "t5", "t10"],
+            ],
+            id="row-header-shifts-the-cells-of-later-rows",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x4</td></tr>'
+            b'<tr><th rowspan="3">x5</th></tr>'
+            b'<tr><td>x6</td><th rowspan="3">x7</th></tr>'
+            b'<tr><th rowspan="2">x9</th><td rowspan="3">x10</td><td>x11</td></tr>'
+            b"</table>",
+            [
+                ["x4", "", "", "", ""],
+                ["x4", "x5", "x6", "x7", ""],
+                ["x9", "x5", "x10", "x7", "x11"],
+            ],
+            id="rowspans-cover-the-columns-past-the-declared-width",
+        ),
+    ],
+)
+def test_table_width_keeps_cells_shifted_past_the_declared_width(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Keep the cells that rowspans shift past the width the rows declare.
+
+    A cell that starts past the declared width still covers the columns below
+    it, so it shifts the cells of the rows it reaches. The table is wide enough
+    for all of them, and no cell starts outside the grid.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def test_table_width_keeps_a_cell_that_starts_past_the_declared_width():
+    """Keep a cell that starts after the columns the rows declare.
+
+    The widest row of this table declares seven columns, but the rowspans of
+    the rows above push the last cells of the third row to column fourteen. The
+    grid has room for them, so no text is lost.
+    """
+    doc = _convert_html(
+        b'<table><tr><td colspan="3" rowspan="4">c4</td></tr>'
+        b"<tr></tr>"
+        b'<tr><td colspan="3" rowspan="6">c9</td>'
+        b'<td colspan="4" rowspan="4">c10</td></tr>'
+        b'<tr><td colspan="4" rowspan="2">c15</td><td>c16</td></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (4, 15)
+    assert [cell.text for cell in data.grid[3]] == (
+        ["c4"] * 3 + ["c9"] * 3 + ["c10"] * 4 + ["c15"] * 4 + ["c16"]
+    )
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    assert "c16" in doc.export_to_markdown()
+
+
+def test_table_width_stays_within_the_grid_cell_limit():
+    """Keep a table with large declared spans within the grid cell limit.
+
+    Every row declares the widest colspan and rowspans over the whole table, so
+    each row shifts the next one sideways. The width stops at the number of
+    columns that keeps the grid within the cell limit, so the table cannot grow
+    with the product of the declared spans and the rows they reach.
+    """
+    num_rows, cells_per_row = 100, 51
+    row = '<tr><td colspan="1000" rowspan="65534">a</td>' + (
+        '<td rowspan="65534">b</td>' * (cells_per_row - 1)
+    )
+    doc = _convert_html(f"<table>{row * num_rows}</table>".encode())
+
+    data = doc.tables[0].data
+    assert data.num_rows == num_rows
+    assert data.num_rows * data.num_cols <= settings.max_table_cells
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><th rowspan="3">x1</th></tr>'
+            b'<tr><th rowspan="3">x2</th></tr>'
+            b'<tr><td rowspan="2">x3</td></tr></table>',
+            [["x1", "x3", ""], ["x1", "x2", ""]],
+            id="data-cell-rowspan-reaches-a-row-header",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x1</td></tr>'
+            b'<tr><th rowspan="3" colspan="2">x2</th></tr>'
+            b'<tr><th rowspan="3" colspan="2">x3</th></tr></table>',
+            [["x1", ""], ["x1", "x2"], ["x3", "x2"]],
+            id="row-headers-with-colspan-share-a-column",
+        ),
+    ],
+)
+def test_table_cells_do_not_cover_the_slots_of_other_cells(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Give each slot of the grid to one cell, so that no text is hidden.
+
+    The row headers share their grid rows with the data rows after them, so the
+    declared rowspan of a cell can reach a slot that another cell holds. The
+    spans of the recorded cell stop before such a slot.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    slots = [
+        (row, col)
+        for cell in data.table_cells
+        for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx)
+        for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx)
+    ]
+    assert len(slots) == len(set(slots))
     assert [[cell.text for cell in row] for row in data.grid] == expected_grid
     markdown = doc.export_to_markdown()
     for text in {text for row in expected_grid for text in row if text}:
