@@ -422,8 +422,6 @@ members = ["packages/docling", "packages/docling-client"]
 [tool.uv.sources]
 docling = { workspace = true }
 # docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", branch = "main" }
-# Temporary: Granite Docling v2 MTP drafter, before the next mlx-vlm release.
-mlx-vlm = { git = "https://github.com/Neywa-Labs/mlx-vlm", rev = "c9853d08a2375c1529af82d6a87996abff9d1ff1" }
 
 [tool.uv]
 package = true

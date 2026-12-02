@@ -2636,7 +2636,7 @@ requires-dist = [
     { name = "mail-parser", marker = "extra == 'format-email'", specifier = ">=4.8.0,<5.0.0" },
     { name = "marko", marker = "extra == 'format-markdown'", specifier = ">=2.1.2,<3.0.0" },
     { name = "mlx-audio", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'feat-asr-mlx-audio'", specifier = ">=0.6.4,<0.7.0" },
-    { name = "mlx-vlm", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models-vlm-inline'", git = "https://github.com/Neywa-Labs/mlx-vlm?rev=c9853d08a2375c1529af82d6a87996abff9d1ff1" },
+    { name = "mlx-vlm", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models-vlm-inline'", specifier = ">=0.7.0,<1.0.0" },
     { name = "mlx-whisper", marker = "python_full_version >= '3.10' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'format-audio'", specifier = ">=0.4.3" },
     { name = "nemotron-ocr", marker = "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'feat-ocr-nemotron'", specifier = ">=2.0.0" },
     { name = "numba", marker = "extra == 'format-audio'", specifier = ">=0.63.0" },
@@ -6257,8 +6257,8 @@ wheels = [
 
 [[package]]
 name = "mlx-vlm"
-version = "0.8.1"
-source = { git = "https://github.com/Neywa-Labs/mlx-vlm?rev=c9853d08a2375c1529af82d6a87996abff9d1ff1#c9853d08a2375c1529af82d6a87996abff9d1ff1" }
+version = "0.8.2"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "datasets", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
@@ -6292,6 +6292,10 @@ dependencies = [
     { name = "uvicorn", version = "0.55.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' and platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and platform_machine == 'arm64' and sys_platform == 'darwin'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c4/40/15db0f832bb085cf56b8415bd420c9343100e2141e10353b377464e10611/mlx_vlm-0.8.2.tar.gz", hash = "sha256:7f646d0d0fe9f72b9ce07db9ee71cb96369b5b289eedd1e1154c74a1df50b145", size = 3192816, upload-time = "2026-12-01T17:43:27.565Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/1d/2b41f8c8acbf7e1cf684c6a29a384a8a58b64bb124ba4032e07cdf73cf32/mlx_vlm-0.8.2-py3-none-any.whl", hash = "sha256:de149bd0a2fda30233e4d9cc84d3c6677995010f8c0c09c8da2179ae8cb5ecce", size = 3972299, upload-time = "2026-12-01T17:43:25.226Z" },
 ]
 
 [[package]]
