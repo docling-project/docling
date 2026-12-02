@@ -507,13 +507,19 @@ def test_table_rowspan_shifts_later_cells_into_the_table():
     ],
 )
 def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
-    # A row without cells that a rowspan covers is a row of the table, so the
-    # rows after it keep their place. A row without cells that no rowspan
-    # covers holds no content and adds no row. An all-<th> header row is read
-    # as the column header, and the grid still has room for every data row.
-    # A row of <th> cells that all span several rows is a row header that
-    # shares its grid row with the next data row, and the grid is wide enough
-    # for the cells of both.
+    """Count a row without cells only when a rowspan covers it.
+
+    A row without cells that a rowspan covers is a row of the table, so the rows
+    after it keep their place. A row without cells that no rowspan covers holds
+    no content and adds no row. An all-`<th>` header row is read as the column
+    header, and the grid still has room for every data row. A row of `<th>`
+    cells that all span several rows is a row header that shares its grid row
+    with the next data row, and the grid is wide enough for the cells of both.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
     doc = _convert_html(html)
 
     assert len(doc.tables) == 1
@@ -523,6 +529,17 @@ def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
     markdown = doc.export_to_markdown()
     for text in {text for row in expected_grid for text in row if text}:
         assert text in markdown
+
+
+def test_table_ending_with_a_row_header_row_keeps_its_cells():
+    """Give the grid a row for the row headers that follow the last data row."""
+    doc = _convert_html(
+        b'<table><tr><td>a</td></tr><tr><th rowspan="2">x</th></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == [["a"], ["x"]]
+    assert "x" in doc.export_to_markdown()
 
 
 @pytest.mark.parametrize(

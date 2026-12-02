@@ -2300,11 +2300,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             # For each row, find all the column cells (both <td> and <th>)
             # We don't want this recursive to support nested tables
             cells = row(["td", "th"], recursive=False)
-            # Check if cell is in a column header or row header. A row without
-            # cells is a data row when the rowspans of earlier rows cover it,
-            # as in get_html_table_row_col. Otherwise it adds no row.
+            # Check if cell is in a column header or row header
             col_header = True
             row_header = True
+            # A row without cells is a data row only when the rowspans of
+            # earlier rows cover it, as in get_html_table_row_col
             if not cells:
                 if covered_until > row_idx + 1:
                     row_header = False
@@ -3760,8 +3760,6 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 continue
             cells = row(["td", "th"], recursive=False)
             if not cells:
-                # A row without cells is a row of the table only when the
-                # rowspans of earlier rows cover it.
                 if covered_until > num_rows:
                     num_rows += 1
                     header_run = 0
