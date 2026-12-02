@@ -11,7 +11,8 @@
 #   `GraniteDoclingForConditionalGeneration` architecture.
 # - vLLM: a version with DeepStack support in its Transformers modeling backend
 #   (later than 0.34.0). The same environment needs transformers 5.23.0 or later.
-# - MLX (Apple Silicon): mlx-vlm 0.8.1 or later.
+# - MLX (Apple Silicon): mlx-vlm 0.8.1 or later. The release after 0.8.1 adds
+#   faster decoding with the MTP heads of the checkpoint.
 #
 # How to run
 # - From the repository root: `python docs/examples/granite_docling_v2_500m.py`.

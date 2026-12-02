@@ -6257,7 +6257,7 @@ wheels = [
 
 [[package]]
 name = "mlx-vlm"
-version = "0.8.1"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
@@ -6293,9 +6293,9 @@ dependencies = [
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' and platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and platform_machine == 'arm64' and sys_platform == 'darwin'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/a6/92a632ff2df0d6d780a0e75db1edd7353051f84fe83e47e6705b237cdb2b/mlx_vlm-0.8.1.tar.gz", hash = "sha256:4cf5387abb2fe14362740fe9db072ac546fbc1244854b861ec619c903c109e9f", size = 3158185, upload-time = "2026-11-23T20:24:48.738Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/40/15db0f832bb085cf56b8415bd420c9343100e2141e10353b377464e10611/mlx_vlm-0.8.2.tar.gz", hash = "sha256:7f646d0d0fe9f72b9ce07db9ee71cb96369b5b289eedd1e1154c74a1df50b145", size = 3192816, upload-time = "2026-12-01T17:43:27.565Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9e/01/31a455f1bcac38ec3bf247beb964edf080531fe62db6610e19dfec0e21b0/mlx_vlm-0.8.1-py3-none-any.whl", hash = "sha256:00e8b08357f6d86a528039cf97392df3c3f950bb1b83494fd3d331fdf819c3af", size = 3929288, upload-time = "2026-11-23T20:24:46.984Z" },
+    { url = "https://files.pythonhosted.org/packages/12/1d/2b41f8c8acbf7e1cf684c6a29a384a8a58b64bb124ba4032e07cdf73cf32/mlx_vlm-0.8.2-py3-none-any.whl", hash = "sha256:de149bd0a2fda30233e4d9cc84d3c6677995010f8c0c09c8da2179ae8cb5ecce", size = 3972299, upload-time = "2026-12-01T17:43:25.226Z" },
 ]
 
 [[package]]
