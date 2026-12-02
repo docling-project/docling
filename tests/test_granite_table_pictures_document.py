@@ -59,8 +59,7 @@ def _nearest(records: list[dict], key: str) -> dict:
     return records[record]
 
 
-@pytest.fixture
-def convert(monkeypatch):
+def _convert(monkeypatch, doclang: DocLangOptions):
     records = json.loads((_DATA / "predictions_continued.json").read_text())
 
     class RecordedGranite:
@@ -108,7 +107,7 @@ def convert(monkeypatch):
     monkeypatch.setattr(TableStructureModelV2, "predict_table_crop", predict_crop)
     options = VlmPipelineOptions(
         vlm_options=VlmConvertOptions.from_preset(
-            "granite_docling_v2_2b", doclang=DocLangOptions(recover_table_pictures=True)
+            "granite_docling_v2_2b", doclang=doclang
         ),
         generate_picture_images=True,
         images_scale=2,
@@ -120,7 +119,21 @@ def convert(monkeypatch):
             )
         }
     )
-    result = converter.convert(_DATA / "WO2024040109_continued.pdf")
+    return converter.convert(
+        _DATA / "WO2024040109_continued.pdf", raises_on_error=False
+    )
+
+
+@pytest.fixture
+def convert(monkeypatch):
+    result = _convert(
+        monkeypatch,
+        DocLangOptions(
+            recover_table_pictures=True,
+            repair_unclosed_formulas=True,
+            locate_inline_runs=True,
+        ),
+    )
     assert not result.errors
     return DoclingDocument.model_validate_json(
         result.document.model_dump_json(by_alias=True)
@@ -165,3 +178,11 @@ def test_the_page_with_an_unclosed_formula_keeps_its_content(convert) -> None:
     page = convert.export_to_markdown(page_no=4)
     assert "Fraction collection was triggered by MS" in page
     assert "571.2" in page and "11-3" in page
+
+
+def test_without_the_repair_the_page_with_an_unclosed_formula_stays_empty(
+    monkeypatch,
+) -> None:
+    result = _convert(monkeypatch, DocLangOptions(recover_table_pictures=True))
+    assert [error.page_no for error in result.errors] == [4]
+    assert "DoclangDeserializer failed" in result.errors[0].error_message

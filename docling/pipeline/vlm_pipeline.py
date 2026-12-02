@@ -133,6 +133,8 @@ _RAW_HEADING_DEPTH_FORMATS = frozenset(
 
 class VlmPipeline(PaginatedPipeline):
     _picture_table_model: "TableStructureModelV2 | None" = None
+    _repair_unclosed_formulas: bool = False
+    _locate_inline_runs_enabled: bool = False
 
     def __init__(self, pipeline_options: VlmPipelineOptions):
         super().__init__(pipeline_options)
@@ -213,6 +215,12 @@ class VlmPipeline(PaginatedPipeline):
             ),
         ]
 
+        self._repair_unclosed_formulas = (
+            vlm_convert_options.doclang.repair_unclosed_formulas
+        )
+        self._locate_inline_runs_enabled = (
+            vlm_convert_options.doclang.locate_inline_runs
+        )
         if vlm_convert_options.doclang.recover_table_pictures:
             from docling.datamodel.pipeline_options import TableStructureV2Options
             from docling.models.stages.table_structure.table_structure_model_v2 import (
@@ -860,7 +868,9 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
 
         try:
-            document = self._deserialize_doclang(fragment, page)
+            document = self._deserialize_doclang(
+                fragment, page, repair=self._repair_unclosed_formulas
+            )
         except Exception as exc:
             conv_res.errors.append(
                 ErrorItem(
@@ -873,7 +883,8 @@ class VlmPipeline(PaginatedPipeline):
             )
             return DoclingDocument(name=f"page_{page.page_no}")
         self._scale_doclang_to_page(document, page)
-        self._locate_inline_runs(document)
+        if self._locate_inline_runs_enabled:
+            self._locate_inline_runs(document)
         return document
 
     @staticmethod
@@ -890,7 +901,7 @@ class VlmPipeline(PaginatedPipeline):
                 child = ref.resolve(document)
                 if isinstance(child, DocItem):
                     if not child.prov and located:
-                        text = getattr(child, "text", "") or ""
+                        text = child.text if isinstance(child, TextItem) else ""
                         child.prov = [
                             prov.model_copy(update={"charspan": (0, len(text))})
                             for prov in located
@@ -902,12 +913,14 @@ class VlmPipeline(PaginatedPipeline):
         visit(document.body, [])
 
     @staticmethod
-    def _deserialize_doclang(fragment: str, page: Page) -> DoclingDocument:
-        """Parse a page's DocLang; on failure, retry once with open formulas closed."""
+    def _deserialize_doclang(
+        fragment: str, page: Page, *, repair: bool
+    ) -> DoclingDocument:
+        """Parse a page's DocLang; with ``repair``, retry once with open formulas closed."""
         try:
             return DocLangDocDeserializer().deserialize_str(fragment)
         except Exception:
-            repaired = _close_unclosed_formulas(fragment)
+            repaired = _close_unclosed_formulas(fragment) if repair else None
             if repaired is None:
                 raise
             document = DocLangDocDeserializer().deserialize_str(repaired)

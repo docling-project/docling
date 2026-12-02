@@ -214,22 +214,44 @@ def test_balanced_formulas_are_left_alone() -> None:
     )
 
 
-def test_a_paragraph_with_an_inline_formula_stays_on_its_page() -> None:
-    """The runs of an inline group carry the page of their paragraph."""
+_INLINE_PARAGRAPH = (
+    '<doclang version="0.7"><text><location value="10"/><location value="10"/>'
+    '<location value="200"/><location value="40"/>dried over '
+    "<formula>MgSO_{4}</formula> and concentrated</text></doclang>"
+)
+
+
+@pytest.mark.parametrize("locate", [False, True])
+def test_inline_runs_get_their_paragraphs_page_only_when_asked(locate: bool) -> None:
+    """With locate_inline_runs, page-scoped exports keep a paragraph with a formula."""
     pipeline = _pipeline(1.0)
+    pipeline._locate_inline_runs_enabled = locate
     conv_res = SimpleNamespace(
         input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
     )
     page = _page(1.0)
-    page.predictions.vlm_response = VlmPrediction(
-        text='<doclang version="0.7"><text><location value="10"/><location value="10"/>'
-        '<location value="200"/><location value="40"/>dried over '
-        "<formula>MgSO_{4}</formula> and concentrated</text></doclang>"
-    )
+    page.predictions.vlm_response = VlmPrediction(text=_INLINE_PARAGRAPH)
 
     doc = pipeline._finalize_page_document(conv_res, page)
 
     assert not conv_res.errors
     page_text = doc.export_to_markdown(page_no=1)
-    assert "dried over" in page_text and "concentrated" in page_text
-    assert all(item.prov for item in doc.texts)
+    assert ("dried over" in page_text) is locate
+    assert all(item.prov for item in doc.texts) is locate
+    assert "dried over" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_an_unclosed_formula_is_repaired_only_when_asked(repair: bool) -> None:
+    pipeline = _pipeline(1.0)
+    pipeline._repair_unclosed_formulas = repair
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+    page = _page(1.0)
+    page.predictions.vlm_response = VlmPrediction(text=_UNCLOSED_FORMULA)
+
+    doc = pipeline._finalize_page_document(conv_res, page)
+
+    assert bool(conv_res.errors) is not repair
+    assert ("13.0 mg" in doc.export_to_markdown()) is repair

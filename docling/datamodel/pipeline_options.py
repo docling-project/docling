@@ -1197,6 +1197,21 @@ class DocLangOptions(BaseModel):
         "to recover pictures in empty cells of a Granite DocLang table.",
     )
 
+    repair_unclosed_formulas: bool = Field(
+        default=False,
+        description="When a page's DocLang does not parse, close the formulas the "
+        "model left open (before the next formula or the end of the parent) and parse "
+        "again. A repaired formula can span more text than the printed formula; the "
+        "repair is logged as a warning.",
+    )
+
+    locate_inline_runs: bool = Field(
+        default=False,
+        description="Give the runs of an inline group (a paragraph with an inline "
+        "formula) their paragraph's page location, so page-scoped exports keep the "
+        "paragraph. Changes the provenance stored in the document.",
+    )
+
     @field_validator("tasks", mode="after")
     @classmethod
     def _unique_non_empty(
@@ -1263,7 +1278,10 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
     @model_validator(mode="after")
     def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
         if (
-            self.doclang.tasks is not None or self.doclang.recover_table_pictures
+            self.doclang.tasks is not None
+            or self.doclang.recover_table_pictures
+            or self.doclang.repair_unclosed_formulas
+            or self.doclang.locate_inline_runs
         ) and self.model_spec.response_format != ResponseFormat.DOCLANG:
             raise ValueError(
                 "DocLang options need a model with the doclang response format, "

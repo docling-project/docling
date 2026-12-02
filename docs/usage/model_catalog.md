@@ -294,7 +294,12 @@ options = VlmConvertOptions.from_preset(
 )
 ```
 
-This uses the local TableFormer V2 weights to locate cells in a table with a page box. It requests one extra layout pass per page if a blank cell still lacks a picture. A picture enters a cell when its box and a single column header identify the same cell. Ambiguous pictures stay at page level. Recovery is off by default. It targets unmerged cells in tables with column headers.
+This uses the local TableFormer V2 weights to locate cells in a table with a page box. It requests one extra layout pass per page if a blank cell still lacks a picture. A picture enters a cell when its box and a single column header identify the same cell. Ambiguous pictures stay at page level. Recovery is off by default. It targets unmerged cells, blank or with a short printed label, in tables with column headers on the page or, for a table continued from the previous page, on that page.
+
+Two further DocLang options are off by default and change only the conversions that set them:
+
+- `repair_unclosed_formulas=True`: when a page's DocLang does not parse, close a `<formula>` the model left open (before the next formula or the end of its parent) and parse again. Without it, such a page is empty and reports a `DoclangDeserializer failed` error. A repaired formula can span more text than the printed formula; the repair is logged as a warning.
+- `locate_inline_runs=True`: the runs of an inline group (a paragraph with an inline formula) get their paragraph's page location, so `export_to_markdown(page_no=...)` keeps the paragraph. This changes the provenance stored in the document.
 
 
 `nanonets_ocr2` includes preset API overrides for OpenAI-compatible runtimes and LM Studio, and can also be used with vLLM runtimes.
