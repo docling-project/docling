@@ -1046,6 +1046,40 @@ def test_ordered_list_item_marker_from_list_style_string(items: str, expected: s
     assert doc.export_to_markdown() == expected
 
 
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        # Text in inline or block tags is visible: the item is not a wrapper
+        ('<li style="list-style-type: none"><strong>Bold</strong></li>', "- **Bold**"),
+        ('<li style="list-style-type: none"><p>Para</p></li>', "- Para"),
+        (
+            '<li style="list-style-type: none"><span>Hello</span>'
+            "<ul><li>sub</li></ul></li>",
+            "- Hello\n    - sub",
+        ),
+        # Without visible text, the item only wraps a nested list
+        (
+            '<li style="list-style-type: none"><ul><li>sub</li></ul></li>',
+            "- sub",
+        ),
+        (
+            '<li style="list-style-type: none"><ol><li>a</li><li>b</li></ol></li>',
+            "1. a\n2. b",
+        ),
+    ],
+)
+def test_list_style_none_item_keeps_formatted_text(item: str, expected: str):
+    html = f"<html><body><ul>{item}</ul></body></html>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = in_doc._backend.convert()
+    assert doc.export_to_markdown() == expected
+
+
 def test_list_item_markers_survive_html_export_round_trip():
     # Docling's HTML export writes the original list item markers as a CSS
     # string list-style-type. Converting that HTML again must keep them.
