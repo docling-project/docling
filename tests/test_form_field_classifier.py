@@ -9,6 +9,8 @@ fitted model, so the checks exercise the candidates, the choice and the way
 the stage uses the result, not the quality of a model.
 """
 
+import inspect
+import logging
 from pathlib import Path, PurePath
 from unittest.mock import MagicMock
 
@@ -30,10 +32,21 @@ from docling.datamodel.base_models import (
     Page,
 )
 from docling.datamodel.document import ConversionResult, InputDocument
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.models.stages.form_field import form_field_model
 from docling.models.stages.form_field.form_field_model import PdfFormFieldModel
-from docling.models.stages.form_field.keying.classifier import FEATURE_NAMES
+from docling.models.stages.form_field.keying import classifier, trees
+from docling.models.stages.form_field.keying.classifier import (
+    FEATURE_NAMES,
+    STATUS,
+    classify,
+)
+from docling.models.stages.form_field.keying.solver import assign
 from docling.models.stages.form_field.keying.trees import TreeEnsemble
 from docling.models.stages.form_field.keying.words import trim
+from docling.models.utils.hf_model_download import is_pinned_revision
+from docling.utils import model_downloader
 
 HEIGHT = 100.0
 
@@ -188,17 +201,385 @@ def test_a_line_partly_used_as_a_key_stays_in_the_body(tmp_path: Path) -> None:
     assert [c.text for c in block.cells] == ["Name ____ (see instructions)"]
 
 
-def test_trees_match_scikit_learn_with_missing_features(tmp_path: Path) -> None:
-    ensemble = pytest.importorskip("sklearn.ensemble")
+def two_key_line() -> tuple[Page, Cluster]:
+    return line_page(
+        [
+            ("Name", box(10, 10, 30, 20)),
+            ("____", box(32, 10, 70, 20)),
+            ("Date", box(72, 10, 90, 20)),
+            ("____", box(92, 10, 130, 20)),
+        ],
+        [box(33, 10, 69, 20), box(93, 10, 129, 20)],
+    )
+
+
+def page_inputs(page: Page) -> dict:
+    """The arguments of ``classify`` for a page of line_page, without the trees."""
+    assert page.parsed_page is not None and page.predictions.layout is not None
+    return {
+        "widgets": list(page.parsed_page.widgets),
+        "clusters": page.predictions.layout.clusters,
+        "table_cells": {},
+        "page_size": (200.0, HEIGHT),
+        "rules": [],
+        "words": [
+            (c.text, c.rect.to_bounding_box().as_tuple(), False)
+            for c in page.parsed_page.word_cells
+        ],
+        "lines": [
+            c.rect.to_bounding_box().as_tuple() for c in page.parsed_page.textline_cells
+        ],
+    }
+
+
+def chosen_keys(assignment) -> list[tuple[tuple[int, ...], str]]:
+    return sorted(
+        (
+            assignment.candidates[i].members,
+            assignment.key_texts[assignment.candidates[i].key].text,
+        )
+        for i in assignment.selected
+    )
+
+
+def assert_keyed_geometrically(args: dict, caplog, reason: str) -> None:
+    """classify gives exactly the geometric keying, and logs why."""
+    with caplog.at_level(logging.WARNING):
+        assignment = classify(**args, model=nearest_before())
+    geometric = assign(
+        args["widgets"],
+        args["clusters"],
+        args["table_cells"],
+        args["page_size"][1],
+        args["rules"],
+    )
+    assert assignment.solver_status == geometric.solver_status != STATUS
+    assert chosen_keys(assignment) == chosen_keys(geometric)
+    assert reason in caplog.text and "keyed geometrically" in caplog.text
+
+
+def test_a_small_page_is_classified() -> None:
+    page, _ = two_key_line()
+    assignment = classify(**page_inputs(page), model=nearest_before())
+    assert assignment.solver_status == STATUS
+
+
+# Hostile pages, one per page limit: each passes every other limit.
+
+
+def test_a_page_with_too_many_widgets_is_keyed_geometrically(
+    monkeypatch, caplog
+) -> None:
+    # A page of MAX_VALUES widgets is slow for the geometric keying itself.
+    monkeypatch.setattr(classifier, "MAX_VALUES", 2)
+    args = page_inputs(two_key_line()[0])
+    args["widgets"].append(text_widget(2, box(10, 40, 50, 50)))
+    assert_keyed_geometrically(args, caplog, "page limits")
+
+
+def test_a_page_with_too_many_words_is_keyed_geometrically(caplog) -> None:
+    args = page_inputs(two_key_line()[0])
+    args["words"] += [
+        ("x", (float(i % 190), 30.0 + i // 190, i % 190 + 0.5, 30.5 + i // 190), False)
+        for i in range(classifier.MAX_WORDS + 1 - len(args["words"]))
+    ]
+    assert_keyed_geometrically(args, caplog, "page limits")
+
+
+def test_a_page_with_too_many_text_lines_is_keyed_geometrically(caplog) -> None:
+    args = page_inputs(two_key_line()[0])
+    args["lines"] += [
+        (0.0, 30.0 + i * 0.01, 1.0, 30.005 + i * 0.01)
+        for i in range(classifier.MAX_LINES + 1 - len(args["lines"]))
+    ]
+    assert_keyed_geometrically(args, caplog, "page limits")
+
+
+def test_a_page_with_too_many_widget_word_pairs_is_keyed_geometrically(
+    caplog,
+) -> None:
+    args = page_inputs(two_key_line()[0])
+    widgets = classifier.MAX_VALUE_WORD_PAIRS // classifier.MAX_WORDS + 1
+    args["widgets"] += [
+        text_widget(
+            i, box(i % 40 * 5, 30 + i // 40 * 2, i % 40 * 5 + 4, 31 + i // 40 * 2)
+        )
+        for i in range(len(args["widgets"]), widgets)
+    ]
+    args["words"] += [
+        (
+            "x",
+            (
+                float(i % 190),
+                60.0 + i // 190 * 0.5,
+                i % 190 + 0.4,
+                60.3 + i // 190 * 0.5,
+            ),
+            False,
+        )
+        for i in range(classifier.MAX_WORDS - len(args["words"]))
+    ]
+    assert len(args["widgets"]) <= classifier.MAX_VALUES
+    assert len(args["words"]) <= classifier.MAX_WORDS
+    assert_keyed_geometrically(args, caplog, "page limits")
+
+
+def test_a_page_with_too_many_candidate_rows_is_keyed_geometrically(
+    monkeypatch, caplog
+) -> None:
+    # The two-key line has more than 2 candidate rows.
+    monkeypatch.setattr(classifier, "MAX_ROWS", 2)
+    assert_keyed_geometrically(
+        page_inputs(two_key_line()[0]), caplog, "candidate keys exceed"
+    )
+
+
+def test_the_row_limit_also_counts_the_geometric_candidates(
+    monkeypatch, caplog
+) -> None:
+    # Without text candidates the first count is 0; the geometric ones exceed 1.
+    monkeypatch.setattr(
+        classifier,
+        "text_candidates",
+        lambda page, wanted, cache: {p: [] for p in wanted},
+    )
+    monkeypatch.setattr(classifier, "MAX_ROWS", 1)
+    assert_keyed_geometrically(
+        page_inputs(two_key_line()[0]), caplog, "candidate keys exceed"
+    )
+
+
+def reference_predict(model: TreeEnsemble, x: np.ndarray) -> np.ndarray:
+    """One row and one tree at a time, as the module docstring describes."""
+    out = []
+    for row in x.astype(np.float32).astype(np.float64):
+        raw = model.baseline
+        for t in range(model.leaf.shape[0]):
+            n = 0
+            while not model.leaf[t, n]:
+                v = row[model.feature[t, n]]
+                left = (
+                    model.missing_left[t, n]
+                    if np.isnan(v)
+                    else v <= model.threshold[t, n]
+                )
+                n = model.left[t, n] if left else model.right[t, n]
+            raw += model.value[t, n]
+        out.append(1.0 / (1.0 + np.exp(-raw)))
+    return np.array(out)
+
+
+def random_trees(
+    rng: np.random.Generator, trees: int, nodes: int, features: int
+) -> TreeEnsemble:
+    """Random valid trees: node n splits into 2n+1 and 2n+2 while they exist."""
+    shape = (trees, nodes)
+    left = np.broadcast_to(2 * np.arange(nodes) + 1, shape).copy()
+    leaf = left + 1 >= nodes
+    leaf |= rng.random(shape) < 0.2
+    leaf[:, 0] = False
+    left[leaf] = 0
+    return TreeEnsemble(
+        names=tuple(f"f{i}" for i in range(features)),
+        baseline=0.3,
+        feature=np.where(leaf, 0, rng.integers(0, features, shape)),
+        threshold=rng.normal(size=shape),
+        left=left,
+        right=np.where(leaf, 0, left + 1),
+        missing_left=rng.random(shape) < 0.5,
+        leaf=leaf,
+        value=rng.normal(size=shape),
+    )
+
+
+def test_predict_follows_the_trees_in_chunks(monkeypatch) -> None:
     rng = np.random.default_rng(0)
-    x = rng.normal(size=(4000, 5)).astype(np.float32)
-    x[rng.random(x.shape) < 0.2] = np.nan
-    y = (np.nan_to_num(x[:, 0]) - np.nan_to_num(x[:, 1], nan=1.5) > 0).astype(int)
-    model = ensemble.HistGradientBoostingClassifier(max_iter=40, random_state=0)
-    model.fit(x, y)
+    model = random_trees(rng, trees=7, nodes=31, features=4)
+    x = rng.normal(size=(50, 4))
+    x[rng.random(x.shape) < 0.3] = np.nan
+    monkeypatch.setattr(trees, "CHUNK_ROWS", 8)
+    np.testing.assert_allclose(model.predict(x), reference_predict(model, x))
+    assert model.predict(np.zeros((0, 4))).shape == (0,)
+
+
+def broken(name: str) -> dict:
+    """Arguments of nearest_before() with one defect."""
+    good = nearest_before()
+    args = {
+        k: getattr(good, k)
+        for k in (
+            "names",
+            "baseline",
+            "feature",
+            "threshold",
+            "left",
+            "right",
+            "missing_left",
+            "leaf",
+            "value",
+        )
+    }
+    args = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in args.items()}
+    if name == "shape":
+        args["value"] = args["value"][:, :-1]
+    elif name == "feature":
+        args["feature"][0, 0] = len(FEATURE_NAMES)
+    elif name == "child_out_of_range":
+        args["right"][0, 0] = 99
+    elif name == "child_before_parent":
+        args["left"][0, 1] = 0  # A cycle back to the root.
+    elif name == "names":
+        args["names"] = ("a", "a")
+    return args
+
+
+@pytest.mark.parametrize(
+    "defect", ["shape", "feature", "child_out_of_range", "child_before_parent", "names"]
+)
+def test_invalid_trees_are_rejected(defect: str) -> None:
+    with pytest.raises(ValueError):
+        TreeEnsemble(**broken(defect))
+
+
+def test_the_stage_rejects_a_model_with_other_features(tmp_path: Path) -> None:
+    good = nearest_before()
+    other = TreeEnsemble(**{**broken("none"), "names": tuple(reversed(good.names))})
     path = tmp_path / "trees.npz"
-    TreeEnsemble.from_sklearn(model, [f"f{i}" for i in range(5)]).save(path)
-    test = rng.normal(size=(2000, 5))
-    test[rng.random(test.shape) < 0.3] = np.nan
-    expected = model.predict_proba(test.astype(np.float32))[:, 1]
-    np.testing.assert_allclose(TreeEnsemble.load(path).predict(test), expected)
+    other.save(path)
+    with pytest.raises(ValueError, match="other features"):
+        PdfFormFieldModel(enabled=True, keying="classifier", classifier_path=path)
+
+
+def test_a_classifier_path_without_classifier_keying_warns(
+    tmp_path: Path, caplog
+) -> None:
+    path = tmp_path / "trees.npz"
+    nearest_before().save(path)
+    with caplog.at_level(logging.WARNING):
+        stage = PdfFormFieldModel(
+            enabled=True, keying="geometric", classifier_path=path
+        )
+    assert stage._trees is None
+    assert "is ignored" in caplog.text
+
+
+def test_a_classifier_failure_on_a_page_falls_back_to_geometric(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    def fail(*args, **kwargs):
+        raise RuntimeError("broken page")
+
+    monkeypatch.setattr(form_field_model, "classify", fail)
+    page, _ = two_key_line()
+    with caplog.at_level(logging.WARNING):
+        run_stage(page, tmp_path)
+    assert "keyed geometrically" in caplog.text
+    # The geometric keying keyed the values: they did not fall to the keyless plan.
+    assert any(keys(page))
+
+
+def test_the_published_model_is_read_from_artifacts_path(tmp_path: Path) -> None:
+    folder = tmp_path / PdfFormFieldModel._model_repo_folder
+    folder.mkdir()
+    nearest_before().save(folder / PdfFormFieldModel._model_file)
+    stage = PdfFormFieldModel(
+        enabled=True, keying="classifier", artifacts_path=tmp_path
+    )
+    assert stage._trees is not None
+
+
+def test_a_missing_model_under_artifacts_path_names_the_download(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(
+        FileNotFoundError, match="models download form_field_classifier"
+    ):
+        PdfFormFieldModel(enabled=True, keying="classifier", artifacts_path=tmp_path)
+
+
+def test_without_a_path_the_pinned_revision_is_downloaded(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls = []
+
+    def download(**kwargs):
+        calls.append(kwargs)
+        nearest_before().save(tmp_path / PdfFormFieldModel._model_file)
+        return tmp_path
+
+    monkeypatch.setattr(form_field_model, "download_hf_model", download)
+    stage = PdfFormFieldModel(enabled=True, keying="classifier")
+    assert stage._trees is not None
+    assert calls[0]["repo_id"] == PdfFormFieldModel._model_repo_id
+    assert is_pinned_revision(calls[0]["revision"])
+
+
+def test_the_geometric_keying_needs_no_model(monkeypatch) -> None:
+    def download(**kwargs):
+        raise AssertionError("no download for the geometric keying")
+
+    monkeypatch.setattr(form_field_model, "download_hf_model", download)
+    assert PdfFormFieldModel(enabled=True)._trees is None
+
+
+def test_the_model_downloader_fetches_the_classifier(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls = []
+    monkeypatch.setattr(
+        model_downloader, "download_hf_model", lambda **kwargs: calls.append(kwargs)
+    )
+    signature = inspect.signature(model_downloader.download_models)
+    flags = {name: False for name in signature.parameters if name.startswith("with_")}
+    model_downloader.download_models(
+        output_dir=tmp_path, **{**flags, "with_form_field_classifier": True}
+    )
+    assert calls == [
+        {
+            "repo_id": PdfFormFieldModel._model_repo_id,
+            "revision": PdfFormFieldModel._model_revision,
+            "local_dir": tmp_path / PdfFormFieldModel._model_repo_folder,
+            "force": False,
+            "progress": False,
+        }
+    ]
+
+
+def test_the_published_model_keys_a_real_form(monkeypatch, caplog) -> None:
+    # Downloads the published trees (pinned revision) from Hugging Face. Both
+    # keyings give these keys, so the test also checks the classifier ran.
+    statuses = []
+    original = form_field_model.classify
+
+    def recorded(*args, **kwargs):
+        assignment = original(*args, **kwargs)
+        statuses.append(assignment.solver_status)
+        return assignment
+
+    monkeypatch.setattr(form_field_model, "classify", recorded)
+    caplog.set_level(logging.WARNING)
+    options = PdfPipelineOptions(
+        do_ocr=False,
+        do_table_structure=False,
+        extract_form_fields=True,
+        form_field_keying="classifier",
+    )
+    converter = DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
+    document = converter.convert(
+        Path("tests/data/pdf/sources/acroform_sample.pdf")
+    ).document
+    keys = [
+        item.text
+        for item, _ in document.iterate_items()
+        if item.label == DocItemLabel.FIELD_KEY
+    ]
+    assert keys == [
+        "Full name:",
+        "I agree to the terms",
+        "Subscribe to newsletter",
+        "Monthly mail digest",
+    ]
+    assert statuses == [STATUS]
+    assert "keyed geometrically" not in caplog.text

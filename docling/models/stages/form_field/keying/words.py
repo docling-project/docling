@@ -15,6 +15,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
+
 # Characters of fill runs: underscores, dot leaders and ellipses.
 FILL_CHARS = "_.…·‥"
 _RUN = re.compile(f"[{re.escape(FILL_CHARS)}]+")
@@ -102,16 +104,7 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
         for text, box, painted in words
         if not painted and text.strip() and box[2] > box[0] and box[3] > box[1]
     ]
-    members: list[list[int]] = []
-    for line in lines:
-        ids = [
-            i
-            for i, (_, box) in enumerate(kept)
-            if line[0] <= (box[0] + box[2]) / 2 <= line[2]
-            and line[1] <= (box[1] + box[3]) / 2 <= line[3]
-        ]
-        if ids:
-            members.append(ids)
+    members = _line_members([box for _, box in kept], lines)
     first: dict[int, int] = {}
     for k, ids in enumerate(members):
         for i in ids:
@@ -126,3 +119,25 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
     heights = sorted(box[3] - box[1] for _, box in kept)
     h = heights[len(heights) // 2] if heights else 10.0
     return PageText(out, members, h)
+
+
+def _line_members(boxes: Sequence[Box], lines: Sequence[Box]) -> list[list[int]]:
+    """Per text line, the indices of the boxes whose centre it contains, ascending.
+
+    Lines that contain none are left out. The centres are sorted by height
+    once, so each line only looks at the centres within its own top and bottom.
+    """
+    if not boxes:
+        return []
+    b = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
+    cx, cy = (b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2
+    order = np.argsort(cy, kind="stable")
+    ys, xs = cy[order], cx[order]
+    out = []
+    for line in lines:
+        lo = np.searchsorted(ys, line[1], side="left")
+        hi = np.searchsorted(ys, line[3], side="right")
+        inside = (xs[lo:hi] >= line[0]) & (xs[lo:hi] <= line[2])
+        if inside.any():
+            out.append(np.sort(order[lo:hi][inside]).tolist())
+    return out

@@ -224,18 +224,24 @@ that PDF-specific data is needed. Field items are not supported by the DocTags
 export.
 
 By default, an integer program chooses the keys over geometric candidates.
-With `form_field_keying="classifier"` and `form_field_classifier_path` (CLI:
-`--form-field-keying classifier --form-field-classifier PATH`), a small
+With `form_field_keying="classifier"` (Python API only), a small
 gradient-boosted tree model chooses them instead, for widgets outside detected
 tables. The model scores the geometric candidates together with candidates
 built from the page's words: a part of a text line (for example, "Name" and
 "Date of birth" on the line "Name ____ Date of birth ____"), up to three stacked
 lines, a caption along the widget's row, or a header above it in its column.
 Each widget takes its best candidate. The model file holds the trees as arrays,
-and numpy evaluates them on the CPU. Widgets in detected tables keep the keys of
-their own cells, and a page without word cells uses the integer program. A text
-line leaves the body only when the keys use all of its words; a line that is
-only partly a key stays in the body.
+and numpy evaluates them on the CPU. The model is downloaded from Hugging Face
+(`docling-project/docling-form-field-classifier`, at a pinned revision) the
+first time, or read from `artifacts_path` after `docling-tools models download
+form_field_classifier`; `form_field_classifier_path` points to another model
+file. Widgets in detected tables keep the keys of
+their own cells. A page without word cells uses the integer program, and so
+does a page above the classifier's size limits (far more widgets, words or
+candidate keys than real forms have), with a warning in the log. The model
+file is checked when the pipeline starts. A text line leaves the body only when
+the keys use all of its words; a line that is only partly a key stays in the
+body.
 
 ### Image resolution and scale
 

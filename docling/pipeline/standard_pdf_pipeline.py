@@ -680,6 +680,7 @@ class StandardPdfPipeline(ConvertPipeline):
             enabled=self.pipeline_options.extract_form_fields,
             keying=self.pipeline_options.form_field_keying,
             classifier_path=self.pipeline_options.form_field_classifier_path,
+            artifacts_path=art_path,
         )
 
         table_factory = get_table_structure_factory(

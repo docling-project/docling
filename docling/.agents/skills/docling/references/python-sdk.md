@@ -90,9 +90,10 @@ on parsed pages when needed. Backends without page-local widgets produce no
 fields; table cells need `do_table_structure=True`. Not available in the
 service client, and not supported by the DocTags export.
 
-`form_field_keying="classifier"` with `form_field_classifier_path` (a `.npz`
-tree model) chooses the keys of widgets outside detected tables with a tree
-classifier on the CPU. It also proposes parts of text lines, stacked lines, row
+`form_field_keying="classifier"` chooses the keys of widgets outside detected
+tables with a tree classifier on the CPU. Its model is downloaded from Hugging
+Face (or read from `artifacts_path`); `form_field_classifier_path` overrides it
+with a local `.npz` file. It also proposes parts of text lines, stacked lines, row
 captions and column headers as keys. Pages without word cells use the geometric
 keying.
 

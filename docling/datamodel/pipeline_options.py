@@ -2440,14 +2440,21 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
                 "gradient-boosted tree model, evaluated with numpy on the CPU, scores the geometric "
                 "candidates together with candidates from the page's words (a part of a text line, "
                 "stacked lines, a caption along the row, a column header) and keeps the best per "
-                "widget. It needs form_field_classifier_path. Widgets in detected tables are keyed "
-                "from their own cell in both modes, and a page without word cells uses 'geometric'."
+                "widget. Its model is downloaded from Hugging Face (docling-project/"
+                "docling-form-field-classifier), or read from artifacts_path. Widgets in detected "
+                "tables are keyed from their own cell in both modes, and a page without word cells "
+                "uses 'geometric'."
             )
         ),
     ] = "geometric"
     form_field_classifier_path: Annotated[
         Path | None,
-        Field(description=("The tree model (.npz) of form_field_keying='classifier'.")),
+        Field(
+            description=(
+                "A local tree model (.npz) for form_field_keying='classifier', instead of the "
+                "published one."
+            )
+        ),
     ] = None
     do_ocr: Annotated[
         bool,

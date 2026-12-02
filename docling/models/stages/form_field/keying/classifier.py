@@ -22,8 +22,10 @@ as it uses the solver's.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -44,6 +46,7 @@ from docling.models.stages.form_field.keying.solver import (
     MAX_KEY_VALUE_PAIRS,
     NULL_COST,
     abstained,
+    assign,
     in_checkbox_blocks,
 )
 from docling.models.stages.form_field.keying.symmetry import (
@@ -69,7 +72,20 @@ from docling.models.stages.form_field.keying.types import (
 )
 from docling.models.stages.form_field.keying.words import Box, PageText, page_text
 
+_log = logging.getLogger(__name__)
+
 STATUS = "classified"
+# Above these sizes a page is keyed geometrically (``assign``): the
+# classifier's work grows with values x words and with its candidate rows,
+# and the page counts come from the document. The largest of 12,600 real
+# pages (training and validation) has 400 widgets, 2,829 words, 2,650 text
+# lines, 288,218 widget-word pairs and 10,467 candidate rows; a page of
+# 20,000 rows takes about 2 s and 120 MB.
+MAX_VALUES = 1000
+MAX_WORDS = 10_000
+MAX_LINES = 10_000
+MAX_VALUE_WORD_PAIRS = 1_000_000
+MAX_ROWS = 20_000
 # A word centre this close outside a key text's box still belongs to it.
 SLACK = 0.5
 
@@ -294,31 +310,48 @@ def geometric_candidates(
     return out
 
 
+def key_words(
+    page: Page, k: int, cache: dict[int, tuple[int, ...] | None]
+) -> tuple[int, ...] | None:
+    """The page words of key text ``k`` (page order, fill out), or None."""
+    if k not in cache:
+        text, kt = page.text, page.key_texts[k]
+        if any(atom in page.words_of for atom in kt.atoms):
+            ids = [i for atom in sorted(kt.atoms) for i in page.words_of.get(atom, [])]
+        else:
+            ids = words_in(text, [as_box(kt.bbox)])
+        found = key_of(text.words, ids)
+        cache[k] = None if found is None else found[0]
+    return cache[k]
+
+
+def text_candidates(
+    page: Page, wanted: list[int], cache: dict[int, tuple[int, ...] | None]
+) -> dict[int, list[tuple[str, tuple[int, ...]]]]:
+    """The text candidates of every wanted value (``texts.line_candidates``).
+
+    The layout's multi-line key texts are offered as text candidates too.
+    """
+    blocks = []
+    for k, kt in enumerate(page.key_texts):
+        block = key_words(page, k, cache) if len(kt.atoms) > 1 else None
+        if block is not None:
+            blocks.append(block)
+    boxes = [as_box(v.bbox) for v in page.values]
+    return line_candidates(page.text, boxes, wanted, blocks)
+
+
 def page_options(
     page: Page,
     geometric: list[tuple[Candidate, str]],
-    words_of: dict[int, list[int]],
-    wanted: list[int],
+    lines: dict[int, list[tuple[str, tuple[int, ...]]]],
+    cache: dict[int, tuple[int, ...] | None],
 ) -> None:
-    """Merge the geometric and text candidates of every wanted value by word set."""
-    text, key_texts = page.text, page.key_texts
-    cache: dict[int, tuple[int, ...] | None] = {}
-
-    def key_words(k: int) -> tuple[int, ...] | None:
-        if k not in cache:
-            kt = key_texts[k]
-            if any(atom in words_of for atom in kt.atoms):
-                ids = [i for atom in sorted(kt.atoms) for i in words_of.get(atom, [])]
-            else:
-                ids = words_in(text, [as_box(kt.bbox)])
-            found = key_of(text.words, ids)
-            cache[k] = None if found is None else found[0]
-        return cache[k]
-
+    """Merge the geometric and text candidates of every value in ``lines`` by word set."""
+    text = page.text
     per_value: dict[int, list[tuple[tuple[int, ...], Geometric]]] = defaultdict(list)
-    want = set(wanted)
     for c, kind in geometric:
-        words = key_words(c.key)
+        words = key_words(page, c.key, cache)
         if words is None:
             continue
         geo = Geometric(
@@ -328,17 +361,9 @@ def page_options(
             kind == "checkbox_block" or c.cost < NULL_COST * len(c.members),
         )
         for i in c.members:
-            if i in want:
+            if i in lines:
                 per_value[i].append((words, geo))
-    # The layout's multi-line key texts are offered as text candidates too.
-    blocks = []
-    for k, kt in enumerate(key_texts):
-        block = key_words(k) if len(kt.atoms) > 1 else None
-        if block is not None:
-            blocks.append(block)
-    boxes = [as_box(v.bbox) for v in page.values]
-    lines = line_candidates(text, boxes, wanted, blocks)
-    for i in wanted:
+    for i in lines:
         by: dict[tuple[int, ...], Option] = {}
         for words, geo in per_value[i]:
             key = tuple(sorted(words))
@@ -395,17 +420,77 @@ def where(c: Box, b: Box, h: float) -> str:
     return "diag"
 
 
+def competition(
+    page: Page, boxes: list[Box], h: float
+) -> dict[tuple[int, int], list[float]]:
+    """COMPETITION_NAMES of every (value position, option index).
+
+    The values that hold the same word set compete for it: how many hold it,
+    how many are nearer, the nearest other one, and how many nearer ones see
+    it on the same side. One sort per word set, not one scan per option.
+    """
+    holders: dict[tuple[int, ...], list[tuple[float, str, int, int]]] = defaultdict(
+        list
+    )
+    for p, options in page.options.items():
+        b = boxes[p]
+        for k, o in enumerate(options):
+            holders[tuple(sorted(o.words))].append(
+                (gap(o.box, b), where(o.box, b, h), p, k)
+            )
+    out: dict[tuple[int, int], list[float]] = {}
+    for held in holders.values():
+        held.sort(key=lambda it: it[0])
+        gaps = [d for d, _, _, _ in held]
+        by_side: dict[str, list[float]] = defaultdict(list)
+        for d, side, _, _ in held:
+            by_side[side].append(d)  # Ascending, as held is.
+        for d, side, p, k in held:
+            nearest = [d2 for d2, _, q, _ in held[:2] if q != p][:1]
+            out[(p, k)] = [
+                len(held),
+                bisect_left(gaps, d),
+                (nearest[0] / h) if nearest else math.nan,
+                bisect_left(by_side[side], d),
+            ]
+    return out
+
+
+def between_counts(options: list[Option], boxes: np.ndarray, p: int) -> np.ndarray:
+    """Per option of value ``p``: the other values inside the box spanning both."""
+    if not options:
+        return np.zeros(0, dtype=np.int64)
+    c = np.asarray([o.box for o in options], dtype=np.float64).reshape(-1, 4)
+    b = boxes[p]
+    env = np.stack(
+        [
+            np.minimum(c[:, 0], b[0]),
+            np.minimum(c[:, 1], b[1]),
+            np.maximum(c[:, 2], b[2]),
+            np.maximum(c[:, 3], b[3]),
+        ],
+        axis=1,
+    )
+    others = np.delete(boxes, p, axis=0)
+    inside = (
+        (others[None, :, 0] >= env[:, 0, None] - 1)
+        & (others[None, :, 2] <= env[:, 2, None] + 1)
+        & (others[None, :, 1] >= env[:, 1, None] - 1)
+        & (others[None, :, 3] <= env[:, 3, None] + 1)
+    )
+    return inside.sum(axis=1)
+
+
 def features(page: Page) -> tuple[np.ndarray, list[tuple[int, int]]]:
     """One row of FEATURE_NAMES per (value position, option index)."""
     h = page.text.h
     boxes = [as_box(v.bbox) for v in page.values]
+    box_array = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
     n = len(boxes)
     width, height = page.size
     page_row = [h, n, len(page.text.lines)]
-    holders: dict[tuple[int, ...], list[tuple[float, int]]] = defaultdict(list)
-    for p, options in page.options.items():
-        for o in options:
-            holders[tuple(sorted(o.words))].append((gap(o.box, boxes[p]), p))
+    competing = competition(page, boxes, h)
+    texts: dict[str, list[float]] = {}  # Many values share a candidate text.
     rows: list[list[float]] = []
     index: list[tuple[int, int]] = []
     for p, options in page.options.items():
@@ -432,7 +517,7 @@ def features(page: Page) -> tuple[np.ndarray, list[tuple[int, int]]]:
                 key=lambda k: gaps[k],
             )
             by_side.update({k: r for r, k in enumerate(same)})
-        others = [o for q, o in enumerate(boxes) if q != p]
+        betweens = between_counts(options, box_array, p)
         kind = value_type(page.values[p])
         value_row = [
             bw / h,
@@ -446,6 +531,8 @@ def features(page: Page) -> tuple[np.ndarray, list[tuple[int, int]]]:
         for k, o in enumerate(options):
             c = o.box
             g = o.geometric
+            if o.text not in texts:
+                texts[o.text] = text_features(o.text)
             source = [float(g is not None), float(o.kind is not None)] + [
                 float(o.kind == t) for t in KINDS
             ]
@@ -473,15 +560,6 @@ def features(page: Page) -> tuple[np.ndarray, list[tuple[int, int]]]:
             y = span_overlap(c[1], c[3], b[1], b[3])
             cw, ch = max(1e-6, c[2] - c[0]), max(1e-6, c[3] - c[1])
             inter = x * y
-            env = (min(c[0], b[0]), min(c[1], b[1]), max(c[2], b[2]), max(c[3], b[3]))
-            between = sum(
-                1
-                for o2 in others
-                if o2[0] >= env[0] - 1
-                and o2[2] <= env[2] + 1
-                and o2[1] >= env[1] - 1
-                and o2[3] <= env[3] + 1
-            )
             box = [
                 gaps[k] / h,
                 ((c[0] + c[2]) - (b[0] + b[2])) / 2 / h,
@@ -499,34 +577,20 @@ def features(page: Page) -> tuple[np.ndarray, list[tuple[int, int]]]:
                 ch / h / 1.2,
                 float(sides[k] in ("left", "right")),
                 float(sides[k] in ("up", "down")),
-                between,
+                int(betweens[k]),
                 by_gap[k],
                 by_side[k],
                 ((c[0] + c[2]) - (b[0] + b[2])) / 2 / width,
                 ((c[1] + c[3]) - (b[1] + b[3])) / 2 / height,
             ]
-            held = holders[tuple(sorted(o.words))]
-            mine = gaps[k]
-            other = [d for d, q in held if q != p]
-            closer = sum(
-                1
-                for d, q in held
-                if q != p and d < mine and where(c, boxes[q], h) == sides[k]
-            )
-            competition = [
-                len(held),
-                sum(1 for d, _ in held if d < mine),
-                (min(other) / h) if other else math.nan,
-                closer,
-            ]
             rows.append(
                 source
                 + geo
                 + box
-                + text_features(o.text)
+                + texts[o.text]
                 + value_row
                 + page_row
-                + competition
+                + competing[(p, k)]
             )
             index.append((p, k))
     x_all = np.asarray(rows, dtype=np.float64).reshape(-1, len(FEATURE_NAMES))
@@ -538,9 +602,10 @@ class Prepared:
     """A page ready for the classifier, or the reason it abstains."""
 
     page: Page | None
-    assignment: Assignment  # Table keys; free-form keys are added by classify.
+    assignment: Assignment | None  # Table keys; classify adds the free-form keys.
     found: list[Cluster]
     geometric: list[tuple[Candidate, str]]
+    too_large: str | None = None  # Why the page is keyed geometrically instead.
 
 
 def prepare(
@@ -559,18 +624,26 @@ def prepare(
     """
     width, height = page_size
     found = regions(clusters)
+    if (
+        len(widgets) > MAX_VALUES
+        or len(words) > MAX_WORDS
+        or len(lines) > MAX_LINES
+        or len(widgets) * len(words) > MAX_VALUE_WORD_PAIRS
+    ):
+        reason = (
+            f"{len(widgets)} widgets, {len(words)} words and {len(lines)} text "
+            "lines exceed the classifier's page limits"
+        )
+        return Prepared(None, None, found, [], reason)
     read = inputs(widgets, found, table_cells, height)
     values, key_texts = read.values, read.key_texts
     too_big = (
         len(key_texts) > MAX_KEY_TEXTS
         or len(values) * len(key_texts) > MAX_KEY_VALUE_PAIRS
     )
-    geometric = (
-        []
-        if too_big
-        else geometric_candidates(values, key_texts, read.h, found, read.sources)
-    )
-    # Appends the cell keys to key_texts, after the free-form candidates.
+    # The geometric candidates see only the free-form key texts: table_fields
+    # appends the cell keys to key_texts.
+    free_form = list(key_texts)
     tables, slots = table_fields(
         found, table_cells, rules or [], height, values, key_texts
     )
@@ -578,7 +651,22 @@ def prepare(
         status = f"skipped: {len(values)} values x {len(key_texts)} key texts exceed the page limit"
         assignment = abstained(values, key_texts, tables, status, slots)
         assignment.sources, assignment.painted_cells = read.sources, read.painted_cells
-        return Prepared(None, assignment, found, geometric)
+        return Prepared(None, assignment, found, [])
+    text = page_text(words, lines)
+    page = Page(values, key_texts, text, (width, height), atom_words(key_texts, text))
+    wanted = [i for i, v in enumerate(values) if v.scope == Scope()]
+    cache: dict[int, tuple[int, ...] | None] = {}
+    candidates = text_candidates(page, wanted, cache)
+    # Every text candidate is a row, so their count is a lower bound: a page
+    # above the limit stops before the geometric candidates.
+    rows = sum(len(found_words) for found_words in candidates.values())
+    if rows > MAX_ROWS:
+        return Prepared(None, None, found, [], _too_many_rows(rows))
+    geometric = geometric_candidates(values, free_form, read.h, found, read.sources)
+    page_options(page, geometric, candidates, cache)
+    rows = sum(len(options) for options in page.options.values())
+    if rows > MAX_ROWS:
+        return Prepared(None, None, found, geometric, _too_many_rows(rows))
     assignment = Assignment(
         values,
         key_texts,
@@ -589,11 +677,11 @@ def prepare(
         read.sources,
         read.painted_cells,
     )
-    text = page_text(words, lines)
-    page = Page(values, key_texts, text, (width, height), atom_words(key_texts, text))
-    wanted = [i for i, v in enumerate(values) if v.scope == Scope()]
-    page_options(page, geometric, page.words_of, wanted)
     return Prepared(page, assignment, found, geometric)
+
+
+def _too_many_rows(rows: int) -> str:
+    return f"{rows} or more candidate keys exceed the classifier's page limit"
 
 
 def choose(
@@ -634,7 +722,7 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
     """
     page = prepared.page
     assignment = prepared.assignment
-    assert page is not None
+    assert page is not None and assignment is not None
     words_of = page.words_of
     picked = {p: page.options[p][k] for p, (k, _) in chosen.items()}
     used = {i for o in picked.values() for i in o.words}
@@ -719,13 +807,16 @@ def classify(
     """Choose the key of every widget value on one page with the tree ensemble.
 
     The arguments are those of ``assign`` (with the page width), plus the
-    page's word cells and text lines and the fitted trees. Nothing passed
-    in is modified.
+    page's word cells and text lines and the fitted trees (loaded with
+    ``names=FEATURE_NAMES``). A page above the size limits is keyed by
+    ``assign`` instead. Nothing passed in is modified.
     """
-    if tuple(model.names) != tuple(FEATURE_NAMES):
-        raise ValueError("the tree ensemble was fitted on other features")
     prepared = prepare(widgets, clusters, table_cells, page_size, rules, words, lines)
+    if prepared.too_large is not None:
+        _log.warning("%s; the page is keyed geometrically", prepared.too_large)
+        return assign(widgets, clusters, table_cells, page_size[1], rules)
     if prepared.page is None:
+        assert prepared.assignment is not None
         return prepared.assignment
     x, index = features(prepared.page)
     chosen = choose(model.predict(x), index, model.no_key)
