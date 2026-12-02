@@ -295,7 +295,7 @@ def _is_http_url(source: str) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
-DEFAULT_VLM_PRESET = "granite_docling"
+DEFAULT_VLM_PRESET = "granite_docling_v2_500m"
 DEFAULT_ASR_MODEL = AsrModelType.WHISPER_TINY
 
 
@@ -2656,7 +2656,7 @@ def list_models(
                 backends=VLM_BACKENDS,
                 features=VLM_FEATURES,
                 rows=vlm_rows(),
-                default_model="granite_docling",
+                default_model=DEFAULT_VLM_PRESET,
             )
         )
     if family is not None:
