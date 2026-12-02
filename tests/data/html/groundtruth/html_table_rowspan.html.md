@@ -98,13 +98,15 @@ The table is wide enough for every cell, and no text is lost.
 
 ### A data cell whose rowspan reaches a row header
 
-Each slot of the grid belongs to one cell, so the text of the row header stays visible.
+Each slot of the grid belongs to one cell, so the text of the row header stays visible. The row headers stay above the data cell: x1 alone on the first row, then x2 and x3 in that order.
 
-| x1 | x3 |  |
+| x1 |  |  |
 | - | - | - |
-| x1 | x2 |  |
+| x1 | x2 | x3 |
 
 ### Row headers with colspan that share a column
+
+Both headers declare two columns. The table is only as wide as the columns where its cells start, so the second column of x2 is trimmed; x3 stops before the column that x2 holds. No text is lost.
 
 | x1 |  |
 | - | - |

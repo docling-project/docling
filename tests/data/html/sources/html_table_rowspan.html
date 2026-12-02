@@ -107,7 +107,7 @@
         <h2>Rowspans that reach the cells of other rows</h2>
 
         <h3>A data cell whose rowspan reaches a row header</h3>
-        <p>Each slot of the grid belongs to one cell, so the text of the row header stays visible.</p>
+        <p>Each slot of the grid belongs to one cell, so the text of the row header stays visible. The row headers stay above the data cell: x1 alone on the first row, then x2 and x3 in that order.</p>
         <table>
             <tr><th rowspan="3">x1</th></tr>
             <tr><th rowspan="3">x2</th></tr>
@@ -115,6 +115,7 @@
         </table>
 
         <h3>Row headers with colspan that share a column</h3>
+        <p>Both headers declare two columns. The table is only as wide as the columns where its cells start, so the second column of x2 is trimmed; x3 stops before the column that x2 holds. No text is lost.</p>
         <table>
             <tr><td rowspan="2">x1</td></tr>
             <tr><th rowspan="3" colspan="2">x2</th></tr>

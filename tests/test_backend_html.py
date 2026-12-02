@@ -664,7 +664,7 @@ def test_table_width_stays_within_the_grid_cell_limit():
             b'<table><tr><th rowspan="3">x1</th></tr>'
             b'<tr><th rowspan="3">x2</th></tr>'
             b'<tr><td rowspan="2">x3</td></tr></table>',
-            [["x1", "x3", ""], ["x1", "x2", ""]],
+            [["x1", "", ""], ["x1", "x2", "x3"]],
             id="data-cell-rowspan-reaches-a-row-header",
         ),
         pytest.param(

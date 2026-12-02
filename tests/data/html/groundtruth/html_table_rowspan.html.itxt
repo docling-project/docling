@@ -33,8 +33,9 @@ item-0 at level 0: unspecified: group _root_
         item-32 at level 4: table with [3x5]
     item-33 at level 2: section_header: Rowspans that reach the cells of other rows
       item-34 at level 3: section_header: A data cell whose rowspan reaches a row header
-        item-35 at level 4: text: Each slot of the grid belongs to ...  text of the row header stays visible.
+        item-35 at level 4: text: Each slot of the grid belongs to ... rst row, then x2 and x3 in that order.
         item-36 at level 4: table with [2x3]
       item-37 at level 3: section_header: Row headers with colspan that share a column
-        item-38 at level 4: table with [3x2]
-        item-39 at level 4: text: Text after the last table.
+        item-38 at level 4: text: Both headers declare two columns ... column that x2 holds. No text is lost.
+        item-39 at level 4: table with [3x2]
+        item-40 at level 4: text: Text after the last table.
