@@ -79,6 +79,32 @@ def test_punctuation_run_joins_its_word(tmp_path: Path) -> None:
     ]
 
 
+def test_dot_leader_stays_separate_from_page_number(tmp_path: Path) -> None:
+    dots = "." * 65
+    content = (
+        b"BT /F1 11 Tf 72 700 Td (Scope) Tj ET "
+        b"BT /F1 11 Tf 102 700 Td (%s) Tj ET "
+        b"BT /F1 11 Tf 283 700 Td (3) Tj ET" % dots.encode("ascii")
+    )
+    pdf_path = tmp_path / "toc.pdf"
+    pdf_path.write_bytes(_build_pdf(content))
+    in_doc = InputDocument(
+        path_or_stream=pdf_path,
+        format=InputFormat.PDF,
+        backend=PyPdfiumDocumentBackend,
+    )
+    page_backend = in_doc._backend.load_page(0)
+    expected = ["Scope", dots, "3"]
+
+    assert [cell.text.strip() for cell in page_backend.get_text_cells()] == expected
+
+    segmented_page = page_backend.get_segmented_page()
+    assert segmented_page is not None
+    assert [cell.text.strip() for cell in segmented_page.textline_cells] == expected
+    leader, page_number = segmented_page.textline_cells[1:]
+    assert leader.rect.to_bounding_box().r < page_number.rect.to_bounding_box().l
+
+
 def _cell_texts(pdf_path: Path) -> list[tuple[str, float]]:
     """Text and top of each cell on the first page."""
     in_doc = InputDocument(
