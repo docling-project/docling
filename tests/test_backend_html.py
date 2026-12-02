@@ -3,6 +3,7 @@
 
 import base64
 import os
+import random
 import threading
 import time
 from contextlib import nullcontext
@@ -703,6 +704,75 @@ def test_table_cells_do_not_cover_the_slots_of_other_cells(
     markdown = doc.export_to_markdown()
     for text in {text for row in expected_grid for text in row if text}:
         assert text in markdown
+
+
+def _random_table_html(rng: random.Random) -> tuple[bytes, set[str]]:
+    """Build a small table with random spans, and the text of each of its cells.
+
+    The table mixes data rows, row headers that span several rows, cells with
+    rowspan and colspan, and rows without cells.
+
+    Args:
+        rng: The random generator, so that a failure can be reproduced.
+
+    Returns:
+        The HTML source of the table, and the text of each cell of the source.
+    """
+    parts = ["<table>"]
+    texts: set[str] = set()
+    counter = 0
+    for _ in range(rng.randint(1, 6)):
+        if rng.random() < 0.2:
+            parts.append("<tr></tr>")
+            continue
+        cells: list[str] = []
+        is_row_header = rng.random() < 0.3
+        for _ in range(rng.randint(1, 2) if is_row_header else rng.randint(1, 4)):
+            counter += 1
+            text = f"{'h' if is_row_header else 'c'}{counter}"
+            texts.add(text)
+            name = "th" if is_row_header or rng.random() < 0.2 else "td"
+            attributes = ""
+            if is_row_header:
+                attributes += f' rowspan="{rng.randint(2, 4)}"'
+            else:
+                if rng.random() < 0.4:
+                    attributes += f' rowspan="{rng.randint(2, 4)}"'
+                if rng.random() < 0.4:
+                    attributes += f' colspan="{rng.randint(2, 3)}"'
+            if is_row_header and rng.random() < 0.3:
+                attributes += f' colspan="{rng.randint(2, 3)}"'
+            cells.append(f"<{name}{attributes}>{text}</{name}>")
+        parts.append("<tr>" + "".join(cells) + "</tr>")
+    parts.append("</table>")
+    return "".join(parts).encode(), texts
+
+
+def test_random_tables_keep_every_cell_in_the_grid():
+    """Keep every cell of a random table on a slot of its own inside the grid.
+
+    Whatever the spans and the rows without cells declare, the grid holds the
+    text of every cell of the source, no cell record reaches past the grid, and
+    no two cells hold the same slot. Otherwise the export hides text.
+    """
+    rng = random.Random(20241202)
+    for _ in range(150):
+        html, source_texts = _random_table_html(rng)
+        data = _convert_html(html).tables[0].data
+
+        grid_texts = {cell.text for row in data.grid for cell in row if cell.text}
+        assert source_texts <= grid_texts, html
+
+        slots: set[tuple[int, int]] = set()
+        for cell in data.table_cells:
+            assert 0 <= cell.start_row_offset_idx < cell.end_row_offset_idx, html
+            assert 0 <= cell.start_col_offset_idx < cell.end_col_offset_idx, html
+            assert cell.end_row_offset_idx <= data.num_rows, html
+            assert cell.end_col_offset_idx <= data.num_cols, html
+            for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx):
+                for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx):
+                    assert (row, col) not in slots, html
+                    slots.add((row, col))
 
 
 def test_table_row_header_rowspan_keeps_the_row_cells():
