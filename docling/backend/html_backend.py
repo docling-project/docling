@@ -2375,6 +2375,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         docling_table: TableItem,
         num_rows: int,
         num_cols: int,
+        table_rows: list[_TableRow] | None = None,
     ) -> TableData:
         """Fill the cells of an HTML table into the table item.
 
@@ -2388,6 +2389,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             docling_table: The table item that receives the cells.
             num_rows: The number of rows of the grid.
             num_cols: The number of columns of the grid.
+            table_rows: The rows of the table, when the caller already has them
+                from `_table_grid`; the rows are read again otherwise.
 
         Returns:
             The table data of `docling_table`, with the cells of the table.
@@ -2398,7 +2401,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         grid: list = [[None for _ in range(num_cols)] for _ in range(num_rows)]
         claimed = [[False] * num_cols for _ in range(num_rows)]
 
-        _, table_rows = self._table_rows(element)
+        if table_rows is None:
+            _, table_rows = self._table_rows(element)
 
         for table_row in table_rows:
             row = table_row.element
@@ -3814,8 +3818,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             t.unwrap()
 
     @staticmethod
-    def get_html_table_row_col(tag: Tag) -> tuple[int, int]:
-        """Compute the size of the grid of an HTML table, taking spans into account.
+    def _table_grid(tag: Tag) -> tuple[int, int, list[_TableRow]]:
+        """Return the size of the grid of a table and the rows it holds.
 
         `_table_rows` decides which rows take part in the grid and which grid
         row they start in; this method adds the cells and the width. The row
@@ -3826,7 +3830,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             tag: The `<table>` element.
 
         Returns:
-            The number of rows and the number of columns of the grid.
+            The number of rows, the number of columns, and the rows of the grid.
         """
         HTMLDocumentBackend._unwrap_table_sections(tag)
         num_rows, table_rows = HTMLDocumentBackend._table_rows(tag)
@@ -3839,9 +3843,26 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     row_span -= 1
                 cell_spans.append((col_span, row_span))
             grid_row_cell_spans[table_row.grid_row].extend(cell_spans)
-        return num_rows, table_width(
+        num_cols = table_width(
             grid_row_cell_spans, max_width=_max_table_columns(num_rows)
         )
+        return num_rows, num_cols, table_rows
+
+    @staticmethod
+    def get_html_table_row_col(tag: Tag) -> tuple[int, int]:
+        """Compute the size of the grid of an HTML table, taking spans into account.
+
+        The size comes from `_table_grid`, which also returns the rows of the
+        table, so a caller that converts the table reads the rows once.
+
+        Args:
+            tag: The `<table>` element.
+
+        Returns:
+            The number of rows and the number of columns of the grid.
+        """
+        num_rows, num_cols, _ = HTMLDocumentBackend._table_grid(tag)
+        return num_rows, num_cols
 
     def _handle_block(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:  # noqa: C901
         added_refs = []
@@ -3951,7 +3972,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         added_refs.append(checkbox_ref)
 
         elif tag_name == "table":
-            num_rows, num_cols = self.get_html_table_row_col(tag)
+            num_rows, num_cols, table_rows = self._table_grid(tag)
             data_e = TableData(num_rows=num_rows, num_cols=num_cols)
             table_prov = self._make_prov(text="", tag=tag)
             # A <table> may carry its own <caption>; keep it non-recursive so that
@@ -3968,7 +3989,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 caption=cap_item,
             )
             added_refs.append(docling_table.get_ref())
-            self.parse_table_data(tag, doc, docling_table, num_rows, num_cols)
+            self.parse_table_data(
+                tag, doc, docling_table, num_rows, num_cols, table_rows=table_rows
+            )
 
         elif tag_name in {"stamp", "signature"}:
             _class_name = PictureClassificationLabel.STAMP.value
