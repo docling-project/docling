@@ -1658,6 +1658,9 @@ def test_format_excel_value_matches_excel_display() -> None:
         (1234567, "00000", "1234567"),
         (-7, "000", "-007"),
         (-7, "000;(000)", "(007)"),
+        # More placeholders than the limit allows: the value is left unformatted.
+        (1, "0" * 30, "0" * 29 + "1"),
+        (1, "0" * 31, "1"),
         # Unsupported formats retain the value instead of dropping format semantics.
         (timedelta(days=1, hours=2, minutes=7), "[h]:mm:ss", "1 day, 2:07:00"),
         (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "2025-02-01 00:00:00"),
