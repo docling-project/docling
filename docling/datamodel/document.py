@@ -1245,6 +1245,15 @@ class _DocumentConversionInput(BaseModel):
             ):
                 input_format = InputFormat.XML_DOCLANG
 
+            if input_format is None and (
+                ext is not None and ext.lower() in FormatToExtensions[InputFormat.MD]
+            ):
+                # A plain-text file whose content merely starts with a generic
+                # XML declaration (no XBRL marker, no recognized DOCTYPE, no
+                # doclang root) is still text: fall back to MD like any other
+                # .txt instead of dropping it with format None. See #5709.
+                input_format = InputFormat.MD
+
         elif mime == "text/plain":
             content_str = content.decode("utf-8", errors="replace")
             if InputFormat.XML_USPTO in formats and content_str.startswith(

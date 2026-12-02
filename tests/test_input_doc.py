@@ -424,6 +424,49 @@ def test_guess_format_stream_name_with_leading_dot(name):
     assert dci._guess_format(stream) is InputFormat.MD
 
 
+_GENERIC_XML_DECLARATION_TXT = (
+    b"<?xml version='1.0' encoding='UTF-8'?>\nThis file is plain text.\n"
+)
+
+_JATS_WITH_DOCTYPE = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b'<!DOCTYPE article PUBLIC "-//NLM//DTD JATS-journalpublishing1.dtd" "x.dtd">\n'
+    b"<article><body><p>Hello</p></body></article>\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        # A text file whose content merely starts with a generic XML
+        # declaration falls back to MD instead of failing with format None.
+        ("sample.txt", _GENERIC_XML_DECLARATION_TXT, InputFormat.MD),
+        ("sample.text", _GENERIC_XML_DECLARATION_TXT, InputFormat.MD),
+        # A specialized XML document keeps its format despite the fallback.
+        ("article.txt", _JATS_WITH_DOCTYPE, InputFormat.XML_JATS),
+        ("article.xml", _JATS_WITH_DOCTYPE, InputFormat.XML_JATS),
+        # An unknown extension must not silently become Markdown.
+        ("data.xyz", _GENERIC_XML_DECLARATION_TXT, None),
+    ],
+)
+def test_guess_format_txt_with_generic_xml_declaration(
+    tmp_path, name, content, expected
+):
+    """A plain-text file that starts with `<?xml` is still plain text.
+
+    Content probing maps the generic declaration to `application/xml`, and
+    none of the specialized XML formats matches it, so the guess used to come
+    back `None` and conversion failed with "File format not allowed".
+    """
+    doc_path = tmp_path / name
+    doc_path.write_bytes(content)
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+
+    assert dci._guess_format(doc_path) is expected
+    stream = DocumentStream(name=name, stream=BytesIO(content))
+    assert dci._guess_format(stream) is expected
+
+
 _HTML_PAST_SNIFF_WINDOW = (
     b"<!--\n"
     b"  A licence header comment, longer than the sniff window, that\n"
