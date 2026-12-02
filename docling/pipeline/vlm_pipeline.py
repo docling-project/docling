@@ -7,7 +7,7 @@ import time
 import warnings
 from collections.abc import Generator
 from io import BytesIO
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from docling_core.transforms.deserializer.doclang import DocLangDocDeserializer
 from docling_core.types.doc import (
@@ -58,6 +58,11 @@ from docling.datamodel.pipeline_options_vlm_model import (
 )
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import settings
+from docling.datamodel.vlm_prompts import DocLangTask, doclang_prompt
+from docling.models.stages.table_structure.granite_table_pictures import (
+    attach_table_pictures,
+    prepare_table_pictures,
+)
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
 # No need to import it separately as it's already imported above
@@ -67,6 +72,11 @@ from docling.pipeline.base_pipeline import PaginatedPipeline
 from docling.utils.deepseekocr_utils import parse_deepseekocr_markdown
 from docling.utils.profiling import TimeRecorder
 from docling.utils.vlm_utils import normalize_section_header_levels
+
+if TYPE_CHECKING:
+    from docling.models.stages.table_structure.table_structure_model_v2 import (
+        TableStructureModelV2,
+    )
 
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
@@ -89,6 +99,8 @@ _RAW_HEADING_DEPTH_FORMATS = frozenset(
 
 
 class VlmPipeline(PaginatedPipeline):
+    _picture_table_model: "TableStructureModelV2 | None" = None
+
     def __init__(self, pipeline_options: VlmPipelineOptions):
         super().__init__(pipeline_options)
         self.pipeline_options: VlmPipelineOptions
@@ -167,6 +179,19 @@ class VlmPipeline(PaginatedPipeline):
                 accelerator_options=self.pipeline_options.accelerator_options,
             ),
         ]
+
+        if vlm_convert_options.doclang.recover_table_pictures:
+            from docling.datamodel.pipeline_options import TableStructureV2Options
+            from docling.models.stages.table_structure.table_structure_model_v2 import (
+                TableStructureModelV2,
+            )
+
+            self._picture_table_model = TableStructureModelV2(
+                enabled=True,
+                artifacts_path=self.artifacts_path,
+                options=TableStructureV2Options(),
+                accelerator_options=pipeline_options.accelerator_options,
+            )
 
         _log.info("Using new VlmConvertModel with runtime system")
 
@@ -398,6 +423,8 @@ class VlmPipeline(PaginatedPipeline):
         self, page_documents: list[tuple[int, DoclingDocument]]
     ) -> DoclingDocument:
         document = self._concatenate_page_documents(page_documents)
+        if self._picture_table_model is not None:
+            attach_table_pictures(document)
         if self._response_format() in _RAW_HEADING_DEPTH_FORMATS:
             # Once per document, so a heading depth has one level on all pages.
             normalize_section_header_levels(document)
@@ -576,6 +603,10 @@ class VlmPipeline(PaginatedPipeline):
             document = self._doctags_page_document(predicted_text, image)
         elif response_format == ResponseFormat.DOCLANG:
             document = self._doclang_page_document(conv_res, page, predicted_text)
+            if self._picture_table_model is not None and document.tables:
+                self._recover_table_pictures(
+                    conv_res, page, document, self._picture_table_model
+                )
         elif response_format == ResponseFormat.DEEPSEEKOCR_MARKDOWN:
             document = parse_deepseekocr_markdown(
                 content=predicted_text,
@@ -720,6 +751,52 @@ class VlmPipeline(PaginatedPipeline):
 
         self._finalize_page_output(document, page)
         return document
+
+    def _recover_table_pictures(
+        self,
+        conv_res: ConversionResult,
+        page: Page,
+        document: DoclingDocument,
+        model: "TableStructureModelV2",
+    ) -> None:
+        stage = cast(VlmConvertModel, self.build_pipe[0])
+        source = page.get_image(
+            scale=stage.options.scale, max_size=stage.options.max_size
+        )
+        if source is None:
+            return
+
+        def layout_document() -> DoclingDocument:
+            prediction = next(
+                iter(
+                    stage.process_images(
+                        [source],
+                        doclang_prompt([DocLangTask.PICTURE, DocLangTask.LAYOUT]),
+                    )
+                )
+            )
+            if prediction.stop_reason in (
+                VlmStopReason.INFERENCE_ERROR,
+                VlmStopReason.LENGTH,
+                VlmStopReason.CONTENT_FILTERED,
+            ):
+                raise RuntimeError(
+                    f"Granite layout pass ended with {prediction.stop_reason.value}"
+                )
+            return self._doclang_page_document(conv_res, page, prediction.text)
+
+        try:
+            prepare_table_pictures(document, source, model, layout_document)
+        except Exception as exc:
+            conv_res.errors.append(
+                ErrorItem(
+                    component_type=DoclingComponentType.PIPELINE,
+                    module_name=self.__class__.__name__,
+                    error_message=f"Table picture recovery failed: {exc}",
+                    category=FailureCategory.INFERENCE_FAILURE,
+                    page_no=page.page_no,
+                )
+            )
 
     def _extract_doclang_fragment(self, text: str) -> str | None:
         """Extract the first <doclang>...</doclang> fragment from text."""

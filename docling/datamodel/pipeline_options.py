@@ -1191,6 +1191,12 @@ class DocLangOptions(BaseModel):
         ),
     )
 
+    recover_table_pictures: bool = Field(
+        default=False,
+        description="Use TableFormer V2 cell geometry and, when needed, a layout pass "
+        "to recover pictures in empty cells of a Granite DocLang table.",
+    )
+
     @field_validator("tasks", mode="after")
     @classmethod
     def _unique_non_empty(
@@ -1257,11 +1263,10 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
     @model_validator(mode="after")
     def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
         if (
-            self.doclang.tasks is not None
-            and self.model_spec.response_format != ResponseFormat.DOCLANG
-        ):
+            self.doclang.tasks is not None or self.doclang.recover_table_pictures
+        ) and self.model_spec.response_format != ResponseFormat.DOCLANG:
             raise ValueError(
-                "doclang.tasks needs a model with the doclang response format, "
+                "DocLang options need a model with the doclang response format, "
                 f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
                 f"{self.model_spec.response_format.value}"
             )

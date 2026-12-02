@@ -269,6 +269,8 @@ vlm_options = VlmConvertOptions.from_preset(
 )  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
+For pictures in scanned table cells, set `doclang=DocLangOptions(recover_table_pictures=True)` on the Granite preset. This needs the local TableFormer V2 weights and can run a second layout pass on the page.
+
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
 
 ```python
