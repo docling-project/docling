@@ -330,6 +330,16 @@ class PdfBackendOptions(BaseBackendOptions):
             "diacritics that should remain in the same text cell."
         ),
     )
+    do_char_normalization: bool = Field(
+        True,
+        description=(
+            "Passed to docling-parse `DecodeConfig.do_char_normalization`. "
+            "When enabled, docling-parse normalizes some Unicode characters "
+            "in the extracted text, for example dash and minus variants "
+            "become '-'. Disable this to keep the characters as the PDF "
+            "encodes them."
+        ),
+    )
     include_bitmap_images: bool = Field(
         False,
         description=(
@@ -707,6 +717,23 @@ class LatexBackendOptions(BaseBackendOptions):
         description=(
             "Maximum time allowed for parsing a LaTeX document. "
             "Set to None to disable the timeout. Defaults to 30 s."
+        ),
+    )
+    max_macro_expansions: PositiveInt = Field(
+        50_000,
+        description=(
+            "Maximum number of expansions of user-defined macros (\\def, "
+            "\\newcommand) in one document. When the limit is reached, the "
+            "remaining macros are kept unexpanded and the conversion continues."
+        ),
+    )
+    max_macro_expansion_chars: PositiveInt = Field(
+        2_000_000,
+        description=(
+            "Maximum total number of characters that the expansions of "
+            "user-defined macros (\\def, \\newcommand) can produce in one "
+            "document. When the limit is reached, the remaining macros are "
+            "kept unexpanded and the conversion continues."
         ),
     )
     tikz_engine: Optional[Literal["tectonic"]] = Field(
