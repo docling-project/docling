@@ -1387,9 +1387,9 @@ CodeFormulaVlmOptions.register_preset(stage_model_specs.CODE_FORMULA_GRANITE_DOC
 # =============================================================================
 # These must be created AFTER preset registration above
 
-# Default VlmConvertOptions using granite_docling preset
-_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling")
-"""Default VLM convert options using granite_docling preset with AUTO_INLINE runtime."""
+# Default VlmConvertOptions using granite_docling_v2_500m preset
+_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
+"""Default VLM convert options using granite_docling_v2_500m preset with AUTO_INLINE runtime."""
 
 # Default PictureDescriptionVlmEngineOptions using smolvlm preset
 _default_picture_description_options = PictureDescriptionVlmEngineOptions.from_preset(
@@ -1759,7 +1759,7 @@ class VlmPipelineOptions(PaginatedPipelineOptions):
             description=(
                 "Vision-Language Model configuration for document understanding. Uses new VlmConvertOptions "
                 "with preset system (recommended). Legacy InlineVlmOptions/ApiVlmOptions still supported. "
-                "Default: 'granite_docling' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
+                "Default: 'granite_docling_v2_500m' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
             ),
         ),
     ] = _default_vlm_convert_options
