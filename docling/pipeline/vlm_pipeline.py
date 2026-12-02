@@ -15,6 +15,7 @@ from docling_core.types.doc import (
     DocItem,
     DoclingDocument,
     ImageRef,
+    NodeItem,
     PictureItem,
     ProvenanceItem,
     TableItem,
@@ -82,6 +83,38 @@ _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
 # Any DocTags tag other than a <loc_N> coordinate.
 _DOCTAGS_ELEMENT_TAG_RE = re.compile(r"</?(?!loc_)[a-z][a-z0-9_]*>")
+# A DocLang element tag that opens or closes, and is not self-closing.
+_DOCLANG_PAIRED_TAG_RE = re.compile(r"<(/?)([a-z_]+)(?:\s[^<>]*)?(?<!/)>")
+
+
+def _close_unclosed_formulas(fragment: str) -> str | None:
+    """Close the ``<formula>`` elements a DocLang answer leaves open.
+
+    Granite sometimes opens an inline formula for an italic run, such as the stereo
+    descriptors of a chemical name, and never closes it; a later formula then opens
+    inside it, and the page fails to parse. A formula holds no other element, so the
+    repair closes an open formula before the next opening ``<formula>`` and before
+    the closing tag of its parent. Returns the repaired fragment, or ``None`` when
+    nothing was open.
+    """
+    pieces: list[str] = []
+    formula_open = False
+    changed = False
+    last = 0
+    for match in _DOCLANG_PAIRED_TAG_RE.finditer(fragment):
+        closing, name = match.group(1) == "/", match.group(2)
+        if formula_open and not (closing and name == "formula"):
+            if name == "formula" or closing:
+                pieces.append(fragment[last : match.start()] + "</formula>")
+                last = match.start()
+                formula_open = False
+                changed = True
+        if name == "formula":
+            formula_open = not closing
+    pieces.append(fragment[last:])
+    return "".join(pieces) if changed else None
+
+
 # Formats whose mappers keep raw heading depths per page; the joined document is normalized.
 _RAW_HEADING_DEPTH_FORMATS = frozenset(
     {
@@ -827,7 +860,7 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
 
         try:
-            document = DocLangDocDeserializer().deserialize_str(fragment)
+            document = self._deserialize_doclang(fragment, page)
         except Exception as exc:
             conv_res.errors.append(
                 ErrorItem(
@@ -840,7 +873,49 @@ class VlmPipeline(PaginatedPipeline):
             )
             return DoclingDocument(name=f"page_{page.page_no}")
         self._scale_doclang_to_page(document, page)
+        self._locate_inline_runs(document)
         return document
+
+    @staticmethod
+    def _locate_inline_runs(document: DoclingDocument) -> None:
+        """Give unlocated descendants the page location of the item above them.
+
+        A paragraph with an inline formula becomes a text item whose runs sit
+        in an inline group without provenance. Readers that select a page's
+        content by provenance would drop the paragraph.
+        """
+
+        def visit(node: NodeItem, located: list[ProvenanceItem]) -> None:
+            for ref in node.children:
+                child = ref.resolve(document)
+                if isinstance(child, DocItem):
+                    if not child.prov and located:
+                        text = getattr(child, "text", "") or ""
+                        child.prov = [
+                            prov.model_copy(update={"charspan": (0, len(text))})
+                            for prov in located
+                        ]
+                    visit(child, child.prov or located)
+                else:
+                    visit(child, located)
+
+        visit(document.body, [])
+
+    @staticmethod
+    def _deserialize_doclang(fragment: str, page: Page) -> DoclingDocument:
+        """Parse a page's DocLang; on failure, retry once with open formulas closed."""
+        try:
+            return DocLangDocDeserializer().deserialize_str(fragment)
+        except Exception:
+            repaired = _close_unclosed_formulas(fragment)
+            if repaired is None:
+                raise
+            document = DocLangDocDeserializer().deserialize_str(repaired)
+            _log.warning(
+                "Page %s: closed a <formula> the DocLang answer left open.",
+                page.page_no,
+            )
+            return document
 
     @staticmethod
     def _scale_doclang_to_page(document: DoclingDocument, page: Page) -> None:

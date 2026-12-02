@@ -170,3 +170,66 @@ def test_doclang_table_cells_keep_their_page_locations(
         table = reloaded.tables[0]
         assert table.prov[0].bbox.as_tuple() == pytest.approx((128, 128, 384, 384))
         assert table.data.table_cells[0].bbox == table.prov[0].bbox
+
+
+# WO2024040109 p. 359: Granite opened a formula for an italic chemical name and
+# never closed it, then opened the next formula inside it.
+_UNCLOSED_FORMULA = (
+    "<doclang><text>provide <formula>(3R)-1-(2-\\{[(4aS,7aR)-1-methyl]\\text{-ol "
+    "(13.0 mg). NMR <formula>\\delta=8.05-7.97</formula> (m, 1H).</text>"
+    "<text>next</text></doclang>"
+)
+
+
+def test_an_unclosed_formula_is_closed_before_the_next_one() -> None:
+    from docling.pipeline.vlm_pipeline import _close_unclosed_formulas
+
+    with pytest.raises(Exception, match="mismatched tag"):
+        DocLangDocDeserializer().deserialize_str(_UNCLOSED_FORMULA)
+    repaired = _close_unclosed_formulas(_UNCLOSED_FORMULA)
+    assert repaired is not None
+    doc = DocLangDocDeserializer().deserialize_str(repaired)
+    text = doc.export_to_markdown()
+    assert "13.0 mg" in text and "8.05-7.97" in text and "next" in text
+
+
+def test_a_formula_left_open_closes_with_its_parent() -> None:
+    from docling.pipeline.vlm_pipeline import _close_unclosed_formulas
+
+    repaired = _close_unclosed_formulas(
+        "<doclang><text>a <formula>x^2 b</text></doclang>"
+    )
+    assert repaired == "<doclang><text>a <formula>x^2 b</formula></text></doclang>"
+
+
+def test_balanced_formulas_are_left_alone() -> None:
+    from docling.pipeline.vlm_pipeline import _close_unclosed_formulas
+
+    assert (
+        _close_unclosed_formulas(
+            "<doclang><text>a <formula>x</formula> b <formula>y</formula></text>"
+            '<picture><location value="1"/></picture></doclang>'
+        )
+        is None
+    )
+
+
+def test_a_paragraph_with_an_inline_formula_stays_on_its_page() -> None:
+    """The runs of an inline group carry the page of their paragraph."""
+    pipeline = _pipeline(1.0)
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+    page = _page(1.0)
+    page.predictions.vlm_response = VlmPrediction(
+        text='<doclang version="0.7"><text><location value="10"/><location value="10"/>'
+        '<location value="200"/><location value="40"/>dried over '
+        "<formula>MgSO_{4}</formula> and concentrated</text></doclang>"
+    )
+
+    doc = pipeline._finalize_page_document(conv_res, page)
+
+    assert not conv_res.errors
+    page_text = doc.export_to_markdown(page_no=1)
+    assert "dried over" in page_text and "concentrated" in page_text
+    assert all(item.prov for item in doc.texts)
