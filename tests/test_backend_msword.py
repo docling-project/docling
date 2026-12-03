@@ -1321,16 +1321,45 @@ def _table_with_declared_value(tmp_path: Path, attribute: str, value: str) -> Pa
 
 
 @pytest.mark.parametrize(
-    "attribute", ["w:gridSpan", "w:gridBefore"], ids=["cell-span", "late-row"]
+    ("attribute", "expected_cells"),
+    [
+        # w:gridSpan on the first cell widens that cell, and later cells follow it.
+        (
+            "w:gridSpan",
+            [
+                (0, 0, MAX_COLSPAN - 1),
+                (0, MAX_COLSPAN - 1, 1),
+                (1, 0, 1),
+                (1, 1, 1),
+            ],
+        ),
+        # A late row starts at the clamped offset, so its cells land at the end.
+        (
+            "w:gridBefore",
+            [
+                (0, 0, 1),
+                (0, 1, 1),
+                (1, MAX_COLSPAN - 2, 1),
+                (1, MAX_COLSPAN - 1, 1),
+            ],
+        ),
+        # w:gridAfter only adds trailing space, so no cell moves.
+        (
+            "w:gridAfter",
+            [(0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 1)],
+        ),
+    ],
+    ids=["cell-span", "late-row", "trailing-cols"],
 )
 def test_table_span_above_the_limit_keeps_the_table(
-    tmp_path: Path, attribute: str
+    tmp_path: Path, attribute: str, expected_cells: list[tuple[int, int, int]]
 ) -> None:
-    """A span or offset above the limit keeps the table and the text in it.
+    """A span or offset above the limit keeps the table and the cells in place.
 
     The value is clamped, as the other table backends clamp a declared span. An
     unclamped value makes the table wider than the allowed number of cells, and
-    the backend then drops the whole table.
+    the backend then drops the whole table. Each cell also keeps its grid
+    position, so a span that is size checked but misplaced still fails here.
     """
 
     path = _table_with_declared_value(tmp_path, attribute, str(MAX_COLSPAN * 1000))
@@ -1340,7 +1369,11 @@ def test_table_span_above_the_limit_keeps_the_table(
     assert len(doc.tables) == 1
     data = doc.tables[0].data
     assert data.num_cols <= MAX_COLSPAN
-    assert {"A1", "B1", "A2", "B2"}.issubset({cell.text for cell in data.table_cells})
+    placed = sorted(
+        (cell.start_row_offset_idx, cell.start_col_offset_idx, cell.col_span)
+        for cell in data.table_cells
+    )
+    assert placed == expected_cells
 
 
 def _wrap_cell_in_content_control(table, row: int, col: int) -> None:
