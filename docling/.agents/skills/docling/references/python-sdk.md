@@ -95,8 +95,8 @@ outside detected tables with a tree classifier on the CPU. Its model is
 downloaded from Hugging Face (or read from `artifacts_path`);
 `form_field_classifier_path` overrides it with a local `.npz` file. It also
 proposes parts of text lines, stacked lines, row captions and column headers as
-keys. `form_field_keying="geometric"` uses the integer program alone, with no
-model. Pages without word cells use the geometric keying.
+keys. `form_field_keying="geometric"` (CLI: `--form-field-keying geometric`)
+uses the integer program alone, with no model. Pages without word cells use the geometric keying.
 
 ### Keeping the original characters (docling-parse)
 

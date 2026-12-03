@@ -76,14 +76,12 @@ _log = logging.getLogger(__name__)
 
 STATUS = "classified"
 # Above these sizes a page is keyed geometrically (``assign``): the
-# classifier's work grows with values x words and with its candidate rows,
-# and the page counts come from the document. The largest of 12,600 real
-# pages (training and validation) has 400 widgets, 2,829 words, 2,650 text
-# lines, 288,218 widget-word pairs and 10,467 candidate rows; a page of
-# 20,000 rows takes about 2 s and 120 MB.
-MAX_VALUES = 1000
-MAX_WORDS = 10_000
-MAX_LINES = 10_000
+# classifier's work grows with its text cells (words and text lines), with
+# values x words and with its candidate rows, and the page counts come from
+# the document. The largest of 12,600 real pages (training and validation)
+# has 5,479 text cells, 288,218 widget-word pairs and 10,467 candidate rows;
+# a page of 20,000 rows takes about 2 s and 120 MB.
+MAX_TEXT_CELLS = 10_000
 MAX_VALUE_WORD_PAIRS = 1_000_000
 MAX_ROWS = 20_000
 # A word centre this close outside a key text's box still belongs to it.
@@ -625,9 +623,7 @@ def prepare(
     width, height = page_size
     found = regions(clusters)
     if (
-        len(widgets) > MAX_VALUES
-        or len(words) > MAX_WORDS
-        or len(lines) > MAX_LINES
+        len(words) + len(lines) > MAX_TEXT_CELLS
         or len(widgets) * len(words) > MAX_VALUE_WORD_PAIRS
     ):
         reason = (
@@ -657,16 +653,12 @@ def prepare(
     wanted = [i for i, v in enumerate(values) if v.scope == Scope()]
     cache: dict[int, tuple[int, ...] | None] = {}
     candidates = text_candidates(page, wanted, cache)
-    # Every text candidate is a row, so their count is a lower bound: a page
-    # above the limit stops before the geometric candidates.
-    rows = sum(len(found_words) for found_words in candidates.values())
-    if rows > MAX_ROWS:
-        return Prepared(None, None, found, [], _too_many_rows(rows))
     geometric = geometric_candidates(values, free_form, read.h, found, read.sources)
     page_options(page, geometric, candidates, cache)
     rows = sum(len(options) for options in page.options.values())
     if rows > MAX_ROWS:
-        return Prepared(None, None, found, geometric, _too_many_rows(rows))
+        reason = f"{rows} candidate keys exceed the classifier's page limit"
+        return Prepared(None, None, found, geometric, reason)
     assignment = Assignment(
         values,
         key_texts,
@@ -678,10 +670,6 @@ def prepare(
         read.painted_cells,
     )
     return Prepared(page, assignment, found, geometric)
-
-
-def _too_many_rows(rows: int) -> str:
-    return f"{rows} or more candidate keys exceed the classifier's page limit"
 
 
 def choose(

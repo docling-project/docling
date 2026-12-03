@@ -97,7 +97,8 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
     ``words`` are (text, box, painted) per word cell, in the parser's order;
     a painted word is a widget's own appearance (a prefilled value or a check
     mark) and is left out. ``lines`` are the text line boxes: a line holds the
-    words whose centre it contains, and lines that hold none are dropped.
+    words whose centre it contains and that no earlier line holds, and lines
+    that hold none are dropped.
     """
     kept = [
         (text, box)
@@ -105,17 +106,14 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
         if not painted and text.strip() and box[2] > box[0] and box[3] > box[1]
     ]
     members = _line_members([box for _, box in kept], lines)
-    first: dict[int, int] = {}
-    for k, ids in enumerate(members):
-        for i in ids:
-            first.setdefault(i, k)
+    line_of = {i: k for k, ids in enumerate(members) for i in ids}
     out = []
     for i, (text, box) in enumerate(kept):
         cut = trim(text, box)
         if cut is None:
-            out.append(Word(text, box, box, True, False, first.get(i)))
+            out.append(Word(text, box, box, True, False, line_of.get(i)))
         else:
-            out.append(Word(cut[0], cut[1], box, False, cut[0] != text, first.get(i)))
+            out.append(Word(cut[0], cut[1], box, False, cut[0] != text, line_of.get(i)))
     heights = sorted(box[3] - box[1] for _, box in kept)
     h = heights[len(heights) // 2] if heights else 10.0
     return PageText(out, members, h)
@@ -124,8 +122,10 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
 def _line_members(boxes: Sequence[Box], lines: Sequence[Box]) -> list[list[int]]:
     """Per text line, the indices of the boxes whose centre it contains, ascending.
 
-    Lines that contain none are left out. The centres are sorted by height
-    once, so each line only looks at the centres within its own top and bottom.
+    A box belongs to the first line that contains it, so overlapping lines
+    (text printed many times at one place) do not multiply the words. Lines
+    that contain none are left out. The centres are sorted by height once, so
+    each line only looks at the centres within its own top and bottom.
     """
     if not boxes:
         return []
@@ -133,11 +133,14 @@ def _line_members(boxes: Sequence[Box], lines: Sequence[Box]) -> list[list[int]]
     cx, cy = (b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2
     order = np.argsort(cy, kind="stable")
     ys, xs = cy[order], cx[order]
+    taken = np.zeros(len(b), dtype=bool)
     out = []
     for line in lines:
         lo = np.searchsorted(ys, line[1], side="left")
         hi = np.searchsorted(ys, line[3], side="right")
-        inside = (xs[lo:hi] >= line[0]) & (xs[lo:hi] <= line[2])
+        ids = order[lo:hi]
+        inside = (xs[lo:hi] >= line[0]) & (xs[lo:hi] <= line[2]) & ~taken[ids]
         if inside.any():
-            out.append(np.sort(order[lo:hi][inside]).tolist())
+            taken[ids[inside]] = True
+            out.append(np.sort(ids[inside]).tolist())
     return out

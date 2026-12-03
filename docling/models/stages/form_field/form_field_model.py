@@ -62,7 +62,7 @@ from docling.models.stages.form_field.keying.classifier import (
 )
 from docling.models.stages.form_field.keying.rules import THIN
 from docling.models.stages.form_field.keying.trees import TreeEnsemble
-from docling.models.utils.hf_model_download import download_hf_model
+from docling.models.utils.hf_model_download import HuggingFaceModelDownloadMixin
 from docling.utils.form_fields import without_whitespace
 from docling.utils.profiling import TimeRecorder
 
@@ -409,17 +409,11 @@ def _consumed_clusters(
     return dropped, trimmed
 
 
-class PdfFormFieldModel(BasePageModel):
+class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
     # A rendered-text cluster counts as a widget's duplicate only when this much
     # of it sits inside the widget rect. Guards against deleting ordinary printed
     # text that merely equals a field value by coincidence.
     _DUPLICATE_CONTAINMENT_THRESHOLD = 0.6
-
-    # The published trees of form_field_keying="classifier".
-    _model_repo_id = FORM_FIELD_CLASSIFIER_REPO_ID
-    _model_repo_folder = FORM_FIELD_CLASSIFIER_FOLDER
-    _model_revision = FORM_FIELD_CLASSIFIER_REVISION
-    _model_file = FORM_FIELD_CLASSIFIER_FILE
 
     def __init__(
         self,
@@ -448,29 +442,20 @@ class PdfFormFieldModel(BasePageModel):
     def _published_model(cls, artifacts_path: Path | None) -> Path:
         """The published model file: under ``artifacts_path``, else downloaded."""
         if artifacts_path is None:
-            return cls.download_models() / cls._model_file
-        path = artifacts_path / cls._model_repo_folder / cls._model_file
+            folder = cls.download_models(
+                repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
+                revision=FORM_FIELD_CLASSIFIER_REVISION,
+            )
+            return folder / FORM_FIELD_CLASSIFIER_FILE
+        path = (
+            artifacts_path / FORM_FIELD_CLASSIFIER_FOLDER / FORM_FIELD_CLASSIFIER_FILE
+        )
         if not path.exists():
             raise FileNotFoundError(
                 f"{path} not found: download it with "
                 "'docling-tools models download form_field_classifier'"
             )
         return path
-
-    @staticmethod
-    def download_models(
-        local_dir: Path | None = None,
-        force: bool = False,
-        progress: bool = False,
-    ) -> Path:
-        """Download the published classifier model, pinned to its revision."""
-        return download_hf_model(
-            repo_id=PdfFormFieldModel._model_repo_id,
-            revision=PdfFormFieldModel._model_revision,
-            local_dir=local_dir,
-            force=force,
-            progress=progress,
-        )
 
     @classmethod
     def _cluster_text(cls, cluster: Cluster) -> str:

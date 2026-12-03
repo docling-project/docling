@@ -9,7 +9,6 @@ fitted model, so the checks exercise the candidates, the choice and the way
 the stage uses the result, not the quality of a model.
 """
 
-import inspect
 import logging
 from pathlib import Path, PurePath
 from unittest.mock import MagicMock
@@ -32,6 +31,10 @@ from docling.datamodel.base_models import (
     Page,
 )
 from docling.datamodel.document import ConversionResult, InputDocument
+from docling.datamodel.form_field_model_specs import (
+    FORM_FIELD_CLASSIFIER_FILE,
+    FORM_FIELD_CLASSIFIER_FOLDER,
+)
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.models.stages.form_field import form_field_model
@@ -44,9 +47,7 @@ from docling.models.stages.form_field.keying.classifier import (
 )
 from docling.models.stages.form_field.keying.solver import assign
 from docling.models.stages.form_field.keying.trees import TreeEnsemble
-from docling.models.stages.form_field.keying.words import trim
-from docling.models.utils.hf_model_download import is_pinned_revision
-from docling.utils import model_downloader
+from docling.models.stages.form_field.keying.words import page_text, trim
 
 HEIGHT = 100.0
 
@@ -267,30 +268,12 @@ def test_a_small_page_is_classified() -> None:
 # Hostile pages, one per page limit: each passes every other limit.
 
 
-def test_a_page_with_too_many_widgets_is_keyed_geometrically(
-    monkeypatch, caplog
-) -> None:
-    # A page of MAX_VALUES widgets is slow for the geometric keying itself.
-    monkeypatch.setattr(classifier, "MAX_VALUES", 2)
+def test_a_page_with_too_many_text_cells_is_keyed_geometrically(caplog) -> None:
     args = page_inputs(two_key_line()[0])
-    args["widgets"].append(text_widget(2, box(10, 40, 50, 50)))
-    assert_keyed_geometrically(args, caplog, "page limits")
-
-
-def test_a_page_with_too_many_words_is_keyed_geometrically(caplog) -> None:
-    args = page_inputs(two_key_line()[0])
-    args["words"] += [
-        ("x", (float(i % 190), 30.0 + i // 190, i % 190 + 0.5, 30.5 + i // 190), False)
-        for i in range(classifier.MAX_WORDS + 1 - len(args["words"]))
-    ]
-    assert_keyed_geometrically(args, caplog, "page limits")
-
-
-def test_a_page_with_too_many_text_lines_is_keyed_geometrically(caplog) -> None:
-    args = page_inputs(two_key_line()[0])
+    cells = len(args["words"]) + len(args["lines"])
     args["lines"] += [
         (0.0, 30.0 + i * 0.01, 1.0, 30.005 + i * 0.01)
-        for i in range(classifier.MAX_LINES + 1 - len(args["lines"]))
+        for i in range(classifier.MAX_TEXT_CELLS + 1 - cells)
     ]
     assert_keyed_geometrically(args, caplog, "page limits")
 
@@ -299,13 +282,6 @@ def test_a_page_with_too_many_widget_word_pairs_is_keyed_geometrically(
     caplog,
 ) -> None:
     args = page_inputs(two_key_line()[0])
-    widgets = classifier.MAX_VALUE_WORD_PAIRS // classifier.MAX_WORDS + 1
-    args["widgets"] += [
-        text_widget(
-            i, box(i % 40 * 5, 30 + i // 40 * 2, i % 40 * 5 + 4, 31 + i // 40 * 2)
-        )
-        for i in range(len(args["widgets"]), widgets)
-    ]
     args["words"] += [
         (
             "x",
@@ -317,10 +293,18 @@ def test_a_page_with_too_many_widget_word_pairs_is_keyed_geometrically(
             ),
             False,
         )
-        for i in range(classifier.MAX_WORDS - len(args["words"]))
+        for i in range(
+            classifier.MAX_TEXT_CELLS - len(args["lines"]) - len(args["words"])
+        )
     ]
-    assert len(args["widgets"]) <= classifier.MAX_VALUES
-    assert len(args["words"]) <= classifier.MAX_WORDS
+    widgets = classifier.MAX_VALUE_WORD_PAIRS // len(args["words"]) + 1
+    args["widgets"] += [
+        text_widget(
+            i, box(i % 40 * 5, 30 + i // 40 * 2, i % 40 * 5 + 4, 31 + i // 40 * 2)
+        )
+        for i in range(len(args["widgets"]), widgets)
+    ]
+    assert len(args["words"]) + len(args["lines"]) <= classifier.MAX_TEXT_CELLS
     assert_keyed_geometrically(args, caplog, "page limits")
 
 
@@ -329,21 +313,6 @@ def test_a_page_with_too_many_candidate_rows_is_keyed_geometrically(
 ) -> None:
     # The two-key line has more than 2 candidate rows.
     monkeypatch.setattr(classifier, "MAX_ROWS", 2)
-    assert_keyed_geometrically(
-        page_inputs(two_key_line()[0]), caplog, "candidate keys exceed"
-    )
-
-
-def test_the_row_limit_also_counts_the_geometric_candidates(
-    monkeypatch, caplog
-) -> None:
-    # Without text candidates the first count is 0; the geometric ones exceed 1.
-    monkeypatch.setattr(
-        classifier,
-        "text_candidates",
-        lambda page, wanted, cache: {p: [] for p in wanted},
-    )
-    monkeypatch.setattr(classifier, "MAX_ROWS", 1)
     assert_keyed_geometrically(
         page_inputs(two_key_line()[0]), caplog, "candidate keys exceed"
     )
@@ -392,12 +361,11 @@ def random_trees(
     )
 
 
-def test_predict_follows_the_trees_in_chunks(monkeypatch) -> None:
+def test_predict_follows_the_trees_in_chunks() -> None:
     rng = np.random.default_rng(0)
     model = random_trees(rng, trees=7, nodes=31, features=4)
-    x = rng.normal(size=(50, 4))
+    x = rng.normal(size=(trees.CHUNK_ROWS + 50, 4))
     x[rng.random(x.shape) < 0.3] = np.nan
-    monkeypatch.setattr(trees, "CHUNK_ROWS", 8)
     np.testing.assert_allclose(model.predict(x), reference_predict(model, x))
     assert model.predict(np.zeros((0, 4))).shape == (0,)
 
@@ -479,9 +447,9 @@ def test_a_classifier_failure_on_a_page_falls_back_to_geometric(
 
 
 def test_the_published_model_is_read_from_artifacts_path(tmp_path: Path) -> None:
-    folder = tmp_path / PdfFormFieldModel._model_repo_folder
+    folder = tmp_path / FORM_FIELD_CLASSIFIER_FOLDER
     folder.mkdir()
-    nearest_before().save(folder / PdfFormFieldModel._model_file)
+    nearest_before().save(folder / FORM_FIELD_CLASSIFIER_FILE)
     stage = PdfFormFieldModel(
         enabled=True, keying="classifier", artifacts_path=tmp_path
     )
@@ -497,52 +465,21 @@ def test_a_missing_model_under_artifacts_path_names_the_download(
         PdfFormFieldModel(enabled=True, keying="classifier", artifacts_path=tmp_path)
 
 
-def test_without_a_path_the_pinned_revision_is_downloaded(
-    tmp_path: Path, monkeypatch
-) -> None:
-    calls = []
-
-    def download(**kwargs):
-        calls.append(kwargs)
-        nearest_before().save(tmp_path / PdfFormFieldModel._model_file)
-        return tmp_path
-
-    monkeypatch.setattr(form_field_model, "download_hf_model", download)
-    stage = PdfFormFieldModel(enabled=True, keying="classifier")
-    assert stage._trees is not None
-    assert calls[0]["repo_id"] == PdfFormFieldModel._model_repo_id
-    assert is_pinned_revision(calls[0]["revision"])
+def test_the_geometric_keying_needs_no_model(tmp_path: Path) -> None:
+    # The empty artifacts_path has no classifier model: opting out must not need it.
+    stage = PdfFormFieldModel(enabled=True, keying="geometric", artifacts_path=tmp_path)
+    assert stage._trees is None
 
 
-def test_the_geometric_keying_needs_no_model(monkeypatch) -> None:
-    def download(**kwargs):
-        raise AssertionError("no download for the geometric keying")
-
-    monkeypatch.setattr(form_field_model, "download_hf_model", download)
-    assert PdfFormFieldModel(enabled=True)._trees is None
-
-
-def test_the_model_downloader_fetches_the_classifier(
-    tmp_path: Path, monkeypatch
-) -> None:
-    calls = []
-    monkeypatch.setattr(
-        model_downloader, "download_hf_model", lambda **kwargs: calls.append(kwargs)
-    )
-    signature = inspect.signature(model_downloader.download_models)
-    flags = {name: False for name in signature.parameters if name.startswith("with_")}
-    model_downloader.download_models(
-        output_dir=tmp_path, **{**flags, "with_form_field_classifier": True}
-    )
-    assert calls == [
-        {
-            "repo_id": PdfFormFieldModel._model_repo_id,
-            "revision": PdfFormFieldModel._model_revision,
-            "local_dir": tmp_path / PdfFormFieldModel._model_repo_folder,
-            "force": False,
-            "progress": False,
-        }
-    ]
+def test_overlapping_text_lines_hold_each_word_once() -> None:
+    # A line printed three times at one place: the classifier's work grows with
+    # the words of each line, so a word must not count in every copy.
+    words = [
+        ("Name", (10.0, 10.0, 30.0, 20.0), False),
+        ("Date", (40.0, 10.0, 60.0, 20.0), False),
+    ] * 3
+    text = page_text(words, [(10.0, 10.0, 60.0, 20.0)] * 3)
+    assert text.lines == [[0, 1, 2, 3, 4, 5]]
 
 
 def test_the_published_model_keys_a_real_form(monkeypatch, caplog) -> None:
