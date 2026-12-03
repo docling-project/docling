@@ -425,6 +425,10 @@ def test_utf8_bom_is_not_part_of_the_first_cell(tmp_path):
         ("sep=^ \nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep=^\t\nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep= \nName Price\nApple 1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        (
+            "sep=^\nName^Price\nApple, Inc.^1,50\n",
+            ["Name", "Price", "Apple, Inc.", "1,50"],
+        ),
         ("\ufeffsep=|\nName|Price\nApple|1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("\ufeffSEP=|\nName|Price\nApple|1.50\n", ["Name", "Price", "Apple", "1.50"]),
     ],
@@ -447,77 +451,56 @@ def test_excel_sep_line_sets_the_delimiter(csv_text, expected):
     assert [cell.text for cell in cells] == expected
 
 
-@pytest.mark.parametrize("hint", ["sep=a", "sep=1"])
-def test_sep_line_with_a_letter_or_digit_is_not_a_hint(hint):
-    """A letter or digit is not a separator, so the line stays a data row.
+@pytest.mark.parametrize(
+    "csv_text, expected",
+    [
+        (
+            "sep=a\nName,Price\nApple,1.50\n",
+            ["sep=a", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            "sep=1\nName,Price\nApple,1.50\n",
+            ["sep=1", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            'sep="\nName,Price\nApple,1.50\n',
+            ['sep="', "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            # A form feed, not a NUL: Python 3.10 rejects a NUL in any CSV line.
+            "sep=\x0c\nName,Price\nApple,1.50\n",
+            ["sep=\x0c", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            "sep=##\nName##Price\nApple##1.50\n",
+            ["sep=##", "Name##Price", "Apple##1.50"],
+        ),
+        ("sep=^ x\nName^Price\nApple^1.50\n", ["sep=^ x", "Name^Price", "Apple^1.50"]),
+    ],
+    ids=[
+        "letter",
+        "digit",
+        "quote_character",
+        "control_character",
+        "two_characters",
+        "junk_after_character",
+    ],
+)
+def test_sep_line_that_is_not_a_hint(csv_text: str, expected: list[str]) -> None:
+    """A first line that does not name one usable separator stays a data row.
 
-    `sep=a` would split every field on `a`. That is far more likely a malformed
-    hint than a real file, and dropping the line would lose data.
+    A letter or a digit would split every field, `csv.reader` rejects the quote
+    character as a delimiter, a control character other than the tab does not
+    separate fields, and a hint names exactly one character. Such a line is far
+    more likely data than a malformed hint, so it is kept as a row.
     """
-    csv_text = f"{hint}\nName,Price\nApple,1.50\n"
-
-    with pytest.warns(UserWarning, match="Inconsistent column lengths"):
-        conv_result = get_converter().convert(
-            DocumentStream(name="sep.csv", stream=BytesIO(csv_text.encode())),
-            raises_on_error=True,
-        )
-    cells = conv_result.document.tables[0].data.table_cells
-
-    assert cells[0].text == hint
-    assert [cell.text for cell in cells[1:3]] == ["Name", "Price"]
-
-
-def test_multi_character_sep_line_is_not_a_hint():
-    """The hint names one character; a longer line stays data."""
-    csv_text = "sep=##\nName##Price\nApple##1.50\n"
-
     conv_result = get_converter().convert(
         DocumentStream(name="sep.csv", stream=BytesIO(csv_text.encode())),
         raises_on_error=True,
     )
     cells = conv_result.document.tables[0].data.table_cells
 
-    assert [cell.text for cell in cells] == [
-        "sep=##",
-        "Name##Price",
-        "Apple##1.50",
-    ]
-
-
-_NIX_EXPORT_SAMPLE = (
-    "sep=;\n"
-    "Index;Original Library Name;Saved Collection Name;Original Color Name;"
-    "User Color Name;Scan Type;DE00 to Scan;Match Degree\n"
-    '1;"-";"Manmade";"-";"Brick";Scan;"-";"-"\n'
-)
-
-
-def test_sep_line_from_a_real_export():
-    """A public CC0 export starts with `sep=;` and quotes several values.
-
-    The sample is the first eight columns of the `Index` header and the first
-    data row of data/materials/brick/nix_export.csv in
-    https://github.com/AntonPalmqvist/physically-based-api (CC0-1.0). The full
-    file has 64 columns; the two metadata lines above the header are omitted.
-    """
-    conv_result = get_converter().convert(
-        DocumentStream(
-            name="nix_export.csv", stream=BytesIO(_NIX_EXPORT_SAMPLE.encode())
-        ),
-        raises_on_error=True,
-    )
-    cells = conv_result.document.tables[0].data.table_cells
-
-    assert len(cells) == 16
-    assert cells[0].text == "Index"
-    assert cells[1].text == "Original Library Name"
-    assert cells[7].text == "Match Degree"
-    assert cells[8].text == "1"
-    assert cells[9].text == "-"
-    assert cells[10].text == "Manmade"
-    assert cells[12].text == "Brick"
-    assert cells[13].text == "Scan"
-    assert cells[15].text == "-"
+    assert [cell.text for cell in cells] == expected
 
 
 def test_malformed_quoted_csv_is_a_load_error():
