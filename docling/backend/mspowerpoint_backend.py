@@ -24,6 +24,7 @@ from typing import (
     Optional,
     Sequence,
     Union,
+    cast,
 )
 from urllib.parse import urlparse
 from zipfile import ZipFile, ZipInfo
@@ -104,6 +105,7 @@ _PPTX_AVAILABLE: bool = False
 _PPTX_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from pptx import Presentation, presentation
+    from pptx.action import ActionSetting
     from pptx.chart.series import BarSeries, XySeries
     from pptx.enum.action import PP_ACTION
     from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
@@ -277,6 +279,32 @@ def _block_runs(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
     if len(non_empty) > 1 or any(run[0] == DocItemLabel.FORMULA for run in non_empty):
         return _trim_fragment_edges(non_empty)
     return non_empty
+
+
+def _hyperlink_target(address: Optional[str]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the target of a hyperlink address, or `None`.
+
+    An address without a URL scheme is a (relative) filesystem path, as in the
+    DOCX backend. `urlparse` raises ValueError for a bracketed host that is not
+    IPv6, before Pydantic gets a chance to reject the address; such an address is
+    dropped with a warning.
+
+    Args:
+        address: The target reference of the hyperlink, or `None`.
+
+    Returns:
+        An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+        address, or `None` when there is no address or it is malformed.
+    """
+    if not address:
+        return None
+    try:
+        if not urlparse(address).scheme:
+            return Path(address)
+        return AnyUrl(address)
+    except ValueError:
+        _log.warning("Skipping malformed hyperlink address: %r", address)
+        return None
 
 
 _NS_PACKAGE_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -1271,21 +1299,26 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             underline=bool(font.underline),
         )
 
-    def _get_run_hyperlink_target(self, run: _Run) -> Optional[AnyUrl | Path]:
-        """Resolve a run's hyperlink to a URL or local path, or ``None``."""
+    def _get_run_hyperlink_target(self, run: _Run) -> Optional[Union[AnyUrl, Path]]:
+        """Resolve a run's hyperlink to a URL or local path, or `None`.
+
+        Only a link to a URL or a file is kept. Other click actions, such as a
+        jump to another slide, also carry a relationship target (`slide2.xml`),
+        but it is not something a reader can follow.
+        """
         try:
-            address = run.hyperlink.address
-        except KeyError:
+            # `ActionSetting` reads the click action of a shape or a run; its
+            # annotation names `BaseShape`, but only `part` is used.
+            click_action = ActionSetting(
+                run._r.get_or_add_rPr(), cast("BaseShape", run)
+            )
+            if click_action.action not in (PP_ACTION.HYPERLINK, PP_ACTION.OPEN_FILE):
+                return None
+            address = click_action.hyperlink.address
+        except (AttributeError, KeyError):
+            # No click action on this run kind, or its relationship is gone.
             return None
-        if not address:
-            return None
-        try:
-            if not urlparse(address).scheme:
-                return Path(address)
-            return AnyUrl(address)
-        except ValueError:
-            _log.warning("Skipping malformed hyperlink address: %r", address)
-            return None
+        return _hyperlink_target(address)
 
     def _iter_paragraph_runs(self, paragraph: _Paragraph) -> list[_ParagraphRun]:
         """Split a paragraph into ``(label, text, formatting, hyperlink)`` units."""
@@ -2683,17 +2716,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         except (AttributeError, KeyError):
             # No click action on this shape kind, or its relationship is gone.
             return None
-        if not address:
-            return None
-        try:
-            # ``urlparse`` raises ValueError for a bracketed host that is not
-            # IPv6, before Pydantic gets a chance to reject the address.
-            if not urlparse(address).scheme:
-                return Path(address)
-            return AnyUrl(address)
-        except ValueError:
-            _log.warning("Skipping malformed hyperlink address: %r", address)
-            return None
+        return _hyperlink_target(address)
 
     @classmethod
     def _apply_shape_hyperlink(cls, shape, items: Sequence[TextItem]) -> None:

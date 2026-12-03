@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Inches
 
@@ -144,6 +145,47 @@ def test_pptx_malformed_run_hyperlink_is_dropped(tmp_path: Path, malformation: s
     assert texts[0].hyperlink is None
     assert texts[1].hyperlink is None
     assert str(texts[2].hyperlink) == "https://example.com/valid"
+
+
+def test_pptx_run_slide_jump_action_is_not_a_hyperlink(tmp_path: Path):
+    """A run that jumps to another slide keeps its text but has no link.
+
+    The relationship target of such an action is a part name (`slide2.xml`),
+    which is not something a reader can follow. A run-level link to a URL in the
+    same text box is still kept.
+    """
+
+    prs = Presentation()
+    first = prs.slides.add_slide(prs.slide_layouts[6])
+    second = prs.slides.add_slide(prs.slide_layouts[6])
+    box = first.shapes.add_textbox(Inches(0), Inches(0), Inches(6), Inches(1))
+
+    jump_run = box.text_frame.paragraphs[0].add_run()
+    jump_run.text = "See slide 2"
+    rId = first.part.relate_to(second.part, RT.SLIDE)
+    rPr = jump_run._r.get_or_add_rPr()
+    hlink_click = rPr.makeelement(
+        qn("a:hlinkClick"), {"action": "ppaction://hlinksldjump"}
+    )
+    hlink_click.set(qn("r:id"), rId)
+    rPr.append(hlink_click)
+
+    link_run = box.text_frame.add_paragraph().add_run()
+    link_run.text = "the docs"
+    link_run.hyperlink.address = "https://example.com/docs"
+
+    pptx_path = tmp_path / "run_slide_jump.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+
+    texts = [t for t in doc.texts if t.text]
+    assert [t.text for t in texts] == ["See slide 2", "the docs"]
+    assert texts[0].hyperlink is None
+    assert str(texts[1].hyperlink) == "https://example.com/docs"
+    markdown = doc.export_to_markdown()
+    assert "slide2.xml" not in markdown
+    assert "[the docs](https://example.com/docs)" in markdown
 
 
 def test_pptx_paragraph_runs_are_read_once(tmp_path: Path, monkeypatch):
