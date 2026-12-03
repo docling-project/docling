@@ -82,3 +82,14 @@ def test_partially_overlapping_rects_are_kept():
     rects = _ocr_rects([*top_left, *bottom_right])
 
     assert len(rects) == 2
+
+
+def test_empty_rects_returns_zero_coverage_and_empty_list():
+    model = _OcrRectsOnlyModel(
+        enabled=True,
+        artifacts_path=None,
+        options=OcrOptions(kind="test", lang=["en"], mode=OcrMode.LAYOUT_REGIONS),
+        accelerator_options=AcceleratorOptions(),
+    )
+    assert model._deduplicate_rects(Size(width=300, height=300), []) == (0.0, [])
+    assert model._deduplicate_rects(Size(width=0, height=0), []) == (0.0, [])
