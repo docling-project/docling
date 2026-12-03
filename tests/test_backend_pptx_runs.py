@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import pytest
+from docling_core.types.doc import DocItemLabel
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
@@ -145,6 +146,87 @@ def test_pptx_malformed_run_hyperlink_is_dropped(tmp_path: Path, malformation: s
     assert texts[0].hyperlink is None
     assert texts[1].hyperlink is None
     assert str(texts[2].hyperlink) == "https://example.com/valid"
+
+
+def test_pptx_paragraph_mark_hyperlink_is_dropped(tmp_path: Path):
+    """A link on the paragraph-end mark has no text carrier and is dropped.
+
+    The mark is not visible, so the text item keeps no target. A run-level link
+    in the same text box is still kept.
+    """
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(0), Inches(0), Inches(6), Inches(1))
+
+    marked = box.text_frame.paragraphs[0]
+    marked.add_run().text = "Trial planning"
+    end_rPr = marked._p.get_or_add_endParaRPr()
+    hlink_click = end_rPr.makeelement(qn("a:hlinkClick"), {})
+    hlink_click.set(
+        qn("r:id"),
+        slide.part.relate_to(
+            "https://example.com/mark", RT.HYPERLINK, is_external=True
+        ),
+    )
+    end_rPr.append(hlink_click)
+
+    linked_run = box.text_frame.add_paragraph().add_run()
+    linked_run.text = "the docs"
+    linked_run.hyperlink.address = "https://example.com/docs"
+
+    pptx_path = tmp_path / "paragraph_mark_link.pptx"
+    prs.save(pptx_path)
+
+    # The saved file must keep the mark link, or this test proves nothing.
+    saved = Presentation(pptx_path)
+    saved_paragraph = saved.slides[0].shapes[0].text_frame.paragraphs[0]._p
+    mark = saved_paragraph.find(qn("a:endParaRPr"))
+    assert mark is not None
+    assert mark.find(qn("a:hlinkClick")) is not None
+
+    doc = get_converter().convert(pptx_path).document
+
+    texts = [t for t in doc.texts if t.text]
+    assert [t.text for t in texts] == ["Trial planning", "the docs"]
+    assert texts[0].hyperlink is None
+    assert str(texts[1].hyperlink) == "https://example.com/docs"
+    markdown = doc.export_to_markdown()
+    assert "example.com/mark" not in markdown
+    assert "[the docs](https://example.com/docs)" in markdown
+
+
+def test_pptx_title_run_hyperlink_is_kept(tmp_path: Path):
+    """A title is one item and keeps a link that all its runs share.
+
+    A title whose runs carry different links keeps its text and no target.
+    """
+
+    prs = Presentation()
+    linked_slide = prs.slides.add_slide(prs.slide_layouts[5])
+    linked_run = linked_slide.shapes.title.text_frame.paragraphs[0].add_run()
+    linked_run.text = "Docling"
+    linked_run.hyperlink.address = "https://example.com/docling"
+
+    mixed_slide = prs.slides.add_slide(prs.slide_layouts[5])
+    mixed_paragraph = mixed_slide.shapes.title.text_frame.paragraphs[0]
+    mixed_run = mixed_paragraph.add_run()
+    mixed_run.text = "Two "
+    mixed_run.hyperlink.address = "https://example.com/part"
+    mixed_paragraph.add_run().text = "runs"
+
+    pptx_path = tmp_path / "title_link.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+
+    titles = [t for t in doc.texts if t.label == DocItemLabel.TITLE]
+    assert [t.text for t in titles] == ["Docling", "Two runs"]
+    assert str(titles[0].hyperlink) == "https://example.com/docling"
+    assert titles[1].hyperlink is None
+    markdown = doc.export_to_markdown()
+    assert "# [Docling](https://example.com/docling)" in markdown
+    assert "# Two runs" in markdown
 
 
 def test_pptx_run_slide_jump_action_is_not_a_hyperlink(tmp_path: Path):

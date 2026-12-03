@@ -226,7 +226,11 @@ _P14_MEDIA: Final = "{http://schemas.microsoft.com/office/powerpoint/2010/main}m
 
 
 def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element]:
-    """Read text and OMML in order, selecting one markup-compatibility branch."""
+    """Read text and OMML in order, selecting one markup-compatibility branch.
+
+    A link under `a:endParaRPr` is not read: the paragraph-end mark has no text of
+    its own, so no text item can carry its target.
+    """
     for child in element:
         if child.tag == _MC_ALTERNATE_CONTENT:
             branch = child.find(f"{{{_MC_NAMESPACE}}}Fallback")
@@ -314,6 +318,22 @@ def _block_runs(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
     if len(non_empty) > 1 or any(run[0] == DocItemLabel.FORMULA for run in non_empty):
         return _trim_fragment_edges(non_empty)
     return non_empty
+
+
+def _shared_hyperlink(runs: list[_ParagraphRun]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the link that every text run of a block shares, or `None`.
+
+    Args:
+        runs: The runs of one block, after trimming.
+
+    Returns:
+        The shared link, or `None` when there is no text run, or when the text
+        runs do not all carry the same link.
+    """
+    links = [run[3] for run in runs if run[1].strip()]
+    if not links:
+        return None
+    return links[0] if all(link == links[0] for link in links) else None
 
 
 def _hyperlink_target(address: Optional[str]) -> Optional[Union[AnyUrl, Path]]:
@@ -1593,12 +1613,15 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                                 hyperlink=hyperlink,
                             )
                 elif doc_label == DocItemLabel.TITLE:
-                    # Titles stay a single item; run formatting is not applied.
+                    # A title is one outline-level item: it keeps a link that all
+                    # its runs share, but not run formatting, which comes from the
+                    # theme.
                     doc.add_text(
                         label=doc_label,
                         parent=parent_slide,
                         text=p_text,
                         prov=prov,
+                        hyperlink=_shared_hyperlink(_block_runs(paragraph_elements)),
                         content_layer=content_layer,
                     )
                 else:
