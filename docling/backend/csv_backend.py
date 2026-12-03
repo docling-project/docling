@@ -22,17 +22,66 @@ from docling.utils.text_decoding import decode_text
 
 _log = logging.getLogger(__name__)
 
-# Characters of the file handed to csv.Sniffer when the first line alone
-# cannot be sniffed.
 _SNIFF_SAMPLE_SIZE: Final[int] = 4096
+"""Number of characters handed to csv.Sniffer when the first line cannot be sniffed."""
+
 _DELIMITERS: Final[str] = ",;\t|:"
-# Excel reads a first line `sep=<char>` as the delimiter and does not show it.
-# The keyword is case-insensitive: real files use both `sep=;` and `SEP=;`.
-_SEP_LINE: Final[re.Pattern[str]] = re.compile(r"sep=(.)", re.IGNORECASE)
-# csv.reader rejects fields over 131072 characters by default. The limit is a
-# C long, which has 32 bits on Windows, so sys.maxsize would overflow.
+"""Candidate delimiters handed to csv.Sniffer.
+
+A `sep=` hint is not limited to them.
+"""
+
+_SEP_LINE: Final[re.Pattern[str]] = re.compile(r"sep=(.)[ \t]*", re.IGNORECASE)
+"""Pattern for the first line that names the delimiter, as Excel writes it.
+
+The line is `sep=<char>`, which Excel reads as the delimiter and does not show.
+The keyword is case-insensitive: real files use both `sep=;` and `SEP=;`.
+Trailing spaces or tabs are allowed after the character.
+"""
+
+_BASE_DIALECT: Final[type[csv.Dialect]] = csv.excel
+"""Dialect the backend starts from.
+
+The `sep=` hint subclasses it, and it is the fallback when the delimiter cannot
+be detected.
+"""
+
 _MAX_FIELD_SIZE: Final[int] = 2**31 - 1
+"""Field size limit applied while a file is parsed.
+
+`csv.reader` rejects fields over 131072 characters by default. The limit is a C
+long, which has 32 bits on Windows, so `sys.maxsize` would overflow.
+"""
+
 _FIELD_SIZE_LIMIT_LOCK: Final[threading.Lock] = threading.Lock()
+"""Serializes changes to the process-wide csv field size limit."""
+
+
+def _parse_sep_hint(line: str) -> Optional[str]:
+    """Return the delimiter named by an Excel `sep=` first line, if valid.
+
+    A letter, a digit, the quote character and control characters other than
+    the tab do not name a separator, so such a line is not a hint and stays a
+    data row.
+    """
+    match = _SEP_LINE.fullmatch(line.rstrip("\r\n"))
+    if match is None:
+        return None
+    char = match.group(1)
+    if char.isalnum() or char == _BASE_DIALECT.quotechar:
+        return None
+    if not (char.isprintable() or char == "\t"):
+        return None
+    return char
+
+
+def _sep_dialect(delimiter: str) -> type[csv.Dialect]:
+    """Return `_BASE_DIALECT` with the delimiter named by a `sep=` hint."""
+    attrs = {"delimiter": delimiter}
+    return cast(
+        type[csv.Dialect],
+        type("_SepDialect", (_BASE_DIALECT,), attrs),  # ty: ignore[unsupported-dynamic-base]
+    )
 
 
 def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialect]:
@@ -186,8 +235,8 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
         while head in ("\n", "\r\n", "\r"):
             head = self.content.readline()
         data_start = 0
-        sep_line = _SEP_LINE.fullmatch(head.rstrip("\r\n"))
-        if sep_line is not None:
+        sep = _parse_sep_hint(head)
+        if sep is not None:
             data_start = self.content.tell()
             head = self.content.readline()
         sample_start = self.content.tell() - len(head)
@@ -198,27 +247,17 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
 
         try:
             dialect: type[csv.Dialect]
-            if sep_line is not None:
-                sep = sep_line.group(1)
-
-                class _SepDialect(csv.excel):
-                    delimiter = sep
-
-                dialect = _SepDialect
+            if sep is not None:
+                dialect = _sep_dialect(sep)
             else:
                 dialect = _sniff_dialect(head, read_sample)
-            if dialect.delimiter not in _DELIMITERS:
-                raise RuntimeError(
-                    f"Cannot convert csv with unknown delimiter {dialect.delimiter}."
-                )
-            else:
-                _log.info(f'Parsing CSV with delimiter: "{dialect.delimiter}"')
+            _log.info(f'Parsing CSV with delimiter: "{dialect.delimiter}"')
         except csv.Error as e:
             # Fall back to comma (e.g. single-column or insufficient data to detect).
             _log.info(
                 f"Could not detect delimiter ({e}), using default comma delimiter"
             )
-            dialect = csv.excel
+            dialect = _BASE_DIALECT
 
         self.content.seek(data_start)
         # The limit is process-wide, so the lock stops concurrent conversions
