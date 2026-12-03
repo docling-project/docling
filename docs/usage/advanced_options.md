@@ -235,8 +235,8 @@ and numpy evaluates them on the CPU. The model is downloaded from Hugging Face
 (`docling-project/docling-form-field-classifier`, at a pinned revision) the
 first time, or read from `artifacts_path` after `docling-tools models download
 form_field_classifier` (part of the default download); `form_field_classifier_path`
-points to another model file. With `form_field_keying="geometric"` (CLI:
-`--form-field-keying geometric`), an integer program chooses the keys over the geometric candidates alone,
+points to another model file. With `form_field_keying="geometric"` (Python API
+only), an integer program chooses the keys over the geometric candidates alone,
 with no model. Widgets in detected tables keep the keys of
 their own cells. A page without word cells uses the integer program, and so
 does a page above the classifier's size limits (far more words, text lines or

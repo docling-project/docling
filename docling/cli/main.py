@@ -1326,17 +1326,6 @@ def convert(  # noqa: C901
             ),
         ),
     ] = False,
-    form_field_keying: Annotated[
-        Literal["classifier", "geometric"],
-        typer.Option(
-            ...,
-            help=(
-                "How --extract-form-fields chooses field keys outside detected tables: "
-                "a tree classifier (downloads its model) or a geometric integer program "
-                "(no model)."
-            ),
-        ),
-    ] = "classifier",
     reading_order_separators: Annotated[
         bool,
         typer.Option(
@@ -2094,7 +2083,6 @@ def convert(  # noqa: C901
                 ocr_options=ocr_options,
                 do_table_structure=tables,
                 extract_form_fields=extract_form_fields,
-                form_field_keying=form_field_keying,
                 use_reading_order_separators=reading_order_separators,
                 heading_hierarchy_options=HeadingHierarchyOptions(
                     enabled=heading_hierarchy
