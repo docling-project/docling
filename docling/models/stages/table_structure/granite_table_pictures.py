@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Recover pictures in the blank cells of located, headered DocLang tables."""
+"""Recover pictures in the blank cells of located DocLang tables."""
 
 from collections import defaultdict
 from collections.abc import Callable
@@ -105,6 +105,29 @@ def _header_centres(table: TableItem) -> list[float] | None:
     ):
         return None
     return [headers[col][0] for col in range(table.data.num_cols)]
+
+
+def _band_centres(table: TableItem) -> list[float] | None:
+    """The x centre of each column's band of boxed body cells, or None.
+
+    Granite often marks a header row whose cells TableFormer V2 gives no box, and
+    a table without a header row has no header centres at all. The column's own
+    cells then place it: the band spans every boxed body cell of the column.
+    """
+    bands: dict[int, list[BoundingBox]] = defaultdict(list)
+    for cell in table.data.table_cells:
+        if (
+            cell.bbox is not None
+            and not cell.column_header
+            and not isinstance(cell, RichTableCell)
+        ):
+            bands[cell.start_col_offset_idx].append(cell.bbox)
+    if any(not bands[col] for col in range(table.data.num_cols)):
+        return None
+    return [
+        (min(b.l for b in bands[col]) + max(b.r for b in bands[col])) / 2
+        for col in range(table.data.num_cols)
+    ]
 
 
 def _fits_columns(table: TableItem, centres: list[float]) -> bool:
@@ -278,7 +301,11 @@ class _PictureCells:
             ):
                 continue
             height = doc.pages[table.prov[0].page_no].size.height
-            centres = _header_centres(table) or (inherited or {}).get(table.self_ref)
+            centres = (
+                _header_centres(table)
+                or (inherited or {}).get(table.self_ref)
+                or _band_centres(table)
+            )
             if centres is None:
                 continue
             regions = _cell_regions(table, height)

@@ -22,6 +22,7 @@ from docling_core.types.doc import (
 
 from docling.datamodel.base_models import Table
 from docling.models.stages.table_structure.granite_table_pictures import (
+    _continued_headers,
     _ground_cells,
     attach_table_pictures,
 )
@@ -159,14 +160,37 @@ def test_a_tight_cell_box_still_holds_the_drawing_of_its_row() -> None:
 
 def test_a_headerless_table_two_pages_later_is_not_a_continuation() -> None:
     doc = _two_pages(second_page_no=3)
-    attach_table_pictures(doc)
-    assert _owners(doc) == [(1, "1-4"), (1, "1-5")]
+    assert _continued_headers(doc, list(doc.tables)) == {}
 
 
 def test_a_headerless_table_with_other_columns_is_not_a_continuation() -> None:
     doc = _two_pages(columns=2)
+    assert _continued_headers(doc, list(doc.tables)) == {}
+
+
+def test_a_headerless_table_places_its_drawings_by_its_own_columns() -> None:
+    """No header row and no table to continue: the column bands place the drawings."""
+    doc = _two_pages(second_page_no=3)
     attach_table_pictures(doc)
-    assert _owners(doc) == [(1, "1-4"), (1, "1-5")]
+    assert _owners(doc) == [(1, "1-4"), (1, "1-5"), (3, "1-6"), (3, "1-7")]
+
+
+def test_header_cells_without_a_box_leave_the_column_bands() -> None:
+    """Granite marks a header row that TableFormer V2 gave no cell boxes."""
+    doc = _two_pages()
+    for cell in doc.tables[0].data.table_cells:
+        if cell.column_header:
+            cell.bbox = None
+    attach_table_pictures(doc)
+    assert _owners(doc) == [(1, "1-4"), (1, "1-5"), (2, "1-6"), (2, "1-7")]
+
+
+def test_a_drawing_across_two_columns_joins_no_cell() -> None:
+    """Without header centres the column band still keeps a wide drawing out."""
+    doc = _two_pages(second_page_no=3)
+    doc.pictures[2].prov[0].bbox = _box(60, 90, 540, 320)
+    attach_table_pictures(doc)
+    assert (3, "1-6") not in _owners(doc)
 
 
 class _Model:
