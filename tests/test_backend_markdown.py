@@ -407,17 +407,70 @@ def test_display_math_keeps_rich_cell_order(html_suffix: str):
     assert not isinstance(formula.parent.resolve(doc), InlineGroup)
 
 
+@pytest.mark.parametrize("enable_math", [False, True])
+def test_math_free_setext_heading_keeps_existing_ownership(enable_math: bool):
+    doc = _convert_markdown(
+        "A **bold** title\n=============\n\nafter",
+        MarkdownBackendOptions(enable_latex_math=enable_math),
+    )
+    heading, first, bold, last, after = doc.texts
+    assert [first.text, bold.text, last.text] == ["A ", "bold", " title"]
+    assert heading.children == [item.get_ref() for item in (first, bold, last)]
+    assert after.parent == doc.body.get_ref()
+
+
+def test_empty_html_code_cell_does_not_leave_groups_before_formula_cell():
+    doc = _convert_markdown(
+        "| Empty | Value |\n| --- | --- |\n| <code></code> | <code></code>$$x_i$$ |",
+        MarkdownBackendOptions(enable_latex_math=True),
+    )
+    table = doc.tables[0]
+    empty, rich = table.data.table_cells[2:]
+    assert empty.text == "" and not isinstance(empty, RichTableCell)
+    assert isinstance(rich, RichTableCell)
+    assert table.children == [rich.ref]
+    formula = rich.ref.resolve(doc).children[0].resolve(doc)
+    assert isinstance(formula, FormulaItem) and formula.text == "x_i"
+    assert formula.parent == rich.ref
+    assert doc.validate_tree(doc.body)
+
+
+def test_consecutive_display_formulas_do_not_create_an_empty_paragraph():
+    doc = _convert_markdown(
+        "$$x$$\n$$y$$", MarkdownBackendOptions(enable_latex_math=True)
+    )
+    assert [ref.resolve(doc).text for ref in doc.body.children] == ["x", "y"]
+    assert all(isinstance(ref.resolve(doc), FormulaItem) for ref in doc.body.children)
+    assert doc.export_to_markdown() == "$$x$$\n\n$$y$$"
+
+
+def test_html_list_keeps_adjacent_formatted_runs_after_display_math():
+    doc = _convert_markdown(
+        "- Before $$x$$ after **bold**.\n\n<div>End</div>",
+        MarkdownBackendOptions(enable_latex_math=True),
+    )
+    formula = next(item for item in doc.texts if isinstance(item, FormulaItem))
+    owner = formula.parent.resolve(doc)
+    assert isinstance(owner, ListItem)
+    after = owner.children[-1].resolve(doc)
+    assert isinstance(after, InlineGroup)
+    runs = [ref.resolve(doc) for ref in after.children]
+    assert [run.text.strip() for run in runs] == ["after", "bold", "."]
+    assert runs[1].formatting.bold
+    assert "$$x$$" in doc.export_to_markdown()
+
+
 def test_math_html_references_do_not_replace_other_formula_indices():
     source = (
         "Before $a$ after.\n\n"
         + "\n\n".join(["Paragraph."] * 7)
-        + "\n\n| Value |\n| --- |\n| $b$ |\n\n"
+        + "\n\n| Value |\n| --- |\n| $b$ urn:docling:md-formula:other:#/texts/1: |\n\n"
         + "<table><tr><td>HTML</td></tr></table>"
     )
     doc = _convert_markdown(source, MarkdownBackendOptions(enable_latex_math=True))
     cell = doc.tables[0].data.table_cells[1]
     assert isinstance(cell, RichTableCell)
-    assert cell.text == "$b$"
+    assert cell.text == "$b$ urn:docling:md-formula:other:#/texts/1:"
 
 
 @pytest.mark.parametrize("wrapper", ["**{}**", "[{}](https://example.org/)"])

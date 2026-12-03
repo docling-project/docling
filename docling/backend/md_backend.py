@@ -546,15 +546,13 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                         name=group_name,
                         parent=docling_table,
                     )
-                    inline_group = None
                     inline_refs: list[RefItem] = []
                     for children, display in _split_math_runs(cell.children):
-                        if display:
-                            inline_group = None
-                            child_parent = cell_group
-                        else:
-                            inline_group = doc.add_inline_group(parent=cell_group)
-                            child_parent = inline_group
+                        child_parent = (
+                            cell_group
+                            if display
+                            else doc.add_inline_group(parent=cell_group)
+                        )
                         for child in children:
                             self._iterate_cell_inline(
                                 element=child,
@@ -564,6 +562,11 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                                 formatting=None,
                                 hyperlink=None,
                             )
+
+                        if not display and not child_parent.children:
+                            # An empty code span or link produced no items in this run.
+                            cell_group.children.pop()
+                            doc.groups.pop()
 
                     if inline_refs:
                         doc.add_table_cell(
@@ -583,8 +586,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                         )
                     else:
                         # No items created; clean up unused groups.
-                        if inline_group is not None:
-                            doc.groups.remove(inline_group)
                         doc.groups.remove(cell_group)
                         docling_table.children.pop()
                         doc.add_table_cell(
@@ -689,15 +690,9 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 )
 
         elif isinstance(element, MathData):
-            parent = inline_parent
-            if (
-                element.display
-                and isinstance(inline_parent, InlineGroup)
-                and inline_parent.parent is not None
-            ):
-                parent = inline_parent.parent.resolve(doc)
+            # The caller has already split display runs from inline runs.
             item = doc.add_formula(
-                parent=parent,
+                parent=inline_parent,
                 text=element.latex,
                 orig=element.children,
                 formatting=formatting,
@@ -1272,21 +1267,22 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 _log.debug("Some other element: %s", type(element).__name__)
 
         element_children = getattr(element, "children", [])
-        split_display = isinstance(
-            element,
-            marko.block.Paragraph | marko.block.Heading | marko.block.SetextHeading,
-        ) and _contains_math(element_children, display_only=True)
-        if split_display:
-            element_children = _split_display_math(element_children)
-        if (
-            isinstance(
-                element,
-                marko.block.Paragraph | marko.block.Heading | marko.block.SetextHeading,
+        ordinary_paragraph_or_heading = isinstance(
+            element, marko.block.Paragraph | marko.block.Heading
+        )
+        has_math = (
+            (
+                ordinary_paragraph_or_heading
+                or isinstance(element, marko.block.SetextHeading)
             )
-            and (len(element_children) > 1 or _contains_math(element_children))
-            and not _only_plain_line_breaks(element_children)
-            and not split_display
-        ):
+            and cast(MarkdownBackendOptions, self.options).enable_latex_math
+            and _contains_math(element_children)
+        )
+        if has_math and _contains_math(element_children, display_only=True):
+            element_children = _split_display_math(element_children)
+        elif (
+            has_math or (ordinary_paragraph_or_heading and len(element_children) > 1)
+        ) and not _only_plain_line_breaks(element_children):
             parent_item = doc.add_inline_group(parent=parent_item)
 
         processed_block_types = (

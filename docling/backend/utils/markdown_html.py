@@ -4,11 +4,12 @@
 """Keep Markdown pictures and formulas through the internal HTML round trip."""
 
 import html
+import re
 from copy import copy
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from docling_core.transforms.serializer.base import (
     BaseDocSerializer,
@@ -198,7 +199,10 @@ class MarkdownHTMLDocumentBackend(HTMLDocumentBackend):
 
     @override
     def _handle_heading(self, tag: "Tag", doc: DoclingDocument) -> list[RefItem]:
-        if not any(key in tag.get_text() for key in self._formula_refs):
+        if not any(
+            node.get("data-docling-md-formula") in self._formula_refs
+            for node in tag.find_all("code", attrs={"data-docling-md-formula": True})
+        ):
             return super()._handle_heading(tag, doc)
         # The general HTML heading path flattens inline content. Let it create
         # the heading/section, then walk the original rich content under it.
@@ -206,17 +210,17 @@ class MarkdownHTMLDocumentBackend(HTMLDocumentBackend):
         plain_tag.clear()
         plain_tag.append(tag.get_text())
         refs = super()._handle_heading(plain_tag, doc)
-        heading = refs[0].resolve(doc)
-        if isinstance(heading, TitleItem | SectionHeaderItem):
-            heading.text = heading.orig = ""
-            heading.formatting = None
-            heading.hyperlink = None
-            self._walk(tag, doc)
-            # Core's rich heading owns one InlineGroup. Subsequent blocks stay
-            # in the containing section rather than becoming heading text.
-            self.parents[self.level] = (
-                heading.parent.resolve(doc) if heading.parent is not None else None
-            )
+        # The base handler creates a title for h1 and a section header otherwise.
+        heading = cast(TitleItem | SectionHeaderItem, refs[0].resolve(doc))
+        heading.text = heading.orig = ""
+        heading.formatting = None
+        heading.hyperlink = None
+        self._walk(tag, doc)
+        # Core's rich heading owns one InlineGroup. Subsequent blocks stay
+        # in the containing section rather than becoming heading text.
+        self.parents[self.level] = (
+            heading.parent.resolve(doc) if heading.parent is not None else None
+        )
         return refs
 
     @override
@@ -298,10 +302,20 @@ class MarkdownHTMLDocumentBackend(HTMLDocumentBackend):
             for text in doc.texts:
                 text.text = text.text.replace(self._line_break_ref, "\n")
                 text.orig = text.orig.replace(self._line_break_ref, "\n")
+
+        def restore_formula(match: re.Match[str]) -> str:
+            key = match.group()
+            reference = self._formula_refs.get(key)
+            return reference.formula.orig if reference is not None else key
+
         for table in doc.tables:
             for cell in table.data.table_cells:
-                for key, reference in self._formula_refs.items():
-                    cell.text = cell.text.replace(key, reference.formula.orig)
+                if self._formula_refs:
+                    cell.text = re.sub(
+                        r"urn:docling:md-formula:[^:\s]+:#/texts/[0-9]+:",
+                        restore_formula,
+                        cell.text,
+                    )
                 if self._line_break_ref is not None:
                     cell.text = cell.text.replace(self._line_break_ref, "\n")
         return doc
