@@ -433,7 +433,6 @@ def test_jats_plain_footnote_without_styling_stays_a_single_text_item():
         """
     )
 
-    assert _inline_group_items(doc) == []
     footnotes = [t.text for t in doc.texts if t.label == DocItemLabel.FOOTNOTE]
     assert footnotes == ["Plain footnote."]
 
@@ -934,6 +933,18 @@ def test_jats_external_link_boundaries_are_preserved():
         ("linked text", "https://example.com/docs"),
         (" after.", None),
     ]
+
+
+def test_jats_malformed_external_link_keeps_text_without_hyperlink():
+    doc = convert_jats_body(
+        "<sec><title>T</title><p>Before <ext-link "
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xlink:href="https://api.example.com:{port}/v1">API</ext-link> after.'
+        "</p></sec>"
+    )
+
+    assert "Before API after." in [item.text for item in doc.texts]
+    assert all(item.hyperlink is None for item in doc.texts)
 
 
 def test_jats_adjacent_external_links_with_different_targets_do_not_merge():

@@ -57,12 +57,13 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import AnyUrl, BaseModel, ValidationError
+from pydantic import AnyUrl, BaseModel
 from typing_extensions import Self, override
 
 from docling.backend.abstract_backend import (
     DeclarativeDocumentBackend,
 )
+from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
@@ -276,9 +277,6 @@ _PARA_BREAKERS = {
     "td",
 }
 
-# Same names as a list, the form bs4 documents for matching several tag names.
-_PARA_BREAKER_NAMES: Final = sorted(_PARA_BREAKERS)
-
 # Elements whose end tag may be omitted, mapped to (ancestors that a new
 # element implicitly closes, ancestors that stop the search).
 _IMPLIED_END_TAGS: Final = {
@@ -292,6 +290,9 @@ _IMPLIED_END_TAGS: Final = {
 
 # HTML table row-group elements that wrap <tr> children.
 _TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
+
+_LIST_TAGS: Final = frozenset({"ul", "ol", "dl"})
+_LIST_AND_TABLE_TAGS: Final = _LIST_TAGS | frozenset({"table"})
 
 _CODE_TAG_SET: Final = {"code", "kbd", "samp"}
 
@@ -319,11 +320,6 @@ _FORM_KEY_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)$")
 _FORM_MARKER_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)_marker$")
 _FORM_VALUE_ID_RE: Final = re.compile(
     r"^key(?P<key_id>[A-Za-z0-9]+)_value(?P<value_id>[A-Za-z0-9]+)$"
-)
-# A CSS string value of `list-style-type` replaces the rendered bullet or number
-# of a list item, e.g. `<li style="list-style-type: '3. ';">`.
-_LIST_STYLE_STRING_RE: Final = re.compile(
-    r"list-style-type\s*:\s*(?P<quote>['\"])(?P<marker>.*?)(?P=quote)", re.IGNORECASE
 )
 # The `start` attribute of an `<ol>`, by the HTML rules for parsing integers:
 # leading ASCII whitespace, an optional plus sign, and ASCII digits.
@@ -353,6 +349,24 @@ def _parse_ol_start(value: str) -> Optional[int]:
         return None
     start = int(digits or "0")
     return start if start <= _OL_START_MAX else None
+
+
+def _has_descendant_named(tag: Tag, names: set[str]) -> bool:
+    """Return whether an element inside `tag` has one of the given names.
+
+    This gives the same answer as `tag.find(list(names)) is not None`, but
+    `find()` builds a `SoupStrainer` on every call. On the small subtree of a
+    single element that costs more than the search itself, and the backend
+    runs such checks once per element.
+
+    Args:
+        tag: The element whose descendants are searched.
+        names: The tag names to look for.
+
+    Returns:
+        True if a descendant element has one of the names.
+    """
+    return any(isinstance(node, Tag) and node.name in names for node in tag.descendants)
 
 
 _CUSTOM_CHECKBOX_CLASSES: Final = {"checkbox", "checkbox-box", "checkbox-input"}
@@ -1969,7 +1983,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for tag in soup.find_all(list(_IMPLIED_END_TAGS)):
             closes, stops = _IMPLIED_END_TAGS[tag.name]
             while True:
-                open_tag = tag.find_parent(list(closes | stops))
+                # Same as `tag.find_parent(...)`, without building a
+                # `SoupStrainer` for each element.
+                open_tag = next(
+                    (
+                        parent
+                        for parent in tag.parents
+                        if parent.name in closes or parent.name in stops
+                    ),
+                    None,
+                )
                 if open_tag is None or open_tag.name in stops:
                     break
                 parent = tag.parent
@@ -2011,7 +2034,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         paragraphs = [
             p
             for p in soup.find_all("p")
-            if isinstance(p, Tag) and p.find(_PARA_BREAKER_NAMES) is not None
+            if isinstance(p, Tag) and _has_descendant_named(p, _PARA_BREAKERS)
         ]
 
         for p in paragraphs:
@@ -2455,14 +2478,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         # the <br> tag itself has no rendered bbox.
                         _flush_buffer()
                     continue
-                has_block_descendants = bool(
-                    node.find(_BLOCK_TAGS)
-                    or node.find("input")
-                    or node.find(
-                        lambda item: (
-                            isinstance(item, Tag) and self._is_custom_checkbox_tag(item)
-                        )
+                # One pass over the subtree instead of three `find()` calls,
+                # which each build a `SoupStrainer` first.
+                has_block_descendants = any(
+                    isinstance(item, Tag)
+                    and (
+                        item.name in _BLOCK_TAGS
+                        or item.name == "input"
+                        or self._is_custom_checkbox_tag(item)
                     )
+                    for item in node.descendants
                 )
                 has_pending_form_fields = self._has_pending_form_field_in_subtree(node)
                 if self._is_form_container(node):
@@ -2684,7 +2709,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return AnnotatedTextList()
         # Indexes in `result` where a block child starts or ends: a word boundary.
         block_edges: set[int] = set()
-        if not ignore_list or (tag.name not in ["ul", "ol", "dl", "table"]):
+        if not ignore_list or (tag.name not in _LIST_AND_TABLE_TAGS):
             for child in tag:
                 if isinstance(child, Tag) and child.name in _FORMAT_TAG_MAP:
                     with self._use_format([child.name]):
@@ -2726,14 +2751,12 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
     @contextmanager
     def _use_hyperlink(self, tag: Tag):
-        old_hyperlink: Union[AnyUrl, Path, None] = None
-        new_hyperlink: Union[AnyUrl, Path, None] = None
         this_href = tag.get("href")
         if this_href is None:
             yield None
         else:
+            old_hyperlink: Union[AnyUrl, Path, None] = self.hyperlink
             if isinstance(this_href, str) and this_href:
-                old_hyperlink = self.hyperlink
                 try:
                     this_href = self._resolve_relative_path(this_href)
                 except ValueError:
@@ -2741,17 +2764,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     # directory (e.g. "/about" or "../index.html") is kept
                     # as written instead of failing the conversion.
                     pass
-                # ugly fix for relative links since pydantic does not support them.
-                try:
-                    new_hyperlink = AnyUrl(this_href)
-                except ValidationError:
-                    new_hyperlink = Path(this_href)
-                self.hyperlink = new_hyperlink
+                self.hyperlink = parse_hyperlink(this_href)
             try:
                 yield None
             finally:
-                if new_hyperlink:
-                    self.hyperlink = old_hyperlink
+                self.hyperlink = old_hyperlink
 
     @contextmanager
     def _use_format(self, tags: list[str]):
@@ -2854,16 +2871,20 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         Args:
             tag: The details tag.
             doc: Currently used document.
+
+        Yields:
+            The group created for the details tag.
         """
-        self.parents[self.level + 1] = doc.add_group(
+        group = doc.add_group(
             name=tag.name,
             label=GroupLabel.SECTION,
             parent=self.parents[self.level],
             content_layer=self.content_layer,
         )
+        self.parents[self.level + 1] = group
         self.level += 1
         try:
-            yield None
+            yield group
         finally:
             self.parents[self.level + 1] = None
             self.level -= 1
@@ -3030,7 +3051,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         parent = elem.parent
         while parent and parent != boundary:
-            if isinstance(parent, Tag) and parent.name in {"ul", "ol", "dl"}:
+            if isinstance(parent, Tag) and parent.name in _LIST_TAGS:
                 return True
             parent = parent.parent
         return False
@@ -3057,7 +3078,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(elem, Tag):
             if elem.name == "img":
                 self._emit_image(elem, doc)
-            elif elem.name in {"ul", "ol", "dl"}:
+            elif elem.name in _LIST_TAGS:
                 # Only process top-level lists (not nested within other lists)
                 if not self._has_list_ancestor(elem, li):
                     self._handle_block(elem, doc)
@@ -3308,6 +3329,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.level += 1
             return group
 
+        if (
+            not is_ordered
+            and not is_description
+            and self._is_invisible_wrapper_list(tag)
+        ):
+            for li in tag.find_all("li", recursive=False):
+                if not isinstance(li, Tag):
+                    continue
+                for sublist in li.find_all(_LIST_TAGS, recursive=False):
+                    if isinstance(sublist, Tag):
+                        self._handle_block(sublist, doc)
+            return added_refs
+
         list_group: Optional[ListGroup] = open_list_group(start)
 
         # Track the number of list items added (not all children)
@@ -3504,7 +3538,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         )
                 else:
                     # No content, but check for nested lists (including those wrapped in divs)
-                    for sublist in li({"ul", "ol", "dl"}):
+                    for sublist in li(_LIST_TAGS):
                         if isinstance(sublist, Tag):
                             # Check if this list has a ul/ol/dl ancestor within the current li
                             has_list_ancestor = self._has_list_ancestor(sublist, li)
@@ -3518,18 +3552,62 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _get_list_style_marker(li: Tag) -> str:
-        """Return the marker that an inline string `list-style-type` sets on `li`.
+    def _inline_css_property(style: str, property_name: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None."""
+        name = property_name.lower()
+        for declaration in style.split(";"):
+            parts = declaration.split(":", 1)
+            if len(parts) != 2:
+                continue
+            prop, value = parts[0].strip().lower(), parts[1].strip()
+            if prop == name:
+                return value
+        return None
 
-        Docling's HTML export writes the original marker of a list item this way,
-        so reading it back keeps markers such as `3.` when the HTML is converted
-        again (the Markdown backend does this for files with HTML blocks).
-        """
+    @staticmethod
+    def _get_list_style_marker(li: Tag) -> str:
+        """Return the CSS string marker set by list-style-type on li, or empty string."""
         style = li.get("style")
         if not isinstance(style, str):
             return ""
-        match = _LIST_STYLE_STRING_RE.search(style)
-        return match.group("marker").strip() if match else ""
+        value = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+        if value is None:
+            return ""
+        # CSS string values are enclosed in matching quotes: `'3. '` or `"3. "`.
+        if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+            return value[1:-1].strip()
+        return ""
+
+    @staticmethod
+    def _has_text_outside_sublists(element: Tag) -> bool:
+        """Return True when element has text that is not inside a nested list."""
+        for child in element.children:
+            if isinstance(child, Tag):
+                if child.name in _LIST_TAGS:
+                    continue
+                if HTMLDocumentBackend._has_text_outside_sublists(child):
+                    return True
+            elif str(child).strip():
+                return True
+        return False
+
+    @staticmethod
+    def _is_invisible_wrapper_list(ul: Tag) -> bool:
+        """Return True when every <li> in ul has list-style-type: none and no visible text."""
+        found_li = False
+        for child in ul.children:
+            if not (isinstance(child, Tag) and child.name == "li"):
+                continue
+            found_li = True
+            style = child.get("style", "")
+            if not isinstance(style, str):
+                return False
+            lst = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+            if lst is None or lst.lower() != "none":
+                return False
+            if HTMLDocumentBackend._has_text_outside_sublists(child):
+                return False
+        return found_li
 
     @staticmethod
     def _get_cell_header_flags(
@@ -3627,7 +3705,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             heading_refs = self._handle_heading(tag, doc)
             added_refs.extend(heading_refs)
 
-        elif tag_name in {"ul", "ol", "dl"}:
+        elif tag_name in _LIST_TAGS:
             added_refs.extend(self._handle_list(tag, doc))
 
         elif tag_name in {"p", "address", "summary"}:
@@ -3814,8 +3892,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 self._walk(tag, doc)
 
         elif tag_name == "details":
-            with self._use_details(tag, doc):
+            with self._use_details(tag, doc) as details_group:
                 self._walk(tag, doc)
+            # Return the group so a table cell holding the details can claim it
+            # instead of leaving it after the table.
+            added_refs.append(details_group.get_ref())
         return added_refs
 
     @staticmethod

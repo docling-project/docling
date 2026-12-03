@@ -89,6 +89,20 @@ on parsed pages when needed. Backends without page-local widgets produce no
 fields; table cells need `do_table_structure=True`. Not available in the
 service client, and not supported by the DocTags export.
 
+### Keeping the original characters (docling-parse)
+
+By default, docling-parse normalizes some Unicode characters in the text it
+extracts, for example dash and minus variants become `-`. To keep the
+characters as the PDF encodes them, set the backend option:
+
+```python
+from docling.datamodel.backend_options import PdfBackendOptions
+
+PdfFormatOption(backend_options=PdfBackendOptions(do_char_normalization=False))
+```
+
+The option applies only to the docling-parse backend.
+
 ### Choosing an OCR engine
 
 ```python
@@ -110,6 +124,10 @@ opts = PdfPipelineOptions(do_ocr=True, ocr_options=OcrMacOptions())  # macOS onl
 ```
 
 Each engine is an optional dependency — see [slim-packaging.md](slim-packaging.md).
+
+If the render DPI hint causes missing or misread text with the Tesseract CLI
+engine, use `TesseractCliOcrOptions(lang=["eng"], embed_render_dpi=False)`
+to let Tesseract determine the resolution.
 
 When a PDF looks right but its text copies out as garbage (a font whose glyphs
 were not mapped to real characters), let OCR replace the text of just those pages.
@@ -206,6 +224,10 @@ result = converter.convert("report.pdf")
 
 CLI equivalent: `docling report.pdf --pipeline native --from pdf`.
 
+If the backend ends early or `document_timeout` stops the conversion, check
+`result.status` and `result.errors` for the missing requested pages. Pass
+`raises_on_error=False` to inspect the result when no pages could be converted.
+
 ## VLM pipeline (local inference)
 
 Processes each page as an image through a vision-language model, replacing the
@@ -231,6 +253,20 @@ converter = DocumentConverter(
     }
 )
 result = converter.convert("report.pdf")
+```
+
+To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
+model returns only those elements; without `DocLangTask.LAYOUT` they have no
+bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
+
+```python
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.datamodel.vlm_prompts import DocLangTask
+
+vlm_options = VlmConvertOptions.from_preset(
+    "granite_docling_v2_2b",
+    doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]),
+)  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
@@ -661,6 +697,25 @@ converter = DocumentConverter(
             backend_options=MsWordBackendOptions(max_file_bytes=512 * 1024 * 1024)
         ),
     }
+)
+```
+
+## Generic ZIP input limits
+
+Docling expands a ZIP archive that is not a known ZIP-based format into one
+document per member (use `convert_all()`). Defaults: 256 MiB per member, 1 GiB
+in total, 10,000 members. Set them with the `max_zip_member_size`,
+`max_zip_expanded_size` and `max_zip_member_count` keyword arguments of
+`convert()`, `convert_all()`, `DocumentExtractor.extract()` or `extract_all()`.
+A member over a size limit fails with a policy rejection and the other members
+still convert. An archive with too many members fails as a whole. A lower
+`max_file_size` replaces the two size limits.
+
+```python
+results = converter.convert_all(
+    ["documents.zip"],
+    max_zip_member_size=512 * 1024 * 1024,
+    max_zip_member_count=50_000,
 )
 ```
 

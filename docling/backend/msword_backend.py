@@ -247,6 +247,13 @@ _NON_DECIMAL_NUMBERING_FORMATS: Final[frozenset[str]] = _VISIBLE_NUMBERING_FORMA
 }
 """numFmt values that cannot be rendered as a raw decimal counter."""
 
+_LEVEL_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"%([1-9])")
+"""A level placeholder in ``w:lvlText``: ``%`` and one digit. ``%113.1.%2`` is
+``%1``, the text ``13.1.`` and ``%2``."""
+
+_HIDDEN_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset({"none", "bullet"})
+"""numFmt values of a level that shows no number."""
+
 _ROMAN_NUMERALS: Final[tuple[tuple[int, str], ...]] = (
     (1000, "M"),
     (900, "CM"),
@@ -263,10 +270,58 @@ _ROMAN_NUMERALS: Final[tuple[tuple[int, str], ...]] = (
     (1, "I"),
 )
 
-_RUN_TEXT_XPATH: Final[str] = (
-    "w:br | w:cr | w:noBreakHyphen | w:ptab | w:t | w:tab | w:sym"
+_RUN_TEXT_XPATH: Final = etree.XPath(
+    "w:br | w:cr | w:noBreakHyphen | w:ptab | w:t | w:tab | w:sym",
+    namespaces=_OOXML_NAMESPACES,
 )
 """Run children that hold text: python-docx ``Run.text`` plus ``w:sym``."""
+
+# The XPath expressions below run once per body element, paragraph or run.
+# `element.xpath(...)` compiles its expression on every call, so they are
+# compiled once here.
+_RUN_BOLD_XPATH: Final = etree.XPath(".//w:b", namespaces=_OOXML_NAMESPACES)
+"""Bold elements in a run's properties."""
+
+_PARAGRAPH_MARK_BOLD_XPATH: Final = etree.XPath(
+    "./w:pPr/w:rPr/w:b", namespaces=_OOXML_NAMESPACES
+)
+"""Bold element of a paragraph mark."""
+
+_ALL_RUNS_XPATH: Final = etree.XPath(".//w:r", namespaces=_OOXML_NAMESPACES)
+"""Every run of a paragraph, including runs nested in hyperlinks or insertions."""
+
+_TABLE_CELL_ANCESTOR_XPATH: Final = etree.XPath(
+    "ancestor::w:tc", namespaces=_OOXML_NAMESPACES
+)
+"""Table cells that hold an element."""
+
+_SDT_CONTENT_RUNS_XPATH: Final = etree.XPath(
+    ".//w:sdtContent//w:r", namespaces=_OOXML_NAMESPACES
+)
+"""Runs inside an inline content control."""
+
+_TEXTBOX_XPATH: Final = etree.XPath(
+    ".//w:txbxContent|.//v:textbox//w:p", namespaces=_OOXML_NAMESPACES
+)
+"""Modern Word text boxes."""
+
+_ALT_TEXTBOX_XPATH: Final = etree.XPath(
+    ".//wps:txbx//w:p|.//w10:wrap//w:p|.//v:textbox//w:txbxContent//w:p",
+    namespaces=_OOXML_NAMESPACES,
+)
+"""Text box paragraphs in DrawingML and VML formats."""
+
+_SHAPE_TEXT_XPATH: Final = etree.XPath(
+    ".//a:bodyPr/ancestor::*//a:t|.//a:txBody//a:t", namespaces=_OOXML_NAMESPACES
+)
+"""Shape text that is not in a standard text box."""
+
+_ANY_TEXTBOX_XPATH: Final = etree.XPath(
+    ".//w:txbxContent|.//v:textbox//w:p|.//wps:txbx//w:p|.//w10:wrap//w:p"
+    "|.//a:bodyPr/ancestor::*//a:t|.//a:txBody//a:t",
+    namespaces=_OOXML_NAMESPACES,
+)
+"""Any text box or shape text content."""
 
 _SYMBOL_FONT: Final[str] = "symbol"
 
@@ -326,7 +381,7 @@ def _get_run_text(run: Run) -> str:
     """
     symbol_font = _is_symbol_font(run.font.name)
     parts: list[str] = []
-    for child in run._r.xpath(_RUN_TEXT_XPATH):
+    for child in _RUN_TEXT_XPATH(run._r):
         if child.tag == f"{_W_NS_CLARK}sym":
             parts.append(_get_sym_text(child))
         elif symbol_font and child.tag == f"{_W_NS_CLARK}t":
@@ -979,6 +1034,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         self.level_start_ilevel: int = 0
         self.parents: dict[int, NodeItem | None] = {}
         self.numbered_headers: dict[int, int] = {}
+        # Counter of the last numbered heading, per (numId, ilvl).
+        self.heading_counters: dict[tuple[int, int], int] = {}
         self.equation_bookends: str = "<eq>{EQ}</eq>"
         # Track processed textbox elements to avoid duplication
         self.processed_textbox_elements: set[etree._Element] = set()
@@ -1458,30 +1515,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 and element not in self.processed_textbox_elements
             ):
                 # Modern Word textboxes
-                txbx_xpath = etree.XPath(
-                    ".//w:txbxContent|.//v:textbox//w:p",
-                    namespaces=_OOXML_NAMESPACES,
-                )
-                raw_textbox_elements = txbx_xpath(element)
+                raw_textbox_elements = _TEXTBOX_XPATH(element)
 
                 # No modern textboxes found, check for alternate/legacy textbox formats
                 if not raw_textbox_elements:
                     # Additional checks for textboxes in DrawingML and VML formats
-                    alt_txbx_xpath = etree.XPath(
-                        ".//wps:txbx//w:p|.//w10:wrap//w:p|.//v:textbox//w:txbxContent//w:p",
-                        namespaces=_OOXML_NAMESPACES,
-                    )
-                    raw_textbox_elements = alt_txbx_xpath(element)
+                    raw_textbox_elements = _ALT_TEXTBOX_XPATH(element)
 
                     # Check for shape text that's not in a standard textbox
                     if not raw_textbox_elements:
-                        shape_text_xpath = etree.XPath(
-                            ".//a:bodyPr/ancestor::*//a:t|.//a:txBody//a:t",
-                            namespaces=_OOXML_NAMESPACES,
-                        )
                         shape_text_elements = [
                             el
-                            for el in shape_text_xpath(element)
+                            for el in _SHAPE_TEXT_XPATH(element)
                             if el not in self.processed_textbox_elements
                         ]
                         if shape_text_elements:
@@ -1554,10 +1599,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 pics = self._handle_pictures(drawing_blip, doc)
                 added_elements.extend(pics)
                 # Check for Text after the Image
-                if (
-                    tag_name == "p"
-                    and element.find(".//w:t", namespaces=_OOXML_NAMESPACES) is not None
-                ):
+                if tag_name == "p" and self._has_paragraph_text(element):
                     te1 = self._handle_text_elements(element, doc)
                     added_elements.extend(te1)
             # Check for VML images (legacy format, e.g., embedded Visio drawings)
@@ -1565,10 +1607,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 vml_pics = self._handle_vml_pictures(vml_images, doc)
                 added_elements.extend(vml_pics)
                 # Check for Text after the VML Image
-                if (
-                    tag_name == "p"
-                    and element.find(".//w:t", namespaces=_OOXML_NAMESPACES) is not None
-                ):
+                if tag_name == "p" and self._has_paragraph_text(element):
                     te2 = self._handle_text_elements(element, doc)
                     added_elements.extend(te2)
             # Check for DrawingML elements
@@ -1607,10 +1646,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         self._handle_drawingml(doc=doc, drawingml_els=other_els)
 
                 # Always process text in paragraph
-                if (
-                    tag_name == "p"
-                    and element.find(".//w:t", namespaces=_OOXML_NAMESPACES) is not None
-                ):
+                if tag_name == "p" and self._has_paragraph_text(element):
                     te = self._handle_text_elements(element, doc, skip_empty_text=True)
                     added_elements.extend(te)
             # Check for Text
@@ -1622,6 +1658,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 _log.debug(f"Ignoring element in DOCX with tag: {tag_name}")
 
         return doc, added_elements
+
+    @staticmethod
+    def _has_paragraph_text(element: BaseOxmlElement) -> bool:
+        """Include symbols and native equations when checking for paragraph text."""
+        if element.find(".//w:t", namespaces=_OOXML_NAMESPACES) is not None:
+            return True
+        # A text box has its own paragraphs, which are walked separately.
+        return any(
+            next(node.iterancestors(qn("w:p")), None) is element
+            for node in element.iter(qn("w:sym"), f"{OMML_NS}oMath")
+        )
 
     def _walk_optional_container(
         self, container: BaseOxmlElement | None, doc: DoclingDocument
@@ -2046,6 +2093,67 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
         return ".".join(parts) + "."
 
+    def _set_heading_counter(self, numid: int, ilvl: int, counter: int) -> None:
+        """Store the counter of a numbered heading and clear the deeper levels."""
+        self.heading_counters = {
+            key: value
+            for key, value in self.heading_counters.items()
+            if key[0] != numid or key[1] < ilvl
+        }
+        self.heading_counters[(numid, ilvl)] = counter
+
+    def _build_heading_marker(self, numid: int, ilvl: int) -> str | None:
+        """Return the heading number that the ``w:lvlText`` of the level gives.
+
+        Each ``%N`` in the template is replaced with the counter of level
+        ``N - 1``, in the number format of that level. Other text in the
+        template is kept: ``1.1.%2`` gives ``1.1.3`` for the third heading of
+        level 1.
+
+        A level without ``w:lvlText``, or with an empty one, shows no number. A
+        template without ``%N`` is shown as it is.
+
+        Returns ``None`` for a template that only joins the decimal counters of
+        level 0 to ``ilvl``, such as ``%1.%2.``. The caller then writes the
+        counters joined with dots (``1.2``).
+        """
+        lvl_element = self._get_level_element(numid, ilvl)
+        if lvl_element is None:
+            return None
+        lvl_text_element = lvl_element.find("w:lvlText", namespaces=_OOXML_NAMESPACES)
+        lvl_text = (
+            lvl_text_element.get(self.XML_KEY) if lvl_text_element is not None else None
+        ) or ""
+
+        referenced_levels = [
+            int(digit) - 1 for digit in _LEVEL_PLACEHOLDER.findall(lvl_text)
+        ]
+        num_fmts = {
+            level: self._get_level_num_fmt(numid, level)
+            for level in set(referenced_levels)
+        }
+
+        only_separators = not _LEVEL_PLACEHOLDER.sub("", lvl_text).strip(" .)(:[]")
+        all_levels_in_order = referenced_levels == list(range(ilvl + 1))
+        all_decimal = not any(
+            num_fmt in _NON_DECIMAL_NUMBERING_FORMATS for num_fmt in num_fmts.values()
+        )
+        if only_separators and all_levels_in_order and all_decimal:
+            return None
+
+        def _level_number(match: re.Match[str]) -> str:
+            level = int(match.group(1)) - 1
+            if num_fmts[level] in _HIDDEN_NUMBERING_FORMATS:
+                return ""
+            # A level with no heading under the current parent heading shows
+            # its start value.
+            counter = self.heading_counters.get((numid, level))
+            if counter is None:
+                counter = self._get_start_value(numid, level)
+            return _format_enum_counter(counter, num_fmts[level])
+
+        return _LEVEL_PLACEHOLDER.sub(_level_number, lvl_text).strip()
+
     def _get_caption_numbering_marker(
         self, numid: int, ilevel: int, p_style_id: str
     ) -> str | None:
@@ -2256,7 +2364,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     def _is_in_table_cell(self, paragraph: Paragraph) -> bool:
         """Return True if the paragraph sits inside a table cell."""
-        return bool(paragraph._p.xpath("ancestor::w:tc"))
+        return bool(_TABLE_CELL_ANCESTOR_XPATH(paragraph._p))
 
     def _effective_style_font(self, style: ParagraphStyle | None) -> str:
         """Return the case-folded font family a style resolves to.
@@ -2308,7 +2416,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # run.text is empty and the filter drops them.
         runs = [
             run
-            for r_el in paragraph._p.xpath(".//w:r")
+            for r_el in _ALL_RUNS_XPATH(paragraph._p)
             if (run := Run(r_el, paragraph)).text.strip()
         ]
         mono_chars = 0
@@ -2541,7 +2649,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if not is_bold:
             try:
                 if run._element is not None:
-                    b_tags = run._element.xpath(".//w:b")
+                    b_tags = _RUN_BOLD_XPATH(run._element)
                     for b in b_tags:
                         val = b.get(f"{_W_NS_CLARK}val")
                         if val not in ["0", "false"]:
@@ -2549,7 +2657,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                             break
 
                 if not is_bold and run._parent._element is not None:
-                    pPr_b = run._parent._element.xpath("./w:pPr/w:rPr/w:b")
+                    pPr_b = _PARAGRAPH_MARK_BOLD_XPATH(run._parent._element)
                     for b in pPr_b:
                         val = b.get(f"{_W_NS_CLARK}val")
                         if val not in ["0", "false"]:
@@ -2710,11 +2818,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 runs = [
                     run
                     for run in (
-                        Run(r_el, paragraph)
-                        for r_el in child.xpath(
-                            ".//w:sdtContent//w:r",
-                            namespaces=_OOXML_NAMESPACES,
-                        )
+                        Run(r_el, paragraph) for r_el in _SDT_CONTENT_RUNS_XPATH(child)
                     )
                     if _is_shown(run)
                 ]
@@ -2954,13 +3058,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             for attr_name in ["y", "top", "positionY", "y-position", "position"]:
                 value = elem.get(attr_name)
                 if value:
-                    try:
-                        # Remove any non-numeric characters (like 'pt', 'px', etc.)
-                        clean_value = re.sub(r"[^0-9.]", "", value)
-                        if clean_value:
-                            return float(clean_value)
-                    except (ValueError, TypeError):
-                        pass
+                    # Read the leading number and ignore a unit suffix like
+                    # 'pt' or 'px'. The sign is part of it: a drawing anchored
+                    # above or left of its reference point carries a legal
+                    # negative offset, and dropping the minus turns it into a
+                    # position further down. A value with no number at all
+                    # falls through to the next candidate.
+                    match = re.search(r"-?\d*\.?\d+", value)
+                    if match:
+                        return float(match.group())
 
             # Check for position in transform attribute
             transform = elem.get("transform")
@@ -3346,6 +3452,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             self._last_child_item(doc, self.parents[self._get_level() - 1]), CodeItem
         )
         p_style_id, p_level = self._get_label_and_level(paragraph)
+        if not text and "Heading" in p_style_id:
+            return elem_ref
+
         numid, ilevel = self._get_numId_and_ilvl(paragraph)
 
         if numid == 0:
@@ -3548,14 +3657,20 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
 
         self._update_history(p_style_id, p_level, numid, ilevel)
+        self._record_paragraph_items(para_element, elem_ref, comment_ids)
+        return elem_ref
 
-        # Store mapping of paragraph element to created items for comment linking
+    def _record_paragraph_items(
+        self,
+        para_element: BaseOxmlElement,
+        elem_ref: list[RefItem],
+        comment_ids: set[str],
+    ) -> None:
+        """Record created items and comment links for a paragraph."""
         if elem_ref:
             self.paragraph_to_items[para_element] = elem_ref
             if comment_ids:
                 self.paragraph_comment_map[para_element] = list(comment_ids)
-
-        return elem_ref
 
     def _add_body_text_items(
         self,
@@ -3638,6 +3753,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             add_level = 1
 
         if is_numbered_style:
+            unnumbered_text = text
             if add_level in self.numbered_headers:
                 self.numbered_headers[add_level] += 1
             else:
@@ -3698,6 +3814,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 # with the same numId (e.g. "Tabell %1.%7"). Don't let the
                 # first list item reset that shared numbering sequence.
                 self.started_numids.add(numid)
+
+                self._set_heading_counter(
+                    numid, heading_ilevel, self.numbered_headers[add_level]
+                )
+                # Use the number from the w:lvlText of the level when it gives one.
+                marker = self._build_heading_marker(numid, heading_ilevel)
+                if marker is not None:
+                    text = f"{marker} {unnumbered_text}".strip()
 
         hd = doc.add_heading(
             parent=self.parents[parent_level],
@@ -4397,12 +4521,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     def _has_textbox(self, element: BaseOxmlElement) -> bool:
         """Check if a docx element holds any textbox or shape text content."""
-        txbx_xpath = etree.XPath(
-            ".//w:txbxContent|.//v:textbox//w:p|.//wps:txbx//w:p|.//w10:wrap//w:p"
-            "|.//a:bodyPr/ancestor::*//a:t|.//a:txBody//a:t",
-            namespaces=_OOXML_NAMESPACES,
-        )
-        return bool(txbx_xpath(element))
+        return bool(_ANY_TEXTBOX_XPATH(element))
 
     def _is_rich_table_cell(self, cell: _Cell) -> bool:
         """Determine whether a docx cell should be parsed as a Docling RichTableCell.
@@ -4865,6 +4984,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         Handles both cached references (``c:numCache``/``c:strCache``) and inline
         literals (``c:numLit``/``c:strLit``). Points are indexed by ``@idx`` and
         gaps are filled with empty strings so every series aligns to the same rows.
+        Only numeric caches are normalized; string caches keep their spelling.
         The list is sized by the points that are present and holds at most
         ``max_rows`` entries; the declared ``c:ptCount`` is not used (see
         ``chart_points_to_list``).
@@ -4880,6 +5000,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if cache is None:
             return []
 
+        numeric = etree.QName(cache).localname in ("numCache", "numLit")
         points: dict[int, str] = {}
         for pt in cache.findall("c:pt", namespaces=ns):
             try:
@@ -4887,9 +5008,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             except ValueError:
                 continue
             value = pt.find("c:v", namespaces=ns)
-            points[idx] = self._chart_cell_text(
-                value.text if value is not None else None
-            )
+            text = (value.text or "") if value is not None else ""
+            points[idx] = self._chart_cell_text(text) if numeric else text
         return chart_points_to_list(points, max_rows, warn=warn)
 
     def _chart_series_name(self, series: Any) -> str:
@@ -4901,7 +5021,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if cached:
             return cached[0]
         literal = tx.find("c:v", namespaces=_OOXML_NAMESPACES)
-        return self._chart_cell_text(literal.text) if literal is not None else ""
+        return (literal.text or "") if literal is not None else ""
 
     def _chart_title_text(self, chart_root: Any) -> str | None:
         """Extract the chart's title text, or None when it has no title.
