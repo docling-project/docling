@@ -820,6 +820,8 @@ class DocumentConverter:
                 key-value pairs, in case of URL input source. Per-source HttpSource
                 headers override these (merged per key) for that source only.
             raises_on_error: Whether to raise an error on the first conversion failure.
+                If False, pipeline initialization errors are returned in the affected
+                document's failure result and conversion continues with the next input.
             max_num_pages: Maximum number of pages accepted per document.
                 Documents exceeding this number will not be converted.
             max_file_size: Maximum file size in bytes. Documents exceeding this
@@ -1124,37 +1126,10 @@ class DocumentConverter:
         raises_on_error: bool,
         progress: Optional[ProgressReporter] = None,
     ) -> ConversionResult:
-        if in_doc.valid:
-            pipeline_started = False
-            try:
-                if progress is not None:
-                    progress.phase_started(ConversionPhase.INITIALIZE)
-                pipeline = self._get_pipeline(in_doc.format)
-                if pipeline is not None:
-                    pipeline_started = True
-                    conv_res = pipeline.execute(
-                        in_doc, raises_on_error=raises_on_error, progress=progress
-                    )
-                else:
-                    if raises_on_error:
-                        raise ConversionError(
-                            f"No pipeline could be initialized for {in_doc.file}."
-                        )
-                    else:
-                        _log.warning(
-                            "No pipeline could be initialized for %s.", in_doc.file
-                        )
-                        conv_res = ConversionResult(
-                            input=in_doc,
-                            status=ConversionStatus.FAILURE,
-                        )
-            finally:
-                if not pipeline_started:
-                    self._unload_input_document(in_doc)
-        else:
+        if not in_doc.valid:
             try:
                 _log.warning("Input document %s is not valid.", in_doc.file)
-                conv_res = ConversionResult(
+                return ConversionResult(
                     input=in_doc,
                     status=ConversionStatus.FAILURE,
                     errors=build_invalid_input_errors(in_doc),
@@ -1162,4 +1137,34 @@ class DocumentConverter:
             finally:
                 self._unload_input_document(in_doc)
 
-        return conv_res
+        pipeline = None
+        try:
+            if progress is not None:
+                progress.phase_started(ConversionPhase.INITIALIZE)
+            pipeline = self._get_pipeline(in_doc.format)
+            if pipeline is None:
+                raise ConversionError(
+                    f"No pipeline could be initialized for {in_doc.file}."
+                )
+        except Exception as exc:
+            if raises_on_error:
+                raise
+            _log.warning("Could not initialize pipeline for %s: %s", in_doc.file, exc)
+            return ConversionResult(
+                input=in_doc,
+                status=ConversionStatus.FAILURE,
+                errors=[
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=type(self).__name__,
+                        error_message=str(exc),
+                    )
+                ],
+            )
+        finally:
+            if pipeline is None:
+                self._unload_input_document(in_doc)
+
+        return pipeline.execute(
+            in_doc, raises_on_error=raises_on_error, progress=progress
+        )
