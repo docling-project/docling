@@ -1437,9 +1437,7 @@ def test_pptx_whitespace_only_shapes_are_skipped(tmp_path: Path):
 
     doc = get_converter().convert(pptx_path).document
 
-    assert [(item.label, item.text) for item in doc.texts] == [
-        ("paragraph", "Real line")
-    ]
+    assert [(item.label, item.text) for item in doc.texts] == [("text", "Real line")]
 
 
 @pytest.mark.parametrize(
