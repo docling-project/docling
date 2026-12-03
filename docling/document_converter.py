@@ -1129,25 +1129,51 @@ class DocumentConverter:
             try:
                 if progress is not None:
                     progress.phase_started(ConversionPhase.INITIALIZE)
-                pipeline = self._get_pipeline(in_doc.format)
-                if pipeline is not None:
-                    pipeline_started = True
-                    conv_res = pipeline.execute(
-                        in_doc, raises_on_error=raises_on_error, progress=progress
+                try:
+                    pipeline = self._get_pipeline(in_doc.format)
+                except Exception as e:
+                    if raises_on_error:
+                        raise
+                    fopt = self.format_to_options.get(in_doc.format)
+                    module_name = fopt.pipeline_cls.__name__ if fopt is not None else ""
+                    _log.error(
+                        "Failed to initialize pipeline %s for %s: %s",
+                        module_name,
+                        in_doc.file,
+                        e,
+                    )
+                    error_item = ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=module_name,
+                        error_message=str(e),
+                    )
+                    conv_res = ConversionResult(
+                        input=in_doc,
+                        status=ConversionStatus.FAILURE,
+                        errors=[error_item],
                     )
                 else:
-                    if raises_on_error:
-                        raise ConversionError(
-                            f"No pipeline could be initialized for {in_doc.file}."
+                    if pipeline is not None:
+                        pipeline_started = True
+                        conv_res = pipeline.execute(
+                            in_doc,
+                            raises_on_error=raises_on_error,
+                            progress=progress,
                         )
                     else:
-                        _log.warning(
-                            "No pipeline could be initialized for %s.", in_doc.file
-                        )
-                        conv_res = ConversionResult(
-                            input=in_doc,
-                            status=ConversionStatus.FAILURE,
-                        )
+                        if raises_on_error:
+                            raise ConversionError(
+                                f"No pipeline could be initialized for {in_doc.file}."
+                            )
+                        else:
+                            _log.warning(
+                                "No pipeline could be initialized for %s.",
+                                in_doc.file,
+                            )
+                            conv_res = ConversionResult(
+                                input=in_doc,
+                                status=ConversionStatus.FAILURE,
+                            )
             finally:
                 if not pipeline_started:
                     self._unload_input_document(in_doc)
