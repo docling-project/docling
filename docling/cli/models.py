@@ -144,6 +144,7 @@ _default_models = [
     _AvailableModels.CODE_FORMULA,
     _AvailableModels.PICTURE_CLASSIFIER,
     _AvailableModels.RAPIDOCR,
+    _AvailableModels.FORM_FIELD_CLASSIFIER,
 ]
 
 

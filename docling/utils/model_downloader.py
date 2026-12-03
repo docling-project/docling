@@ -205,7 +205,7 @@ def download_models(  # noqa: C901
     with_layout: bool = True,
     with_tableformer: bool = True,
     with_tableformer_v2: bool = False,
-    with_form_field_classifier: bool = False,
+    with_form_field_classifier: bool = True,
     with_code_formula: bool = True,
     with_picture_classifier: bool = True,
     with_smolvlm: bool = False,
