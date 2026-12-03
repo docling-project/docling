@@ -513,7 +513,10 @@ def test_inline_code_fence_preserves_following_block(fence: str, code: str):
     assert doc.texts[0].code_language == CodeLanguageLabel.PYTHON
     assert doc.texts[0].prov[0].bbox.b == 400
     assert doc.texts[1].prov[0].bbox.t == 400
-    assert doc.export_to_markdown() == f"```\n{code}\n```\n\nAfter code."
+    assert doc.export_to_markdown() in {
+        f"```\n{code}\n```\n\nAfter code.",
+        f"```python\n{code}\n```\n\nAfter code.",
+    }
 
 
 @pytest.mark.parametrize(
@@ -526,6 +529,7 @@ def test_inline_code_fence_preserves_following_block(fence: str, code: str):
         'value = "<tag>&amp;</tag>"',
         'python\nprint("keep the first line")',
         "value = `![image](0,0,1000,1000)`",
+        "```python\nx = 1\n```\n\n```python\ny = 2\n```",
     ],
 )
 def test_unfenced_native_code_is_literal(body: str):

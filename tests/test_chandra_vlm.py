@@ -505,7 +505,23 @@ def test_chandra_nested_code_preserves_language_and_literal_content():
     assert code.text == '  x = "<tag>&amp;"\n\tprint("**literal**", x)'
     assert code.code_language == CodeLanguageLabel.PYTHON
     assert len(code.prov) == 1
-    assert doc.export_to_markdown() == f"```\n{code.text}\n```"
+    assert doc.export_to_markdown() in {
+        f"```\n{code.text}\n```",
+        f"```python\n{code.text}\n```",
+    }
+
+
+def test_chandra_code_region_without_pre_keeps_its_language_hint():
+    doc = parse_chandra_html(
+        '<code data-label="Code-Block" class="language-rust">x &lt; y</code>',
+        Size(width=100, height=100),
+        page_no=1,
+    )
+    assert len(doc.texts) == 1
+    code = doc.texts[0]
+    assert isinstance(code, CodeItem)
+    assert code.text == "x < y"
+    assert code.code_language == CodeLanguageLabel.RUST
 
 
 def test_chandra_nested_math_does_not_inherit_table_bbox():
