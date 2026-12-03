@@ -76,7 +76,11 @@ from docling.cli.model_table import (
     vlm_rows,
 )
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-from docling.datamodel.asr_model_specs import AsrModelType
+from docling.datamodel.asr_model_specs import (
+    _CLI_ASR_PRESETS,
+    AsrModelType,
+    _resolve_asr_preset,
+)
 from docling.datamodel.backend_options import (
     EpubBackendOptions,
     HTMLBackendOptions,
@@ -402,10 +406,11 @@ def _resolve_asr_options(
     ASR presets the same way.
     """
     try:
-        return InlineAsrOptions.from_preset(asr_model.value, device)
+        entry = _CLI_ASR_PRESETS[asr_model]
     except KeyError:
         _log.error(f"{asr_model} is not known")
         raise ValueError(f"{asr_model} is not known")
+    return _resolve_asr_preset(entry, device)
 
 
 def _cli_asr_options(

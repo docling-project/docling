@@ -256,8 +256,9 @@ class InlineAsrOptions(BaseAsrOptions):
     def list_preset_ids(cls) -> list[str]:
         """List the IDs of the built-in ASR presets.
 
-        The IDs are the values of ``AsrModelType``, the same names that the CLI
-        accepts in ``--asr-model``.
+        There is one preset per model. It selects the engine for the machine. The
+        CLI also accepts engine-specific names in ``--asr-model``; they are not
+        presets.
 
         Returns:
             List of preset IDs
@@ -302,10 +303,9 @@ class InlineAsrOptions(BaseAsrOptions):
     ) -> "InlineAsrOptions":
         """Create ASR options from a built-in preset.
 
-        A preset without an engine suffix (e.g. ``whisper_tiny``) selects the
-        engine for this machine, like the ``WHISPER_*`` constants in
-        ``asr_model_specs``. ``whisper_tiny`` gives the default ASR options of
-        ``AsrPipelineOptions``.
+        A preset (e.g. ``whisper_tiny``) selects the engine for this machine, like
+        the ``WHISPER_*`` constants in ``asr_model_specs``. ``whisper_tiny`` gives
+        the default ASR options of ``AsrPipelineOptions``.
 
         Args:
             preset_id: The preset identifier
@@ -319,18 +319,18 @@ class InlineAsrOptions(BaseAsrOptions):
             KeyError: If preset not found
         """
         # The presets are defined from these classes, so import them here.
-        from docling.datamodel.asr_model_specs import _ASR_PRESETS, AsrModelType
-        from docling.datamodel.asr_presets import AsrModelPreset
+        from docling.datamodel.asr_model_specs import (
+            _ASR_PRESETS,
+            AsrModelType,
+            _resolve_asr_preset,
+        )
 
         if preset_id not in _ASR_PRESETS:
             raise KeyError(
                 f"Preset '{preset_id}' not found for {cls.__name__}. "
                 f"Available presets: {cls.list_preset_ids()}"
             )
-        preset = _ASR_PRESETS[AsrModelType(preset_id)].options
-        if isinstance(preset, AsrModelPreset):
-            return preset.to_auto_options(device)
-        return preset.model_copy(deep=True)
+        return _resolve_asr_preset(_ASR_PRESETS[AsrModelType(preset_id)], device)
 
 
 class InlineAsrNativeWhisperOptions(InlineAsrOptions):
@@ -889,50 +889,3 @@ class InlineAsrWhisperS2TOptions(InlineAsrOptions):
                 f"translation capability (e.g., `large-v3`)."
             )
         return self
-
-
-_INLINE_ASR_OPTIONS_BY_FRAMEWORK: dict[
-    InferenceAsrFramework, type[InlineAsrOptions]
-] = {
-    InferenceAsrFramework.WHISPER: InlineAsrNativeWhisperOptions,
-    InferenceAsrFramework.TRANSFORMERS: InlineAsrTransformersOptions,
-    InferenceAsrFramework.MLX: InlineAsrMlxWhisperOptions,
-    InferenceAsrFramework.MLX_WHISPER: InlineAsrMlxWhisperOptions,
-    InferenceAsrFramework.MLX_AUDIO: InlineAsrMlxAudioOptions,
-    InferenceAsrFramework.WHISPER_S2T: InlineAsrWhisperS2TOptions,
-}
-
-
-def asr_options_from_dict(
-    data: dict[str, Any],
-) -> Union[InlineAsrOptions, ApiAsrOptions]:
-    """Build ASR options from a dict, picking the class from its fields.
-
-    ``kind`` selects inline or API options. For inline options,
-    ``inference_framework`` selects the engine class. Unknown fields are
-    rejected, so a typo fails instead of being dropped.
-    """
-    kind = data.get("kind")
-    if kind == "api_model_options":
-        options_cls: Union[type[InlineAsrOptions], type[ApiAsrOptions]] = ApiAsrOptions
-    elif kind == "inline_model_options":
-        framework = data.get("inference_framework")
-        try:
-            options_cls = _INLINE_ASR_OPTIONS_BY_FRAMEWORK[
-                InferenceAsrFramework(framework)
-            ]
-        except ValueError:
-            raise ValueError(
-                "Inline ASR options need 'inference_framework', one of: "
-                + ", ".join(f.value for f in _INLINE_ASR_OPTIONS_BY_FRAMEWORK)
-            ) from None
-    else:
-        raise ValueError(
-            "ASR options need 'kind': 'inline_model_options' or 'api_model_options'."
-        )
-    unknown = sorted(set(data) - set(options_cls.model_fields))
-    if unknown:
-        raise ValueError(
-            f"Unknown fields for {options_cls.__name__}: {', '.join(unknown)}"
-        )
-    return options_cls.model_validate(data)

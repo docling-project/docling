@@ -1175,8 +1175,9 @@ class _AsrPresetEntry(NamedTuple):
     description: str
 
 
-# The built-in ASR presets, by ID. `InlineAsrOptions.from_preset()` resolves them.
-# An `AsrModelPreset` selects its engine for the device when it is resolved.
+# The public ASR presets, by ID: one per model, without an engine suffix.
+# `InlineAsrOptions.from_preset()` resolves them. An `AsrModelPreset` selects its
+# engine for the device when it is resolved.
 _ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
     AsrModelType.GRANITE_SPEECH_5_0_2B: _AsrPresetEntry(
         GRANITE_SPEECH_5_0_2B_PRESET,
@@ -1253,6 +1254,11 @@ _ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
         "Whisper turbo",
         "Whisper turbo with MLX Whisper on Apple Silicon and native Whisper otherwise.",
     ),
+}
+
+# The CLI `--asr-model` names: the public presets and the engine-specific names.
+_CLI_ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
+    **_ASR_PRESETS,
     AsrModelType.WHISPER_TINY_TRANSFORMERS: _AsrPresetEntry(
         WHISPER_TINY_TRANSFORMERS,
         "Whisper tiny (Transformers)",
@@ -1549,3 +1555,12 @@ _ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
         "Whisper large-v3-turbo with WhisperS2T.",
     ),
 }
+
+
+def _resolve_asr_preset(
+    entry: _AsrPresetEntry, device: AcceleratorDevice | str = AcceleratorDevice.AUTO
+) -> InlineAsrOptions:
+    """Return a new copy of the options of a preset entry."""
+    if isinstance(entry.options, AsrModelPreset):
+        return entry.options.to_auto_options(device)
+    return entry.options.model_copy(deep=True)
