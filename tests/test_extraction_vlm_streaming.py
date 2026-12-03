@@ -185,6 +185,7 @@ def _run_pipeline(
         ),
         input_channels=channel,
         markdown_params=None,
+        strip_schema_annotations=False,
     )
     pipeline.vlm_model = model or _Model(
         failed_page_nos=failed_page_nos,
@@ -310,6 +311,7 @@ def test_chunk_generator_close_releases_current_page_and_image() -> None:
         vlm_options=NU_EXTRACT_2B_TRANSFORMERS,
         input_channels=ChannelSelection.IMAGE,
         markdown_params=None,
+        strip_schema_annotations=False,
     )
     result = SimpleNamespace(
         input=SimpleNamespace(_backend=backend, limits=DocumentLimits()),
@@ -353,6 +355,7 @@ def test_random_page_load_failure_does_not_hide_selected_pages() -> None:
         vlm_options=NU_EXTRACT_2B_TRANSFORMERS,
         input_channels=ChannelSelection.IMAGE,
         markdown_params=None,
+        strip_schema_annotations=False,
     )
     pipeline.vlm_model = _Model()
     result = SimpleNamespace(

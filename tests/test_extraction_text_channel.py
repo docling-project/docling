@@ -51,6 +51,7 @@ def _pipeline_shell(
             input_channels=channel,
             markdown_params=markdown_params,
             document_timeout=None,
+            strip_schema_annotations=False,
         ),
     )
     return pipeline
