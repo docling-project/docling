@@ -594,6 +594,108 @@ After the list.
     )
 
 
+def test_list_continuation_attaches_a_paragraph_to_its_item() -> None:
+    # A paragraph after a list continuation ("+") used to end the list: the
+    # paragraph was added to the body, and the next item started a new list,
+    # numbered from 1 again.
+    source = b""". Download the archive
++
+Use the link on the
+release page.
+
+. Run the installer
++
+NOTE: This needs *administrator* rights.
+
+After the list.
+"""
+    doc = _convert_adoc(source)
+    download, run = (item for item in doc.texts if isinstance(item, ListItem))
+    assert download.parent == run.parent
+    assert download.parent.resolve(doc).parent == doc.body.get_ref()
+
+    link = next(item for item in doc.texts if item.text.startswith("Use the link"))
+    assert link.text == "Use the link on the release page."
+    assert link.parent == download.get_ref()
+    # The attached paragraph has inline marks, so it is an inline group.
+    (note,) = (ref.resolve(doc) for ref in run.children)
+    assert note.label == GroupLabel.INLINE
+    runs = [ref.resolve(doc) for ref in note.children]
+    assert [text.text for text in runs] == [
+        "NOTE: This needs ",
+        "administrator",
+        " rights.",
+    ]
+    assert runs[1].formatting == Formatting(bold=True)
+
+    after = next(item for item in doc.texts if item.text == "After the list.")
+    assert after.parent == doc.body.get_ref()
+    markdown = doc.export_to_markdown()
+    assert "1. Download the archive" in markdown
+    assert "2. Run the installer" in markdown
+
+
+def test_list_continuation_attaches_each_block_to_the_item() -> None:
+    # The second "+" used to be kept as text: "First paragraph. + Second ...".
+    source = b"""* Item
++
+First paragraph.
++
+Second paragraph.
++
+----
+code
+----
+** Nested
++
+Nested paragraph.
+* Next
+"""
+    doc = _convert_adoc(source)
+    item, nested, following = (i for i in doc.texts if isinstance(i, ListItem))
+    assert [i.text for i in (item, nested, following)] == ["Item", "Nested", "Next"]
+    assert item.parent == following.parent
+    children = [ref.resolve(doc) for ref in item.children]
+    assert [child.label for child in children] == [
+        DocItemLabel.PARAGRAPH,
+        DocItemLabel.PARAGRAPH,
+        DocItemLabel.CODE,
+        GroupLabel.LIST,
+    ]
+    assert [child.text for child in children[:3]] == [
+        "First paragraph.",
+        "Second paragraph.",
+        "code",
+    ]
+    (nested_paragraph,) = (ref.resolve(doc) for ref in nested.children)
+    assert nested_paragraph.text == "Nested paragraph."
+    assert not any("+" in text.text for text in doc.texts)
+
+
+@pytest.mark.parametrize(
+    ("after", "texts_after"),
+    [
+        (b"", []),
+        (b"\n\nNot attached.\n\n* Other list\n", ["Not attached.", "Other list"]),
+        (b"\n== Section\n\nSection text.\n", ["Section", "Section text."]),
+    ],
+    ids=["end_of_file", "next_paragraph", "section_header"],
+)
+def test_list_continuation_attaches_one_paragraph_only(
+    after: bytes, texts_after: list[str]
+) -> None:
+    # The attached paragraph ends at a blank line or at a line that starts
+    # something else. The text after it is not part of the item or its list.
+    doc = _convert_adoc(b"* Item\n+\nAttached\nparagraph." + after)
+
+    item, attached, *others = doc.texts
+    assert isinstance(item, ListItem)
+    assert attached.text == "Attached paragraph."
+    assert attached.parent == item.get_ref()
+    assert [other.text for other in others] == texts_after
+    assert all(other.parent not in (item.get_ref(), item.parent) for other in others)
+
+
 def test_bullet_items_under_an_ordered_list_are_nested() -> None:
     # AsciiDoc nests lists by marker, not by indentation: a "*" item after a
     # "." item opens a nested bullet list, and the next "." item returns to the

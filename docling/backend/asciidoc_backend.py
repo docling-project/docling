@@ -276,6 +276,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         caption_data: list[str] = []
         last_list_item: ListItem | None = None
         list_continuation = False
+        item_text: list[str] = []  # lines of a paragraph that "+" attaches
         # The marker kind of the list group at each level ("." for ordered,
         # "*" or "-" for bullets), for the list being parsed. Reset when a new
         # list starts, so a level that holds a section header is never mistaken
@@ -297,6 +298,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             indents[i] = None
 
         for block in self._iter_blocks(self.lines):
+            if item_text and not self._is_item_text(block):  # the paragraph ends
+                item_text = self._flush_text_data(
+                    doc=doc, text_data=item_text, parent=last_list_item
+                )
+                list_continuation = False
             if not isinstance(block, str):
                 pending_list_start = None
                 text_data, caption_data, in_list, last_list_item, list_continuation = (
@@ -526,10 +532,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     self._get_current_parent(parents),
                 )
 
-            elif len(line.strip()) > 0:  # allow multiline texts
+            else:  # allow multiline texts
                 item = self._parse_text(line)
-                text_data.append(item["text"])
+                (item_text if list_continuation else text_data).append(item["text"])
 
+        self._flush_text_data(doc=doc, text_data=item_text, parent=last_list_item)
         text_data = self._flush_text_data(
             doc=doc, text_data=text_data, parent=self._get_current_parent(parents)
         )
@@ -862,12 +869,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         list_continuation: bool,
         is_continuation_block: bool,
     ) -> tuple[bool, ListItem | None, bool]:
-        if (
-            not in_list
-            or cls._is_list_item(line)
-            or line.strip() in {"", "+"}
-            or (list_continuation and (is_continuation_block or cls._is_picture(line)))
-        ):
+        kept = not in_list or cls._is_list_item(line) or line.strip() in {"", "+"}
+        attached = is_continuation_block or cls._is_picture(line)
+        if kept or (list_continuation and (attached or cls._is_item_text(line))):
             return in_list, last_list_item, list_continuation
 
         # Close every level of the list, not only the innermost one. Otherwise
@@ -880,6 +884,16 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             parents[level] = None
             level -= 1
         return False, None, False
+
+    @classmethod
+    def _is_item_text(cls, block: object) -> bool:
+        """Check for a line, or a comment, of a paragraph that "+" attaches."""
+        if not isinstance(block, str) or block.strip() in {"", "+"}:
+            return isinstance(block, _CommentBlock)
+        heading = cls._is_title(block) or cls._is_section_header(block)
+        floating = cls._is_table_line(block) or cls._is_picture(block)
+        marked = cls._is_caption(block) or cls._is_list_item(block)
+        return not (heading or floating or marked)
 
     @classmethod
     def _match_list_kind(
@@ -990,7 +1004,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         *,
         doc: DoclingDocument,
         text_data: list[str],
-        parent: GroupItem | None,
+        parent: NodeItem | None,
         bold: bool = False,
     ) -> list[str]:
         if len(text_data) == 0:
@@ -1193,38 +1207,27 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
         match = re.match(_LIST_ITEM_PATTERN, line)
         if match:
-            indent = match.group(1)
             marker = match.group(2)  # The list marker (e.g., "*", "-", "1.")
             text = match.group(3)  # The actual text of the list item
-            indent_width = len(indent)
+            indent_width = len(match.group(1))
             if marker.startswith((".", "*")):
                 indent_width += len(marker) - 1
 
-            if marker.startswith("*") or marker == "-":
-                return {
-                    "type": "list_item",
-                    "marker": marker,
-                    "text": text.strip(),
-                    "numbered": False,
-                    "indent": indent_width,
-                }
-            else:
-                return {
-                    "type": "list_item",
-                    "marker": marker,
-                    "text": text.strip(),
-                    "numbered": True,
-                    "indent": indent_width,
-                }
-        else:
-            # Fallback if no match
             return {
                 "type": "list_item",
-                "marker": "-",
-                "text": line,
-                "numbered": False,
-                "indent": 0,
+                "marker": marker,
+                "text": text.strip(),
+                "numbered": not (marker.startswith("*") or marker == "-"),
+                "indent": indent_width,
             }
+        # Fallback if no match
+        return {
+            "type": "list_item",
+            "marker": "-",
+            "text": line,
+            "numbered": False,
+            "indent": 0,
+        }
 
     #   =========   Tables
     @staticmethod
