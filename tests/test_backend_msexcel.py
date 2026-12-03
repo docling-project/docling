@@ -1658,6 +1658,18 @@ def test_format_excel_value_matches_excel_display() -> None:
         (12.5, '"$"€0.00', "12.5"),
         # Accounting without a currency sign or percent (built-in 43) stays raw.
         (1234.5, '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', "1234.5"),
+        # Zero-run formats: Excel's built-in ZIP, ZIP+4, and SSN formats.
+        (2134, "00000", "02134"),
+        (2134.0, "00000", "02134"),
+        (21341234, "00000\\-0000", "02134-1234"),
+        (12345678, "000\\-00\\-0000", "012-34-5678"),
+        (5, "000\\-000", "000-005"),
+        (-2134, "00000", "-02134"),
+        (12345, "000", "12345"),
+        ("02134", "00000", "02134"),
+        (2134.5, "00000", "2134.5"),
+        (2134, "#,##0", "2134"),
+        (2134, "0.000", "2134"),
     ],
 )
 def test_excel_number_format_tokens_and_sections(
@@ -1683,6 +1695,9 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
         ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "1 day, 2:07:00"),
+        ("ZIP", 2134, "00000", "02134"),
+        ("ZIP+4", 21341234, "00000\\-0000", "02134-1234"),
+        ("SSN", 12345678, "000\\-00\\-0000", "012-34-5678"),
     ]
     sheet.append(["Format", "Value"])
     for row_index, (label, value, number_format, _) in enumerate(rows, start=2):

@@ -289,9 +289,11 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     )
     currency_signs = sum(normalized.count(sign) for sign in currency_symbols)
     if match is None or normalized.count("%") > 1 or currency_signs > 1:
-        return str(value)
+        return _format_zero_padded_number(value, section) or str(value)
     if not currency_signs and "%" not in normalized:
-        return str(value)
+        # No currency or percent shape to apply; zero-run formats (ZIP, SSN)
+        # are the remaining well-known case.
+        return _format_zero_padded_number(value, section) or str(value)
     amount = Decimal(str(abs(value)))
     if not amount.is_finite():
         return str(value)
@@ -305,6 +307,61 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     grouping = "," if "," in match.group("number") else ""
     sign = "-" if value < 0 and section_index == 0 else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+
+
+_ZERO_RUN_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'0+|"[^"]*"|\\.|.')
+
+
+def _format_zero_padded_number(value: int | float, section: str) -> str | None:
+    """Render zero-run formats (``00000``, ``00000\\-0000``) as Excel shows them.
+
+    Excel's ZIP, ZIP+4, and SSN formats store the value as a plain number and
+    display it zero-padded across runs of ``0`` separated by literals. Digits
+    are distributed into the runs from right to left, each run is padded to its
+    width, and a value wider than the format widens the leftmost run instead of
+    truncating. Returns ``None`` for non-integer values and for sections that
+    carry other number semantics (``#``, ``.``, ``,``, ``%``, currency, ...),
+    so the caller can keep the ``str(value)`` fallback.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    tokens: list[tuple[str, int | str]] = []
+    for match in _ZERO_RUN_TOKEN_RE.finditer(section):
+        token = match.group(0)
+        if token[0] == '"':
+            text: str = token[1:-1]
+        elif token[0] == "\\":
+            text = token[1]
+        elif token in " -()":
+            text = token
+        elif token == "0" or (token[0] == "0" and set(token) == {"0"}):
+            tokens.append(("zeros", len(token)))
+            continue
+        else:
+            return None
+        if tokens and tokens[-1][0] == "text":
+            tokens[-1] = ("text", str(tokens[-1][1]) + text)
+        else:
+            tokens.append(("text", text))
+    run_indices = [index for index, (kind, _) in enumerate(tokens) if kind == "zeros"]
+    if not run_indices:
+        return None
+    remaining = str(int(abs(value)))
+    rendered: dict[int, str] = {}
+    for index in reversed(run_indices):
+        width = cast(int, tokens[index][1])
+        rendered[index] = remaining[-width:].zfill(width) if remaining else "0" * width
+        remaining = remaining[:-width] if len(remaining) > width else ""
+    if remaining:
+        leftmost = run_indices[0]
+        rendered[leftmost] = remaining + rendered[leftmost]
+    sign = "-" if value < 0 else ""
+    return sign + "".join(
+        rendered[index] if kind == "zeros" else str(text)
+        for index, (kind, text) in enumerate(tokens)
+    )
 
 
 def _format_excel_date(value: Any, fmt: str) -> str:
