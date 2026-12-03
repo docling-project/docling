@@ -1566,9 +1566,8 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 )
             else:  # is paragraph not a list item
                 open_lists.clear()
-                # Assign proper label to the text, depending if it's a Title or Section Header
-                # For other types of text, assign - PARAGRAPH
-                doc_label = DocItemLabel.PARAGRAPH
+                # A title placeholder gives a TITLE item; the other text is TEXT.
+                doc_label = DocItemLabel.TEXT
                 if shape.is_placeholder:
                     placeholder_type = shape.placeholder_format.type
                     if placeholder_type in [

@@ -269,7 +269,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 1,
@@ -330,7 +330,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 2,
@@ -364,7 +364,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 2,
@@ -785,7 +785,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 3,
@@ -891,7 +891,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 3,
