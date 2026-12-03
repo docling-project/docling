@@ -41,6 +41,9 @@ from docling.datamodel.extraction import (
 )
 from docling.datamodel.pipeline_options import PipelineOptions
 from docling.datamodel.settings import (
+    DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+    DEFAULT_MAX_ZIP_MEMBER_COUNT,
+    DEFAULT_MAX_ZIP_MEMBER_SIZE,
     DEFAULT_PAGE_RANGE,
     DocumentLimits,
     PageRange,
@@ -158,6 +161,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: None = None,
     ) -> ExtractionResult: ...
@@ -172,6 +178,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: ExtractionSpec,
     ) -> DocumentExtractionResult: ...
@@ -186,6 +195,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: ExtractionSpec | None = None,
     ) -> ExtractionResult | DocumentExtractionResult:
@@ -197,6 +209,9 @@ class DocumentExtractor:
             max_num_pages=max_num_pages,
             max_file_size=max_file_size,
             page_range=page_range,
+            max_zip_member_size=max_zip_member_size,
+            max_zip_expanded_size=max_zip_expanded_size,
+            max_zip_member_count=max_zip_member_count,
             target=owned,
         )
         return next(results)
@@ -211,6 +226,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: None = None,
     ) -> Iterator[ExtractionResult]: ...
@@ -225,6 +243,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: ExtractionSpec,
     ) -> Iterator[DocumentExtractionResult]: ...
@@ -239,6 +260,9 @@ class DocumentExtractor:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         *,
         spec: ExtractionSpec | None = None,
     ) -> Iterator[ExtractionResult | DocumentExtractionResult]:
@@ -250,6 +274,9 @@ class DocumentExtractor:
             max_num_pages=max_num_pages,
             max_file_size=max_file_size,
             page_range=page_range,
+            max_zip_member_size=max_zip_member_size,
+            max_zip_expanded_size=max_zip_expanded_size,
+            max_zip_member_count=max_zip_member_count,
             target=owned,
         )
         return results
@@ -262,6 +289,9 @@ class DocumentExtractor:
         max_num_pages: int,
         max_file_size: int,
         page_range: PageRange,
+        max_zip_member_size: int,
+        max_zip_expanded_size: int,
+        max_zip_member_count: int,
         *,
         target: ExtractionSpec | str,
     ) -> Iterator[ExtractionResult | DocumentExtractionResult]:
@@ -269,6 +299,9 @@ class DocumentExtractor:
             max_num_pages=max_num_pages,
             max_file_size=max_file_size,
             page_range=page_range,
+            max_zip_member_size=max_zip_member_size,
+            max_zip_expanded_size=max_zip_expanded_size,
+            max_zip_member_count=max_zip_member_count,
         )
         conv_input = _DocumentConversionInput(
             path_or_stream_iterator=source, limits=limits, headers=headers
