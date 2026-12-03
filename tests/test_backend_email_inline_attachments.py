@@ -155,7 +155,7 @@ def test_msg_inline_attachment_metadata(
 
     monkeypatch.setattr(Attachment, "file_bytes", property(reject_payload_read))
     path = Path("tests/data/email/sources/msg_with_attachment.msg")
-    raw = EmailDocumentBackend._msg_to_rfc822_bytes(path.read_bytes())
+    raw, _ = EmailDocumentBackend._msg_to_rfc822_bytes(path.read_bytes())
     mime = BytesParser(policy=policy.default).parsebytes(raw)
     names = [part.get_filename() for part in mime.iter_attachments()]
     expected = (["logo.png"] if listed else []) + ["report.pdf"]

@@ -169,6 +169,7 @@ from docling.datamodel.pipeline_options import (
     BaseLayoutOptions,
     BaseTableStructureOptions,
     ConvertPipelineOptions,
+    DocLangOptions,
     HeadingHierarchyOptions,
     LayoutObjectDetectionOptions,
     LayoutOptions,
@@ -193,6 +194,7 @@ from docling.datamodel.pipeline_options_asr_model import (
     InlineAsrOptions,
     InlineAsrTransformersOptions,
 )
+from docling.datamodel.pipeline_options_vlm_model import ResponseFormat
 from docling.datamodel.settings import DEFAULT_PAGE_RANGE, settings
 from docling.datamodel.vlm_engine_options import (
     AutoInlineVlmEngineOptions,
@@ -200,6 +202,7 @@ from docling.datamodel.vlm_engine_options import (
     TransformersVlmEngineOptions,
     VllmVlmEngineOptions,
 )
+from docling.datamodel.vlm_prompts import DocLangTask
 from docling.utils.profiling import ProfilingItem
 from docling.utils.progress import ProgressPrinter
 
@@ -292,7 +295,7 @@ def _is_http_url(source: str) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
-DEFAULT_VLM_PRESET = "granite_docling"
+DEFAULT_VLM_PRESET = "granite_docling_v2_500m"
 DEFAULT_ASR_MODEL = AsrModelType.WHISPER_TINY
 
 
@@ -309,6 +312,24 @@ def _resolve_pipeline(
             param_hint="--vlm-model",
         )
     return ProcessingPipeline.VLM
+
+
+def _parse_doclang_tasks(value: str) -> list[DocLangTask]:
+    """Parse the comma-separated --doclang-tasks value."""
+    names = [name.strip().lower() for name in value.split(",") if name.strip()]
+    if not names:
+        raise typer.BadParameter(
+            "Give at least one task, or leave out the option to convert the full page.",
+            param_hint="--doclang-tasks",
+        )
+    valid = [task.value for task in DocLangTask]
+    unknown = [name for name in names if name not in valid]
+    if unknown:
+        raise typer.BadParameter(
+            f"Unknown task(s): {', '.join(unknown)}. Valid tasks: {', '.join(valid)}.",
+            param_hint="--doclang-tasks",
+        )
+    return [DocLangTask(name) for name in names]
 
 
 def _name_matches_format(name: str, format: InputFormat) -> bool:
@@ -550,6 +571,27 @@ def _resolve_asr_options(
         raise ValueError(f"{asr_model} is not known")
 
 
+def _cli_asr_options(
+    asr_model: AsrModelType | None,
+    device: AcceleratorDevice | str,
+    language: str | None,
+    timestamps: bool,
+    speakers: bool,
+) -> InlineAsrOptions:
+    """The ASR options of the CLI's ``--asr-*`` options, for audio and video inputs and slide media."""
+    # Auto-selecting models (choose best implementation for hardware)
+    options = _resolve_asr_options(
+        asr_model if asr_model is not None else DEFAULT_ASR_MODEL, device
+    )
+    if isinstance(options, (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions)):
+        options = options.model_copy(update={"language": language})
+        if options.model_family == "granite_plus":
+            options = options.model_copy(
+                update={"word_timestamps": timestamps, "speaker_attribution": speakers}
+            )
+    return options
+
+
 app = typer.Typer(
     name="Docling",
     cls=_DefaultCommandGroup,
@@ -657,6 +699,18 @@ def _write_native_vlm_output(conv_res: ConversionResult) -> None:
         _log.info("writing native VLM output to %s", filename)
 
 
+def _archive_source(conv_res: ConversionResult) -> Path | None:
+    """The input file of a conversion, to store as the source of its archive.
+
+    Only a local file qualifies: a stream input has no file to read.
+    """
+    file = conv_res.input.file
+    if isinstance(file, Path) and file.is_file():
+        return file.resolve()
+    _log.warning(f"Not storing the source of {file.name}: it is not a local file")
+    return None
+
+
 def export_documents(
     conv_results: Iterable[ConversionResult],
     output_dir: Path,
@@ -674,6 +728,7 @@ def export_documents(
     export_timings: bool,
     image_export_mode: ImageRefMode,
     export_dclx: bool = False,
+    keep_source: bool = False,
     export_chunks: bool = False,
     export_latex: bool = False,
     chunker_type: ChunkerType = ChunkerType.HYBRID,
@@ -836,7 +891,10 @@ def export_documents(
             if export_dclx:
                 fname = output_file or output_dir / f"{doc_filename}.dclx"
                 _log.info(f"writing DCLX output to {fname}")
-                conv_res.document.save_as_doclang_archive(filename=fname)
+                conv_res.document.save_as_doclang_archive(
+                    filename=fname,
+                    source=_archive_source(conv_res) if keep_source else None,
+                )
 
             # Export LaTeX format:
             if export_latex:
@@ -1082,6 +1140,20 @@ def convert(  # noqa: C901
             help="Override max_new_tokens for VLM conversion generation.",
         ),
     ] = None,
+    doclang_tasks: Annotated[
+        str | None,
+        typer.Option(
+            "--doclang-tasks",
+            help=(
+                "Comma-separated tasks for a doclang --vlm-model such as "
+                "granite_docling_v2_2b, for example 'table,layout'. The model "
+                "returns only these elements. Without layout the elements have no "
+                "bounding boxes. detailed adds picture descriptions. Valid tasks: "
+                + ", ".join(task.value for task in DocLangTask)
+                + ". By default the model converts the full page."
+            ),
+        ),
+    ] = None,
     trust_remote_code: Annotated[
         bool,
         typer.Option(
@@ -1142,6 +1214,39 @@ def convert(  # noqa: C901
             ),
         ),
     ] = True,
+    keep_media: Annotated[
+        bool,
+        typer.Option(
+            "--keep-media/--no-keep-media",
+            help=(
+                "Reference audio and video inputs from their transcript, so that "
+                "--to dclx stores them in the archive. The document then holds the "
+                "input's local path. The video and audio that slides play (PPTX, "
+                "ODP) are kept as well."
+            ),
+        ),
+    ] = False,
+    convert_media: Annotated[
+        bool,
+        typer.Option(
+            "--convert-media/--no-convert-media",
+            help=(
+                "Transcribe the video and audio that slides play (PPTX, ODP), and "
+                "sample the frames of their videos, into the track of each media "
+                "object. Uses the --asr-* options like audio and video inputs."
+            ),
+        ),
+    ] = False,
+    keep_source: Annotated[
+        bool,
+        typer.Option(
+            "--keep-source/--no-keep-source",
+            help=(
+                "Store the input file unchanged in the archive written by --to dclx, "
+                "with its file name and media type."
+            ),
+        ),
+    ] = False,
     video_sampling_mode: Annotated[
         Literal["fixed", "scene"],
         typer.Option(..., help="frame sampling mode."),
@@ -1690,6 +1795,15 @@ def convert(  # noqa: C901
     from_formats = _expand_from_formats(from_formats)
 
     pipeline = _resolve_pipeline(pipeline, vlm_model)
+    parsed_doclang_tasks = (
+        _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
+    )
+    if parsed_doclang_tasks is not None and pipeline != ProcessingPipeline.VLM:
+        raise typer.BadParameter(
+            "--doclang-tasks needs a doclang --vlm-model, such as "
+            "granite_docling_v2_2b.",
+            param_hint="--doclang-tasks",
+        )
 
     if pipeline == ProcessingPipeline.ASR:
         # Only audio and video have a transcription route. Other formats would
@@ -1781,6 +1895,12 @@ def convert(  # noqa: C901
                     ):
                         # Keep the file in place: these backends resolve images
                         # and included files relative to the document.
+                        input_doc_paths.append(local_path)
+                    elif keep_media and any(
+                        _name_matches_format(str(local_path), input_format)
+                        for input_format in (InputFormat.AUDIO, InputFormat.VIDEO)
+                    ):
+                        # Keep the file in place: the transcript references it.
                         input_doc_paths.append(local_path)
                     else:
                         resolved_source = resolve_source_to_path(
@@ -2010,7 +2130,13 @@ def convert(  # noqa: C901
                 do_picture_classification=enrich_picture_classes,
                 do_chart_extraction=enrich_chart_extraction,
                 chart_extraction_options=chart_extraction_options,
+                keep_media=keep_media,
+                do_media_conversion=convert_media,
             )
+            if convert_media:
+                simple_format_option.media_asr_options = _cli_asr_options(
+                    asr_model, device, asr_language, asr_timestamps, asr_speakers
+                )
             if artifacts_path is not None:
                 simple_format_option.artifacts_path = artifacts_path
             if picture_description_max_new_tokens is not None:
@@ -2163,7 +2289,22 @@ def convert(  # noqa: C901
 
             # Use the new preset system
             try:
-                pipeline_options.vlm_options = VlmConvertOptions.from_preset(vlm_model)
+                if (
+                    parsed_doclang_tasks is not None
+                    and VlmConvertOptions.get_preset(
+                        vlm_model
+                    ).model_spec.response_format
+                    != ResponseFormat.DOCLANG
+                ):
+                    raise typer.BadParameter(
+                        f"--vlm-model {vlm_model} does not use the doclang format. "
+                        "Use a doclang preset, such as granite_docling_v2_2b.",
+                        param_hint="--doclang-tasks",
+                    )
+                pipeline_options.vlm_options = VlmConvertOptions.from_preset(
+                    vlm_model,
+                    doclang=DocLangOptions(tasks=parsed_doclang_tasks),
+                )
                 if vlm_max_new_tokens is not None:
                     pipeline_options.vlm_options.model_spec.max_new_tokens = (
                         vlm_max_new_tokens
@@ -2214,41 +2355,26 @@ def convert(  # noqa: C901
             ),
             allow_external_plugins=allow_external_plugins,
             enable_remote_services=enable_remote_services,
+            keep_media=keep_media,
             # artifacts_path = artifacts_path
         )
 
+        transcribed_formats = (InputFormat.AUDIO, InputFormat.VIDEO) + (
+            (InputFormat.PPTX, InputFormat.ODP) if convert_media else ()
+        )
         if asr_model is not None and not any(
             _name_matches_format(str(path), input_format)
             for path in input_doc_paths
-            for input_format in (InputFormat.AUDIO, InputFormat.VIDEO)
+            for input_format in transcribed_formats
         ):
             _log.warning(
                 "--asr-model has no effect because no input has an audio or "
-                "video file extension."
+                "video file extension, nor is a presentation with --convert-media."
             )
 
-        # Auto-selecting models (choose best implementation for hardware)
-        asr_pipeline_options.asr_options = _resolve_asr_options(
-            asr_model if asr_model is not None else DEFAULT_ASR_MODEL, device
+        asr_pipeline_options.asr_options = _cli_asr_options(
+            asr_model, device, asr_language, asr_timestamps, asr_speakers
         )
-        if isinstance(
-            asr_pipeline_options.asr_options,
-            (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions),
-        ):
-            asr_pipeline_options.asr_options = (
-                asr_pipeline_options.asr_options.model_copy(
-                    update={"language": asr_language}
-                )
-            )
-            if asr_pipeline_options.asr_options.model_family == "granite_plus":
-                asr_pipeline_options.asr_options = (
-                    asr_pipeline_options.asr_options.model_copy(
-                        update={
-                            "word_timestamps": asr_timestamps,
-                            "speaker_attribution": asr_speakers,
-                        }
-                    )
-                )
 
         _log.debug(f"ASR pipeline_options: {asr_pipeline_options}")
 
@@ -2281,6 +2407,7 @@ def convert(  # noqa: C901
             # --video-cuts-per-minute is given (see _auto_prominence).
             video_pipeline_options = VideoPipelineOptions()
             video_pipeline_options.enable_diarization = video_diarization
+            video_pipeline_options.keep_media = keep_media
             video_pipeline_options.document_timeout = document_timeout
             video_pipeline_options.asr_options = (
                 asr_pipeline_options.asr_options.model_copy(deep=True)
@@ -2350,6 +2477,7 @@ def convert(  # noqa: C901
                 chunk_tokenizer=chunk_tokenizer,
                 debug_vlm_native_output=debug_vlm_native_output,
                 output_file=output_file,
+                keep_source=keep_source,
             )
 
         end_time = time.time() - start_time
@@ -2528,7 +2656,7 @@ def list_models(
                 backends=VLM_BACKENDS,
                 features=VLM_FEATURES,
                 rows=vlm_rows(),
-                default_model="granite_docling",
+                default_model=DEFAULT_VLM_PRESET,
             )
         )
     if family is not None:
