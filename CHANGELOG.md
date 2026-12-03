@@ -1,3 +1,18 @@
+## [v2.156.0](https://github.com/docling-project/docling/releases/tag/v2.156.0) - 2026-12-02
+
+### Feature
+
+* Use Granite Docling V2 500m as default VLM preset ([#5693](https://github.com/docling-project/docling/issues/5693)) ([`d7d3c58`](https://github.com/docling-project/docling/commit/d7d3c58a854a84ba8689605f035d496f1477c29d))
+
+### Fix
+
+* **mineru:** Normalize equation delimiters before export ([#5223](https://github.com/docling-project/docling/issues/5223)) ([`086c8d1`](https://github.com/docling-project/docling/commit/086c8d105af27e471357b5c70723a28edbe81f59))
+* Adapt backends and ground truth to docling-core serializer improvements ([#5643](https://github.com/docling-project/docling/issues/5643)) ([`d84605b`](https://github.com/docling-project/docling/commit/d84605b945259fc142368224ec0832a4cb8e9a77))
+
+### Performance
+
+* **vlm:** Decode Granite Docling v2 on MLX with its MTP heads ([#5695](https://github.com/docling-project/docling/issues/5695)) ([`c3d7ba6`](https://github.com/docling-project/docling/commit/c3d7ba62bd2517ad3e4f58b5767a829d5929be70))
+
 ## [v2.155.0](https://github.com/docling-project/docling/releases/tag/v2.155.0) - 2026-11-30
 
 ### Feature
