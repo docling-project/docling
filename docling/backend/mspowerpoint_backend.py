@@ -1311,7 +1311,21 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 yield si.shape
 
     def _get_run_format(self, run: _Run) -> Formatting:
-        """Build a ``Formatting`` (bold, italic, underline) from a run's font."""
+        """Build a `Formatting` object from the properties that a run sets itself.
+
+        `font.bold`, `font.italic` and `font.underline` are `None` when the run does
+        not set them, because PowerPoint can inherit the value from the paragraph,
+        the placeholder, the layout or the theme. Such a value is reported as
+        `False`, so a run that inherits bold is not reported as bold. Strikethrough
+        and script are not read: the public `Font` API of python-pptx does not
+        expose them, so they keep the `Formatting` defaults.
+
+        Args:
+            run: The run to read.
+
+        Returns:
+            The bold, italic and underline state as set on the run.
+        """
         font = run.font
         return Formatting(
             bold=bool(font.bold),
@@ -1325,6 +1339,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         Only a link to a URL or a file is kept. Other click actions, such as a
         jump to another slide, also carry a relationship target (`slide2.xml`),
         but it is not something a reader can follow.
+
+        Args:
+            run: The run whose click action is read.
+
+        Returns:
+            An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+            address, or `None` when the run has no link, the action is not a
+            link, the relationship is gone, or the address is malformed.
         """
         try:
             # `ActionSetting` reads the click action of a shape or a run; its
@@ -1341,7 +1363,20 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return _hyperlink_target(address)
 
     def _iter_paragraph_runs(self, paragraph: _Paragraph) -> list[_ParagraphRun]:
-        """Split a paragraph into ``(label, text, formatting, hyperlink)`` units."""
+        """Split a paragraph into `(label, text, formatting, hyperlink)` units.
+
+        Adjacent text runs that carry the same formatting and the same link merge
+        into one unit, because PowerPoint often splits a word across runs, for
+        example for spell check. An equation becomes a `FORMULA` unit.
+
+        Args:
+            paragraph: The paragraph to read.
+
+        Returns:
+            The runs and equations of the paragraph, in document order, with
+            adjacent equal runs merged. A unit that holds an equation has no
+            formatting and no link.
+        """
         elements: list[_ParagraphRun] = []
         for e in _iter_paragraph_elements(paragraph._element):
             if e.tag == f"{{{_MATH_NAMESPACE}}}oMath":
@@ -1388,7 +1423,25 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         make_prov: Callable[[str], ProvenanceItem],
         content_layer: Optional[ContentLayer] = None,
     ) -> ListItem:
-        """Add a list item; several runs or an equation go in an inline group."""
+        """Add one list item and keep the formatting and links of its runs.
+
+        A paragraph with one run gives the item its text, formatting and link.
+        Several runs, or an equation, go into an inline group under the item,
+        which then has empty text.
+
+        Args:
+            doc: The document to add the item to.
+            elements: The runs of the paragraph, as `_iter_paragraph_runs`
+                returns them.
+            marker: The bullet or number to show, or an empty string.
+            enumerated: Whether the item belongs to a numbered list.
+            parent: The list group that holds the item.
+            make_prov: Build the provenance of a text from the shape's box.
+            content_layer: The layer of the item and of its inline children.
+
+        Returns:
+            The new list item.
+        """
         non_empty = _block_runs(elements)
         has_equations = any(label == DocItemLabel.FORMULA for label, *_ in non_empty)
         if len(non_empty) <= 1 and not has_equations:
