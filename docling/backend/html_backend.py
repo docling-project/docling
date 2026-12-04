@@ -286,6 +286,14 @@ _IMPLIED_END_TAGS: Final = {
     "td": ({"td", "th"}, {"tr", "table"}),
     "th": ({"td", "th"}, {"tr", "table"}),
     "tr": ({"tr", "td", "th"}, {"table", "thead", "tbody", "tfoot"}),
+    # The children of <ruby>: a new base or reading closes the open one.
+    "rb": ({"rb", "rt", "rp"}, {"ruby"}),
+    "rt": ({"rb", "rt", "rp"}, {"ruby"}),
+    "rp": ({"rb", "rt", "rp"}, {"ruby"}),
+    # A ruby annotation started inside an open reading is a new annotation.
+    # Its base is not part of that reading, so it is moved out before the
+    # reading is removed, else the removal would take the base along.
+    "ruby": ({"rb", "rt", "rp"}, {"ruby"}),
 }
 
 # HTML table row-group elements that wrap <tr> children.
@@ -1108,6 +1116,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for tag in self.soup(hidden=True):
             tag.decompose()
         HTMLDocumentBackend._close_implied_end_tags(self.soup)
+        # The reading of a ruby annotation (`rt`), e.g. furigana, and the `rp`
+        # parentheses are an aid for the base text, not content, so they are
+        # removed, as in the WebVTT backend. Kept, the reading is glued to the
+        # base text, as in "東とう京へ". They are removed after the implied end
+        # tags are closed: with an omitted end tag, html.parser nests the next
+        # base inside the open reading, and the removal would take it along.
+        for tag in self.soup(["rt", "rp"]):
+            if tag.decomposed:
+                # An enclosing tag removed earlier in this loop already removed it.
+                continue
+            # A block-level element inside the reading closes the paragraph in
+            # a browser, so it and what follows it are not part of the reading.
+            # html.parser keeps them inside, so they are moved out as well.
+            for block in tag.find_all(_PARA_BREAKERS):
+                HTMLDocumentBackend._move_out_of_open(block, {"rt", "rp"}, set())
+            tag.decompose()
         # fix flow content that is not permitted inside <p>
         HTMLDocumentBackend._fix_invalid_paragraph_structure(self.soup)
 
@@ -1969,6 +1993,37 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         )
 
     @staticmethod
+    def _move_out_of_open(tag: Tag, closes: set[str], stops: set[str]) -> None:
+        """Move `tag` and its following siblings out of the element it closes.
+
+        That element is the nearest ancestor of `tag` whose name is in
+        `closes`. An ancestor whose name is in `stops` ends the search.
+
+        Args:
+            tag: The element that implicitly closes an open ancestor.
+            closes: Names of the ancestors that `tag` closes.
+            stops: Names of the ancestors that stop the search.
+        """
+        while True:
+            # Same as `tag.find_parent(...)`, without building a
+            # `SoupStrainer` for each element.
+            open_tag = next(
+                (
+                    parent
+                    for parent in tag.parents
+                    if parent.name in closes or parent.name in stops
+                ),
+                None,
+            )
+            if open_tag is None or open_tag.name in stops:
+                break
+            parent = tag.parent
+            while parent is not None and parent is not open_tag.parent:
+                for node in reversed([tag, *tag.next_siblings]):
+                    parent.insert_after(node)
+                parent = tag.parent
+
+    @staticmethod
     def _close_implied_end_tags(soup: BeautifulSoup) -> None:
         """Close elements whose end tag was omitted, as a browser would.
 
@@ -1982,24 +2037,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         for tag in soup.find_all(list(_IMPLIED_END_TAGS)):
             closes, stops = _IMPLIED_END_TAGS[tag.name]
-            while True:
-                # Same as `tag.find_parent(...)`, without building a
-                # `SoupStrainer` for each element.
-                open_tag = next(
-                    (
-                        parent
-                        for parent in tag.parents
-                        if parent.name in closes or parent.name in stops
-                    ),
-                    None,
-                )
-                if open_tag is None or open_tag.name in stops:
-                    break
-                parent = tag.parent
-                while parent is not None and parent is not open_tag.parent:
-                    for node in reversed([tag, *tag.next_siblings]):
-                        parent.insert_after(node)
-                    parent = tag.parent
+            HTMLDocumentBackend._move_out_of_open(tag, closes, stops)
 
     @staticmethod
     def _fix_invalid_paragraph_structure(soup: BeautifulSoup) -> None:
