@@ -4417,6 +4417,33 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """
         return MsWordDocumentBackend._unwrapped_children(row_element, "tc")
 
+    @staticmethod
+    def _count_header_rows(row_elements: Sequence[BaseOxmlElement]) -> int:
+        """Return the number of column header rows of a table.
+
+        Word marks each header row with ``w:tblHeader`` ("Repeat as header row
+        at the top of each page"). Only the rows at the start of the table can
+        repeat, so the header rows are the leading run of marked rows. A table
+        without a marked first row keeps its first row as the header.
+
+        Args:
+            row_elements: The ``w:tr`` elements of the table, in order.
+
+        Returns:
+            The number of header rows, at least 1 when the table has rows.
+        """
+        count = 0
+        for tr in row_elements:
+            header = tr.find("./w:trPr/w:tblHeader", namespaces=_OOXML_NAMESPACES)
+            if header is None or header.get(f"{_W_NS_CLARK}val") in (
+                "0",
+                "false",
+                "off",
+            ):
+                break
+            count += 1
+        return max(count, min(1, len(row_elements)))
+
     def _handle_tables(
         self,
         element: BaseOxmlElement,
@@ -4440,11 +4467,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """
         elem_ref: list[RefItem] = []
         table: Table = Table(element, self.docx_obj)
-        rows = [
-            _Row(tr, table)
-            for tr in MsWordDocumentBackend._unwrapped_children(element, "tr")
-        ]
+        row_elements = MsWordDocumentBackend._unwrapped_children(element, "tr")
+        rows = [_Row(tr, table) for tr in row_elements]
         num_rows = len(rows)
+        num_header_rows = MsWordDocumentBackend._count_header_rows(row_elements)
         # Some producers omit the grid or declare fewer columns than the rows use.
         grid = element.find(qn("w:tblGrid"))
         declared_cols = len(grid.findall(qn("w:gridCol"))) if grid is not None else 0
@@ -4545,7 +4571,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         end_row_offset_idx=row_idx + 1,
                         start_col_offset_idx=grid_col,
                         end_col_offset_idx=grid_col + col_span,
-                        column_header=row_idx == 0,
+                        column_header=row_idx < num_header_rows,
                         row_header=False,
                         ref=ref_for_rich_cell,  # points to an artificial group around children
                     )
@@ -4558,7 +4584,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         end_row_offset_idx=row_idx + 1,
                         start_col_offset_idx=grid_col,
                         end_col_offset_idx=grid_col + col_span,
-                        column_header=row_idx == 0,
+                        column_header=row_idx < num_header_rows,
                         row_header=False,
                     )
 
