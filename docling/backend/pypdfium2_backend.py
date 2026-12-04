@@ -511,7 +511,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                 return rows
 
             def is_dot_leader(cell: TextCell) -> bool:
-                text = cell.text.strip()
+                text = "".join(cell.text.split())
                 return len(text) >= 3 and text.count(".") == len(text)
 
             def merge_row(row: List[TextCell]) -> List[TextCell]:

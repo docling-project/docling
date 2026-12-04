@@ -13,6 +13,8 @@ dependency.
 
 from pathlib import Path
 
+import pytest
+
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -79,12 +81,18 @@ def test_punctuation_run_joins_its_word(tmp_path: Path) -> None:
     ]
 
 
-def test_dot_leader_stays_separate_from_page_number(tmp_path: Path) -> None:
-    dots = "." * 65
+@pytest.mark.parametrize(
+    ("dots", "page_number_x"),
+    [("." * 65, 283), (". . . . .", 129)],
+    ids=["solid", "spaced"],
+)
+def test_dot_leader_stays_separate_from_page_number(
+    tmp_path: Path, dots: str, page_number_x: int
+) -> None:
     content = (
         b"BT /F1 11 Tf 72 700 Td (Scope) Tj ET "
         b"BT /F1 11 Tf 102 700 Td (%s) Tj ET "
-        b"BT /F1 11 Tf 283 700 Td (3) Tj ET" % dots.encode("ascii")
+        b"BT /F1 11 Tf %d 700 Td (3) Tj ET" % (dots.encode("ascii"), page_number_x)
     )
     pdf_path = tmp_path / "toc.pdf"
     pdf_path.write_bytes(_build_pdf(content))
