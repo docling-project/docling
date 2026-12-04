@@ -6,101 +6,114 @@ item-0 at level 0: unspecified: group _root_
     item-5 at level 2: text: Student falls ill
     item-6 at level 2: text: 
     item-7 at level 2: list: group list
-      item-8 at level 3: list_item: Suggested Reportable Symptoms:
-＊ ... sh
+      item-8 at level 3: list_item: 
+        item-9 at level 4: inline: group group
+          item-10 at level 5: text: Suggested Reportable Symptoms:
+
+          item-11 at level 5: text: ＊ Fever
+＊ Cough
+＊ Diarrhea
+＊ Vom ... sh
 ＊ Blisters
 ＊ Headache
 ＊ Sore throat
-  item-9 at level 1: picture
-  item-10 at level 1: picture
-  item-11 at level 1: text: 
-  item-12 at level 1: section: group textbox
-    item-13 at level 2: text: If a caregiver suspects that wit ... the same suggested reportable symptoms
-  item-14 at level 1: picture
-  item-15 at level 1: text: 
-  item-16 at level 1: text: 
-  item-17 at level 1: text: 
-  item-18 at level 1: section: group textbox
-    item-19 at level 2: text: Yes
-  item-20 at level 1: picture
-  item-21 at level 1: text: 
-  item-22 at level 1: section: group textbox
-    item-23 at level 2: list: group list
-      item-24 at level 3: list_item: A report must be submitted withi ... saster Prevention Information Network.
-      item-25 at level 3: list_item: A report must also be submitted  ... d Infectious Disease Reporting System.
-    item-26 at level 2: text: 
-  item-27 at level 1: picture
-  item-28 at level 1: text: 
-  item-29 at level 1: text: 
-  item-30 at level 1: text: 
+  item-12 at level 1: picture
+  item-13 at level 1: picture
+  item-14 at level 1: text: 
+  item-15 at level 1: section: group textbox
+    item-16 at level 2: text: If a caregiver suspects that wit ... the same suggested reportable symptoms
+  item-17 at level 1: picture
+  item-18 at level 1: text: 
+  item-19 at level 1: text: 
+  item-20 at level 1: text: 
+  item-21 at level 1: section: group textbox
+    item-22 at level 2: text: Yes
+  item-23 at level 1: picture
+  item-24 at level 1: text: 
+  item-25 at level 1: section: group textbox
+    item-26 at level 2: list: group list
+      item-27 at level 3: list_item: A report must be submitted withi ... saster Prevention Information Network.
+      item-28 at level 3: list_item: A report must also be submitted  ... d Infectious Disease Reporting System.
+    item-29 at level 2: text: 
+  item-30 at level 1: picture
   item-31 at level 1: text: 
   item-32 at level 1: text: 
-  item-33 at level 1: section: group textbox
-    item-34 at level 2: text: Health Bureau:
-    item-35 at level 2: text: Upon receiving a report from the ... rt to the Centers for Disease Control.
-    item-36 at level 2: list: group list
-      item-37 at level 3: list_item: If necessary, provide health edu ... vidual to undergo specimen collection.
-      item-38 at level 3: list_item: Implement appropriate epidemic p ...  the Communicable Disease Control Act.
-    item-39 at level 2: text: 
-  item-40 at level 1: picture
-  item-41 at level 1: text: 
-  item-42 at level 1: section: group textbox
-    item-43 at level 2: text: Department of Education:
-Collabo ... vention measures at all school levels.
-  item-44 at level 1: picture
-  item-45 at level 1: text: 
-  item-46 at level 1: text: 
-  item-47 at level 1: text: 
-  item-48 at level 1: text: 
-  item-49 at level 1: text: 
-  item-50 at level 1: picture
-  item-51 at level 1: section: group textbox
-    item-52 at level 2: inline: group group
-      item-53 at level 3: text: The Health Bureau will handle 
-      item-54 at level 3: text: reporting and specimen collection
-      item-55 at level 3: text: .
-    item-56 at level 2: text: 
-  item-57 at level 1: picture
-  item-58 at level 1: text: 
-  item-59 at level 1: picture
-  item-60 at level 1: section: group textbox
-    item-61 at level 2: text: Whether the epidemic has eased.
-    item-62 at level 2: text: 
-  item-63 at level 1: picture
-  item-64 at level 1: section: group textbox
-    item-65 at level 2: text: Whether the test results are pos ... legally designated infectious disease.
-    item-66 at level 2: text: No
-  item-67 at level 1: picture
+  item-33 at level 1: text: 
+  item-34 at level 1: text: 
+  item-35 at level 1: text: 
+  item-36 at level 1: section: group textbox
+    item-37 at level 2: text: Health Bureau:
+    item-38 at level 2: text: Upon receiving a report from the ... rt to the Centers for Disease Control.
+    item-39 at level 2: list: group list
+      item-40 at level 3: list_item: If necessary, provide health edu ... vidual to undergo specimen collection.
+      item-41 at level 3: list_item: Implement appropriate epidemic p ...  the Communicable Disease Control Act.
+    item-42 at level 2: text: 
+  item-43 at level 1: picture
+  item-44 at level 1: text: 
+  item-45 at level 1: section: group textbox
+    item-46 at level 2: inline: group group
+      item-47 at level 3: text: Department of Education:
+      item-48 at level 3: text: 
+Collaborate with the Health Bur ... vention measures at all school levels.
+  item-49 at level 1: picture
+  item-50 at level 1: text: 
+  item-51 at level 1: text: 
+  item-52 at level 1: text: 
+  item-53 at level 1: text: 
+  item-54 at level 1: text: 
+  item-55 at level 1: picture
+  item-56 at level 1: section: group textbox
+    item-57 at level 2: inline: group group
+      item-58 at level 3: text: The Health Bureau will handle 
+      item-59 at level 3: text: reporting and specimen collection
+      item-60 at level 3: text: .
+    item-61 at level 2: text: 
+  item-62 at level 1: picture
+  item-63 at level 1: text: 
+  item-64 at level 1: picture
+  item-65 at level 1: section: group textbox
+    item-66 at level 2: text: Whether the epidemic has eased.
+    item-67 at level 2: text: 
   item-68 at level 1: picture
   item-69 at level 1: section: group textbox
-    item-70 at level 2: text: Yes
-  item-71 at level 1: picture
-  item-72 at level 1: section: group textbox
-    item-73 at level 2: text: Yes
-  item-74 at level 1: picture
-  item-75 at level 1: text: 
-  item-76 at level 1: section: group textbox
-    item-77 at level 2: text: Case closed.
-    item-78 at level 2: text: 
-    item-79 at level 2: text: The Health Bureau will carry out ... ters for Disease Control if necessary.
-  item-80 at level 1: picture
+    item-70 at level 2: text: Whether the test results are pos ... legally designated infectious disease.
+    item-71 at level 2: text: No
+  item-72 at level 1: picture
+  item-73 at level 1: picture
+  item-74 at level 1: section: group textbox
+    item-75 at level 2: text: Yes
+  item-76 at level 1: picture
+  item-77 at level 1: section: group textbox
+    item-78 at level 2: text: Yes
+  item-79 at level 1: picture
+  item-80 at level 1: text: 
   item-81 at level 1: section: group textbox
-    item-82 at level 2: text: No
-  item-83 at level 1: picture
-  item-84 at level 1: picture
-  item-85 at level 1: text: 
-  item-86 at level 1: section: group textbox
-    item-87 at level 2: text: SAME_LINE_INSIDE_BOX
-    item-88 at level 2: text: MIDDLE_DIFFERENT_LINE
-    item-89 at level 2: text: SAME_LINE_INSIDE_BOX
+    item-82 at level 2: text: Case closed.
+    item-83 at level 2: text: 
+    item-84 at level 2: inline: group group
+      item-85 at level 3: text: The 
+      item-86 at level 3: text: Health Bureau
+      item-87 at level 3: text:  will carry out subsequent relat ...  and will request assistance from the 
+      item-88 at level 3: text: Centers for Disease Control
+      item-89 at level 3: text:  if necessary.
   item-90 at level 1: picture
-  item-91 at level 1: text: Body paragraph before textbox
-  item-92 at level 1: text: 
-  item-93 at level 1: text: 
-  item-94 at level 1: text: 
+  item-91 at level 1: section: group textbox
+    item-92 at level 2: text: No
+  item-93 at level 1: picture
+  item-94 at level 1: picture
   item-95 at level 1: text: 
-  item-96 at level 1: text: 
-  item-97 at level 1: text: 
-  item-98 at level 1: text: 
-  item-99 at level 1: text: Body paragraph after textbox
-  item-100 at level 1: text: 
+  item-96 at level 1: section: group textbox
+    item-97 at level 2: text: SAME_LINE_INSIDE_BOX
+    item-98 at level 2: text: MIDDLE_DIFFERENT_LINE
+    item-99 at level 2: text: SAME_LINE_INSIDE_BOX
+  item-100 at level 1: picture
+  item-101 at level 1: text: Body paragraph before textbox
+  item-102 at level 1: text: 
+  item-103 at level 1: text: 
+  item-104 at level 1: text: 
+  item-105 at level 1: text: 
+  item-106 at level 1: text: 
+  item-107 at level 1: text: 
+  item-108 at level 1: text: 
+  item-109 at level 1: text: Body paragraph after textbox
+  item-110 at level 1: text: 

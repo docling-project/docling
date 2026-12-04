@@ -4,7 +4,7 @@
 
 **Student falls ill**
 
-- Suggested Reportable Symptoms:  
+- **Suggested Reportable Symptoms:**  
 ＊ Fever  
 ＊ Cough  
 ＊ Diarrhea  
@@ -18,8 +18,8 @@
 
 <!-- image -->
 
-If a caregiver suspects that within one week, a fifth of the class (for classes with more than 15 students) or more than three students (for classes with 15 or fewer students)  
-show the same suggested reportable symptoms
+**If a caregiver suspects that within one week, a fifth of the class (for classes with more than 15 students) or more than three students (for classes with 15 or fewer students)  
+show the same suggested reportable symptoms**
 
 <!-- image -->
 
@@ -41,7 +41,7 @@ Upon receiving a report from the kindergarten, conduct a preliminary assessment 
 
 <!-- image -->
 
-Department of Education:  
+**Department of Education:**  
 Collaborate with the Health Bureau in conducting epidemiological investigations and assist Health Bureau personnel in implementing necessary epidemic prevention measures at all school levels.
 
 <!-- image -->
@@ -76,7 +76,7 @@ Yes
 
 **Case closed.**
 
-The Health Bureau will carry out subsequent related epidemic prevention measures and follow-up, and will request assistance from the Centers for Disease Control if necessary.
+The **Health Bureau** will carry out subsequent related epidemic prevention measures and follow-up, and will request assistance from the **Centers for Disease Control** if necessary.
 
 <!-- image -->
 
