@@ -31,7 +31,10 @@ from docling.datamodel.base_models import (
     Page,
 )
 from docling.datamodel.document import ConversionResult, InputDocument
-from docling.datamodel.form_field_model_specs import FORM_FIELD_CLASSIFIER
+from docling.datamodel.form_field_model_specs import (
+    FORM_FIELD_CLASSIFIER_FILE,
+    FORM_FIELD_CLASSIFIER_FOLDER,
+)
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.models.stages.form_field import form_field_model
@@ -521,9 +524,9 @@ def test_a_classifier_failure_on_a_page_falls_back_to_geometric(
 
 
 def test_the_published_model_is_read_from_artifacts_path(tmp_path: Path) -> None:
-    folder = tmp_path / FORM_FIELD_CLASSIFIER.folder
+    folder = tmp_path / FORM_FIELD_CLASSIFIER_FOLDER
     folder.mkdir()
-    nearest_before().save(folder / FORM_FIELD_CLASSIFIER.file)
+    nearest_before().save(folder / FORM_FIELD_CLASSIFIER_FILE)
     stage = PdfFormFieldModel(
         enabled=True, keying="classifier", artifacts_path=tmp_path
     )

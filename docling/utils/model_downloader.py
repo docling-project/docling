@@ -15,7 +15,11 @@ from docling.datamodel.asr_model_specs import (
     _WHISPER_S2T_PRESETS,
     _whisper_s2t_compute_type,
 )
-from docling.datamodel.form_field_model_specs import FORM_FIELD_CLASSIFIER
+from docling.datamodel.form_field_model_specs import (
+    FORM_FIELD_CLASSIFIER_FOLDER,
+    FORM_FIELD_CLASSIFIER_REPO_ID,
+    FORM_FIELD_CLASSIFIER_REVISION,
+)
 from docling.datamodel.pipeline_options import (
     LayoutObjectDetectionOptions,
     VlmConvertOptions,
@@ -299,9 +303,9 @@ def download_models(  # noqa: C901
     if with_form_field_classifier:
         _log.info("Downloading form field classifier model...")
         download_hf_model(
-            repo_id=FORM_FIELD_CLASSIFIER.repo_id,
-            revision=FORM_FIELD_CLASSIFIER.revision,
-            local_dir=output_dir / FORM_FIELD_CLASSIFIER.folder,
+            repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
+            revision=FORM_FIELD_CLASSIFIER_REVISION,
+            local_dir=output_dir / FORM_FIELD_CLASSIFIER_FOLDER,
             force=force,
             progress=progress,
         )
