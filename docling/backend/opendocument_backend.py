@@ -963,7 +963,12 @@ def _odf_list_item_text_runs(
         if isinstance(child, OdfList):
             has_nested = True
         elif isinstance(child, Paragraph):
-            runs.extend(_odf_text_runs(child, odf_obj))
+            paragraph_runs = _normalize_odf_text_runs(_odf_text_runs(child, odf_obj))
+            if not paragraph_runs:
+                continue
+            if runs:
+                runs.append(_OdfTextRun(text=" "))
+            runs.extend(paragraph_runs)
     if not runs and (flatten_nested_text or not has_nested):
         text = _odf_text_from_runs(_odf_text_runs(item, odf_obj))
         if text:

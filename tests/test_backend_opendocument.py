@@ -897,6 +897,168 @@ def test_odt_list_item_with_only_an_image_has_no_text(tmp_path: Path):
     ] == ["Note body."]
 
 
+def test_odt_list_item_separates_multiple_paragraphs(tmp_path: Path):
+    source = OdfDocument("text")
+    source.insert_style(Style("text", name="Bold", bold=True))
+    body = source.body
+    body.clear()
+
+    odf_list = OdfList()
+
+    plain_item = ListItem()
+    plain_item.append(Paragraph("First sentence."))
+    plain_item.append(Paragraph("Second sentence."))
+    odf_list.append(plain_item)
+
+    styled_item = ListItem()
+    bold_para = Paragraph()
+    bold_para.append(Span("Note:", style="Bold"))
+    link_para = Paragraph()
+    link_para.append(Link(url="https://example.com", text="Details"))
+    styled_item.append(bold_para)
+    styled_item.append(link_para)
+    odf_list.append(styled_item)
+
+    same_link_item = ListItem()
+    first_link = Paragraph()
+    first_link.append(Link(url="https://example.com/a", text="Alpha"))
+    second_link = Paragraph()
+    second_link.append(Link(url="https://example.com/a", text="Beta"))
+    same_link_item.append(first_link)
+    same_link_item.append(second_link)
+    odf_list.append(same_link_item)
+
+    spaced_item = ListItem()
+    spaced_item.append(Paragraph(""))
+    spaced_item.append(Paragraph("Lead "))
+    note_para = Paragraph()
+    note_para.append(Note(citation="1", body="List footnote."))
+    spaced_item.append(note_para)
+    spaced_item.append(Paragraph("   "))
+    spaced_item.append(Paragraph(" Trail"))
+    odf_list.append(spaced_item)
+
+    body.append(odf_list)
+    path = tmp_path / "multi_paragraph_list_item.odt"
+    source.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    list_items = [item for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+
+    assert len(list_items) == 4
+    assert list_items[0].text == "First sentence. Second sentence."
+    assert list_items[0].children == []
+    assert list_items[3].text == "Lead Trail"
+    assert [item.text for item in doc.texts if item.label == DocItemLabel.FOOTNOTE] == [
+        "List footnote."
+    ]
+
+    styled_group = list_items[1].children[0].resolve(doc)
+    assert isinstance(styled_group, InlineGroup)
+    styled_runs = [ref.resolve(doc) for ref in styled_group.children]
+    assert [
+        (
+            run.text,
+            bool(run.formatting and run.formatting.bold),
+            str(run.hyperlink) if run.hyperlink is not None else None,
+        )
+        for run in styled_runs
+    ] == [
+        ("Note:", True, None),
+        (" ", False, None),
+        ("Details", False, "https://example.com/"),
+    ]
+
+    same_link_group = list_items[2].children[0].resolve(doc)
+    assert isinstance(same_link_group, InlineGroup)
+    same_link_runs = [ref.resolve(doc) for ref in same_link_group.children]
+    assert [
+        (run.text, str(run.hyperlink) if run.hyperlink is not None else None)
+        for run in same_link_runs
+    ] == [
+        ("Alpha", "https://example.com/a"),
+        (" ", None),
+        ("Beta", "https://example.com/a"),
+    ]
+
+    assert doc.export_to_markdown().strip() == "\n".join(
+        [
+            "- First sentence. Second sentence.",
+            "- **Note:** [Details](https://example.com/)",
+            "- [Alpha](https://example.com/a) [Beta](https://example.com/a)",
+            "- Lead Trail",
+        ]
+    )
+    html = doc.export_to_html()
+    assert "<li>First sentence. Second sentence.</li>" in html
+    assert '<strong>Note:</strong> <a href="https://example.com/">Details</a>' in html
+    assert (
+        '<a href="https://example.com/a">Alpha</a> '
+        '<a href="https://example.com/a">Beta</a>' in html
+    )
+
+
+def test_odf_table_cell_and_odp_list_item_separate_multiple_paragraphs(tmp_path: Path):
+    odt = OdfDocument("text")
+    odt.body.clear()
+    table = Table("ListTable", width=1, height=1)
+    cell = table.get_cell("A1")
+    cell_list = OdfList()
+    cell_item = ListItem()
+    cell_item.append(Paragraph("Cell part one."))
+    cell_item.append(Paragraph("Cell part two."))
+    cell_list.append(cell_item)
+    cell.append(cell_list)
+    table.set_cell("A1", cell)
+    odt.body.append(table)
+    odt_path = tmp_path / "cell_multi_paragraph_list.odt"
+    odt.save(str(odt_path))
+
+    odt_doc = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(odt_path).document
+    )
+    table_cell = odt_doc.tables[0].data.table_cells[0]
+    assert isinstance(table_cell, RichTableCell)
+    cell_list_items = [
+        item
+        for item, _level in odt_doc.iterate_items(root=table_cell.ref.resolve(odt_doc))
+        if isinstance(item, TextItem) and item.label == DocItemLabel.LIST_ITEM
+    ]
+    assert [item.text for item in cell_list_items] == ["Cell part one. Cell part two."]
+
+    odp = OdfDocument("presentation")
+    odp.body.clear()
+    page = DrawPage("page1", name="Slide One")
+    frame = Frame.text_frame([], size=("10cm", "5cm"), position=("1cm", "1cm"))
+    textbox = frame.get_element("draw:text-box")
+    assert textbox is not None
+    slide_list = OdfList()
+    slide_item = ListItem()
+    slide_item.append(Paragraph("Bullet part one."))
+    slide_item.append(Paragraph("Bullet part two."))
+    slide_list.append(slide_item)
+    textbox.append(slide_list)
+    page.append(frame)
+    odp.body.append(page)
+    odp_path = tmp_path / "slide_multi_paragraph_list.odp"
+    odp.save(str(odp_path))
+
+    odp_doc = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(odp_path).document
+    )
+    slide_group = next(
+        group for group in odp_doc.groups if group.label == GroupLabel.CHAPTER
+    )
+    slide_list_items = [
+        item
+        for item, _level in odp_doc.iterate_items(root=slide_group)
+        if isinstance(item, TextItem) and item.label == DocItemLabel.LIST_ITEM
+    ]
+    assert [item.text for item in slide_list_items] == [
+        "Bullet part one. Bullet part two."
+    ]
+
+
 def test_odt_text_document_title_and_subtitle():
     path = Path("tests/data/odf/sources/text_document_01.odt")
 
