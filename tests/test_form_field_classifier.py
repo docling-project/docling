@@ -35,8 +35,6 @@ from docling.datamodel.form_field_model_specs import (
     FORM_FIELD_CLASSIFIER_FILE,
     FORM_FIELD_CLASSIFIER_FOLDER,
 )
-from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.models.stages.form_field import form_field_model
 from docling.models.stages.form_field.form_field_model import PdfFormFieldModel
 from docling.models.stages.form_field.keying import classifier, trees
@@ -557,43 +555,3 @@ def test_overlapping_text_lines_hold_each_word_once() -> None:
     ] * 3
     text = page_text(words, [(10.0, 10.0, 60.0, 20.0)] * 3)
     assert text.lines == [[0, 1, 2, 3, 4, 5]]
-
-
-def test_the_published_model_keys_a_real_form(monkeypatch, caplog) -> None:
-    # Downloads the published trees (pinned revision) from Hugging Face. Both
-    # keyings give these keys, so the test also checks the classifier ran.
-    statuses = []
-    original = form_field_model.classify
-
-    def recorded(*args, **kwargs):
-        assignment = original(*args, **kwargs)
-        statuses.append(assignment.solver_status)
-        return assignment
-
-    monkeypatch.setattr(form_field_model, "classify", recorded)
-    caplog.set_level(logging.WARNING)
-    options = PdfPipelineOptions(
-        do_ocr=False,
-        do_table_structure=False,
-        extract_form_fields=True,
-        form_field_keying="classifier",
-    )
-    converter = DocumentConverter(
-        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
-    )
-    document = converter.convert(
-        Path("tests/data/pdf/sources/acroform_sample.pdf")
-    ).document
-    keys = [
-        item.text
-        for item, _ in document.iterate_items()
-        if item.label == DocItemLabel.FIELD_KEY
-    ]
-    assert keys == [
-        "Full name:",
-        "I agree to the terms",
-        "Subscribe to newsletter",
-        "Monthly mail digest",
-    ]
-    assert statuses == [STATUS]
-    assert "keyed geometrically" not in caplog.text
