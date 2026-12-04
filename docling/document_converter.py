@@ -822,6 +822,7 @@ class DocumentConverter:
             raises_on_error: Whether to raise an error on the first conversion failure.
                 If False, pipeline initialization errors are returned in the affected
                 document's failure result and conversion continues with the next input.
+                A later input that needs the same pipeline retries initialization.
             max_num_pages: Maximum number of pages accepted per document.
                 Documents exceeding this number will not be converted.
             max_file_size: Maximum file size in bytes. Documents exceeding this
@@ -1150,13 +1151,18 @@ class DocumentConverter:
             if raises_on_error:
                 raise
             _log.warning("Could not initialize pipeline for %s: %s", in_doc.file, exc)
+            format_option = self.format_to_options.get(in_doc.format)
             return ConversionResult(
                 input=in_doc,
                 status=ConversionStatus.FAILURE,
                 errors=[
                     ErrorItem(
                         component_type=DoclingComponentType.PIPELINE,
-                        module_name=type(self).__name__,
+                        module_name=(
+                            format_option.pipeline_cls.__name__
+                            if format_option is not None
+                            else type(self).__name__
+                        ),
                         error_message=str(exc),
                     )
                 ],

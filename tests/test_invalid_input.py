@@ -266,6 +266,7 @@ def test_convert_all_continues_after_pipeline_initialization_failure(tmp_path):
     assert pdf.input.file.name == get_pdf_path().name
     assert any(
         error.component_type == DoclingComponentType.PIPELINE
+        and error.module_name == "StandardPdfPipeline"
         and missing_models.name in error.error_message
         for error in pdf.errors
     )
