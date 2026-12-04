@@ -1613,6 +1613,27 @@ def test_format_excel_value_matches_excel_display() -> None:
         (1234.5, "#,##0.00 [$€-407]", "1,234.50 €"),
         (1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
         (1234.5, "[$¥-411]#,##0", "¥1,235"),
+        # Any comma between digit placeholders turns on the thousands separator,
+        # so Indian lakh-style patterns group like #,##0.
+        (1234567.5, "[$₹-4009] #,##,##0.00", "₹ 1,234,567.50"),
+        (1234567.5, '"₹"#,##,##0.00', "₹1,234,567.50"),
+        (-2500000, '"₹"#,##,##0', "-₹2,500,000"),
+        (
+            1234567.5,
+            '_ [$₹-4009]* #,##,##0.00_ ;_ [$₹-4009]* -#,##,##0.00_ ;_ [$₹-4009]* "-"??_ ;_ @_ ',
+            "₹ 1,234,567.50",
+        ),
+        (
+            -1234567.5,
+            '_ [$₹-4009]* #,##,##0.00_ ;_ [$₹-4009]* -#,##,##0.00_ ;_ [$₹-4009]* "-"??_ ;_ @_ ',
+            "₹ -1,234,567.50",
+        ),
+        (
+            0,
+            '_ [$₹-4009]* #,##,##0.00_ ;_ [$₹-4009]* -#,##,##0.00_ ;_ [$₹-4009]* "-"??_ ;_ @_ ',
+            "₹ -",
+        ),
+        (1234.5, '"$"##0.00', "$1234.50"),
         # Accounting formats: the * fill becomes one space, _x padding is
         # dropped, and the zero section is its literal text.
         (
@@ -1658,6 +1679,8 @@ def test_format_excel_value_matches_excel_display() -> None:
         (12.5, '"$0"0.00', "12.5"),
         (12.5, '"$"0.0?', "12.5"),
         (12.5, '"$"€0.00', "12.5"),
+        # A trailing comma scales by 1,000, which is not supported.
+        (1234567.5, '"$"#,##0,', "1234567.5"),
         # Accounting without a currency sign or percent (built-in 43) stays raw.
         (1234.5, '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', "1234.5"),
     ],
@@ -1717,6 +1740,7 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Currency", 12.5, "[$$-409]#,##0", "$13"),
         ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        ("Rupee lakh", 1234567.5, "[$₹-4009] #,##,##0.00", "₹ 1,234,567.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
         ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "26:07:00"),
         ("Minutes total", timedelta(minutes=2, seconds=5), "[mm]:ss", "02:05"),
