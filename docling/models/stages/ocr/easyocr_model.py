@@ -42,8 +42,6 @@ _EASYOCR_DEFAULT_CANVAS_SIZE = 2560
 
 def _is_valid_easyocr_crop_size(width_px: float, height_px: float) -> bool:
     """Return True if a crop is large enough for EasyOCR's resize_aspect_ratio."""
-    if not (math.isfinite(width_px) and math.isfinite(height_px)):
-        return False
     if width_px < 2 or height_px < 2:
         return False
     short_side = min(width_px, height_px)
