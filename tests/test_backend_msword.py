@@ -40,6 +40,7 @@ import docling.backend.msword_backend as msword_backend_module
 from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
 from docling.backend.msword_backend import MsWordDocumentBackend
 from docling.backend.utils.archive_limits import ArchiveLimitError, ArchiveLimits
+from docling.backend.utils.table_spans import MAX_COLSPAN
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import (
@@ -1294,6 +1295,85 @@ def test_vertical_merge_survives_grid_before_row(tmp_path):
     assert merged.text.startswith("X")
     assert merged.row_span == 2
     assert merged.end_row_offset_idx == 2
+
+
+def _table_with_declared_value(tmp_path: Path, attribute: str, value: str) -> Path:
+    """Build a 2x2 docx table that declares a span or grid offset.
+
+    w:gridSpan is set on the first cell of row 0 and w:gridBefore on row 1, the
+    two places where a document states a span or an offset.
+    """
+
+    source = Document()
+    table = source.add_table(rows=2, cols=2)
+    for row_idx, texts in enumerate((("A1", "B1"), ("A2", "B2"))):
+        for col_idx, text in enumerate(texts):
+            table.cell(row_idx, col_idx).text = text
+    if attribute == "w:gridSpan":
+        parent = table.rows[0]._tr.tc_lst[0].get_or_add_tcPr()
+    else:
+        parent = table.rows[1]._tr.get_or_add_trPr()
+    parent.append(parent.makeelement(qn(attribute), {qn("w:val"): value}))
+
+    path = tmp_path / "declared-value.docx"
+    source.save(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("attribute", "expected_cells"),
+    [
+        # w:gridSpan on the first cell widens that cell, and later cells follow it.
+        (
+            "w:gridSpan",
+            [
+                (0, 0, MAX_COLSPAN - 1),
+                (0, MAX_COLSPAN - 1, 1),
+                (1, 0, 1),
+                (1, 1, 1),
+            ],
+        ),
+        # A late row starts at the clamped offset, so its cells land at the end.
+        (
+            "w:gridBefore",
+            [
+                (0, 0, 1),
+                (0, 1, 1),
+                (1, MAX_COLSPAN - 2, 1),
+                (1, MAX_COLSPAN - 1, 1),
+            ],
+        ),
+        # w:gridAfter only adds trailing space, so no cell moves.
+        (
+            "w:gridAfter",
+            [(0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 1)],
+        ),
+    ],
+    ids=["cell-span", "late-row", "trailing-cols"],
+)
+def test_table_span_above_the_limit_keeps_the_table(
+    tmp_path: Path, attribute: str, expected_cells: list[tuple[int, int, int]]
+) -> None:
+    """A span or offset above the limit keeps the table and the cells in place.
+
+    The value is clamped, as the other table backends clamp a declared span. An
+    unclamped value makes the table wider than the allowed number of cells, and
+    the backend then drops the whole table. Each cell also keeps its grid
+    position, so a span that is size checked but misplaced still fails here.
+    """
+
+    path = _table_with_declared_value(tmp_path, attribute, str(MAX_COLSPAN * 1000))
+
+    doc = _convert(path)
+
+    assert len(doc.tables) == 1
+    data = doc.tables[0].data
+    assert data.num_cols <= MAX_COLSPAN
+    placed = sorted(
+        (cell.start_row_offset_idx, cell.start_col_offset_idx, cell.col_span)
+        for cell in data.table_cells
+    )
+    assert placed == expected_cells
 
 
 def _wrap_cell_in_content_control(table, row: int, col: int) -> None:
