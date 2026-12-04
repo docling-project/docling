@@ -370,6 +370,7 @@ class _OpenList:
     Attributes:
         group: The list group that items at ``level`` are added to.
         level: The paragraph level (``a:pPr/@lvl``) of the group's items.
+        marker_key: Whether the group is numbered and its auto-numbering scheme.
         counter: The number of enumerated items added to the group so far.
         last_item: The most recent item in the group, which parents any list
             nested below it.
@@ -377,6 +378,7 @@ class _OpenList:
 
     group: ListGroup
     level: int
+    marker_key: tuple[bool, str | None]
     counter: int = 0
     last_item: Optional[ListItem] = None
 
@@ -1311,30 +1313,33 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if is_a_list:
                 enum_marker = ""
                 enumerated = bullet_type == "Numbered"
+                marker_key = (enumerated, auto_number_scheme)
                 level = self._get_paragraph_level(p)
 
                 while len(open_lists) > 1 and open_lists[-1].level > level:
                     open_lists.pop()
-                if not open_lists:
+                # A marker change replaces the current group with a sibling.
+                # A deeper paragraph starts a child without closing its parent.
+                if (
+                    open_lists
+                    and level <= open_lists[-1].level
+                    and open_lists[-1].marker_key != marker_key
+                ):
+                    open_lists.pop()
+                if not open_lists or level > open_lists[-1].level:
                     open_lists.append(
                         _OpenList(
                             group=doc.add_list_group(
                                 name="list",
-                                parent=parent_slide,
+                                parent=(
+                                    open_lists[-1].last_item
+                                    if open_lists
+                                    else parent_slide
+                                ),
                                 content_layer=content_layer,
                             ),
                             level=level,
-                        )
-                    )
-                elif level > open_lists[-1].level:
-                    open_lists.append(
-                        _OpenList(
-                            group=doc.add_list_group(
-                                name="list",
-                                parent=open_lists[-1].last_item,
-                                content_layer=content_layer,
-                            ),
-                            level=level,
+                            marker_key=marker_key,
                         )
                     )
                 current = open_lists[-1]
