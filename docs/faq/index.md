@@ -100,6 +100,12 @@ This is a collection of FAQ collected from the user questions on <https://github
         dnf install mesa-libGL
         ```
 
+    === "SLES/openSUSE"
+
+        ```console
+        zypper install Mesa-libGL1
+        ```
+
 
 ??? question "Are text styles (bold, underline, etc) supported?"
 

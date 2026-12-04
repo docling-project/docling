@@ -158,6 +158,14 @@ doc_converter = DocumentConverter(
         tesseract --list-langs
         ```
 
+    === "openSUSE"
+
+        ```console
+        zypper install tesseract-ocr tesseract-ocr-devel tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-osd leptonica-devel
+        export TESSDATA_PREFIX=/usr/share/tessdata/
+        tesseract --list-langs
+        ```
+
     === "Windows (via [winget](https://learn.microsoft.com/windows/package-manager/winget/))"
 
         ```console
