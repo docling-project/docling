@@ -165,6 +165,13 @@ _ELAPSED_UNIT_SECONDS: Final[dict[str, int]] = {"h": 3600, "m": 60, "s": 1}
 _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
     r"\[\$(?P<symbol>[^\]\-]+)(?:-[0-9a-fA-F]+)?\]"
 )
+# A leading ``[$-<LCID>]`` locale tag on a date format, e.g. ``[$-4009]`` for
+# English (India). It only selects the language of month and day names.
+_LOCALE_DATE_TAG_RE: Final[re.Pattern[str]] = re.compile(
+    r"\[\$-(?P<lcid>[0-9a-fA-F]{1,4})\]"
+)
+# [$-F800] and [$-F400] show the system long date and time, whatever follows.
+_SYSTEM_DATE_LCIDS: Final[frozenset[int]] = frozenset({0xF800, 0xF400})
 # Quoted and escaped literals pass through; ``_x`` (width of x) is dropped; a
 # ``*x`` fill becomes one space; a ``?`` digit placeholder is kept for the
 # section parser to reject unless the section is literal-only.
@@ -325,10 +332,22 @@ def _format_excel_date(value: Any, fmt: str) -> str:
         return value.isoformat().split("T")[0]
     if fmt.lower() == "m/d/yy h:mm" and isinstance(value, datetime):
         return value.isoformat(sep=" ")
+    english_names = True
+    if locale := _LOCALE_DATE_TAG_RE.match(fmt):
+        lcid = int(locale.group("lcid"), 16)
+        if lcid in _SYSTEM_DATE_LCIDS:
+            return str(value)
+        # Names are rendered in English, so only English locales can keep them.
+        english_names = lcid & 0x3FF == 0x09
+        fmt = fmt[locale.end() :]
     parts = _EXCEL_DATE_TOKEN_RE.findall(fmt)
     if "".join(parts) != fmt:
         return str(value)
     tokens = [part.lower() for part in parts if part[0].isalpha()]
+    if not english_names and any(
+        token in ("mmm", "mmmm", "mmmmm", "ddd", "dddd", "am/pm") for token in tokens
+    ):
+        return str(value)
     if isinstance(value, time) and any(
         token.startswith(("y", "d")) for token in tokens
     ):
