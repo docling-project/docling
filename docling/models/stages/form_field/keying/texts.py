@@ -26,6 +26,13 @@ GAP_SPLIT = 1.5
 # Text heights: vertical gap between the stacked lines of one key.
 STACK_GAP = 0.8
 MAX_STACK = 3
+# Stacked pairs and stacks of one page; above it the page is keyed
+# geometrically. A column of overlapping pieces gives stacks with the cube of
+# its height; dense real pages give a few hundred.
+MAX_STACKS = 20_000
+# Values x text pieces of one page: every value looks at every piece. Real
+# pages have fewer pieces than words, so this follows the widget-word limit.
+MAX_PIECE_PAIRS = 1_000_000
 # Words ending a leading sentence inside a piece.
 SENTENCE_END = (".", ":", "?")
 # Text heights: farther apart, two pieces of a row are not one caption.
@@ -173,14 +180,18 @@ def pieces_of(
     return out
 
 
-def stacks(pieces: list[tuple[tuple[int, ...], Box]], h: float) -> list[list[int]]:
+def stacks(
+    pieces: list[tuple[tuple[int, ...], Box]], h: float
+) -> list[list[int]] | None:
     """Word sets of 2 to MAX_STACK vertically adjacent pieces, top to bottom.
 
     Left edges or centres aligned, and a vertical gap under STACK_GAP text
-    heights.
+    heights. None when the pairs or the stacks exceed MAX_STACKS: the count
+    stops the work before it grows.
     """
     order = sorted(range(len(pieces)), key=lambda k: pieces[k][1][1])
     below: dict[int, list[int]] = {}
+    pairs = 0
     for x, k in enumerate(order):
         b = pieces[k][1]
         for k2 in order[x + 1 :]:
@@ -194,6 +205,9 @@ def stacks(pieces: list[tuple[tuple[int, ...], Box]], h: float) -> list[list[int
             )
             if aligned and span_overlap(b[0], b[2], c[0], c[2]) > 0:
                 below.setdefault(k, []).append(k2)
+                pairs += 1
+                if pairs > MAX_STACKS:
+                    return None
     out = []
     for k in range(len(pieces)):
         chains = [[k]]
@@ -202,6 +216,8 @@ def stacks(pieces: list[tuple[tuple[int, ...], Box]], h: float) -> list[list[int
                 [*chain, k2] for chain in chains for k2 in below.get(chain[-1], [])
             ]
             out.extend(longer)
+            if len(out) > MAX_STACKS:
+                return None
             chains = longer
             if not chains:
                 break
@@ -301,14 +317,15 @@ def line_candidates(
     boxes: Sequence[Box],
     wanted: Sequence[int],
     blocks: Sequence[Sequence[int]] = (),
-) -> dict[int, list[tuple[str, tuple[int, ...]]]]:
+) -> dict[int, list[tuple[str, tuple[int, ...]]]] | None:
     """Text candidates of the values at positions ``wanted``, as (kind, word ids).
 
     Per value: the pieces within RADIUS text heights, nearest first and at
     most MAX_LINE_CANDIDATES, then the captions along its row and the header
     above it at any distance. ``boxes`` are every value of the page, which
     cut lines and stop row walks; ``blocks`` are more word sets to offer
-    (the layout's multi-line key texts).
+    (the layout's multi-line key texts). None above MAX_STACKS or
+    MAX_PIECE_PAIRS.
     """
     words, h = text.words, text.h
     pieces: list[Piece] = []
@@ -327,10 +344,15 @@ def line_candidates(
     for kind, ids in pieces_of(text, boxes, h):
         add(kind, ids)
     cut = [(ids, bb) for kind, ids, bb, _ in pieces if kind in ("segment", "bridged")]
-    for ids in stacks(cut, h):
+    stacked = stacks(cut, h)
+    if stacked is None:
+        return None
+    for ids in stacked:
         add("stack", ids)
     for ids in blocks:
         add("block", ids)
+    if len(wanted) * len(pieces) > MAX_PIECE_PAIRS:
+        return None
     near_all = [(k, bb) for k, (_, _, bb, _) in enumerate(pieces)]
     out = {}
     for p in wanted:
@@ -343,8 +365,10 @@ def line_candidates(
                 k = add("row", ids)
                 if k is not None:
                     far.append(k)
+        kept = set(keep)
         for k in far:
-            if k not in keep:
+            if k not in kept:
+                kept.add(k)
                 keep.append(k)
         out[p] = [(pieces[k][0], pieces[k][1]) for k in keep]
     return out

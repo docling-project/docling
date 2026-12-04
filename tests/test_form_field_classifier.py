@@ -202,6 +202,41 @@ def test_a_line_partly_used_as_a_key_stays_in_the_body(tmp_path: Path) -> None:
     assert [c.text for c in block.cells] == ["Name ____ (see instructions)"]
 
 
+def test_an_ocr_line_stays_in_the_body(tmp_path: Path) -> None:
+    # OCR merged printed text that has no native word into the line: the keys
+    # use all the native words, but not all the text.
+    page, block = two_key_line()
+    cell = block.cells[0]
+    cell.text = cell.orig = "Name ____ Date ____ (see instructions)"
+    cell.from_ocr = True
+    run_stage(page, tmp_path)
+    assert page.predictions.layout is not None
+    assert block in page.predictions.layout.clusters
+    assert [c.text for c in block.cells] == ["Name ____ Date ____ (see instructions)"]
+
+
+def test_values_of_overlapping_groups_are_keyed_once() -> None:
+    # The cheapest geometric candidate of "Caption" groups values 1 and 2 for
+    # value 1, but values 1, 2 and 3 for value 3. All take "Caption".
+    page, _ = line_page([("Caption", box(25, 4, 53, 37))], [])
+    args = page_inputs(page)
+    args["widgets"] = [
+        text_widget(i, box(*b))
+        for i, b in enumerate(
+            [(58, 36, 77, 46), (14, 63, 31, 78), (72, 62, 98, 72), (100, 62, 114, 77)]
+        )
+    ]
+    prepared = classifier.prepare(**args)
+    assert prepared.page is not None
+    chosen = {
+        p: (next(k for k, o in enumerate(options) if o.text == "Caption"), 1.0)
+        for p, options in prepared.page.options.items()
+    }
+    assignment = classifier.assemble(prepared, chosen)
+    members = [m for i in assignment.selected for m in assignment.candidates[i].members]
+    assert sorted(members) == [0, 1, 2, 3]
+
+
 def two_key_line() -> tuple[Page, Cluster]:
     return line_page(
         [
@@ -315,6 +350,48 @@ def test_a_page_with_too_many_candidate_rows_is_keyed_geometrically(
     monkeypatch.setattr(classifier, "MAX_ROWS", 2)
     assert_keyed_geometrically(
         page_inputs(two_key_line()[0]), caplog, "candidate keys exceed"
+    )
+
+
+def dense_column(per_line: int) -> list[tuple[str, tuple[float, ...], bool]]:
+    """Three lines of overlapping words split by fill runs: every word of a line
+    stacks on every word of the next one."""
+    words = []
+    for row in range(3):
+        y = row * 12.0
+        for i in range(per_line):
+            x = 10 + i * 0.01
+            words.append(("Label", (x, y, x + 20, y + 10), False))
+            words.append(("____", (x + 0.004, y, x + 0.008, y + 10), False))
+    return words
+
+
+def test_a_page_with_too_many_stacks_is_keyed_geometrically() -> None:
+    # 30 words per line give 27,000 stacks of three lines: the count stops
+    # before they are all built.
+    words = dense_column(30)
+    lines = [(10.0, row * 12.0, 31.0, row * 12.0 + 10) for row in range(3)]
+    widgets = [text_widget(0, box(10, 50, 30, 60))]
+    prepared = classifier.prepare(widgets, [], {}, (200.0, HEIGHT), [], words, lines)
+    assert (
+        prepared.too_large == "the text candidates exceed the classifier's page limits"
+    )
+
+
+def test_a_page_with_too_many_value_piece_pairs_is_keyed_geometrically() -> None:
+    # Under the stack limit, but every value looks at every stack.
+    words = dense_column(20)
+    lines = [(10.0, row * 12.0, 31.0, row * 12.0 + 10) for row in range(3)]
+    widgets = [
+        text_widget(
+            i, box(40 + i % 50 * 3, 40 + i // 50, 41 + i % 50 * 3, 41 + i // 50)
+        )
+        for i in range(1000)
+    ]
+    assert len(widgets) * len(words) <= classifier.MAX_VALUE_WORD_PAIRS
+    prepared = classifier.prepare(widgets, [], {}, (200.0, HEIGHT), [], words, lines)
+    assert (
+        prepared.too_large == "the text candidates exceed the classifier's page limits"
     )
 
 

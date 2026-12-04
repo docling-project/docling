@@ -241,9 +241,11 @@ with no model. Widgets in detected tables keep the keys of
 their own cells. A page without word cells uses the integer program, and so
 does a page above the classifier's size limits (far more words, text lines or
 candidate keys than real forms have), with a warning in the log. The model
-file is checked when the pipeline starts. A text line leaves the body only when
-the keys use all of its words; a line that is only partly a key stays in the
-body.
+file is checked when the pipeline starts: an `artifacts_path` downloaded with an
+older Docling version does not have it, so download `form_field_classifier`
+into it or use `form_field_keying="geometric"`. A text line leaves the body only
+when the keys use all of its words; a line that is only partly a key stays in
+the body, and so does a line from OCR.
 
 ### Image resolution and scale
 

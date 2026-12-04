@@ -231,6 +231,8 @@ class Page:
     size: tuple[float, float]  # Width, height.
     words_of: dict[int, list[int]] = field(default_factory=dict)  # Atom -> its words.
     options: dict[int, list[Option]] = field(default_factory=dict)  # By value position.
+    # Atoms of OCR cells: the native words need not hold all their text.
+    ocr_atoms: frozenset[int] = frozenset()
 
 
 def value_type(value: Value) -> str:
@@ -325,7 +327,7 @@ def key_words(
 
 def text_candidates(
     page: Page, wanted: list[int], cache: dict[int, tuple[int, ...] | None]
-) -> dict[int, list[tuple[str, tuple[int, ...]]]]:
+) -> dict[int, list[tuple[str, tuple[int, ...]]]] | None:
     """The text candidates of every wanted value (``texts.line_candidates``).
 
     The layout's multi-line key texts are offered as text candidates too.
@@ -649,10 +651,25 @@ def prepare(
         assignment.sources, assignment.painted_cells = read.sources, read.painted_cells
         return Prepared(None, assignment, found, [])
     text = page_text(words, lines)
-    page = Page(values, key_texts, text, (width, height), atom_words(key_texts, text))
+    ocr_cells = {(r.id, c.index) for r in found for c in r.cells if c.from_ocr}
+    page = Page(
+        values,
+        key_texts,
+        text,
+        (width, height),
+        atom_words(key_texts, text),
+        ocr_atoms=frozenset(
+            atom
+            for atom, cells in read.sources.items()
+            if not ocr_cells.isdisjoint(cells)
+        ),
+    )
     wanted = [i for i, v in enumerate(values) if v.scope == Scope()]
     cache: dict[int, tuple[int, ...] | None] = {}
     candidates = text_candidates(page, wanted, cache)
+    if candidates is None:
+        reason = "the text candidates exceed the classifier's page limits"
+        return Prepared(None, None, found, [], reason)
     geometric = geometric_candidates(values, free_form, read.h, found, read.sources)
     page_options(page, geometric, candidates, cache)
     rows = sum(len(options) for options in page.options.values())
@@ -706,7 +723,8 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
     (a composite field, an inline clause) form that candidate again;
     every other value gets a single-value candidate. A text atom becomes part
     of a key, and so leaves the body, only when the chosen keys use all of
-    its words: a line partly used as a key stays in the body.
+    its words: a line partly used as a key stays in the body, and so does
+    every OCR line.
     """
     page = prepared.page
     assignment = prepared.assignment
@@ -717,7 +735,8 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
     covered = {
         atom
         for atom, ids in words_of.items()
-        if any(not page.text.words[i].fill for i in ids)
+        if atom not in page.ocr_atoms
+        and any(not page.text.words[i].fill for i in ids)
         and all(i in used or page.text.words[i].fill for i in ids)
     }
     atoms_of: dict[tuple[int, ...], frozenset[int]] = {}
@@ -734,10 +753,13 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
     done: set[int] = set()
     for p in sorted(picked):
         g = picked[p].geometric
-        if p in done or g is None or len(g.candidate.members) < 2:
+        if g is None or len(g.candidate.members) < 2:
             continue
         members = g.candidate.members
-        if all(q in picked and picked[q].words == picked[p].words for q in members):
+        # Values of one word set can hold overlapping groups: a value is in one.
+        if done.isdisjoint(members) and all(
+            q in picked and picked[q].words == picked[p].words for q in members
+        ):
             groups.append((members, picked[p], g.candidate))
             done.update(members)
     for p in sorted(picked):
