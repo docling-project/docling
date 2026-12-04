@@ -21,6 +21,9 @@ data = doc.export_to_dict()  # structured / lossless
 `result.status` reports success/failure; `result.document` is always a
 `DoclingDocument`.
 
+Use `converter.convert("export.xml.gz")` for an export or `converter.convert_string(text, format=InputFormat.MEDIAWIKI)` for wikitext in memory.
+See [MediaWiki supported formats](https://docling-project.github.io/docling/usage/supported_formats/#mediawiki) for limits and formatting options.
+
 ## Configuring the pipeline with PipelineOptions
 
 `DocumentConverter(format_options=...)` maps an **`InputFormat`** to a
@@ -71,6 +74,7 @@ Useful `PdfPipelineOptions` / base fields:
 | `use_reading_order_separators` | Use visible PDF rules as reading-order signals; on by default |
 | `images_scale` / `generate_page_images` | Control rasterization |
 | `accelerator_options` | Pick device / thread count |
+| `document_timeout` | Set the processing time limit in seconds. Teardown can wait for PDF pages already claimed by the threaded parser. |
 | `artifacts_path` | Use pre-downloaded model artifacts (offline) |
 | `enable_remote_services` | Gate all outbound HTTP (required for any remote model) |
 
@@ -87,6 +91,20 @@ the `DoclingDocument`. Use `generate_parsed_pages=True` to retain raw widgets
 on parsed pages when needed. Backends without page-local widgets produce no
 fields; table cells need `do_table_structure=True`. Not available in the
 service client, and not supported by the DocTags export.
+
+### Keeping the original characters (docling-parse)
+
+By default, docling-parse normalizes some Unicode characters in the text it
+extracts, for example dash and minus variants become `-`. To keep the
+characters as the PDF encodes them, set the backend option:
+
+```python
+from docling.datamodel.backend_options import PdfBackendOptions
+
+PdfFormatOption(backend_options=PdfBackendOptions(do_char_normalization=False))
+```
+
+The option applies only to the docling-parse backend.
 
 ### Choosing an OCR engine
 
@@ -109,6 +127,10 @@ opts = PdfPipelineOptions(do_ocr=True, ocr_options=OcrMacOptions())  # macOS onl
 ```
 
 Each engine is an optional dependency — see [slim-packaging.md](slim-packaging.md).
+
+If the render DPI hint causes missing or misread text with the Tesseract CLI
+engine, use `TesseractCliOcrOptions(lang=["eng"], embed_render_dpi=False)`
+to let Tesseract determine the resolution.
 
 When a PDF looks right but its text copies out as garbage (a font whose glyphs
 were not mapped to real characters), let OCR replace the text of just those pages.
@@ -153,6 +175,11 @@ opts = PdfPipelineOptions(
     heading_hierarchy_options=HeadingHierarchyOptions(enabled=True),
 )
 ```
+
+The keyword markers (`PART`, `CHAPTER`, `ARTICLE`, ...) are English. For other languages, add
+words with `numbering_keywords`, for example
+`HeadingHierarchyOptions(enabled=True, numbering_keywords={"chapter": ["rozdział"], "article": ["art."]})`,
+and number words with `numbering_number_words`.
 
 The service equivalent is `do_pdf_heading_hierarchy` plus `pdf_heading_hierarchy_options`.
 
@@ -200,6 +227,10 @@ result = converter.convert("report.pdf")
 
 CLI equivalent: `docling report.pdf --pipeline native --from pdf`.
 
+If the backend ends early or `document_timeout` stops the conversion, check
+`result.status` and `result.errors` for the missing requested pages. Pass
+`raises_on_error=False` to inspect the result when no pages could be converted.
+
 ## VLM pipeline (local inference)
 
 Processes each page as an image through a vision-language model, replacing the
@@ -225,6 +256,20 @@ converter = DocumentConverter(
     }
 )
 result = converter.convert("report.pdf")
+```
+
+To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
+model returns only those elements; without `DocLangTask.LAYOUT` they have no
+bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
+
+```python
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.datamodel.vlm_prompts import DocLangTask
+
+vlm_options = VlmConvertOptions.from_preset(
+    "granite_docling_v2_2b",
+    doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]),
+)  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
@@ -474,7 +519,12 @@ done. The callback must be thread-safe when
 ## Audio / video (ASR)
 
 Docling transcribes audio (and video) into a `DoclingDocument` via an ASR
-pipeline. Needs the `format-audio` (or `format-video`) extra.
+pipeline. Whisper needs the `format-audio` (or `format-video`) extra. For Granite
+Speech, Parakeet, and Nemotron, use `models-asr-inline`, `feat-asr-transformers`, or
+`feat-asr-mlx-audio`. These presets select mlx-audio on Apple Silicon when it is
+installed and the model has an export, and Transformers in other cases. They also use
+Transformers when `AcceleratorOptions.device` is not `auto` or `mps`, or when the process
+cannot use a Metal device. An explicit `*_MLX_AUDIO` preset gives an error in these cases.
 
 ```python
 from docling.datamodel import asr_model_specs
@@ -533,6 +583,16 @@ Video files (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`) use `VideoPipeline` with
 to `200` (set `None` for no limit). When `document_timeout` is set, all FFmpeg
 calls share that budget; running out yields `PARTIAL_SUCCESS` with a `TIMEOUT`
 error (`result.has_timeout_errors()`).
+
+Video and audio on PPTX and ODP slides become tracks (`doc.tracks`) with their
+poster frame as cover; the track's `video` or `audio` references the media file.
+On `PowerpointFormatOption` or `OdpFormatOption`, `ConvertPipelineOptions(keep_media=True)`
+holds the file in the track (a DocLang archive then stores it), and
+`do_media_conversion=True` transcribes it: the transcript (and the frames of a
+video) goes in the track. `media_asr_options` picks the Whisper model. The CLI
+flags are `--keep-media` and `--convert-media` (which uses the `--asr-*` options). Linked
+media files load only with the backend options `enable_remote_fetch` /
+`enable_local_fetch`.
 
 ## Exporting images and tables
 
@@ -619,15 +679,15 @@ converter = DocumentConverter(
     format_options={InputFormat.HTML: HTMLFormatOption(backend_options=html_options)}
 )
 ```
-## DOCX, XLSX and EPUB size limits
+## DOCX, XLSX, PPTX and EPUB size limits
 
 These formats are ZIP archives. Docling checks the decompressed sizes before it
 parses them and fails the file with `ArchiveLimitError` (a `DocumentLoadError`)
-when one is too large. Defaults: DOCX/XLSX 128 MiB per member, 512 MiB in total,
-10,000 members; EPUB content documents 10 MB each, 100 MB in total. Raise them
-for large trusted files with `max_file_bytes`, `max_total_bytes` and
-`max_member_count` on `MsWordBackendOptions`, `MsExcelBackendOptions` or
-`EpubBackendOptions`:
+when one is too large. Defaults: DOCX/XLSX/PPTX 128 MiB per member, 512 MiB in
+total, 10,000 members; EPUB content documents 10 MB each, 100 MB in total. Raise
+them for large trusted files with `max_file_bytes`, `max_total_bytes` and
+`max_member_count` on `MsWordBackendOptions`, `MsExcelBackendOptions`,
+`MsPowerpointBackendOptions` or `EpubBackendOptions`:
 
 ```python
 from docling.datamodel.backend_options import MsWordBackendOptions
@@ -642,6 +702,34 @@ converter = DocumentConverter(
     }
 )
 ```
+
+## Generic ZIP input limits
+
+Docling expands a ZIP archive that is not a known ZIP-based format into one
+document per member (use `convert_all()`). Defaults: 256 MiB per member, 1 GiB
+in total, 10,000 members. Set them with the `max_zip_member_size`,
+`max_zip_expanded_size` and `max_zip_member_count` keyword arguments of
+`convert()`, `convert_all()`, `DocumentExtractor.extract()` or `extract_all()`.
+A member over a size limit fails with a policy rejection and the other members
+still convert. An archive with too many members fails as a whole. A lower
+`max_file_size` replaces the two size limits.
+
+```python
+results = converter.convert_all(
+    ["documents.zip"],
+    max_zip_member_size=512 * 1024 * 1024,
+    max_zip_member_count=50_000,
+)
+```
+
+## ODS repeated cells limit
+
+ODS sheets can repeat a row or a cell with one attribute. The ODS backend keeps
+at most `OdsBackendOptions.max_repeated_cells` (default 100,000) cells added by
+repetition per workbook; trailing empty rows and cells do not count. Over the
+limit, each repetition keeps only the copies that fit and Docling logs a
+warning. Raise it for large trusted files with
+`OdsFormatOption(backend_options=OdsBackendOptions(max_repeated_cells=...))`.
 
 ## Offline / air-gapped models
 

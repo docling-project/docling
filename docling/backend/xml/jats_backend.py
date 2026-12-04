@@ -29,8 +29,10 @@ from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 from typing import Final, cast
+from urllib.parse import urlsplit
 
 from docling_core.types.doc import (
+    ContentLayer,
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
@@ -46,11 +48,12 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.document import Formatting, Script
 from lxml import etree
-from pydantic import AnyUrl, ValidationError
+from pydantic import AnyUrl
 from typing_extensions import TypedDict, override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.html_backend import HTMLDocumentBackend
+from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import table_width
 from docling.datamodel.backend_options import JatsBackendOptions
@@ -58,6 +61,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
 from docling.utils._inline_runs import trim_run_edges
+from docling.utils.code_language import detect_code_language
 
 _BS4_AVAILABLE: bool = False
 _BS4_IMPORT_ERROR: ImportError | None = None
@@ -84,6 +88,7 @@ DEFAULT_HEADER_FOOTNOTES: Final[str] = "Footnotes"
 DEFAULT_HEADER_REFERENCES: Final[str] = "References"
 DEFAULT_TEXT_ETAL: Final[str] = "et al."
 _XLINK_HREF: Final[str] = "{http://www.w3.org/1999/xlink}href"
+_GRAPHIC_XPATH: Final[str] = "graphic | alternatives/graphic"
 # `list-type` values that number the items, from the JATS 1.3 tag library.
 _ORDERED_LIST_TYPES: Final[frozenset[str]] = frozenset(
     {"order", "alpha-lower", "alpha-upper", "roman-lower", "roman-upper"}
@@ -175,6 +180,8 @@ class XMLComponents(TypedDict):
     title: str
     authors: list[Author]
     abstract: list[Abstract]
+    # Author footnotes, copyright, license and funding nodes, walked at emit time.
+    statements: list[etree._Element]
 
 
 class JatsDocumentBackend(DeclarativeDocumentBackend):
@@ -315,6 +322,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if self.root:
                 for sub_article in sub_articles:
                     self._add_sub_article(doc, self.root, sub_article)
+            # add author footnotes and article statements as furniture
+            self._add_statements(doc, xml_components)
         except Exception:
             _log.error(traceback.format_exc())
 
@@ -349,6 +358,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return " ".join(text.split()) if text else ""
 
     @staticmethod
+    def _get_heading_text(nodes: list[etree._Element]) -> str:
+        """Join the text of a heading's label and title, skipping empty parts."""
+        texts = (JatsDocumentBackend._get_text(node).strip() for node in nodes)
+        return " ".join(filter(None, texts))
+
+    @staticmethod
     def _get_node_text(node: etree._Element) -> str:
         return JatsDocumentBackend._normalize_whitespace(" ".join(node.itertext()))
 
@@ -356,8 +371,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     def _parse_abstract_section(section_node: etree._Element) -> AbstractSection:
         """Parse an abstract section while retaining its paragraph nodes."""
         title_nodes = section_node.xpath("title|label")
-        title = (
-            JatsDocumentBackend._get_node_text(title_nodes[0]) if title_nodes else ""
+        title = " ".join(
+            filter(None, map(JatsDocumentBackend._get_node_text, title_nodes))
         )
 
         paragraphs: list[etree._Element] = [
@@ -460,8 +475,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                         sections.append(section)
 
             label_node = abs_node.xpath("title|label")
-            label = (
-                JatsDocumentBackend._get_node_text(label_node[0]) if label_node else ""
+            label = " ".join(
+                filter(None, map(JatsDocumentBackend._get_node_text, label_node))
             )
 
             abstract: Abstract = Abstract(
@@ -502,9 +517,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 "affiliation_names": [],
             }
 
-            # Affiliation names
+            # Affiliation names. @rid is optional and of type IDREFS, so it can
+            # be absent and it can name several affiliations at once.
             affiliation_ids = [
-                a.attrib["rid"] for a in author_node.xpath('xref[@ref-type="aff"]')
+                rid
+                for a in author_node.xpath('xref[@ref-type="aff"]')
+                for rid in (a.get("rid") or "").split()
             ]
             for id in affiliation_ids:
                 if id in affiliation_ids_names:
@@ -542,12 +560,26 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         return text
 
+    def _parse_statements(self) -> list[etree._Element]:
+        """Return author footnotes and article statements in source order."""
+        meta: etree._Element | None = self._find_metadata()
+        if meta is None:
+            return []
+
+        return meta.xpath(
+            "permissions/copyright-statement"
+            "|permissions/license/license-p"
+            "|funding-group/funding-statement"
+            "|author-notes/fn"
+        )
+
     def _parse_metadata(self) -> XMLComponents:
         """Parsing JATS document metadata."""
         xml_components: XMLComponents = {
             "title": self._parse_title(),
             "authors": self._parse_authors(),
             "abstract": self._parse_abstract(),
+            "statements": self._parse_statements(),
         }
         return xml_components
 
@@ -587,6 +619,39 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     self._walk_linear(doc, section_parent, paragraph)
 
         return
+
+    def _add_statements(
+        self, doc: DoclingDocument, xml_components: XMLComponents
+    ) -> None:
+        """Add author footnotes and article statements as furniture.
+
+        Like page headers and footers in other backends, the statements go into
+        the furniture layer: available on request, but out of the reading order.
+        """
+        if self.root is None:
+            return
+        for statement in xml_components["statements"]:
+            segments = (
+                JatsDocumentBackend._walk_author_footnote(statement)
+                if statement.tag == "fn"
+                else self._walk_linear(doc, self.root, statement)
+            )
+            JatsDocumentBackend._emit_inline(
+                doc,
+                self.root,
+                segments,
+                content_layer=ContentLayer.FURNITURE,
+            )
+
+    @staticmethod
+    def _walk_author_footnote(fn: etree._Element) -> list[InlineSegment]:
+        """Walk an author ``fn`` into coalesced FOOTNOTE and formula segments."""
+        merged: list[InlineSegment] = []
+        JatsDocumentBackend._extend_segments(
+            merged,
+            JatsDocumentBackend._walk_inline_formula(fn, resolve_ext_links=True),
+        )
+        return JatsDocumentBackend._as_footnote_segments(merged)
 
     def _add_authors(self, doc: DoclingDocument, xml_components: XMLComponents) -> None:
         # TODO: once docling supports text formatting, add affiliation reference to
@@ -786,6 +851,20 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         return
 
+    def _add_code_block(
+        self, doc: DoclingDocument, parent: NodeItem, node: etree._Element
+    ) -> None:
+        # <preformat> and <code> hold verbatim text such as code or console
+        # output: keep its line breaks and indentation. Only <code> names its
+        # language.
+        code = "".join(node.itertext()).strip("\n")
+        if code.strip():
+            doc.add_code(
+                text=code,
+                code_language=detect_code_language(code, hint=node.get("language")),
+                parent=parent,
+            )
+
     @staticmethod
     def _extract_tex_math(node: etree._Element) -> str | None:
         if not node.text:
@@ -814,12 +893,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _parse_ext_link_href(href: str | None) -> AnyUrl | Path | None:
-        if href is None or not (href := href.strip()):
-            return None
-        try:
-            return AnyUrl(href)
-        except ValidationError:
-            return Path(href)
+        return parse_hyperlink(href.strip()) if href else None
 
     @staticmethod
     def _trim_segment_edges(segments: list[InlineSegment]) -> list[InlineSegment]:
@@ -831,12 +905,35 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         )
 
     @staticmethod
+    def _as_footnote_segments(segments: list[InlineSegment]) -> list[InlineSegment]:
+        """Label the text runs as FOOTNOTE; formulas keep their own label."""
+        return [
+            (
+                replace(segment, label=DocItemLabel.FOOTNOTE)
+                if segment.label == DocItemLabel.TEXT
+                else segment
+            )
+            for segment in segments
+        ]
+
+    @staticmethod
     def _walk_inline_formula(
         node: etree._Element,
         formatting: Formatting | None = None,
         hyperlink: AnyUrl | Path | None = None,
+        *,
+        resolve_ext_links: bool = False,
     ) -> list[InlineSegment]:
+        """Walk inline content of ``node`` into text and formula segments.
+
+        With ``resolve_ext_links``, an ``ext-link`` with a valid ``xlink:href`` sets
+        the hyperlink of the runs it contains.
+        """
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
+        if resolve_ext_links and node.tag == "ext-link":
+            ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
+            if ext_link is not None:
+                hyperlink = ext_link
         segments: list[InlineSegment] = []
         if node.text:
             text = JatsDocumentBackend._normalize_xml_line_breaks(node.text)
@@ -866,7 +963,10 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     )
             else:
                 child_segments = JatsDocumentBackend._walk_inline_formula(
-                    child, current, hyperlink
+                    child,
+                    current,
+                    hyperlink,
+                    resolve_ext_links=resolve_ext_links,
                 )
                 if (
                     tag == "p"
@@ -953,13 +1053,33 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _emit_inline(
-        doc: DoclingDocument, parent: NodeItem, segments: list[InlineSegment]
+        doc: DoclingDocument,
+        parent: NodeItem,
+        segments: list[InlineSegment],
+        content_layer: ContentLayer | None = None,
+        *,
+        always_group: bool = False,
     ) -> None:
-        """Emit inline segments under ``parent``, wrapping many in an inline group."""
+        """Emit inline segments as text items under ``parent``.
+
+        Args:
+            doc: The document to add items to.
+            parent: The node that receives the emitted items or the inline group.
+            segments: Trimmed inline runs to emit.
+            content_layer: Content layer applied to the group and all emitted items.
+            always_group: When True, wrap segments in an ``InlineGroup`` even if
+                there is only one. Set this when ``parent`` is a list item with
+                empty text, so the group is recognized as inline content by the
+                Markdown serializer rather than rendered as a continuation block.
+        """
         segments = JatsDocumentBackend._trim_segment_edges(segments)
         if not segments:
             return
-        container = doc.add_inline_group(parent=parent) if len(segments) > 1 else parent
+        container = (
+            doc.add_inline_group(parent=parent, content_layer=content_layer)
+            if len(segments) > 1 or always_group
+            else parent
+        )
         for segment in segments:
             doc.add_text(
                 label=segment.label,
@@ -967,6 +1087,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 formatting=segment.formatting,
                 hyperlink=segment.hyperlink,
                 parent=container,
+                content_layer=content_layer,
             )
 
     def _add_figure_captions(
@@ -1004,14 +1125,24 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     def _load_figure_image(self, node: etree._Element) -> ImageRef | None:
         """Load an explicitly enabled local JATS figure image."""
-        if (
-            not self.options.fetch_images
-            or self.base_path is None
-            or not ImageResourceLoader.is_local_path(self.base_path)
-        ):
+        if not self.options.fetch_images or self.base_path is None:
             return None
 
-        graphic_nodes = node.xpath("graphic | alternatives/graphic")
+        is_file_uri = urlsplit(self.base_path).scheme.lower() == "file"
+        if not is_file_uri and not ImageResourceLoader.is_local_path(self.base_path):
+            return None
+        try:
+            local_base = Path(
+                self._image_loader.normalize_local_base_path(self.base_path)
+            )
+            # AnyUrl normalizes empty file URIs to a root directory URI.
+            if is_file_uri and local_base.parent == local_base:
+                raise ValueError("JATS file URI must identify a source document")
+        except ValueError as e:
+            warnings.warn(f"Could not process JATS figure images: {e}")
+            return None
+
+        graphic_nodes = node.xpath(_GRAPHIC_XPATH)
         if not graphic_nodes:
             return None
 
@@ -1290,11 +1421,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     def _add_table(
         self, doc: DoclingDocument, parent: NodeItem, table_xml_component: Table
-    ) -> None:
+    ) -> TableItem | None:
         soup = BeautifulSoup(table_xml_component["content"], "html.parser")
         table_tag = soup.find("table")
         if not isinstance(table_tag, Tag):
-            return
+            return None
 
         # TODO: format label vs caption once styling is supported
         label = table_xml_component["label"]
@@ -1314,10 +1445,43 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         data = JatsDocumentBackend.parse_table_data(table_tag, doc, table_item)
         if data is None:
             doc.delete_items(node_items=[table_item])
-        else:
-            table_item.data = data
+            return None
+        table_item.data = data
 
-        return
+        return table_item
+
+    @staticmethod
+    def _add_table_footnotes(
+        doc: DoclingDocument, table_item: TableItem, node: etree._Element
+    ) -> None:
+        """Attach each direct ``table-wrap-foot/fn`` as one table FOOTNOTE item."""
+        for fn in node.xpath("table-wrap-foot/fn"):
+            # Coalesce equivalent text runs (e.g. a literal <xref>) first.
+            merged: list[InlineSegment] = []
+            JatsDocumentBackend._extend_segments(
+                merged,
+                JatsDocumentBackend._walk_inline_formula(fn, resolve_ext_links=True),
+            )
+            segments = JatsDocumentBackend._trim_segment_edges(merged)
+            if not segments:
+                continue
+            # Keep table-note text distinguishable from body text for export
+            # filtering and chunk metadata; formulas retain their own label.
+            segments = JatsDocumentBackend._as_footnote_segments(segments)
+            # The note's rich content lives in inline child runs of an empty
+            # FOOTNOTE item, like the items of the article-level footnote list.
+            footnote = doc.add_text(
+                label=DocItemLabel.FOOTNOTE, text="", parent=table_item
+            )
+            # _emit_inline groups multiple runs; a single run needs the same
+            # inline scope, especially when it is a formula.
+            container = (
+                doc.add_inline_group(parent=footnote)
+                if len(segments) == 1
+                else footnote
+            )
+            JatsDocumentBackend._emit_inline(doc, container, segments)
+            table_item.footnotes.append(footnote.get_ref())
 
     def _add_tables(
         self, doc: DoclingDocument, parent: NodeItem, node: etree._Element
@@ -1330,9 +1494,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         elif len(node.xpath("alternatives/table")) > 0:
             table_content_node = node.xpath("alternatives/table")[0]
         else:
-            table_content_node = None
-        if table_content_node is not None:
-            table["content"] = etree.tostring(table_content_node).decode("utf-8")
+            # A table published as an image, as PMC often does, is kept as a
+            # picture with its label and caption.
+            if node.xpath(_GRAPHIC_XPATH):
+                self._add_figure_captions(doc, parent, node)
+            return
+        table["content"] = etree.tostring(table_content_node).decode("utf-8")
 
         # Caption
         caption_node = node.xpath("caption")
@@ -1355,9 +1522,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             table["label"] = node.xpath("label")[0].text or ""
 
         try:
-            self._add_table(doc, parent, table)
+            table_item = self._add_table(doc, parent, table)
         except Exception:
             _log.warning(f"Skipping unsupported table in {self.file!s}")
+            return
+
+        if table_item is not None:
+            self._add_table_footnotes(doc, table_item, node)
 
         return
 
@@ -1378,20 +1549,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         footnote_segments: list[list[InlineSegment]] = []
         for fn in node.iterchildren(tag="fn"):
             segments = JatsDocumentBackend._trim_segment_edges(
-                JatsDocumentBackend._walk_inline_formula(fn)
+                JatsDocumentBackend._walk_inline_formula(fn, resolve_ext_links=True)
             )
             if segments:
-                # Keep the FOOTNOTE label on plain text runs; formulas stay
-                # labeled as formulas.
                 footnote_segments.append(
-                    [
-                        (
-                            replace(segment, label=DocItemLabel.FOOTNOTE)
-                            if segment.label == DocItemLabel.TEXT
-                            else segment
-                        )
-                        for segment in segments
-                    ]
+                    JatsDocumentBackend._as_footnote_segments(segments)
                 )
         if not footnote_segments:
             return
@@ -1410,7 +1572,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         )
         for segments in footnote_segments:
             list_item = doc.add_list_item(parent=footnote_group, text="")
-            JatsDocumentBackend._emit_inline(doc, list_item, segments)
+            JatsDocumentBackend._emit_inline(
+                doc, list_item, segments, always_group=True
+            )
 
     def _add_sub_article(
         self,
@@ -1446,7 +1610,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         if text:
             self.hlevel -= 1
 
-    def _walk_linear(
+    def _walk_linear(  # noqa: C901
         self,
         doc: DoclingDocument,
         parent: NodeItem,
@@ -1454,7 +1618,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         formatting: Formatting | None = None,
         hyperlink: AnyUrl | Path | None = None,
     ) -> list[InlineSegment]:
-        flush_tags = ["ack", "sec", "list", "boxed-text", "disp-formula", "fig"]
+        flush_tags = [
+            "ack",
+            "sec",
+            "list",
+            "boxed-text",
+            "disp-formula",
+            "fig",
+            "preformat",
+            "code",
+        ]
         new_parent: NodeItem = parent
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
         current_hyperlink = hyperlink
@@ -1481,7 +1654,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 header = child.xpath("title|label")
                 text: str | None = None
                 if len(header) > 0:
-                    text = JatsDocumentBackend._get_text(header[0])
+                    text = JatsDocumentBackend._get_heading_text(header)
                 elif child.tag == "ack":
                     text = DEFAULT_HEADER_ACKNOWLEDGMENTS
                 if text:
@@ -1541,7 +1714,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             elif child.tag == "ref-list" and node.tag != "ref-list":
                 header = child.xpath("title|label")
                 text = (
-                    JatsDocumentBackend._get_text(header[0])
+                    JatsDocumentBackend._get_heading_text(header)
                     if len(header) > 0
                     else DEFAULT_HEADER_REFERENCES
                 )
@@ -1558,6 +1731,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 stop_walk = True
             elif child.tag == "tex-math":
                 self._add_equation(doc, parent, child)
+                stop_walk = True
+            elif child.tag in ("preformat", "code"):
+                self._add_code_block(doc, parent, child)
                 stop_walk = True
             elif child.tag == "inline-formula":
                 # Inline formula: tex-math stays inline, unlike block <disp-formula>.

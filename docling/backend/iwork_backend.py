@@ -55,7 +55,7 @@ from docling_core.types.doc import (
 from docling_core.types.doc.items.group import ListGroup
 from docling_core.types.doc.items.text import ListItem, TextItem
 from PIL import Image
-from pydantic import AnyUrl, ValidationError
+from pydantic import AnyUrl
 from typing_extensions import override
 
 from docling.backend.abstract_backend import (
@@ -92,6 +92,7 @@ from docling.datamodel.backend_options import IWorkBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
+from docling.utils.image_utils import open_image
 
 _log = logging.getLogger(__name__)
 
@@ -266,9 +267,11 @@ class IWorkPagesDocumentBackend(DeclarativeDocumentBackend):
     """Extract text from Apple Pages documents of either generation.
 
     Known limitations:
-        * Only text cells are read from a table, in either of the two storage
-          layouts Pages has used. A cell holding a number, a date or a formula
-          result is left empty rather than guessed at.
+        * Table cells are read in either of the two storage layouts Pages has
+          used, as in the Numbers backend. The number format beside a value is
+          not read, so a currency, percentage or scientific cell reads as the
+          plain number it holds, and a pop-up menu cell in a 2013+ document
+          yields the index Pages stores rather than the label it shows.
         * A picture is placed where the document anchors it, but its caption,
           its cropping and its accessibility description are not read.
         * Bold, italic, underline, strikethrough, superscript, subscript and
@@ -318,7 +321,11 @@ class IWorkPagesDocumentBackend(DeclarativeDocumentBackend):
         names = {info.filename for info in infos}
         if any(name.startswith(_MODERN_INDEX_PREFIX) for name in names):
             return pages_iwa.read_content(
-                archive, infos, self.options.max_file_bytes, self.document_hash
+                archive,
+                infos,
+                self.options.max_file_bytes,
+                self.options.max_total_bytes,
+                self.document_hash,
             )
 
         legacy = next((n for n in _LEGACY_INDEX_MEMBERS if n in names), None)
@@ -386,9 +393,11 @@ class IWorkKeynoteDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
     default.
 
     Known limitations:
-        * Only text cells are read from a table, in either of the two storage
-          layouts Keynote has used. A cell holding a number, a date or a formula
-          result is left empty rather than guessed at.
+        * Table cells are read in either of the two storage layouts Keynote has
+          used, as in the Numbers backend. The number format beside a value is
+          not read, so a currency, percentage or scientific cell reads as the
+          plain number it holds, and a pop-up menu cell in a 2013+ document
+          yields the index Keynote stores rather than the label it shows.
         * A picture is placed where the slide anchors it, but its caption, its
           cropping and its accessibility description are not read.
         * A chart becomes a picture classified by its kind, carrying the data it
@@ -451,6 +460,7 @@ class IWorkKeynoteDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 archive,
                 "",
                 self.options.max_file_bytes,
+                self.options.max_total_bytes,
                 self.document_hash,
             )
 
@@ -515,6 +525,7 @@ class IWorkKeynoteDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 archive,
                 member[: -len(_NESTED_INDEX_MEMBER)],
                 self.options.max_file_bytes,
+                self.options.max_total_bytes,
                 self.document_hash,
             )
 
@@ -814,7 +825,7 @@ def _picture_image(picture: Picture) -> ImageRef | None:
     if picture.data is None:
         return None
     try:
-        with Image.open(BytesIO(picture.data)) as opened:
+        with open_image(picture.data) as opened:
             return ImageRef.from_pil(image=normalize_image_for_png(opened), dpi=72)
     except (OSError, ValueError) as exc:
         # Pages stores whatever the author placed, including formats Pillow
@@ -1059,9 +1070,9 @@ def _uniform(runs: list[Run]) -> bool:
 def _hyperlink(address: str | None) -> AnyUrl | Path | None:
     """Resolve a link's address to a URL or a local path.
 
-    A Pages document can link to a file next to it as well as to a URL, and an
-    address Pydantic will not accept is dropped rather than allowed to fail the
-    whole conversion.
+    A Pages document can link to a file next to it as well as to a URL. An
+    address ``urlparse`` or Pydantic will not accept is dropped rather than
+    allowed to fail the whole conversion.
 
     Args:
         address: The address the document recorded, if any.
@@ -1071,11 +1082,13 @@ def _hyperlink(address: str | None) -> AnyUrl | Path | None:
     """
     if not address:
         return None
-    if not urlparse(address).scheme:
-        return Path(address)
     try:
+        # ``urlparse`` raises ValueError for a bracketed host that is not IPv6,
+        # before Pydantic gets a chance to reject the address.
+        if not urlparse(address).scheme:
+            return Path(address)
         return AnyUrl(address)
-    except ValidationError:
+    except ValueError:
         _log.debug("Skipping malformed Pages hyperlink address: %r", address)
         return None
 
@@ -1151,7 +1164,11 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         names = {info.filename for info in infos}
         if any(name.startswith(_MODERN_INDEX_PREFIX) for name in names):
             return numbers_iwa.read_content(
-                archive, infos, self.options.max_file_bytes, self.document_hash
+                archive,
+                infos,
+                self.options.max_file_bytes,
+                self.options.max_total_bytes,
+                self.document_hash,
             )
 
         legacy = next((n for n in _LEGACY_INDEX_MEMBERS if n in names), None)

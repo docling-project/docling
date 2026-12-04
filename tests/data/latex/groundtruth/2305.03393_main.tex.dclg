@@ -1,4 +1,4 @@
-<doclang version="0.9">
+<doclang version="0.10">
   <text>
     <layer value="furniture"/>
     \documentclass[runningheads]{llncs}
@@ -124,7 +124,7 @@
   <text>A notable attribute of OTSL is that it has the capability of achieving lossless conversion to HTML.</text>
   <heading level="3">Language Syntax</heading>
   <text>The OTSL representation follows these syntax rules:</text>
-  <list>
+  <list class="ordered">
     <ldiv/>
     <![CDATA[Left-looking cell rule: The left neighbour of an "L" cell must be either another "L" cell or a "C" cell.]]>
     <ldiv/>
@@ -132,14 +132,13 @@
     <ldiv/>
     Cross cell rule:
     <ldiv/>
-    <![CDATA[The left neighbour of an "X" cell must be either another "X" cell or a "U" cell, and the upper neighbour of an "X" cell must be either another "X" cell or an "L" cell.]]>
-    <ldiv/>
     <![CDATA[First row rule: Only "L" cells and "C" cells are allowed in the first row.]]>
     <ldiv/>
     <![CDATA[First column rule: Only "U" cells and "C" cells are allowed in the first column.]]>
     <ldiv/>
     <![CDATA[Rectangular rule: The table representation is always rectangular - all rows must have an equal number of tokens, terminated with "NL" token.]]>
   </list>
+  <text><![CDATA[The left neighbour of an "X" cell must be either another "X" cell or a "U" cell, and the upper neighbour of an "X" cell must be either another "X" cell or an "L" cell.]]></text>
   <text><![CDATA[The application of these rules gives OTSL a set of unique properties. First of all, the OTSL enforces a strictly rectangular structure representation, where every new-line token starts a new row. As a consequence, all rows and all columns have exactly the same number of tokens, irrespective of cell spans. Secondly, the OTSL representation is unambiguous: Every table structure is represented in one way. In this representation every table cell corresponds to a "C"-cell token, which in case of spans is always located in the top-left corner of the table cell definition. Third, OTSL syntax rules are only backward-looking. As a consequence, every predicted token can be validated straight during sequence generation by looking at the previously predicted sequence. As such, OTSL can guarantee that every predicted sequence is syntactically valid.]]></text>
   <text>These characteristics can be easily learned by sequence generator networks, as we demonstrate further below. We find strong indications that this pattern reduces significantly the column drift seen in the HTML based models (see Figure[OTSLvHTML_compare]).</text>
   <heading level="3">Error-detection and -mitigation</heading>
@@ -310,15 +309,6 @@
     <fcel/>
     2
     <nl/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <nl/>
   </table>
   <heading level="3">Quantitative Results</heading>
   <text>We picked the model parameter configuration that produced the best prediction quality (enc=6, dec=6, heads=8) with PubTabNet alone, then independently trained and evaluated it on three publicly available data sets: PubTabNet (395k samples), FinTabNet (113k samples) and PubTables-1M (about 1M samples). Performance results are presented in Table.[tab:HTMLvOTSL_precision]. It is clearly evident that the model trained on OTSL outperforms HTML across the board, keeping high TEDs and mAP scores even on difficult financial tables (FinTabNet) that contain sparse and large tables.</text>
@@ -435,14 +425,6 @@
     0.889
     <fcel/>
     3.26
-    <nl/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
   </table>
   <text>Additionally, the results show that OTSL has an advantage over HTML when applied on a bigger data set like PubTables-1M and achieves significantly improved scores. Finally, OTSL achieves faster inference due to fewer decoding steps which is a result of the reduced sequence representation.</text>

@@ -56,13 +56,15 @@ from docling_core.types.doc import (
     TextItem,
 )
 from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
-from PIL import Image, UnidentifiedImageError
-from pydantic import AnyUrl, BaseModel, ValidationError
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import AnyUrl, BaseModel
 from typing_extensions import Self, override
 
 from docling.backend.abstract_backend import (
     DeclarativeDocumentBackend,
 )
+from docling.backend.utils.hyperlink import parse_hyperlink
+from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
     MAX_COLSPAN,
@@ -79,12 +81,13 @@ from docling.utils.code_language import (
     detect_code_language,
     normalize_code_language,
 )
-from docling.utils.image_utils import check_image_pixels
+from docling.utils.image_utils import check_image_pixels, open_image
 
 _BS4_AVAILABLE: bool = False
 _BS4_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from bs4 import BeautifulSoup, NavigableString, PageElement, Tag
+    from bs4.dammit import EncodingDetector
     from bs4.element import PreformattedString
 
     _BS4_AVAILABLE = True
@@ -124,6 +127,71 @@ def _warn_headers_without_origin() -> None:
 # Sentinel character for explicit line breaks from <br> tags
 # Using Unicode Private Use Area to avoid conflicts with actual content
 _BR_SENTINEL = "\ue000"
+
+# The quotation marks that the default style sheet of a browser gives <q>
+# (`quotes: auto`), from the CLDR data of the language: the outer pair, then
+# the pair for a quotation nested in it. The key is the primary language subtag.
+_QuotationMarks = tuple[tuple[str, str], tuple[str, str]]
+_Q_QUOTATION_MARKS_EN: Final[_QuotationMarks] = (
+    ("\u201c", "\u201d"),
+    ("\u2018", "\u2019"),
+)
+_Q_QUOTATION_MARKS_BY_LANG: Final[dict[str, _QuotationMarks]] = {
+    "cs": (("\u201e", "\u201c"), ("\u201a", "\u2018")),
+    "de": (("\u201e", "\u201c"), ("\u201a", "\u2018")),
+    "el": (("\u00ab", "\u00bb"), ("\u201c", "\u201d")),
+    "en": _Q_QUOTATION_MARKS_EN,
+    "es": (("\u00ab", "\u00bb"), ("\u201c", "\u201d")),
+    "fr": (("\u00ab", "\u00bb"), ("\u00ab", "\u00bb")),
+    "it": (("\u00ab", "\u00bb"), ("\u201c", "\u201d")),
+    "ja": (("\u300c", "\u300d"), ("\u300e", "\u300f")),
+    "nl": (("\u2018", "\u2019"), ("\u201c", "\u201d")),
+    "pl": (("\u201e", "\u201d"), ("\u00ab", "\u00bb")),
+    "pt": (("\u201c", "\u201d"), ("\u2018", "\u2019")),
+    "ru": (("\u00ab", "\u00bb"), ("\u201e", "\u201c")),
+    "sv": (("\u201d", "\u201d"), ("\u2019", "\u2019")),
+    "uk": (("\u00ab", "\u00bb"), ("\u201e", "\u201c")),
+    "zh": (("\u201c", "\u201d"), ("\u2018", "\u2019")),
+}
+
+
+def _q_quotation_marks(q: Tag) -> _QuotationMarks:
+    """Return the quotation marks for the language of a <q> element.
+
+    The language comes from the nearest `lang` (or `xml:lang`, for XHTML)
+    attribute on the element or an ancestor. An unknown or missing language
+    gets English marks.
+    """
+    for element in (q, *q.parents):
+        lang = element.get("lang", element.get("xml:lang"))
+        if lang is not None:
+            primary = str(lang).strip().lower().split("-")[0]
+            return _Q_QUOTATION_MARKS_BY_LANG.get(primary, _Q_QUOTATION_MARKS_EN)
+    return _Q_QUOTATION_MARKS_EN
+
+
+def _parse_html(markup: bytes) -> BeautifulSoup:
+    """Parse HTML, reading bytes that declare no encoding as UTF-8 when they are UTF-8.
+
+    When the bytes declare no encoding (no ``<meta charset>``), BeautifulSoup asks
+    a statistical detector first and tries UTF-8 last. On short text the detector
+    can pick another encoding, so valid UTF-8 comes out as garbled text. UTF-8 is
+    the likely encoding of such a page. Bytes that are not valid UTF-8 still go to
+    the detector. So do bytes with a NUL byte, such as UTF-16 text, which can be
+    valid UTF-8 only by accident.
+    """
+    encoding: Optional[str] = None
+    if (
+        b"\x00" not in markup
+        and EncodingDetector.find_declared_encoding(markup, is_html=True) is None
+    ):
+        try:
+            markup.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        else:
+            encoding = "utf-8"
+    return BeautifulSoup(markup, "html.parser", from_encoding=encoding)
 
 
 def _resolve_line_breaks(text: str) -> str:
@@ -223,6 +291,9 @@ _IMPLIED_END_TAGS: Final = {
 # HTML table row-group elements that wrap <tr> children.
 _TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
 
+_LIST_TAGS: Final = frozenset({"ul", "ol", "dl"})
+_LIST_AND_TABLE_TAGS: Final = _LIST_TAGS | frozenset({"table"})
+
 _CODE_TAG_SET: Final = {"code", "kbd", "samp"}
 
 _FORMAT_TAG_MAP: Final = {
@@ -249,11 +320,6 @@ _FORM_KEY_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)$")
 _FORM_MARKER_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)_marker$")
 _FORM_VALUE_ID_RE: Final = re.compile(
     r"^key(?P<key_id>[A-Za-z0-9]+)_value(?P<value_id>[A-Za-z0-9]+)$"
-)
-# A CSS string value of `list-style-type` replaces the rendered bullet or number
-# of a list item, e.g. `<li style="list-style-type: '3. ';">`.
-_LIST_STYLE_STRING_RE: Final = re.compile(
-    r"list-style-type\s*:\s*(?P<quote>['\"])(?P<marker>.*?)(?P=quote)", re.IGNORECASE
 )
 # The `start` attribute of an `<ol>`, by the HTML rules for parsing integers:
 # leading ASCII whitespace, an optional plus sign, and ASCII digits.
@@ -283,6 +349,24 @@ def _parse_ol_start(value: str) -> Optional[int]:
         return None
     start = int(digits or "0")
     return start if start <= _OL_START_MAX else None
+
+
+def _has_descendant_named(tag: Tag, names: set[str]) -> bool:
+    """Return whether an element inside `tag` has one of the given names.
+
+    This gives the same answer as `tag.find(list(names)) is not None`, but
+    `find()` builds a `SoupStrainer` on every call. On the small subtree of a
+    single element that costs more than the search itself, and the backend
+    runs such checks once per element.
+
+    Args:
+        tag: The element whose descendants are searched.
+        names: The tag names to look for.
+
+    Returns:
+        True if a descendant element has one of the names.
+    """
+    return any(isinstance(node, Tag) and node.name in names for node in tag.descendants)
 
 
 _CUSTOM_CHECKBOX_CLASSES: Final = {"checkbox", "checkbox-box", "checkbox-input"}
@@ -387,7 +471,12 @@ class AnnotatedText(BaseModel):
     hyperlink: Union[AnyUrl, Path, None] = None
     formatting: Union[Formatting, None] = None
     code: bool = False
+    formula: bool = False
     source_tag_id: Optional[str] = None
+
+    @property
+    def text_label(self) -> DocItemLabel:
+        return DocItemLabel.FORMULA if self.formula else DocItemLabel.TEXT
 
 
 class AnnotatedTextList(list):
@@ -443,7 +532,9 @@ class AnnotatedTextList(list):
         source_tag_id = self[0].source_tag_id
         for i in range(1, len(self)):
             if (
-                hyperlink == self[i].hyperlink
+                not self[i - 1].formula
+                and not self[i].formula
+                and hyperlink == self[i].hyperlink
                 and formatting == self[i].formatting
                 and code == self[i].code
                 and source_tag_id == self[i].source_tag_id
@@ -458,6 +549,7 @@ class AnnotatedTextList(list):
                         hyperlink=hyperlink,
                         formatting=formatting,
                         code=code,
+                        formula=self[i - 1].formula,
                         source_tag_id=source_tag_id,
                     )
                 )
@@ -473,6 +565,7 @@ class AnnotatedTextList(list):
                     hyperlink=hyperlink,
                     formatting=formatting,
                     code=code,
+                    formula=self[-1].formula,
                     source_tag_id=source_tag_id,
                 )
             )
@@ -502,16 +595,12 @@ class AnnotatedTextList(list):
                 space_pending = True
                 continue
             if (space_pending or at.text[:1].isspace()) and kept:
-                # A code run is wrapped in `` ` `` downstream, and the serializers hoist
-                # whitespace out of emphasis but not out of a code delimiter. Keep the boundary
-                # space outside both delimiters.
-                if not kept[-1].code:
+                # Keep boundary whitespace outside code and formula delimiters.
+                if not (kept[-1].code or kept[-1].formula):
                     kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
-                elif not at.code:
+                elif not (at.code or at.formula):
                     core = " " + core
                 else:
-                    # Both sides are code: either delimiter would swallow it (`a`` b`), so the
-                    # boundary becomes an unformatted run of its own between them.
                     kept.append(AnnotatedText(text=" ", source_tag_id=at.source_tag_id))
             # A trailing space is only significant if something follows; the loop ending here
             # leaves it dropped, which is the block-edge trim.
@@ -611,6 +700,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self._tag_name_by_docling_id_cache: dict[str, str] = {}
         self._generated_html_id_counter: int = 0
         self._render_visibility_cache: dict[int, bool] = {}
+        self._captioned_figure_ids: set[int] = set()
 
         try:
             raw = (
@@ -629,7 +719,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 self._mhtml_resources = resources
                 self.base_path = root_location or configured_base_path
             self._raw_html_bytes = raw
-            self.soup = BeautifulSoup(raw, "html.parser")
+            self.soup = _parse_html(raw)
         except DocumentLoadError:
             raise
         except Exception as e:
@@ -1035,14 +1125,31 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for br in content("br"):
             br.replace_with(NavigableString(_BR_SENTINEL))
 
+        # A browser renders the quotation marks of <q> from CSS (open-quote and
+        # close-quote), so the markup does not hold them. Add them as text.
+        for q in content("q"):
+            marks = _q_quotation_marks(q)
+            depth = min(len(q.find_parents("q")), len(marks) - 1)
+            open_mark, close_mark = marks[depth]
+            q.insert(0, NavigableString(open_mark))
+            q.append(NavigableString(close_mark))
+
         # Furniture before the first heading rule, except for headers in tables and lists
+        self._render_visibility_cache.clear()
         header = None
         # Find all headers first
         all_headers = content.find_all(["h1", "h2", "h3", "h4", "h5", "h6"])
-        # Skip headers that become cell or list item text: they never switch the
-        # layer back to body
+        # Skip headers that become cell or list item text, or that the walk skips
+        # as hidden: they never switch the layer back to body. The walk does not
+        # check `content` itself or its ancestors, so stop there.
         clean_headers = [
-            h for h in all_headers if not self._is_header_in_cell_or_item(h)
+            h
+            for h in all_headers
+            if not self._is_header_in_cell_or_item(h)
+            and not any(
+                self._is_suppressed_tag(tag)
+                for tag in takewhile(lambda t: t is not content, (h, *h.parents))
+            )
         ]
         # Pick the first header from the remaining
         if len(clean_headers):
@@ -1055,7 +1162,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         )
         # reset context
         self.ctx = _Context()
-        self._render_visibility_cache.clear()
+        self._captioned_figure_ids.clear()
         self._walk(content, doc)
         return doc
 
@@ -1775,6 +1882,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             A run carrying edge whitespace is a word boundary in rendered span soup, so
             compacting across it would glue words together. Only bare characters qualify.
             """
+            if part.formula:
+                return None
             cleaned = HTMLDocumentBackend._clean_unicode(part.text)
             return cleaned if len(cleaned) == 1 and not cleaned.isspace() else None
 
@@ -1881,7 +1990,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for tag in soup.find_all(list(_IMPLIED_END_TAGS)):
             closes, stops = _IMPLIED_END_TAGS[tag.name]
             while True:
-                open_tag = tag.find_parent(list(closes | stops))
+                # Same as `tag.find_parent(...)`, without building a
+                # `SoupStrainer` for each element.
+                open_tag = next(
+                    (
+                        parent
+                        for parent in tag.parents
+                        if parent.name in closes or parent.name in stops
+                    ),
+                    None,
+                )
                 if open_tag is None or open_tag.name in stops:
                     break
                 parent = tag.parent
@@ -1920,7 +2038,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     new_nodes.remove(current_p)
             current_p = None
 
-        paragraphs = soup.select(f"p:has({','.join(tag for tag in _PARA_BREAKERS)})")
+        paragraphs = [
+            p
+            for p in soup.find_all("p")
+            if isinstance(p, Tag) and _has_descendant_named(p, _PARA_BREAKERS)
+        ]
 
         for p in paragraphs:
             parent = p.parent
@@ -1967,7 +2089,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             for n in reversed(new_nodes):
                 parent.insert(idx, n)
 
-    def _resolve_relative_path(self, loc: str) -> str:
+    def _resolve_relative_path(self, loc: str, *, decode_url_path: bool = False) -> str:
         if self._mhtml_resources is not None:
             archive_location = loc.strip()
             if archive_location.lower().startswith("cid:"):
@@ -1981,7 +2103,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 return archive_location
             if self.base_path and self.base_path.startswith(_MHTML_SYNTHETIC_BASE):
                 return archive_location
-        return self._image_loader.resolve_relative_path(loc, self.base_path)
+        return self._image_loader.resolve_relative_path(
+            loc,
+            self.base_path,
+            decode_url_path=decode_url_path and self._mhtml_resources is None,
+        )
 
     @staticmethod
     def group_cell_elements(
@@ -2029,7 +2155,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         A table cell can hold rich content and be parsed with a Docling RichTableCell.
         However, this requires walking through the content elements and creating
         Docling node items. If the cell holds only plain text, the parsing is simpler
-        and using a TableCell is prefered.
+        and using a TableCell is preferred.
 
         Args:
             table_cell: The HTML tag representing a table cell.
@@ -2083,6 +2209,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     bool(anno.formatting)
                     or bool(anno.hyperlink)
                     or anno.code
+                    or anno.formula
                     or has_input
                     or has_image
                     or has_custom_checkbox
@@ -2194,6 +2321,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         if row_idx + r < num_rows and col_idx + c < num_cols:
                             grid[row_idx + r][col_idx + c] = text
 
+                is_col_header, is_row_header = self._get_cell_header_flags(
+                    html_cell, col_header, row_header
+                )
                 if rich_table_cell:
                     rich_cell = RichTableCell(
                         text=text,
@@ -2204,9 +2334,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         end_row_offset_idx=start_row_span + row_idx + row_span,
                         start_col_offset_idx=col_idx,
                         end_col_offset_idx=col_idx + col_span,
-                        column_header=col_header and not row_header,
-                        row_header=row_header
-                        or ((not col_header) and html_cell.name == "th"),
+                        column_header=is_col_header,
+                        row_header=is_row_header,
                         row_section=row_section,
                         ref=ref_for_rich_cell,  # points to an artificial group around children
                     )
@@ -2221,9 +2350,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         end_row_offset_idx=start_row_span + row_idx + row_span,
                         start_col_offset_idx=col_idx,
                         end_col_offset_idx=col_idx + col_span,
-                        column_header=col_header and not row_header,
-                        row_header=row_header
-                        or ((not col_header) and html_cell.name == "th"),
+                        column_header=is_col_header,
+                        row_header=is_row_header,
                         row_section=row_section,
                     )
                     doc.add_table_cell(table_item=docling_table, cell=simple_cell)
@@ -2323,7 +2451,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                 )
                                 docling_text2 = doc.add_text(
                                     parent=self.parents[self.level],
-                                    label=DocItemLabel.TEXT,
+                                    label=annotated_text.text_label,
                                     text=seg_clean,
                                     orig=annotated_text.text,
                                     content_layer=self.content_layer,
@@ -2358,14 +2486,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         # the <br> tag itself has no rendered bbox.
                         _flush_buffer()
                     continue
-                has_block_descendants = bool(
-                    node.find(_BLOCK_TAGS)
-                    or node.find("input")
-                    or node.find(
-                        lambda item: (
-                            isinstance(item, Tag) and self._is_custom_checkbox_tag(item)
-                        )
+                # One pass over the subtree instead of three `find()` calls,
+                # which each build a `SoupStrainer` first.
+                has_block_descendants = any(
+                    isinstance(item, Tag)
+                    and (
+                        item.name in _BLOCK_TAGS
+                        or item.name == "input"
+                        or self._is_custom_checkbox_tag(item)
                     )
+                    for item in node.descendants
                 )
                 has_pending_form_fields = self._has_pending_form_field_in_subtree(node)
                 if self._is_form_container(node):
@@ -2585,9 +2715,32 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return AnnotatedTextList()
         if self._is_checkbox_label_tag(tag):
             return AnnotatedTextList()
+        if (
+            ignore_list
+            and tag.name == "figcaption"
+            and isinstance(tag.parent, Tag)
+            and tag.parent.name == "figure"
+            and tag.parent.find("img") is not None
+        ):
+            # The nested picture will emit its own caption.
+            return AnnotatedTextList()
+        # The attribute carries the TeX source. The children can show a preview.
+        tex = tag.get("data-math-tex") if tag.name == "span" else None
+        if isinstance(tex, str) and (tex := tex.strip()):
+            return AnnotatedTextList(
+                [
+                    AnnotatedText(
+                        text=tex,
+                        formula=True,
+                        hyperlink=self.hyperlink,
+                        formatting=self._formatting,
+                        source_tag_id=self._get_tag_id(tag),
+                    )
+                ]
+            )
         # Indexes in `result` where a block child starts or ends: a word boundary.
         block_edges: set[int] = set()
-        if not ignore_list or (tag.name not in ["ul", "ol", "dl", "table"]):
+        if not ignore_list or (tag.name not in _LIST_AND_TABLE_TAGS):
             for child in tag:
                 if isinstance(child, Tag) and child.name in _FORMAT_TAG_MAP:
                     with self._use_format([child.name]):
@@ -2629,14 +2782,12 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
     @contextmanager
     def _use_hyperlink(self, tag: Tag):
-        old_hyperlink: Union[AnyUrl, Path, None] = None
-        new_hyperlink: Union[AnyUrl, Path, None] = None
         this_href = tag.get("href")
         if this_href is None:
             yield None
         else:
+            old_hyperlink: Union[AnyUrl, Path, None] = self.hyperlink
             if isinstance(this_href, str) and this_href:
-                old_hyperlink = self.hyperlink
                 try:
                     this_href = self._resolve_relative_path(this_href)
                 except ValueError:
@@ -2644,17 +2795,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     # directory (e.g. "/about" or "../index.html") is kept
                     # as written instead of failing the conversion.
                     pass
-                # ugly fix for relative links since pydantic does not support them.
-                try:
-                    new_hyperlink = AnyUrl(this_href)
-                except ValidationError:
-                    new_hyperlink = Path(this_href)
-                self.hyperlink = new_hyperlink
+                self.hyperlink = parse_hyperlink(this_href)
             try:
                 yield None
             finally:
-                if new_hyperlink:
-                    self.hyperlink = old_hyperlink
+                self.hyperlink = old_hyperlink
 
     @contextmanager
     def _use_format(self, tags: list[str]):
@@ -2757,16 +2902,20 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         Args:
             tag: The details tag.
             doc: Currently used document.
+
+        Yields:
+            The group created for the details tag.
         """
-        self.parents[self.level + 1] = doc.add_group(
+        group = doc.add_group(
             name=tag.name,
             label=GroupLabel.SECTION,
             parent=self.parents[self.level],
             content_layer=self.content_layer,
         )
+        self.parents[self.level + 1] = group
         self.level += 1
         try:
-            yield None
+            yield group
         finally:
             self.parents[self.level + 1] = None
             self.level -= 1
@@ -2933,7 +3082,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         parent = elem.parent
         while parent and parent != boundary:
-            if isinstance(parent, Tag) and parent.name in {"ul", "ol", "dl"}:
+            if isinstance(parent, Tag) and parent.name in _LIST_TAGS:
                 return True
             parent = parent.parent
         return False
@@ -2960,7 +3109,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(elem, Tag):
             if elem.name == "img":
                 self._emit_image(elem, doc)
-            elif elem.name in {"ul", "ol", "dl"}:
+            elif elem.name in _LIST_TAGS:
                 # Only process top-level lists (not nested within other lists)
                 if not self._has_list_ancestor(elem, li):
                     self._handle_block(elem, doc)
@@ -3018,7 +3167,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if not item_text:
             return None
 
-        if len(min_parts) > 1:
+        if len(min_parts) > 1 or min_parts[0].formula:
             # Complex content - create list item with inline group
             item_prov = self._make_text_prov(text=item_text, tag=tag)
             list_item = doc.add_list_item(
@@ -3079,7 +3228,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     else:
                         doc.add_text(
                             parent=self.parents[self.level],
-                            label=DocItemLabel.TEXT,
+                            label=annotated_text.text_label,
                             text=clean_text,
                             orig=text_part,
                             content_layer=self.content_layer,
@@ -3211,6 +3360,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.level += 1
             return group
 
+        if (
+            not is_ordered
+            and not is_description
+            and self._is_invisible_wrapper_list(tag)
+        ):
+            for li in tag.find_all("li", recursive=False):
+                if not isinstance(li, Tag):
+                    continue
+                for sublist in li.find_all(_LIST_TAGS, recursive=False):
+                    if isinstance(sublist, Tag):
+                        self._handle_block(sublist, doc)
+            return added_refs
+
         list_group: Optional[ListGroup] = open_list_group(start)
 
         # Track the number of list items added (not all children)
@@ -3243,20 +3405,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     )
                     if current_dt_item:
                         self.parents[self.level + 1] = current_dt_item
+                    with self._use_list_item_context(current_dt_item):
+                        for nested in child.find_all("dl", recursive=False):
+                            self._handle_list(nested, doc)
 
                 elif child_name == "dd":
                     has_nested_dl = child.find("dl", recursive=False) is not None
-                    if has_nested_dl:
+                    if has_nested_dl and current_dt_item:
                         # Close current descriptions group before processing nested <dl>
                         dd_group = None
                         # If <dd> contains a nested <dl>, process it directly under the term item
                         # Don't create a list item for the <dd> itself to avoid double indentation
-                        if current_dt_item:
-                            with self._use_list_item_context(current_dt_item):
-                                processed_elements = set()
-                                self._process_list_item_nested_content(
-                                    child, doc, processed_elements
-                                )
+                        with self._use_list_item_context(current_dt_item):
+                            processed_elements = set()
+                            self._process_list_item_nested_content(
+                                child, doc, processed_elements
+                            )
                     else:
                         # For regular <dd> without nested <dl>, create/use descriptions group
                         if dd_group is None and current_dt_item:
@@ -3407,7 +3571,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         )
                 else:
                     # No content, but check for nested lists (including those wrapped in divs)
-                    for sublist in li({"ul", "ol", "dl"}):
+                    for sublist in li(_LIST_TAGS):
                         if isinstance(sublist, Tag):
                             # Check if this list has a ul/ol/dl ancestor within the current li
                             has_list_ancestor = self._has_list_ancestor(sublist, li)
@@ -3421,18 +3585,88 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _get_list_style_marker(li: Tag) -> str:
-        """Return the marker that an inline string `list-style-type` sets on `li`.
+    def _inline_css_property(style: str, property_name: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None."""
+        name = property_name.lower()
+        for declaration in style.split(";"):
+            parts = declaration.split(":", 1)
+            if len(parts) != 2:
+                continue
+            prop, value = parts[0].strip().lower(), parts[1].strip()
+            if prop == name:
+                return value
+        return None
 
-        Docling's HTML export writes the original marker of a list item this way,
-        so reading it back keeps markers such as `3.` when the HTML is converted
-        again (the Markdown backend does this for files with HTML blocks).
-        """
+    @staticmethod
+    def _get_list_style_marker(li: Tag) -> str:
+        """Return the CSS string marker set by list-style-type on li, or empty string."""
         style = li.get("style")
         if not isinstance(style, str):
             return ""
-        match = _LIST_STYLE_STRING_RE.search(style)
-        return match.group("marker").strip() if match else ""
+        value = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+        if value is None:
+            return ""
+        # CSS string values are enclosed in matching quotes: `'3. '` or `"3. "`.
+        if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+            return value[1:-1].strip()
+        return ""
+
+    @staticmethod
+    def _has_text_outside_sublists(element: Tag) -> bool:
+        """Return True when element has text that is not inside a nested list."""
+        for child in element.children:
+            if isinstance(child, Tag):
+                if child.name in _LIST_TAGS:
+                    continue
+                if HTMLDocumentBackend._has_text_outside_sublists(child):
+                    return True
+            elif str(child).strip():
+                return True
+        return False
+
+    @staticmethod
+    def _is_invisible_wrapper_list(ul: Tag) -> bool:
+        """Return True when every <li> in ul has list-style-type: none and no visible text."""
+        found_li = False
+        for child in ul.children:
+            if not (isinstance(child, Tag) and child.name == "li"):
+                continue
+            found_li = True
+            style = child.get("style", "")
+            if not isinstance(style, str):
+                return False
+            lst = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+            if lst is None or lst.lower() != "none":
+                return False
+            if HTMLDocumentBackend._has_text_outside_sublists(child):
+                return False
+        return found_li
+
+    @staticmethod
+    def _get_cell_header_flags(
+        html_cell: Tag, col_header: bool, row_header: bool
+    ) -> tuple[bool, bool]:
+        """Return the `column_header` and `row_header` flags of a table cell.
+
+        The `scope` attribute of a `<th>` names the cells that it is a header
+        for (HTML Standard, the th element): `col` and `colgroup` make it a
+        column header, `row` and `rowgroup` a row header. Without a valid
+        `scope`, the flags come from the cells of the row: `col_header` is set
+        when the row has no `<td>`, `row_header` when the row only has `<th>`
+        cells that span more than one row.
+        """
+        if html_cell.name == "th":
+            scope = html_cell.get("scope")
+            if isinstance(scope, str):
+                scope = scope.lower()
+                if scope in ("col", "colgroup"):
+                    return True, False
+                if scope in ("row", "rowgroup"):
+                    return False, True
+        return (
+            col_header and not row_header,
+            row_header or ((not col_header) and html_cell.name == "th"),
+        )
 
     @staticmethod
     def _unwrap_table_sections(tag: Tag) -> None:
@@ -3488,7 +3722,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             # 3. If no image was produced, manually handle the <figcaption>
             # and link it to the first item (e.g., a table).
-            if not any_image_produced:
+            if not any_image_produced and id(tag) not in self._captioned_figure_ids:
                 caption_tag = tag.find("figcaption", recursive=False)
                 if isinstance(caption_tag, Tag):
                     # Emit the caption as a standalone item under the current parent
@@ -3504,7 +3738,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             heading_refs = self._handle_heading(tag, doc)
             added_refs.extend(heading_refs)
 
-        elif tag_name in {"ul", "ol", "dl"}:
+        elif tag_name in _LIST_TAGS:
             added_refs.extend(self._handle_list(tag, doc))
 
         elif tag_name in {"p", "address", "summary"}:
@@ -3547,7 +3781,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                 )
                                 docling_text = doc.add_text(
                                     parent=self.parents[self.level],
-                                    label=DocItemLabel.TEXT,
+                                    label=annotated_text.text_label,
                                     text=seg_clean,
                                     orig=annotated_text.text,
                                     content_layer=self.content_layer,
@@ -3628,7 +3862,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             text_list = self._extract_text_and_hyperlink_recursively(
                 tag, find_parent_annotation=True, keep_newlines=True
             )
-            annotated_texts = text_list.simplify_text_elements()
+            # This backend maps <pre> to code, so the code mark of inner <code> tags
+            # adds nothing here; clear it so that it does not split the block into runs.
+            annotated_texts = AnnotatedTextList(
+                part.model_copy(update={"code": False}) for part in text_list
+            ).simplify_text_elements()
             # Preformatted content: every interior space is significant, so only the block
             # edges are trimmed (HTML drops the newline right after `<pre>`).
             if annotated_texts:
@@ -3645,9 +3883,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 for i, annotated_text in enumerate(annotated_texts):
                     # In preformatted text, each <br> is a newline. No strip: the block
                     # edges are trimmed above and every interior space is significant.
-                    text_orig = re.sub(
-                        rf" ?{_BR_SENTINEL} ?", "\n", annotated_text.text
-                    )
+                    text_orig = annotated_text.text.replace(_BR_SENTINEL, "\n")
                     if not text_orig:
                         continue
                     if _BR_SENTINEL in annotated_text.text and not text_orig.strip():
@@ -3689,8 +3925,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 self._walk(tag, doc)
 
         elif tag_name == "details":
-            with self._use_details(tag, doc):
+            with self._use_details(tag, doc) as details_group:
                 self._walk(tag, doc)
+            # Return the group so a table cell holding the details can claim it
+            # instead of leaving it after the table.
+            added_refs.append(details_group.get_ref())
         return added_refs
 
     @staticmethod
@@ -5368,20 +5607,43 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             caption.append(AnnotatedText(text=img_text, hyperlink=img_hyperlink))
             caption_prov_tag = img_tag
 
-        if isinstance(figure, Tag):
+        # The first image that produces a picture claims the <figcaption>, so a
+        # figure with several images keeps exactly one caption. Images that are
+        # not rendered (for example a hidden first image) claim nothing.
+        if isinstance(figure, Tag) and id(figure) not in self._captioned_figure_ids:
             caption_tag = figure.find("figcaption", recursive=False)
             if isinstance(caption_tag, Tag):
                 caption = self._extract_text_and_hyperlink_recursively(
                     caption_tag, find_parent_annotation=True
                 )
                 caption_prov_tag = caption_tag
+                self._captioned_figure_ids.add(id(figure))
         if not caption and img_tag.get("alt"):
             caption = AnnotatedTextList([AnnotatedText(text=img_tag.get("alt"))])
             caption_prov_tag = img_tag
 
-        caption_anno_text = caption.normalize_whitespace().to_single_text_element()
+        src_loc: str = self._get_attr_as_string(img_tag, "src")
+        img_ref: Optional[ImageRef] = None
+        if cast(HTMLBackendOptions, self.options).fetch_images and src_loc:
+            try:
+                src_loc = self._resolve_relative_path(src_loc, decode_url_path=True)
+            except ValueError as e:
+                # The source is not loaded, but the picture is kept, as for an
+                # image file that cannot be read.
+                warnings.warn(f"Could not process an image from {src_loc}: {e}")
+            else:
+                img_ref = self._create_image_ref(src_loc)
 
-        caption_item: Optional[TextItem] = None
+        docling_pic = doc.add_picture(
+            image=img_ref,
+            parent=parent,
+            content_layer=self.content_layer,
+            prov=self._make_prov(text="", tag=img_tag),
+        )
+
+        # Add the caption as a child of its picture, as the PDF pipeline does,
+        # so that it stays with the picture in its section or table cell.
+        caption_anno_text = caption.normalize_whitespace().to_single_text_element()
         if caption_anno_text.text:
             text_clean = HTMLDocumentBackend._clean_unicode(caption_anno_text.text)
             prov = self._make_prov(
@@ -5397,37 +5659,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 formatting=caption_anno_text.formatting,
                 hyperlink=caption_anno_text.hyperlink,
                 prov=prov,
+                parent=docling_pic,
             )
+            docling_pic.captions.append(caption_item.get_ref())
 
-        src_loc: str = self._get_attr_as_string(img_tag, "src")
-        pic_prov = self._make_prov(text="", tag=img_tag)
-        if not cast(HTMLBackendOptions, self.options).fetch_images or not src_loc:
-            # Do not fetch the image, just add a placeholder
-            placeholder: PictureItem = doc.add_picture(
-                caption=caption_item,
-                parent=parent,
-                content_layer=self.content_layer,
-                prov=pic_prov,
-            )
-            return placeholder.get_ref()
-
-        img_ref: Optional[ImageRef] = None
-        try:
-            src_loc = self._resolve_relative_path(src_loc)
-        except ValueError as e:
-            # The source is not loaded, but the picture is kept, as for an
-            # image file that cannot be read.
-            warnings.warn(f"Could not process an image from {src_loc}: {e}")
-        else:
-            img_ref = self._create_image_ref(src_loc)
-
-        docling_pic = doc.add_picture(
-            image=img_ref,
-            caption=caption_item,
-            parent=parent,
-            content_layer=self.content_layer,
-            prov=pic_prov,
-        )
         return docling_pic.get_ref()
 
     def _emit_input(self, input_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
@@ -5506,12 +5741,18 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     )
                     return None
                 try:
-                    image = Image.open(BytesIO(image_data))
+                    image = open_image(image_data)
                     check_image_pixels(image.size, self.options.max_image_pixels)
                     image.load()
+                    # A camera stores an orientation tag rather than rotated
+                    # pixels, and a browser shows the image turned by it.
+                    image = ImageOps.exif_transpose(image)
                     # A PNG pHYs chunk with zero pixels per unit reads as (0, 0).
                     dpi = int(image.info.get("dpi", (72,))[0]) or 72
-                    return ImageRef.from_pil(image, dpi=dpi)
+                    return ImageRef.from_pil(
+                        normalize_image_for_png(image),
+                        dpi=dpi,
+                    )
                 except (
                     Image.DecompressionBombError,
                     UnidentifiedImageError,
