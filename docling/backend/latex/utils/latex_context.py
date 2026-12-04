@@ -58,6 +58,13 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("href", "[{{")],
         prepend=True,
     )
+    # pylatexenc does not know varioref's \vref or hyperref's \pageref, so their
+    # label argument would stay in the body and be read as bare text.
+    db.add_context_category(
+        "docling-references",
+        macros=[MacroSpec("pageref", "{"), MacroSpec("vref", "{")],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",

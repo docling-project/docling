@@ -9,6 +9,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
+from docling.document_converter import DocumentConverter
 
 
 def test_latex_subparagraph_heading():
@@ -143,6 +144,30 @@ def test_latex_citations():
     assert "[jones2021]" in md
     assert "[fig:1]" in md
     assert "[eq:main]" in md
+
+
+def test_latex_reference_macros_use_brackets(tmp_path):
+    """Reference and citation variants mark the key like \\ref and \\cite."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    See \ref{sec:m}, \pageref{sec:m}, \autoref{sec:m}, \cref{sec:m},
+    \Cref{sec:m} and \vref{sec:m}.
+    As \cite{knuth84}, \citealt{knuth84}, \citeauthor{knuth84} and
+    \citeyear{knuth84} show.
+    \end{document}
+    """
+    latex_path = tmp_path / "refs.tex"
+    latex_path.write_bytes(latex_content)
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    md = doc.export_to_markdown()
+    assert md == (
+        "See [sec:m], [sec:m], [sec:m], [sec:m], [sec:m] and [sec:m]. "
+        "As [knuth84], [knuth84], [knuth84] and [knuth84] show."
+    )
 
 
 def test_latex_citet_macro():
