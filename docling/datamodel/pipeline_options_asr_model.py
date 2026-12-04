@@ -16,8 +16,8 @@ This module defines the option classes that configure how audio is transcribed.
   experimental high-throughput backend installed via the ``format-audio`` extra.
 
 ``ApiAsrOptions`` is the alternative to all of them: nothing runs locally, the audio
-is sent to an OpenAI-compatible ``/v1/audio/transcriptions`` endpoint (a Whisper
-server that is deployed on its own, or a hosted service).
+is sent to a multipart HTTP endpoint. The default schema is OpenAI verbose JSON;
+Fonada Kapture V3 is selected explicitly with ``response_schema``.
 
 The concrete model presets, the ``AsrModelType`` enum, and the hardware-based
 auto-selection live in ``docling.datamodel.asr_model_specs``. The auto-selecting
@@ -65,12 +65,21 @@ class InferenceAsrFramework(str, Enum):
     WHISPER_S2T = "whisper_s2t"
 
 
-class ApiAsrOptions(BaseAsrOptions):
-    """Configuration for transcription by a remote, OpenAI-compatible service.
+class AsrResponseSchema(str, Enum):
+    """Response contract and fixed form fields for a remote ASR service."""
 
-    The audio file is posted as ``multipart/form-data`` to an
-    ``/audio/transcriptions`` endpoint with ``response_format=verbose_json``, and the
-    timed segments of the answer become the text items of the document. No model is
+    OPENAI_VERBOSE_JSON = "openai_verbose_json"
+    FONADA_V3 = "fonada_v3"
+
+
+class ApiAsrOptions(BaseAsrOptions):
+    """Configuration for transcription by a remote multipart HTTP service.
+
+    The audio file is posted as ``multipart/form-data`` to a
+    transcription endpoint. The default OpenAI schema sends
+    ``response_format=verbose_json``. The Fonada schema sends no fixed form fields;
+    set ``params={"language_id": "en"}`` for that service. The timed segments of the
+    answer become the text items of the document. No model is
     loaded in the Docling process, and FFmpeg is not needed for audio files (the
     server decodes them).
 
@@ -80,11 +89,17 @@ class ApiAsrOptions(BaseAsrOptions):
     """
 
     kind: Literal["api_model_options"] = "api_model_options"
+    response_schema: Annotated[
+        AsrResponseSchema,
+        Field(
+            description="Select the response parser and fixed request fields explicitly."
+        ),
+    ] = AsrResponseSchema.OPENAI_VERBOSE_JSON
     url: Annotated[
         AnyUrl,
         Field(
             description=(
-                "Transcription endpoint of an OpenAI-compatible server, for example "
+                "Transcription endpoint matching response_schema, for example "
                 "`http://whisper:8000/v1/audio/transcriptions`. The default points to a "
                 "local server; update it for a deployed or cloud service."
             ),
