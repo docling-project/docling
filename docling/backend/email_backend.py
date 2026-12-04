@@ -364,12 +364,19 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         # Sender display name for a .msg whose sender has no SMTP address
         # (see _msg_sender_header); "" for .eml input and SMTP senders.
         self._msg_sender_fallback = ""
+        # Full To/Cc text for a .msg with a recipient that has no SMTP
+        # address (see _msg_to_rfc822_bytes); empty otherwise.
+        self._msg_recipient_fallbacks: dict[str, str] = {}
 
         try:
             raw = self._read_bytes()
             self.is_msg = raw.startswith(_MSG_MAGIC)
             if self.is_msg:
-                raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
+                (
+                    raw,
+                    self._msg_sender_fallback,
+                    self._msg_recipient_fallbacks,
+                ) = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
 
             self.valid = self.mail is not None
@@ -512,7 +519,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             return None
 
     @staticmethod
-    def _msg_to_rfc822_bytes(data: bytes) -> tuple[bytes, str]:
+    def _msg_to_rfc822_bytes(data: bytes) -> tuple[bytes, str, dict[str, str]]:
         """Project an Outlook ``.msg`` (OLE2/CFB) onto RFC 822 bytes.
 
         python-oxmsg reads the MAPI message; we assemble a standard
@@ -524,6 +531,10 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         the projected ``From`` header does not survive parsing ("" when the
         sender has an SMTP address or there is no sender). See
         :meth:`_msg_sender_header`.
+
+        The third item maps "To", "Cc" and "Bcc" to the full recipient text
+        for each header that has a recipient without an SMTP address. It is
+        empty otherwise.
 
         Every string property access is guarded against
         ``UnicodeDecodeError`` (wrong codec) and ``LookupError`` (unknown
@@ -573,16 +584,17 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         # Preserve the To/Cc/Bcc split from the recipient rows so downstream
         # rendering (which shows "To" and "Cc") matches the .eml behavior.
         grouped: dict[str, list[str]] = {}
+        shown: dict[str, list[str]] = {}
+        needs_fallback: dict[str, None] = {}
         for recipient in message.recipients:
             try:
                 r_name = (recipient.name or "").rstrip("\x00")
                 r_email = (recipient.email_address or "").rstrip("\x00")
-                formatted = formataddr((r_name, r_email))
             except (UnicodeDecodeError, LookupError):
                 _log.warning("Could not decode .msg recipient; skipping")
                 continue
-            if not formatted:
-                continue
+            safe_name = EmailDocumentBackend._header_safe(r_name)
+            safe_email = EmailDocumentBackend._header_safe(r_email)
             rtype = recipient.properties.int_prop_value(_RECIPIENT_TYPE_PROP_ID)
             if rtype == _RECIPIENT_TYPE_CC:
                 header = "Cc"
@@ -590,12 +602,28 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
                 header = "Bcc"
             else:
                 header = "To"
-            grouped.setdefault(header, []).append(formatted)
+            if "@" in safe_email:
+                grouped.setdefault(header, []).append(
+                    formataddr((safe_name, safe_email))
+                )
+                quoted = EmailDocumentBackend._quote_display_name(safe_name)
+                shown.setdefault(header, []).append(
+                    f"{quoted} <{safe_email}>" if safe_name else safe_email
+                )
+            elif safe_name:
+                # Like _msg_sender_header: a legacy Exchange DN is not an
+                # address, so keep only the display name and show it from
+                # the fallback, which mailparser would drop from the header.
+                shown.setdefault(header, []).append(
+                    EmailDocumentBackend._quote_display_name(safe_name)
+                )
+                needs_fallback[header] = None
         for header in ("To", "Cc", "Bcc"):
             if grouped.get(header):
                 email_message[header] = EmailDocumentBackend._header_safe(
                     ", ".join(grouped[header])
                 )
+        recipient_fallbacks = {h: ", ".join(shown[h]) for h in needs_fallback}
 
         if isinstance(message.sent_date, datetime):
             email_message["Date"] = format_datetime(message.sent_date)
@@ -651,7 +679,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
                 filename=filename,
             )
 
-        return email_message.as_bytes(), sender_fallback
+        return email_message.as_bytes(), sender_fallback, recipient_fallbacks
 
     def is_valid(self) -> bool:
         return self.valid
@@ -866,8 +894,12 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         from_text = self._format_addresses(
             self.mail.from_, fallback=self._msg_sender_fallback
         )
-        to_text = self._format_addresses(self.mail.to, fallback="")
-        cc_text = self._format_addresses(self.mail.cc, fallback="")
+        to_text = self._msg_recipient_fallbacks.get("To") or self._format_addresses(
+            self.mail.to, fallback=""
+        )
+        cc_text = self._msg_recipient_fallbacks.get("Cc") or self._format_addresses(
+            self.mail.cc, fallback=""
+        )
         date_text = self._get_date_text()
         calendar_parts = (
             self._get_calendar_parts()
