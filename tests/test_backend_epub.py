@@ -468,6 +468,60 @@ def test_epub_utf16_content_document_is_read(tmp_path: Path):
     assert "Chapter 1 body." in text
 
 
+def test_epub_utf8_bom_content_document_is_stripped(tmp_path: Path):
+    """A UTF-8 byte order mark in a content document must be stripped on decode.
+
+    Without utf-8-sig decoding, a chapter without a <body> wrapper passes the
+    leading U+FEFF into the combined HTML ahead of the first element, causing
+    HTMLDocumentBackend to emit a spurious empty text item.
+    """
+    decoded = EpubDocumentBackend._decode_content_file(b"\xef\xbb\xbf<p>Hello BOM.</p>")
+    assert decoded == "<p>Hello BOM.</p>"
+
+    container = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<container version="1.0"'
+        ' xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        "<rootfiles>"
+        '<rootfile full-path="OEBPS/content.opf"'
+        ' media-type="application/oebps-package+xml"/>'
+        "</rootfiles></container>"
+    )
+    opf = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"'
+        ' unique-identifier="uid">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        "<dc:title>Utf8 Bom</dc:title></metadata>"
+        "<manifest>"
+        '<item id="c0" href="chapter-0.xhtml"'
+        ' media-type="application/xhtml+xml"/>'
+        '<item id="c1" href="chapter-1.xhtml"'
+        ' media-type="application/xhtml+xml"/>'
+        "</manifest>"
+        '<spine><itemref idref="c0"/><itemref idref="c1"/></spine>'
+        "</package>"
+    )
+    epub_path = tmp_path / "utf8_bom.epub"
+    with zipfile.ZipFile(epub_path, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED
+        z.writestr(zi, "application/epub+zip")
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/chapter-0.xhtml", b"\xef\xbb\xbf<p>Chapter 0 body.</p>")
+        z.writestr("OEBPS/chapter-1.xhtml", b"<p>Chapter 1 body.</p>")
+
+    result = get_converter().convert(epub_path)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.errors == []
+    assert [item.text for item in result.document.texts] == [
+        "Chapter 0 body.",
+        "Chapter 1 body.",
+    ]
+
+
 def test_epub_link_fixing():
     """Test that internal EPUB links are properly fixed after content combination."""
     epub_path = Path("./tests/data/epub/sources/epub_purvis_poetry.epub")
