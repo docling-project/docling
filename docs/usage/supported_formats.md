@@ -44,6 +44,11 @@ them to spaces in plain headings. Headings with formatted inline content follow
 the existing Markdown hard-break serialization. Inline HTML inside Markdown table
 cells follows separate handling.
 
+Plain-text files (`.txt`, `.text`) use the Markdown backend with HTML tags and
+blocks turned off. Text that looks like a tag, such as `<Enter>` or
+`<your name>`, stays literal text, and so does real HTML such as `<br>` or a
+comment.
+
 PowerPoint equations stored as Office Math (OMML) in text shapes are converted to
 LaTeX formula items. Equations mixed with text or list content retain their order.
 
