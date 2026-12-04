@@ -2431,6 +2431,31 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = False
+    form_field_keying: Annotated[
+        Literal["geometric", "classifier"],
+        Field(
+            description=(
+                "How extract_form_fields chooses the key of each widget outside detected tables. "
+                "'classifier' (default): a gradient-boosted tree model, evaluated with numpy on the "
+                "CPU, scores geometric key candidates together with candidates from the page's words "
+                "(a part of a text line, stacked lines, a caption along the row, a column header) and "
+                "keeps the best per widget. Its model is downloaded from Hugging Face (docling-project/"
+                "docling-form-field-classifier), or read from artifacts_path. 'geometric': a small "
+                "integer program over the geometric candidates, with no model. Widgets in detected "
+                "tables are keyed from their own cell in both modes, and a page without word cells "
+                "uses 'geometric'."
+            )
+        ),
+    ] = "classifier"
+    form_field_classifier_path: Annotated[
+        Path | None,
+        Field(
+            description=(
+                "A local tree model (.npz) for form_field_keying='classifier', instead of the "
+                "published one."
+            )
+        ),
+    ] = None
     do_ocr: Annotated[
         bool,
         Field(
