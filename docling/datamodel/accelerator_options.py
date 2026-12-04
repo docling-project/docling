@@ -5,7 +5,7 @@ import logging
 import os
 import re
 from enum import Enum
-from typing import Annotated, Any, Union
+from typing import Annotated, Any, Optional, Union
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -68,6 +68,21 @@ class AcceleratorOptions(BaseSettings):
             )
         ),
     ] = False
+    cuda_use_sdpa_math_fallback: Annotated[
+        Optional[bool],
+        Field(
+            description=(
+                "Control PyTorch Math SDPA fallback for CUDA/ROCm devices. "
+                "`None` (default) automatically probes AMD ROCm GPUs and enables "
+                "the Math SDPA backend when precompiled Flash/Mem-Efficient "
+                "attention kernels are unavailable for the device architecture "
+                "(e.g. `hipErrorInvalidImage` on `gfx1151`), while leaving NVIDIA "
+                "CUDA untouched. Set `True` to force Math SDPA or `False` to "
+                "disable automatic probing. Can be set via "
+                "DOCLING_CUDA_USE_SDPA_MATH_FALLBACK environment variable."
+            )
+        ),
+    ] = None
 
     @field_validator("device")
     def validate_device(cls, value):
