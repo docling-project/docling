@@ -55,6 +55,11 @@ _RAPIDOCR_CLS_MODEL_LANG = "ch"
 _RAPIDOCR_MODEL_TYPE = "small"
 _RAPIDOCR_V4V5_MODEL_TYPE = "mobile"
 
+# RapidOCR pads the lines of a recognition batch with zeros to the widest line of the
+# batch, and the PP-OCRv6 `small` recognizer can drop the spaces between the words of
+# a padded line. With a batch of one, RapidOCR reads each line at its own width.
+_RAPIDOCR_REC_BATCH_NUM = 1
+
 # Inference backends docling supports, derived from the RapidOcrOptions.backend
 # annotation so the two cannot drift.
 _RAPIDOCR_BACKENDS: frozenset[str] = frozenset(get_args(RapidOcrBackend))
@@ -671,6 +676,7 @@ class RapidOcrModel(BaseOcrModel):
                 "Rec.model_path": rec_model_path,
                 "Rec.font_path": font_path,
                 "Rec.rec_keys_path": rec_keys_path,
+                "Rec.rec_batch_num": _RAPIDOCR_REC_BATCH_NUM,
                 "Rec.use_cuda": use_cuda,
                 "Rec.use_dml": use_dml,
                 "Det.engine_type": backend_enum,
