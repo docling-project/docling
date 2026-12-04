@@ -38,12 +38,7 @@ from docling.datamodel.base_models import (
     TableFieldPrediction,
 )
 from docling.datamodel.document import ConversionResult
-from docling.datamodel.form_field_model_specs import (
-    FORM_FIELD_CLASSIFIER_FILE,
-    FORM_FIELD_CLASSIFIER_FOLDER,
-    FORM_FIELD_CLASSIFIER_REPO_ID,
-    FORM_FIELD_CLASSIFIER_REVISION,
-)
+from docling.datamodel.form_field_model_specs import FORM_FIELD_CLASSIFIER
 from docling.models.base_layout_model import PAGE_HEADER_LABELS, TEXT_ELEM_LABELS
 from docling.models.base_model import BasePageModel
 from docling.models.stages.form_field.keying import (
@@ -443,12 +438,12 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         """The published model file: under ``artifacts_path``, else downloaded."""
         if artifacts_path is None:
             folder = cls.download_models(
-                repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
-                revision=FORM_FIELD_CLASSIFIER_REVISION,
+                repo_id=FORM_FIELD_CLASSIFIER.repo_id,
+                revision=FORM_FIELD_CLASSIFIER.revision,
             )
-            return folder / FORM_FIELD_CLASSIFIER_FILE
+            return folder / FORM_FIELD_CLASSIFIER.file
         path = (
-            artifacts_path / FORM_FIELD_CLASSIFIER_FOLDER / FORM_FIELD_CLASSIFIER_FILE
+            artifacts_path / FORM_FIELD_CLASSIFIER.folder / FORM_FIELD_CLASSIFIER.file
         )
         if not path.exists():
             raise FileNotFoundError(
