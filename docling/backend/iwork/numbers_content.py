@@ -4,8 +4,8 @@
 """The content a Numbers document holds, however its container spells it.
 
 Both container generations describe the same things — sheets of positioned
-tables, charts, pictures and comments — so they are modelled once here and read
-into that model by :mod:`docling.backend.iwork.numbers_iwa` and
+tables, charts, pictures, text and comments — so they are modelled once here
+and read into that model by :mod:`docling.backend.iwork.numbers_iwa` and
 :mod:`docling.backend.iwork.numbers_xml`. Turning the result into a
 :class:`~docling_core.types.doc.DoclingDocument` is the backend's job, which is
 what keeps the two readers from having to agree on anything else.
@@ -14,7 +14,7 @@ what keeps the two readers from having to agree on anything else.
 from datetime import datetime
 from typing import NamedTuple
 
-from docling.backend.iwork.content import Chart, Geometry, Picture
+from docling.backend.iwork.content import Block, Chart, Geometry, Picture
 
 MAX_TABLE_CELLS = 4_000_000
 """Cells one table may declare before it is rejected as implausible.
@@ -80,6 +80,16 @@ class PlacedPicture(NamedTuple):
     geometry: Geometry | None
 
 
+class PlacedText(NamedTuple):
+    """The text of one shape or text box on a sheet, and where Numbers put it.
+
+    ``blocks`` are its paragraphs, and anything anchored in its text, in order.
+    """
+
+    blocks: list[Block]
+    geometry: Geometry | None
+
+
 class Comment(NamedTuple):
     """One comment on a sheet, which Numbers calls a sticky note."""
 
@@ -96,10 +106,11 @@ class Sheet(NamedTuple):
     tables: list[Table]
     charts: list[PlacedChart]
     pictures: list[PlacedPicture]
+    texts: list[PlacedText]
     comments: list[Comment]
 
 
-Drawable = Table | PlacedChart | PlacedPicture | Comment
+Drawable = Table | PlacedChart | PlacedPicture | PlacedText | Comment
 """Anything a sheet places on its canvas."""
 
 

@@ -5,11 +5,11 @@
 
 The route through the graph is short: ``TN.DocumentArchive`` lists the sheets,
 each ``TN.SheetArchive`` lists what is drawn on it, and every drawable read is a
-table, a chart, a picture or a sticky note. Tables themselves are the same
-``TST`` archives Pages embeds, so :mod:`docling.backend.iwork.tables` reads them;
-what is added here is everything around them — the sheets, the frames that
-position them, and the pictures a spreadsheet cell holds that a Pages cell never
-does.
+table, a chart, a picture, a shape holding text or a sticky note. Tables
+themselves are the same ``TST`` archives Pages embeds, so
+:mod:`docling.backend.iwork.tables` reads them; what is added here is everything
+around them — the sheets, the frames that position them, and the pictures a
+spreadsheet cell holds that a Pages cell never does.
 
 Only the message and field numbers are format knowledge; the container layer
 lives in :mod:`docling.backend.iwork.iwa`.
@@ -20,10 +20,12 @@ import struct
 import zipfile
 from datetime import datetime
 
+from docling_core.types.doc import DocItemLabel
+
 from docling.backend.iwork import archives, cells
 from docling.backend.iwork.archives import IWAReader, drawable_geometry, read_objects
 from docling.backend.iwork.charts import TSCH_CHART_DRAWABLE, iwa_chart
-from docling.backend.iwork.content import Geometry, moment
+from docling.backend.iwork.content import Geometry, moment, titled
 from docling.backend.iwork.iwa import IWAObject
 from docling.backend.iwork.numbers_content import (
     MAX_TABLE_CELLS,
@@ -31,6 +33,7 @@ from docling.backend.iwork.numbers_content import (
     Comment,
     PlacedChart,
     PlacedPicture,
+    PlacedText,
     Sheet,
     Table,
     sheet_order,
@@ -136,6 +139,43 @@ AUTHOR_NAME_FIELD = 1
 """Fields leading from a comment archive to its text, date and author."""
 
 
+class NumbersReader(IWAReader):
+    """Reads the parts of a spreadsheet that the shared reader leaves to an app.
+
+    A sheet lists its drawables itself and places each of them, so the shared
+    reader is asked for one drawable at a time rather than for a text it is
+    anchored in, as a Pages document asks.
+    """
+
+    def text(self, shape: IWAObject) -> PlacedText | None:
+        """Read the text one shape or text box holds, and where it sits.
+
+        Its paragraphs are body text whatever paragraph style they use, as on a
+        Keynote slide: a sheet has no outline for a heading to belong to, and
+        Numbers' own templates set whole sentences in a style called "Heading".
+        A list item keeps its marker.
+
+        Args:
+            shape: A ``TSWP.ShapeInfoArchive`` placed on the sheet.
+
+        Returns:
+            The text and the shape's frame, or None when the shape holds no
+            text, as a line or an empty box does.
+        """
+        blocks = [
+            titled(block, DocItemLabel.TEXT)
+            for block in self._drawable_blocks(shape.identifier)
+        ]
+        if not blocks:
+            return None
+        return PlacedText(
+            blocks=blocks,
+            geometry=drawable_frame(
+                archives.safe_fields(shape.payload).get(INFO_SUPER_FIELD, [None])[0]
+            ),
+        )
+
+
 def read_content(
     archive: zipfile.ZipFile,
     infos: list[zipfile.ZipInfo],
@@ -174,8 +214,9 @@ def read_content(
             "password-protected."
         )
 
-    # The image data is read through the reader Pages and Keynote share.
-    reader = IWAReader(archive, objects)
+    # The image data and the text of shapes are read through the reader Pages
+    # and Keynote share.
+    reader = NumbersReader(archive, objects)
     sheets: list[Sheet] = []
     for reference in archives.safe_fields(document.payload).get(
         DOCUMENT_SHEETS_FIELD, []
@@ -187,14 +228,15 @@ def read_content(
 
 
 def read_sheet(
-    sheet: IWAObject, objects: dict[int, IWAObject], reader: IWAReader
+    sheet: IWAObject, objects: dict[int, IWAObject], reader: NumbersReader
 ) -> Sheet:
-    """Read one sheet's name and the tables, charts, pictures and notes on it."""
+    """Read one sheet's name and what is drawn on it, each kind in reading order."""
     fields = archives.safe_fields(sheet.payload)
 
     sheet_tables: list[Table] = []
     charts: list[PlacedChart] = []
     pictures: list[PlacedPicture] = []
+    texts: list[PlacedText] = []
     comments: list[Comment] = []
     for reference in fields.get(SHEET_DRAWABLES_FIELD, []):
         drawable = dereference(reference, objects)
@@ -210,6 +252,10 @@ def read_sheet(
                 charts.append(chart)
         elif drawable.message_type in PICTURE_DRAWABLES:
             pictures.extend(read_pictures(drawable, reader))
+        elif drawable.message_type == archives.TSWP_SHAPE_INFO:
+            text = reader.text(drawable)
+            if text is not None:
+                texts.append(text)
         elif drawable.message_type == TN_COMMENT_INFO:
             comment = read_comment(drawable, objects)
             if comment is not None:
@@ -218,12 +264,14 @@ def read_sheet(
     sheet_tables.sort(key=sheet_order)
     charts.sort(key=sheet_order)
     pictures.sort(key=sheet_order)
+    texts.sort(key=sheet_order)
     comments.sort(key=sheet_order)
     return Sheet(
         name=text_of(fields.get(SHEET_NAME_FIELD, [None])[0]) or "",
         tables=sheet_tables,
         charts=charts,
         pictures=pictures,
+        texts=texts,
         comments=comments,
     )
 

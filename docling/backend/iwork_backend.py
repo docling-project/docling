@@ -1096,9 +1096,10 @@ def _hyperlink(address: str | None) -> AnyUrl | Path | None:
 class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBackend):
     """Extract sheets and tables from Apple Numbers documents of either generation.
 
-    Each sheet becomes a page and a sheet group. Tables, charts and pictures on
-    it become table and picture items in the order they are laid out down the
-    page, and each sticky note becomes a comment in the notes layer.
+    Each sheet becomes a page and a sheet group. Tables, charts, pictures and
+    the text of shapes and text boxes on it become table, picture and text items
+    in the order they are laid out down the page, and each sticky note becomes a
+    comment in the notes layer.
 
     Known limitations:
         * Cell values are read, but the number format beside them is not, so a
@@ -1127,7 +1128,9 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
           frame of its table. The style of a cell is read only from the cell
           storage that Numbers writes since 2017, so the picture in a cell of
           an older document, or of an iWork '09 one, is not read.
-        * Shapes and text boxes are not extracted.
+        * A shape or a text box yields its text as body text, whatever
+          paragraph style it uses, as on a Keynote slide. The shape itself is
+          not drawn, and the text of a shape in a group is not read.
         * Password-protected documents cannot be read.
         * ``.numbers`` bundles saved as a *directory* package rather than a
           single file are not recognised; the converter cannot address a
@@ -1252,14 +1255,15 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 name=sheet.name or f"Sheet {index}",
             )
 
-            # Tables, charts and pictures share the sheet canvas, so they are
-            # laid out in one pass down the page rather than one kind after the
-            # other.
+            # Tables, charts, pictures and text share the sheet canvas, so they
+            # are laid out in one pass down the page rather than one kind after
+            # the other.
             drawn: list[
                 numbers_content.Table
                 | numbers_content.PlacedChart
                 | numbers_content.PlacedPicture
-            ] = [*sheet.tables, *sheet.charts, *sheet.pictures]
+                | numbers_content.PlacedText
+            ] = [*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.texts]
             for drawable in sorted(drawn, key=numbers_content.sheet_order):
                 if isinstance(drawable, numbers_content.Table):
                     _add_sheet_table(
@@ -1284,6 +1288,11 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         parent=group,
                         prov=_sheet_prov(drawable.geometry, index),
                     )
+                elif isinstance(drawable, numbers_content.PlacedText):
+                    lists = _ListStack(doc, group)
+                    for block in drawable.blocks:
+                        prov = _sheet_prov(drawable.geometry, index, _block_text(block))
+                        _add_block(doc, block, lists, parent=group, prov=prov)
 
             for position, comment in enumerate(sheet.comments, start=1):
                 _add_sheet_comment(doc, comment, sheet=sheet.name, position=position)
@@ -1294,12 +1303,15 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return doc
 
 
-def _sheet_prov(geometry: Geometry | None, page_no: int) -> ProvenanceItem:
+def _sheet_prov(
+    geometry: Geometry | None, page_no: int, text: str = ""
+) -> ProvenanceItem:
     """Place an item on the sheet it was read from.
 
     Args:
         geometry: Where the drawable holding it sits, if Numbers positioned one.
         page_no: The sheet's page number, counted from one.
+        text: The item's text, whose length is the span recorded.
 
     Returns:
         The provenance. A drawable Numbers did not position gets an empty box
@@ -1316,7 +1328,7 @@ def _sheet_prov(geometry: Geometry | None, page_no: int) -> ProvenanceItem:
             b=geometry.top + geometry.height,
             coord_origin=CoordOrigin.TOPLEFT,
         )
-    return ProvenanceItem(page_no=page_no, charspan=(0, 0), bbox=bbox)
+    return ProvenanceItem(page_no=page_no, charspan=(0, len(text)), bbox=bbox)
 
 
 def _add_sheet_table(
@@ -1431,7 +1443,8 @@ def _sheet_extent(sheet: numbers_content.Sheet) -> tuple[float, float]:
     """Return how far a sheet's contents reach, in points from its top left."""
     width = 0.0
     height = 0.0
-    for drawable in (*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.comments):
+    placed = (*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.texts)
+    for drawable in (*placed, *sheet.comments):
         if drawable.geometry is None:
             continue
         width = max(width, drawable.geometry.left + drawable.geometry.width)
