@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -49,11 +49,9 @@ class TreeEnsemble:
     leaf: np.ndarray
     value: np.ndarray  # Leaf values.
     no_key: float = 0.0  # Below this probability, a value keeps no key.
-    levels: int = field(init=False, repr=False)  # Steps to reach every leaf.
 
     def __post_init__(self) -> None:
         self._check()
-        object.__setattr__(self, "levels", self.depth)
 
     def _check(self) -> None:
         """Raise ValueError unless the arrays describe valid trees over ``names``."""
@@ -80,19 +78,6 @@ class TreeEnsemble:
             if ((child <= parent) | (child >= shape[1])).any():
                 raise ValueError(f"a {name} child index is out of range")
 
-    @property
-    def depth(self) -> int:
-        """Longest root-to-leaf path, in edges."""
-        trees, nodes = self.leaf.shape
-        depth = np.zeros((trees, nodes), dtype=np.int64)
-        # Children come after their parent, so one pass in node order suffices.
-        for n in range(nodes):
-            split = ~self.leaf[:, n]
-            rows = np.flatnonzero(split)
-            depth[rows, self.left[rows, n]] = depth[rows, n] + 1
-            depth[rows, self.right[rows, n]] = depth[rows, n] + 1
-        return int(depth.max())
-
     def predict(self, x: np.ndarray) -> np.ndarray:
         """Probability of the positive class for each row of ``x``."""
         if x.ndim != 2 or x.shape[1] != len(self.names):
@@ -115,9 +100,8 @@ class TreeEnsemble:
         tree = np.tile(np.arange(trees), len(x))
         node = np.zeros(len(row), dtype=np.int64)
         walking = np.flatnonzero(~self.leaf[tree, node])
-        for _ in range(self.levels):
-            if not len(walking):
-                break
+        # Children come after their parent (_check), so every walk ends.
+        while len(walking):
             t, n = tree[walking], node[walking]
             sample = x[row[walking], self.feature[t, n]]
             go_left = np.where(

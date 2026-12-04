@@ -254,33 +254,22 @@ def as_box(bbox: BoundingBox) -> Box:
     return (bbox.l, bbox.t, bbox.r, bbox.b)
 
 
-def words_in(text: PageText, boxes: Sequence[Box]) -> list[int]:
-    """Words whose centre lies in one of the boxes."""
-    if not text.words or not boxes:
-        return []
-    centres = _centres(text)
-    inside = np.zeros(len(centres), dtype=bool)
-    for b in boxes:
-        inside |= (
-            (centres[:, 0] >= b[0] - SLACK)
-            & (centres[:, 0] <= b[2] + SLACK)
-            & (centres[:, 1] >= b[1] - SLACK)
-            & (centres[:, 1] <= b[3] + SLACK)
-        )
+def words_in(text: PageText, b: Box) -> list[int]:
+    """Words whose centre lies in the box."""
+    c = text.centres
+    inside = (
+        (c[:, 0] >= b[0] - SLACK)
+        & (c[:, 0] <= b[2] + SLACK)
+        & (c[:, 1] >= b[1] - SLACK)
+        & (c[:, 1] <= b[3] + SLACK)
+    )
     return np.flatnonzero(inside).tolist()
-
-
-def _centres(text: PageText) -> np.ndarray:
-    return np.array(
-        [((w.raw[0] + w.raw[2]) / 2, (w.raw[1] + w.raw[3]) / 2) for w in text.words],
-        dtype=np.float64,
-    ).reshape(-1, 2)
 
 
 def atom_words(key_texts: list[KeyText], text: PageText) -> dict[int, list[int]]:
     """The words of each text atom: those inside its own key text's box."""
     return {
-        next(iter(k.atoms)): words_in(text, [as_box(k.bbox)])
+        next(iter(k.atoms)): words_in(text, as_box(k.bbox))
         for k in key_texts
         if len(k.atoms) == 1
     }
@@ -319,7 +308,7 @@ def key_words(
         if any(atom in page.words_of for atom in kt.atoms):
             ids = [i for atom in sorted(kt.atoms) for i in page.words_of.get(atom, [])]
         else:
-            ids = words_in(text, [as_box(kt.bbox)])
+            ids = words_in(text, as_box(kt.bbox))
         found = key_of(text.words, ids)
         cache[k] = None if found is None else found[0]
     return cache[k]
@@ -363,24 +352,23 @@ def page_options(
         for i in c.members:
             if i in lines:
                 per_value[i].append((words, geo))
+
+    def option_of(by: dict[tuple[int, ...], Option], words: tuple[int, ...]) -> Option:
+        key = tuple(sorted(words))
+        if key not in by:
+            found = key_of(text.words, words)
+            assert found is not None
+            by[key] = Option(*found)
+        return by[key]
+
     for i in lines:
         by: dict[tuple[int, ...], Option] = {}
         for words, geo in per_value[i]:
-            key = tuple(sorted(words))
-            option = by.get(key)
-            if option is None:
-                found = key_of(text.words, words)
-                assert found is not None
-                option = by[key] = Option(found[0], found[1], found[2])
+            option = option_of(by, words)
             if option.geometric is None or geo.cost < option.geometric.cost:
                 option.geometric = geo
         for kind, words in lines[i]:
-            key = tuple(sorted(words))
-            option = by.get(key)
-            if option is None:
-                found = key_of(text.words, words)
-                assert found is not None
-                option = by[key] = Option(found[0], found[1], found[2])
+            option = option_of(by, words)
             if option.kind is None:
                 option.kind = kind
         page.options[i] = list(by.values())
@@ -771,6 +759,7 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
     for members, option, geometric in groups:
         g = option.geometric
         value = page.values[members[0]]
+        key_text = _key_text(page, option, atoms(option))
         if geometric is not None:
             kind, side = geometric.kind, geometric.side
         else:
@@ -779,17 +768,9 @@ def assemble(prepared: Prepared, chosen: dict[int, tuple[int, float]]) -> Assign
             if g is not None and len(g.candidate.members) == 1:
                 side = g.candidate.side
             else:
-                seen = facing(
-                    BoundingBox(
-                        l=option.box[0],
-                        t=option.box[1],
-                        r=option.box[2],
-                        b=option.box[3],
-                    ),
-                    value.bbox,
-                )
+                seen = facing(key_text.bbox, value.bbox)
                 side = None if seen is None else seen[0]
-        key_texts.append(_key_text(page, option, atoms(option)))
+        key_texts.append(key_text)
         out.append(Candidate(members, len(key_texts) - 1, kind, {}, side))
         # add_hints compares key texts by index: a shadow carries the index
         # of the same geometric key text, so it is never its own hint.

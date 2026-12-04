@@ -89,6 +89,7 @@ class PageText:
     words: list[Word]
     lines: list[list[int]]  # Word indices of each text line, in page order.
     h: float  # Median word height.
+    centres: np.ndarray  # Centre of each word's whole box, one row per word.
 
 
 def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> PageText:
@@ -116,7 +117,11 @@ def page_text(words: Sequence[tuple[str, Box, bool]], lines: Sequence[Box]) -> P
             out.append(Word(cut[0], cut[1], box, False, cut[0] != text, line_of.get(i)))
     heights = sorted(box[3] - box[1] for _, box in kept)
     h = heights[len(heights) // 2] if heights else 10.0
-    return PageText(out, members, h)
+    centres = np.array(
+        [((w.raw[0] + w.raw[2]) / 2, (w.raw[1] + w.raw[3]) / 2) for w in out],
+        dtype=np.float64,
+    ).reshape(-1, 2)
+    return PageText(out, members, h, centres)
 
 
 def _line_members(boxes: Sequence[Box], lines: Sequence[Box]) -> list[list[int]]:

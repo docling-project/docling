@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from docling.models.stages.form_field.keying.geometry import span_overlap
 from docling.models.stages.form_field.keying.words import Box, PageText, Word
 
 # Text heights: line candidates farther from the value are dropped.
@@ -48,10 +49,6 @@ KINDS = ("segment", "bridged", "prefix", "line", "stack", "block", "row")
 def gap(a: Box, b: Box) -> float:
     """Manhattan gap between two boxes, 0 when they overlap (geometry.gap)."""
     return max(0.0, a[0] - b[2], b[0] - a[2]) + max(0.0, a[1] - b[3], b[1] - a[3])
-
-
-def span_overlap(lo: float, hi: float, other_lo: float, other_hi: float) -> float:
-    return max(0.0, min(hi, other_hi) - max(lo, other_lo))
 
 
 def union(boxes: Sequence[Box]) -> Box:
