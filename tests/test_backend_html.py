@@ -74,6 +74,32 @@ def _convert_html(raw_html: bytes) -> DoclingDocument:
     return backend.convert()
 
 
+def test_html_math_span_uses_tex_attribute():
+    doc = _convert_html(
+        b'<p>Before <span data-math-tex="E=mc^2">E = mc<sup>2</sup></span> after.</p>'
+        b'<p><span data-math-tex="">Visible text.</span></p>'
+    )
+
+    (formula,) = [item for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formula.text == "E=mc^2"
+    assert doc.export_to_markdown() == "Before $E=mc^2$ after.\n\nVisible text."
+
+
+def test_html_list_figure_keeps_caption_with_its_picture():
+    doc = _convert_html(
+        b'<ul><li>item <figure><img src="test.png"><figcaption>cap</figcaption>'
+        b"</figure></li></ul>"
+    )
+
+    (item,) = [item for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    (picture,) = doc.pictures
+    (caption,) = [item for item in doc.texts if item.label == DocItemLabel.CAPTION]
+    assert item.text == "item"
+    assert picture.parent == item.get_ref()
+    assert caption.text == "cap"
+    assert picture.captions == [caption.get_ref()]
+
+
 def test_html_backend_options():
     options = HTMLBackendOptions()
     assert options.kind == "html"
@@ -1036,6 +1062,40 @@ def test_ordered_lists():
 )
 def test_ordered_list_item_marker_from_list_style_string(items: str, expected: str):
     html = f"<html><body><ol>{items}</ol></body></html>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = in_doc._backend.convert()
+    assert doc.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        # Text in inline or block tags is visible: the item is not a wrapper
+        ('<li style="list-style-type: none"><strong>Bold</strong></li>', "- **Bold**"),
+        ('<li style="list-style-type: none"><p>Para</p></li>', "- Para"),
+        (
+            '<li style="list-style-type: none"><span>Hello</span>'
+            "<ul><li>sub</li></ul></li>",
+            "- Hello\n    - sub",
+        ),
+        # Without visible text, the item only wraps a nested list
+        (
+            '<li style="list-style-type: none"><ul><li>sub</li></ul></li>',
+            "- sub",
+        ),
+        (
+            '<li style="list-style-type: none"><ol><li>a</li><li>b</li></ol></li>',
+            "1. a\n2. b",
+        ),
+    ],
+)
+def test_list_style_none_item_keeps_formatted_text(item: str, expected: str):
+    html = f"<html><body><ul>{item}</ul></body></html>".encode()
     in_doc = InputDocument(
         path_or_stream=BytesIO(html),
         format=InputFormat.HTML,

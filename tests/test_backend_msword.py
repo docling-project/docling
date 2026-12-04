@@ -432,6 +432,55 @@ def _declare_huge_point_count(chart: str) -> str:
     return re.sub(r'<c:ptCount val="\d+"/>', f'<c:ptCount val="{10**11}"/>', chart)
 
 
+@pytest.mark.parametrize("literal", [False, True], ids=["cached", "literal"])
+def test_chart_text_keeps_numeric_spelling(literal: bool):
+    """Text categories, series names and linked titles keep their exact spelling."""
+    # On main "1.10" became "1.1" (two categories with one label), "007" became "7".
+    categories = ["1.1", "1.10", "007", "02134"]
+    names = ["001", "002", "2.50"]
+
+    def rewrite(chart_xml: str) -> str:
+        root = etree.fromstring(chart_xml.encode("utf-8"))
+        ns = {"c": root.nsmap["c"]}
+        c = f"{{{ns['c']}}}"
+        for series, name in zip(root.findall(".//c:ser", ns), names):
+            tx = series.find("c:tx", ns)
+            if literal:
+                tx.clear()
+                etree.SubElement(tx, f"{c}v").text = name
+            else:
+                tx.find(".//c:v", ns).text = name
+            cat = series.find("c:cat", ns)
+            cache = cat.find("c:strRef/c:strCache", ns)
+            for point, label in zip(cache.findall("c:pt/c:v", ns), categories):
+                point.text = label
+            if literal:
+                cat.remove(cat.find("c:strRef", ns))
+                cache.tag = f"{c}strLit"
+                cat.append(cache)
+        title = root.find("c:chart/c:title", ns)
+        title.clear()
+        title.append(
+            etree.fromstring(
+                f'<c:tx xmlns:c="{ns["c"]}"><c:strRef><c:f>Sheet1!$A$1</c:f>'
+                '<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>2025.10</c:v>'
+                "</c:pt></c:strCache></c:strRef></c:tx>"
+            )
+        )
+        return etree.tostring(root, encoding="unicode")
+
+    stream = DocumentStream(name="chart.docx", stream=_docx_with_chart_xml(rewrite))
+    doc = _chart_converter(render_chart_images=False).convert(stream).document
+    chart = _single_chart_picture(doc)
+
+    assert chart.caption_text(doc) == "2025.10"
+    # Numeric values are still normalized ("4.3", "2").
+    assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == [
+        ["", *names],
+        *[[label, *row[1:]] for label, row in zip(categories, EXPECTED_CHART_GRID[1:])],
+    ]
+
+
 def _add_point_at_huge_index(chart: str) -> str:
     far_point = f'<c:pt idx="{10**9}"><c:v>9</c:v></c:pt>'
     return chart.replace('<c:ptCount val="4"/>', '<c:ptCount val="4"/>' + far_point, 1)
@@ -3632,3 +3681,84 @@ def test_xml_comments_in_charts_are_removed(monkeypatch):
     assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == (
         EXPECTED_CHART_GRID
     )
+
+
+_DOCX_MAIN_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+)
+_ALT_MAIN_CONTENT_TYPES = [
+    ("docm", "application/vnd.ms-word.document.macroEnabled.main+xml"),
+    (
+        "dotx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+    ),
+    ("dotm", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"),
+]
+
+
+def _retag_main_part(source: Path, content_type: str) -> BytesIO:
+    """Return the package at *source* with its main-part content type rewritten."""
+    buffer = BytesIO()
+    with (
+        zipfile.ZipFile(source) as zin,
+        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "[Content_Types].xml":
+                text = data.decode("utf-8")
+                assert _DOCX_MAIN_CONTENT_TYPE in text
+                data = text.replace(_DOCX_MAIN_CONTENT_TYPE, content_type).encode(
+                    "utf-8"
+                )
+            zout.writestr(info, data)
+    buffer.seek(0)
+    return buffer
+
+
+@pytest.mark.parametrize(("suffix", "content_type"), _ALT_MAIN_CONTENT_TYPES)
+def test_macro_and_template_packages_load(tmp_path, suffix, content_type):
+    """A .docm/.dotx/.dotm is a valid Word package under another content type.
+
+    python-docx only accepts the plain document part, so the backend has to
+    rewrite the declaration before handing the package over.
+    """
+    source = Path("./tests/data/docx/sources/Transitional.docx")
+    target = tmp_path / f"retagged.{suffix}"
+    target.write_bytes(_retag_main_part(source, content_type).getvalue())
+
+    # The raw loader keeps refusing it: the fix belongs to the backend, not to
+    # python-docx, and this asserts the failure mode is the one being handled.
+    with pytest.raises(ValueError, match="is not a Word file"):
+        Document(str(target))
+
+    loaded = MsWordDocumentBackend.load_msword_file(target, "hash")
+    assert loaded is not None
+    assert [p.text for p in loaded.paragraphs if p.text] or loaded.tables
+
+    stream = BytesIO(target.read_bytes())
+    assert MsWordDocumentBackend.load_msword_file(stream, "hash") is not None
+
+
+def test_alt_main_part_detection_leaves_plain_docx_alone():
+    """A plain .docx must not take the rewrite path."""
+    import zipfile
+
+    source = Path("./tests/data/docx/sources/Transitional.docx")
+    with zipfile.ZipFile(source) as archive:
+        assert (
+            msword_backend_module._has_alt_main_part(
+                archive, msword_backend_module._DEFAULT_ARCHIVE_LIMITS
+            )
+            is False
+        )
+
+    with zipfile.ZipFile(
+        _retag_main_part(source, _ALT_MAIN_CONTENT_TYPES[0][1])
+    ) as archive:
+        assert (
+            msword_backend_module._has_alt_main_part(
+                archive, msword_backend_module._DEFAULT_ARCHIVE_LIMITS
+            )
+            is True
+        )
