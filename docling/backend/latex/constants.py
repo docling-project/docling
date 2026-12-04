@@ -151,6 +151,7 @@ MACROS_IGNORED = frozenset(
         "hyphenation",
         "overfullrule",
         "protect",
+        "index",
     ]
 )
 
