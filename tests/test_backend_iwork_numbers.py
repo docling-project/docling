@@ -36,7 +36,9 @@ use a storage layout the fixtures never exercise.
 the numbers-parser test corpus, licensed under the MIT License (Copyright 2021
 Jon Connell). They are Numbers output that fills table cells with images. Only
 the first two have a stored groundtruth: the photos in the other two would make
-it tens of megabytes.
+it tens of megabytes. ``numbers_text_boxes.numbers`` is ``issue-9.numbers`` from
+the same corpus: Numbers' chart template, which explains each of its seven sheets
+in a text box.
 
 See https://github.com/masaccio/numbers-parser (``tests/data``).
 """
@@ -52,8 +54,10 @@ import defusedxml.ElementTree as ET
 import pytest
 from docling_core.types.doc import (
     ContentLayer,
+    DocItemLabel,
     GroupItem,
     GroupLabel,
+    InlineGroup,
     NodeItem,
     PictureClassificationLabel,
     PictureItem,
@@ -101,6 +105,7 @@ NUMBERS_CELL_PICTURES = SOURCES / "numbers_cell_pictures.numbers"
 NUMBERS_CELL_FILLS = SOURCES / "numbers_cell_fills.numbers"
 NUMBERS_CELL_PICTURES_REPEATED = SOURCES / "numbers_cell_pictures_repeated.numbers"
 NUMBERS_CELL_PICTURES_STYLED = SOURCES / "numbers_cell_pictures_styled.numbers"
+NUMBERS_TEXT_BOXES = SOURCES / "numbers_text_boxes.numbers"
 GROUNDTRUTH = Path("./tests/data/numbers/groundtruth")
 
 KEYNOTE_2013 = Path("./tests/data/keynote/sources/keynote_2013.key")
@@ -652,6 +657,56 @@ def test_tables_and_charts_are_interleaved_down_the_sheet(source: Path):
     assert len(by_sheet[1]) == 3
     for tops in by_sheet.values():
         assert tops == sorted(tops)
+
+
+@BOTH_GENERATIONS
+def test_a_text_box_is_read_where_it_sits(source: Path):
+    """The register names its account in a text box at the top of the sheet, so
+    that text comes first, framed by the box. The rule drawn under it is a shape
+    with no text and adds nothing."""
+    doc = _backend(source).convert()
+
+    body = [
+        item
+        for item, _ in doc.iterate_items(with_groups=False)
+        if isinstance(item, TextItem) and item.label == DocItemLabel.TEXT
+    ]
+    assert [item.text for item in body] == ["Checking Account: 300545668"]
+
+    first, _ = next(iter(doc.iterate_items(with_groups=False)))
+    assert first is body[0]
+    prov = body[0].prov[0]
+    assert (prov.page_no, prov.bbox.t, prov.bbox.b) == (1, 0.0, 42.0)
+    assert prov.charspan == (0, 27)
+
+
+def _is_paragraph(item: NodeItem) -> bool:
+    return isinstance(item, InlineGroup) or (
+        isinstance(item, TextItem) and item.label == DocItemLabel.TEXT
+    )
+
+
+def test_text_boxes_are_body_text_that_keeps_its_formatting():
+    """Numbers' chart template explains each sheet in a text box set in its
+    "Heading" style, a sentence or two long, and bolds the kind of chart. That is
+    body text, as on a Keynote slide, and the bold runs stay attached."""
+    doc = _backend(NUMBERS_TEXT_BOXES).convert()
+
+    assert not [
+        item
+        for item in doc.texts
+        if item.label in (DocItemLabel.TITLE, DocItemLabel.SECTION_HEADER)
+    ]
+    sheets = [group for group in doc.groups if group.label == GroupLabel.SHEET]
+    paragraphs = [
+        sum(_is_paragraph(child.resolve(doc)) for child in sheet.children)
+        for sheet in sheets
+    ]
+    assert paragraphs == [1, 1, 2, 1, 2, 2, 2]
+    assert (
+        "**Column** and **bar** charts compare values in a single category."
+        in doc.export_to_markdown()
+    )
 
 
 @BOTH_GENERATIONS
