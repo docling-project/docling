@@ -229,7 +229,10 @@ class NemotronOcrModel(BaseOcrModel):
         if sys.version_info[:2] != (3, 12):
             cls._fail_runtime("Nemotron OCR requires Python 3.12.")
 
-        requested_device = decide_device(accelerator_options.device)
+        requested_device = decide_device(
+            accelerator_options.device,
+            accelerator_options=accelerator_options,
+        )
         if not requested_device.startswith("cuda"):
             cls._fail_runtime(
                 "Nemotron OCR requires a CUDA accelerator. Set "
