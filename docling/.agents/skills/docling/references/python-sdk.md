@@ -272,6 +272,8 @@ vlm_options = VlmConvertOptions.from_preset(
 )  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
+For pictures in scanned table cells, set `doclang=DocLangOptions(recover_table_pictures=True)` on the Granite preset. This needs the local TableFormer V2 weights and can run a second layout pass on the page. `repair_unclosed_formulas=True` reparses a page whose DocLang left a formula open, and `locate_inline_runs=True` gives paragraphs with inline formulas a page location; both are off by default.
+
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
 
 ```python
