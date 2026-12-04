@@ -2867,10 +2867,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         combination chart keeps its line series next to its column series.
         The categories come from the first series that has them, and the title
         of its plot's category axis goes in the top-left cell.
+        XY series with different X values get a "<name> (X)" column immediately
+        before their Y column. Series with the same X values share one column.
 
-        The table has at most ``MAX_CHART_TABLE_CELLS`` cells, so each column
-        reads at most its share of them from the workbook.
-        ``build_chart_table`` lays the table out.
+        Each range read is bounded by the series count. ``build_chart_table``
+        applies the ``MAX_CHART_TABLE_CELLS`` cap after adding any X columns.
 
         Args:
             chart: An openpyxl chart object.
@@ -2926,6 +2927,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 name = str(series.tx.v)
             else:
                 name = ""
+            x_ref = self._ref_formula(series.xVal)
+            if self._ref_formula(series.cat) is None and x_ref is not None:
+                x_values = self._resolve_reference(x_ref, column_cells)
+                if x_values and x_values != categories:
+                    columns.append((f"{name} (X)" if name else "X", x_values))
             columns.append((name, values))
 
         if category_levels:

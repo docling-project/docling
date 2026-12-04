@@ -5124,7 +5124,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         (``c:numCache``/``c:strCache``), so no workbook reference resolution is
         needed. Scatter charts use ``c:xVal``/``c:yVal`` in place of ``c:cat``/
         ``c:val``. ``build_chart_table`` lays the table out, so it has the same
-        size limit as the charts of the other backends.
+        size limit as the charts of the other backends. XY series with different
+        X values get a "<name> (X)" column immediately before their Y column.
 
         Args:
             chart_root: The parsed root of a ``chartN.xml`` part.
@@ -5155,11 +5156,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         columns: list[tuple[str, list[str]]] = []
         for series in series_list:
+            name = self._chart_series_name(series)
+            x_val = series.find("c:xVal", namespaces=ns)
+            if series.find("c:cat", namespaces=ns) is None and x_val is not None:
+                resolved = self._read_chart_cache(x_val, max_rows)
+                if resolved and resolved != categories:
+                    columns.append((f"{name} (X)" if name else "X", resolved))
             val = series.find("c:val", namespaces=ns)
             if val is None:
                 val = series.find("c:yVal", namespaces=ns)
             values = self._read_chart_cache(val, max_rows)
-            columns.append((self._chart_series_name(series), values))
+            columns.append((name, values))
 
         if category_levels:
             return build_chart_grid([("", level) for level in category_levels], columns)
