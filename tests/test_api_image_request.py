@@ -527,3 +527,42 @@ class TestApiImageRequest:
         assert response.text == "done"
         assert response.num_tokens == 3
         assert response.usage == {"total_tokens": 3}
+
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_streaming_request_includes_usage_option(
+        self, mock_session_factory, sample_image
+    ):
+        """Streaming payload must carry stream_options={"include_usage": True}."""
+
+        class _StreamingResponse:
+            ok = True
+            text = ""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def raise_for_status(self):
+                return None
+
+            def iter_lines(self, decode_unicode=True):
+                yield 'data: {"choices": [{"delta": {"content": "hi"}}]}'
+                yield "data: [DONE]"
+
+        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+            _StreamingResponse()
+        )
+
+        api_image_request_streaming(
+            image=sample_image,
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+        )
+
+        call_kwargs = (
+            mock_session_factory.return_value.__enter__.return_value.post.call_args
+        )
+        sent_payload = call_kwargs.kwargs.get("json") or call_kwargs.args[1]
+        assert sent_payload.get("stream_options") == {"include_usage": True}
