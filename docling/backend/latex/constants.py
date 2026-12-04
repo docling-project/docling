@@ -136,6 +136,18 @@ MACROS_IGNORED = frozenset(
         "pagestyle",
         "thispagestyle",
         "pagenumbering",
+        "pagebreak",
+        "nopagebreak",
+        "linebreak",
+        "nolinebreak",
+        "enlargethispage",
+        "linespread",
+        "addcontentsline",
+        "addtocontents",
+        "addtocounter",
+        "stepcounter",
+        "refstepcounter",
+        "nocite",
         "tableofcontents",
         "listoffigures",
         "listoftables",
@@ -146,8 +158,11 @@ MACROS_IGNORED = frozenset(
         "markboth",
         "markright",
         "lhead",
+        "chead",
         "rhead",
+        "lfoot",
         "cfoot",
+        "rfoot",
         "hyphenation",
         "overfullrule",
         "protect",
@@ -179,13 +194,13 @@ MACROS_SPACING = frozenset(
         "hskip",
         "vspace",
         "hspace",
+        "addvspace",
         # "vspace*" / "hspace*" are intentionally omitted: pylatexenc parses
         # \vspace*{...} as macroname="vspace" (the * becomes an argument node),
         # so "vspace" above already covers the starred forms.
-        # "addvspace" is intentionally omitted: pylatexenc does not register it
-        # with a mandatory argument spec, so {<dim>} is parsed as a sibling
-        # LatexGroupNode and is not attached to the macro node — the guard in
-        # _process_macro_node_inline and _nodes_to_text cannot suppress it.
+        # pylatexenc does not know the argument of \addvspace. The backend's
+        # parsing context declares it (utils/latex_context.py), so the length
+        # is attached to the macro node and is dropped with it.
     ]
 )
 

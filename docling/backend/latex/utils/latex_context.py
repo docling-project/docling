@@ -58,6 +58,40 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("href", "[{{")],
         prepend=True,
     )
+    # pylatexenc does not know the arguments of these page layout, counter and
+    # table-of-contents macros, so the arguments would stay in the body and be
+    # read as text. None of them prints anything where it is written.
+    db.add_context_category(
+        "docling-layout",
+        macros=[
+            MacroSpec("pagestyle", "{"),
+            MacroSpec("thispagestyle", "{"),
+            MacroSpec("pagenumbering", "{"),
+            MacroSpec("markboth", "{{"),
+            MacroSpec("markright", "{"),
+            MacroSpec("lhead", "[{"),
+            MacroSpec("chead", "[{"),
+            MacroSpec("rhead", "[{"),
+            MacroSpec("lfoot", "[{"),
+            MacroSpec("cfoot", "[{"),
+            MacroSpec("rfoot", "[{"),
+            MacroSpec("addcontentsline", "{{{"),
+            MacroSpec("addtocontents", "{{"),
+            MacroSpec("addtocounter", "{{"),
+            MacroSpec("stepcounter", "{"),
+            MacroSpec("refstepcounter", "{"),
+            MacroSpec("enlargethispage", "*{"),
+            MacroSpec("linespread", "{"),
+            MacroSpec("addvspace", "{"),
+            MacroSpec("hyphenation", "{"),
+            MacroSpec("nocite", "{"),
+            MacroSpec("pagebreak", "["),
+            MacroSpec("nopagebreak", "["),
+            MacroSpec("linebreak", "["),
+            MacroSpec("nolinebreak", "["),
+        ],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",
