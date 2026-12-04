@@ -91,6 +91,7 @@ class AutoInlineVlmEngine(BaseVlmEngine):
                 AcceleratorDevice.MPS,
                 AcceleratorDevice.XPU,
             ],
+            accelerator_options=self.accelerator_options,
         )
 
         _log.info(f"Auto-selecting engine for system={system}, device={device}")

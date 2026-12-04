@@ -74,7 +74,10 @@ class TableStructureModelV2(BaseTableStructureModel):
                 model_path = artifacts_path
 
             # Determine device
-            device = decide_device(accelerator_options.device)
+            device = decide_device(
+                accelerator_options.device,
+                accelerator_options=accelerator_options,
+            )
             if device == AcceleratorDevice.MPS.value:
                 device = AcceleratorDevice.CPU.value
             self.device = device
