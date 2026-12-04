@@ -292,14 +292,34 @@ class DocumentExtractor:
                 errors=build_invalid_input_errors(in_doc),
             )
 
-        pipeline = self._get_pipeline(in_doc.format)
-        if pipeline is None:
-            if raises_on_error:
+        try:
+            pipeline = self._get_pipeline(in_doc.format)
+            if pipeline is None:
                 raise ConversionError(
                     f"No extraction pipeline could be initialized for {in_doc.file}."
                 )
-            else:
-                return ExtractionResult(input=in_doc, status=ConversionStatus.FAILURE)
+        except Exception as exc:
+            if raises_on_error:
+                raise
+            _log.warning(
+                "Could not initialize extraction pipeline for %s: %s", in_doc.file, exc
+            )
+            format_option = self.extraction_format_to_options.get(in_doc.format)
+            return ExtractionResult(
+                input=in_doc,
+                status=ConversionStatus.FAILURE,
+                errors=[
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=(
+                            format_option.pipeline_cls.__name__
+                            if format_option is not None
+                            else type(self).__name__
+                        ),
+                        error_message=str(exc),
+                    )
+                ],
+            )
 
         return pipeline.execute(
             in_doc, raises_on_error=raises_on_error, template=template
