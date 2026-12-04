@@ -81,6 +81,36 @@ def _words_and_ocr_cells(
     return native_cells + ocr_words + _uncovered(ocr_lines, ocr_words)
 
 
+def _text_in_cell(tokens: Sequence[TextCell], cell_bbox: BoundingBox) -> str:
+    """The text of the table tokens whose center lies in a predicted cell.
+
+    Without cell matching, TableFormer gives the cell boxes, and their text is
+    read back from the table tokens: native words, and OCR text where OCR ran.
+    The text is in reading order: lines from top to bottom, and the words of
+    a line from left to right.
+    """
+    left, right = sorted((cell_bbox.l, cell_bbox.r))
+    top, bottom = sorted((cell_bbox.t, cell_bbox.b))
+    inside: list[tuple[float, float, float, str]] = []
+    for token in tokens:
+        text = token.text.strip()
+        if not text:
+            continue
+        box = token.rect.to_bounding_box()
+        x = (box.l + box.r) / 2
+        y = (box.t + box.b) / 2
+        if left <= x <= right and top <= y <= bottom:
+            inside.append((y, x, box.height, text))
+
+    lines: list[tuple[float, float, list[tuple[float, str]]]] = []
+    for y, x, height, text in sorted(inside):
+        if lines and y - lines[-1][0] <= lines[-1][1] / 2:
+            lines[-1][2].append((x, text))
+        else:
+            lines.append((y, height, [(x, text)]))
+    return " ".join(text for _, _, words in lines for _, text in sorted(words))
+
+
 class TableStructureModel(BaseTableStructureModel):
     _model_repo_folder = "docling-project--docling-models"
     _model_path = "model_artifacts/tableformer"
@@ -282,6 +312,9 @@ class TableStructureModel(BaseTableStructureModel):
                 # in full-page OCR mode the native decode is skipped and the
                 # backend would re-parse and return native words OCR replaced.
                 sp = page.parsed_page
+                # Without cell matching, the native words give the text of a
+                # cell: a text line of the backend can cover several cells.
+                words_on_page = sp is not None and sp.has_words
 
                 for table_cluster, tbl_box in in_tables:
                     # Check if word-level cells are available from backend:
@@ -342,7 +375,13 @@ class TableStructureModel(BaseTableStructureModel):
                             the_bbox = BoundingBox.model_validate(
                                 element["bbox"]
                             ).scaled(1 / self.scale)
-                            text_piece = page._backend.get_text_in_rect(the_bbox)
+                            text_piece = ""
+                            if not words_on_page:
+                                text_piece = page._backend.get_text_in_rect(the_bbox)
+                            if not text_piece.strip():
+                                # E.g. the OCR text of an image: the image
+                                # backend has no text layer.
+                                text_piece = _text_in_cell(tcells, the_bbox)
                             element["bbox"]["token"] = text_piece
 
                         tc = TableCell.model_validate(element)
