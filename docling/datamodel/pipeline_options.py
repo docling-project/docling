@@ -2573,6 +2573,18 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = True
+    reading_order_separator_timeout: Annotated[
+        float | None,
+        Field(
+            ge=0,
+            allow_inf_nan=False,
+            description=(
+                "Time budget in seconds for reading-order separator extraction across all pages. "
+                "If set, the budget also respects any remaining document_timeout. "
+                "If None, only the document timeout applies."
+            ),
+        ),
+    ] = None
     heading_hierarchy_options: Annotated[
         HeadingHierarchyOptions,
         Field(
