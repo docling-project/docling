@@ -291,6 +291,9 @@ _IMPLIED_END_TAGS: Final = {
 # HTML table row-group elements that wrap <tr> children.
 _TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
 
+_LIST_TAGS: Final = frozenset({"ul", "ol", "dl"})
+_LIST_AND_TABLE_TAGS: Final = _LIST_TAGS | frozenset({"table"})
+
 _CODE_TAG_SET: Final = {"code", "kbd", "samp"}
 
 _FORMAT_TAG_MAP: Final = {
@@ -317,11 +320,6 @@ _FORM_KEY_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)$")
 _FORM_MARKER_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)_marker$")
 _FORM_VALUE_ID_RE: Final = re.compile(
     r"^key(?P<key_id>[A-Za-z0-9]+)_value(?P<value_id>[A-Za-z0-9]+)$"
-)
-# A CSS string value of `list-style-type` replaces the rendered bullet or number
-# of a list item, e.g. `<li style="list-style-type: '3. ';">`.
-_LIST_STYLE_STRING_RE: Final = re.compile(
-    r"list-style-type\s*:\s*(?P<quote>['\"])(?P<marker>.*?)(?P=quote)", re.IGNORECASE
 )
 # The `start` attribute of an `<ol>`, by the HTML rules for parsing integers:
 # leading ASCII whitespace, an optional plus sign, and ASCII digits.
@@ -473,7 +471,12 @@ class AnnotatedText(BaseModel):
     hyperlink: Union[AnyUrl, Path, None] = None
     formatting: Union[Formatting, None] = None
     code: bool = False
+    formula: bool = False
     source_tag_id: Optional[str] = None
+
+    @property
+    def text_label(self) -> DocItemLabel:
+        return DocItemLabel.FORMULA if self.formula else DocItemLabel.TEXT
 
 
 class AnnotatedTextList(list):
@@ -529,7 +532,9 @@ class AnnotatedTextList(list):
         source_tag_id = self[0].source_tag_id
         for i in range(1, len(self)):
             if (
-                hyperlink == self[i].hyperlink
+                not self[i - 1].formula
+                and not self[i].formula
+                and hyperlink == self[i].hyperlink
                 and formatting == self[i].formatting
                 and code == self[i].code
                 and source_tag_id == self[i].source_tag_id
@@ -544,6 +549,7 @@ class AnnotatedTextList(list):
                         hyperlink=hyperlink,
                         formatting=formatting,
                         code=code,
+                        formula=self[i - 1].formula,
                         source_tag_id=source_tag_id,
                     )
                 )
@@ -559,6 +565,7 @@ class AnnotatedTextList(list):
                     hyperlink=hyperlink,
                     formatting=formatting,
                     code=code,
+                    formula=self[-1].formula,
                     source_tag_id=source_tag_id,
                 )
             )
@@ -588,16 +595,12 @@ class AnnotatedTextList(list):
                 space_pending = True
                 continue
             if (space_pending or at.text[:1].isspace()) and kept:
-                # A code run is wrapped in `` ` `` downstream, and the serializers hoist
-                # whitespace out of emphasis but not out of a code delimiter. Keep the boundary
-                # space outside both delimiters.
-                if not kept[-1].code:
+                # Keep boundary whitespace outside code and formula delimiters.
+                if not (kept[-1].code or kept[-1].formula):
                     kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
-                elif not at.code:
+                elif not (at.code or at.formula):
                     core = " " + core
                 else:
-                    # Both sides are code: either delimiter would swallow it (`a`` b`), so the
-                    # boundary becomes an unformatted run of its own between them.
                     kept.append(AnnotatedText(text=" ", source_tag_id=at.source_tag_id))
             # A trailing space is only significant if something follows; the loop ending here
             # leaves it dropped, which is the block-edge trim.
@@ -1879,6 +1882,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             A run carrying edge whitespace is a word boundary in rendered span soup, so
             compacting across it would glue words together. Only bare characters qualify.
             """
+            if part.formula:
+                return None
             cleaned = HTMLDocumentBackend._clean_unicode(part.text)
             return cleaned if len(cleaned) == 1 and not cleaned.isspace() else None
 
@@ -2204,6 +2209,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     bool(anno.formatting)
                     or bool(anno.hyperlink)
                     or anno.code
+                    or anno.formula
                     or has_input
                     or has_image
                     or has_custom_checkbox
@@ -2445,7 +2451,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                 )
                                 docling_text2 = doc.add_text(
                                     parent=self.parents[self.level],
-                                    label=DocItemLabel.TEXT,
+                                    label=annotated_text.text_label,
                                     text=seg_clean,
                                     orig=annotated_text.text,
                                     content_layer=self.content_layer,
@@ -2709,9 +2715,32 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return AnnotatedTextList()
         if self._is_checkbox_label_tag(tag):
             return AnnotatedTextList()
+        if (
+            ignore_list
+            and tag.name == "figcaption"
+            and isinstance(tag.parent, Tag)
+            and tag.parent.name == "figure"
+            and tag.parent.find("img") is not None
+        ):
+            # The nested picture will emit its own caption.
+            return AnnotatedTextList()
+        # The attribute carries the TeX source. The children can show a preview.
+        tex = tag.get("data-math-tex") if tag.name == "span" else None
+        if isinstance(tex, str) and (tex := tex.strip()):
+            return AnnotatedTextList(
+                [
+                    AnnotatedText(
+                        text=tex,
+                        formula=True,
+                        hyperlink=self.hyperlink,
+                        formatting=self._formatting,
+                        source_tag_id=self._get_tag_id(tag),
+                    )
+                ]
+            )
         # Indexes in `result` where a block child starts or ends: a word boundary.
         block_edges: set[int] = set()
-        if not ignore_list or (tag.name not in ["ul", "ol", "dl", "table"]):
+        if not ignore_list or (tag.name not in _LIST_AND_TABLE_TAGS):
             for child in tag:
                 if isinstance(child, Tag) and child.name in _FORMAT_TAG_MAP:
                     with self._use_format([child.name]):
@@ -3053,7 +3082,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         parent = elem.parent
         while parent and parent != boundary:
-            if isinstance(parent, Tag) and parent.name in {"ul", "ol", "dl"}:
+            if isinstance(parent, Tag) and parent.name in _LIST_TAGS:
                 return True
             parent = parent.parent
         return False
@@ -3080,7 +3109,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(elem, Tag):
             if elem.name == "img":
                 self._emit_image(elem, doc)
-            elif elem.name in {"ul", "ol", "dl"}:
+            elif elem.name in _LIST_TAGS:
                 # Only process top-level lists (not nested within other lists)
                 if not self._has_list_ancestor(elem, li):
                     self._handle_block(elem, doc)
@@ -3138,7 +3167,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if not item_text:
             return None
 
-        if len(min_parts) > 1:
+        if len(min_parts) > 1 or min_parts[0].formula:
             # Complex content - create list item with inline group
             item_prov = self._make_text_prov(text=item_text, tag=tag)
             list_item = doc.add_list_item(
@@ -3199,7 +3228,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     else:
                         doc.add_text(
                             parent=self.parents[self.level],
-                            label=DocItemLabel.TEXT,
+                            label=annotated_text.text_label,
                             text=clean_text,
                             orig=text_part,
                             content_layer=self.content_layer,
@@ -3331,6 +3360,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.level += 1
             return group
 
+        if (
+            not is_ordered
+            and not is_description
+            and self._is_invisible_wrapper_list(tag)
+        ):
+            for li in tag.find_all("li", recursive=False):
+                if not isinstance(li, Tag):
+                    continue
+                for sublist in li.find_all(_LIST_TAGS, recursive=False):
+                    if isinstance(sublist, Tag):
+                        self._handle_block(sublist, doc)
+            return added_refs
+
         list_group: Optional[ListGroup] = open_list_group(start)
 
         # Track the number of list items added (not all children)
@@ -3363,20 +3405,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     )
                     if current_dt_item:
                         self.parents[self.level + 1] = current_dt_item
+                    with self._use_list_item_context(current_dt_item):
+                        for nested in child.find_all("dl", recursive=False):
+                            self._handle_list(nested, doc)
 
                 elif child_name == "dd":
                     has_nested_dl = child.find("dl", recursive=False) is not None
-                    if has_nested_dl:
+                    if has_nested_dl and current_dt_item:
                         # Close current descriptions group before processing nested <dl>
                         dd_group = None
                         # If <dd> contains a nested <dl>, process it directly under the term item
                         # Don't create a list item for the <dd> itself to avoid double indentation
-                        if current_dt_item:
-                            with self._use_list_item_context(current_dt_item):
-                                processed_elements = set()
-                                self._process_list_item_nested_content(
-                                    child, doc, processed_elements
-                                )
+                        with self._use_list_item_context(current_dt_item):
+                            processed_elements = set()
+                            self._process_list_item_nested_content(
+                                child, doc, processed_elements
+                            )
                     else:
                         # For regular <dd> without nested <dl>, create/use descriptions group
                         if dd_group is None and current_dt_item:
@@ -3527,7 +3571,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         )
                 else:
                     # No content, but check for nested lists (including those wrapped in divs)
-                    for sublist in li({"ul", "ol", "dl"}):
+                    for sublist in li(_LIST_TAGS):
                         if isinstance(sublist, Tag):
                             # Check if this list has a ul/ol/dl ancestor within the current li
                             has_list_ancestor = self._has_list_ancestor(sublist, li)
@@ -3541,18 +3585,62 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _get_list_style_marker(li: Tag) -> str:
-        """Return the marker that an inline string `list-style-type` sets on `li`.
+    def _inline_css_property(style: str, property_name: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None."""
+        name = property_name.lower()
+        for declaration in style.split(";"):
+            parts = declaration.split(":", 1)
+            if len(parts) != 2:
+                continue
+            prop, value = parts[0].strip().lower(), parts[1].strip()
+            if prop == name:
+                return value
+        return None
 
-        Docling's HTML export writes the original marker of a list item this way,
-        so reading it back keeps markers such as `3.` when the HTML is converted
-        again (the Markdown backend does this for files with HTML blocks).
-        """
+    @staticmethod
+    def _get_list_style_marker(li: Tag) -> str:
+        """Return the CSS string marker set by list-style-type on li, or empty string."""
         style = li.get("style")
         if not isinstance(style, str):
             return ""
-        match = _LIST_STYLE_STRING_RE.search(style)
-        return match.group("marker").strip() if match else ""
+        value = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+        if value is None:
+            return ""
+        # CSS string values are enclosed in matching quotes: `'3. '` or `"3. "`.
+        if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+            return value[1:-1].strip()
+        return ""
+
+    @staticmethod
+    def _has_text_outside_sublists(element: Tag) -> bool:
+        """Return True when element has text that is not inside a nested list."""
+        for child in element.children:
+            if isinstance(child, Tag):
+                if child.name in _LIST_TAGS:
+                    continue
+                if HTMLDocumentBackend._has_text_outside_sublists(child):
+                    return True
+            elif str(child).strip():
+                return True
+        return False
+
+    @staticmethod
+    def _is_invisible_wrapper_list(ul: Tag) -> bool:
+        """Return True when every <li> in ul has list-style-type: none and no visible text."""
+        found_li = False
+        for child in ul.children:
+            if not (isinstance(child, Tag) and child.name == "li"):
+                continue
+            found_li = True
+            style = child.get("style", "")
+            if not isinstance(style, str):
+                return False
+            lst = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+            if lst is None or lst.lower() != "none":
+                return False
+            if HTMLDocumentBackend._has_text_outside_sublists(child):
+                return False
+        return found_li
 
     @staticmethod
     def _get_cell_header_flags(
@@ -3650,7 +3738,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             heading_refs = self._handle_heading(tag, doc)
             added_refs.extend(heading_refs)
 
-        elif tag_name in {"ul", "ol", "dl"}:
+        elif tag_name in _LIST_TAGS:
             added_refs.extend(self._handle_list(tag, doc))
 
         elif tag_name in {"p", "address", "summary"}:
@@ -3693,7 +3781,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                 )
                                 docling_text = doc.add_text(
                                     parent=self.parents[self.level],
-                                    label=DocItemLabel.TEXT,
+                                    label=annotated_text.text_label,
                                     text=seg_clean,
                                     orig=annotated_text.text,
                                     content_layer=self.content_layer,

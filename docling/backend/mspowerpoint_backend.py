@@ -78,10 +78,12 @@ from docling.backend.utils.archive_limits import (
 from docling.backend.utils.chartex import CHARTEX_NAMESPACE, read_chartex
 from docling.backend.utils.charts import (
     ChartContent,
+    build_chart_grid,
     build_chart_table,
     chart_points_to_list,
     datetime_to_iso,
     max_chart_data_rows,
+    read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
@@ -1732,7 +1734,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         if not chart.has_title:
             return None
-        text = chart.chart_title.text_frame.text.strip()
+        title = chart.chart_title
+        # text_frame would replace a title linked to a cell with empty rich text.
+        text = title.text_frame.text.strip() if title.has_text_frame else ""
+        if not text:
+            text = "".join(
+                chart.element.chart.xpath("./c:title/c:tx/c:strRef//c:v/text()")
+            ).strip()
         return text or None
 
     @staticmethod
@@ -1935,13 +1943,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         num_series = sum(len(x_chart.findall(qn("c:ser"))) for x_chart in plots)
         max_rows = max_chart_data_rows(1 + num_series)
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         columns: list[tuple[str, list[str]]] = []
         for x_chart in plots:
-            if not categories:
+            if not categories and not category_levels:
                 axis = self._category_axis(chart, x_chart)
-                categories = self._category_labels(chart, axis, x_chart, max_rows)
+                ser = x_chart.find(qn("c:ser"))
+                category_levels = read_chart_category_levels(
+                    ser.find(qn("c:cat")) if ser is not None else None, max_rows
+                )
+                if not category_levels:
+                    categories = self._category_labels(chart, axis, x_chart, max_rows)
                 corner = self._axis_title_text(axis) if axis is not None else ""
             for ser, _ in self._plot_series(x_chart):
                 # python-pptx's series.name reads cached references only, not c:tx/c:v.
@@ -1952,6 +1966,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
         if not columns:
             return None
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     def _handle_chart(self, shape, parent_slide, slide_ind, doc, slide_size):

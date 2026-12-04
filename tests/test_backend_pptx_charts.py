@@ -175,6 +175,93 @@ def _grid(picture: PictureItem) -> list[list[str]]:
     ]
 
 
+def _save_category_levels(path: Path, depth: int) -> None:
+    """Use python-pptx's category API, including its sparse parent caches."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    data = CategoryChartData()
+    for region in ("North", "South"):
+        parent = data.add_category(region)
+        if depth > 1:
+            for channel in ("Retail", "Online"):
+                child = parent.add_sub_category(channel)
+                if depth > 2:
+                    for product in ("Basic", "Pro"):
+                        child.add_sub_category(product)
+    data.add_series("Sales", tuple(range(10, 10 * (2**depth + 1), 10)))
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED,
+        Inches(1),
+        Inches(1),
+        Inches(6),
+        Inches(4),
+        data,
+    ).chart
+    chart.category_axis.has_title = True
+    chart.category_axis.axis_title.text_frame.text = "Market"
+    prs.save(path)
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    path = tmp_path / "category_levels.pptx"
+    _save_category_levels(path, depth)
+    expected = {
+        1: [["Market", "Sales"], ["North", "10"], ["South", "20"]],
+        2: [
+            ["Market", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ],
+        3: [
+            ["Market", "", "", "Sales"],
+            ["North", "Retail", "Basic", "10"],
+            ["North", "Retail", "Pro", "20"],
+            ["North", "Online", "Basic", "30"],
+            ["North", "Online", "Pro", "40"],
+            ["South", "Retail", "Basic", "50"],
+            ["South", "Retail", "Pro", "60"],
+            ["South", "Online", "Basic", "70"],
+            ["South", "Online", "Pro", "80"],
+        ],
+    }
+    assert _grid(_only_chart(path)) == expected[depth]
+
+
+def test_category_level_count_is_capped(tmp_path: Path, caplog):
+    """A chart part can declare any number of category levels; the table keeps 16."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+
+    from docling.backend.utils.charts import MAX_CHART_CATEGORY_LEVELS
+
+    path = tmp_path / "many_category_levels.pptx"
+    _save_category_levels(path, 2)
+    prs = Presentation(str(path))
+    chart = next(shape.chart for shape in prs.slides[0].shapes if shape.has_chart)
+    cache = next(chart._chartSpace.iter(qn("c:multiLvlStrCache")))
+    for _ in range(200):
+        level = etree.SubElement(cache, qn("c:lvl"))
+        point = etree.SubElement(level, qn("c:pt"), idx="0")
+        etree.SubElement(point, qn("c:v")).text = "Outer"
+    prs.save(path)
+
+    with caplog.at_level(logging.WARNING):
+        grid = _grid(_only_chart(path))
+
+    assert len(grid[0]) == MAX_CHART_CATEGORY_LEVELS + 1
+    assert grid[1][-3:] == ["North", "Retail", "10"]
+    assert "Dropping 186 chart category levels" in caplog.text
+
+
 def _labels(picture: PictureItem) -> list[str]:
     assert picture.meta is not None and picture.meta.classification is not None
     return [p.class_name for p in picture.meta.classification.predictions]
@@ -474,3 +561,35 @@ def test_chart_keeps_literal_series_name(tmp_path: Path, name: str):
         ["Q2", "20"],
         ["Q3", "30"],
     ]
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["rich-text", "cell-linked"])
+def test_chart_title_becomes_the_caption(tmp_path: Path, linked: bool):
+    """A chart title linked to a cell is read from the cell cache, as for axes."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    prs, plot = _single_plot_deck("barChart")
+    chart = plot.getparent().getparent()
+    title = etree.Element(qn("c:title"))
+    title_text = etree.SubElement(title, qn("c:tx"))
+    if linked:
+        str_ref = etree.SubElement(title_text, qn("c:strRef"))
+        etree.SubElement(str_ref, qn("c:f")).text = "Sheet1!$B$1"
+        str_cache = etree.SubElement(str_ref, qn("c:strCache"))
+        etree.SubElement(str_cache, qn("c:ptCount")).set("val", "1")
+        point = etree.SubElement(str_cache, qn("c:pt"))
+        point.set("idx", "0")
+        etree.SubElement(point, qn("c:v")).text = "Sales 2026"
+    else:
+        rich = etree.SubElement(title_text, qn("c:rich"))
+        etree.SubElement(rich, qn("a:bodyPr"))
+        run = etree.SubElement(etree.SubElement(rich, qn("a:p")), qn("a:r"))
+        etree.SubElement(run, qn("a:t")).text = "Sales 2026"
+    chart.insert(0, title)
+    path = tmp_path / "chart_title.pptx"
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].caption_text(doc) == "Sales 2026"
