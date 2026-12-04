@@ -707,6 +707,189 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
     ]
 
 
+# Expected strings for the Korean ``w:numFmt`` values. Up to 30 (koreanCounting),
+# 20 (koreanDigital, koreanDigital2) and 12 (koreanLegal) they are the markers
+# of Microsoft Word listed in LibreOffice bug tdf#143526. The other values are
+# the markers LibreOffice 26.8 renders for the same numbering definition.
+_KOREAN_MARKER_CASES: list[tuple[str, int, str]] = [
+    # 14 symbols each, then the sequence starts again.
+    ("ganada", 1, "가"),
+    ("ganada", 2, "나"),
+    ("ganada", 14, "하"),
+    ("ganada", 15, "가"),
+    ("ganada", 28, "하"),
+    ("ganada", 29, "가"),
+    ("chosung", 1, "ㄱ"),
+    ("chosung", 8, "ㅇ"),
+    ("chosung", 14, "ㅎ"),
+    ("chosung", 15, "ㄱ"),
+    # Digit by digit, with 영 as the zero.
+    ("koreanDigital", 9, "구"),
+    ("koreanDigital", 10, "일영"),
+    ("koreanDigital", 11, "일일"),
+    ("koreanDigital", 20, "이영"),
+    ("koreanDigital", 100, "일영영"),
+    # The same reading in Hanja, with U+96F6 as the zero.
+    ("koreanDigital2", 9, "九"),
+    ("koreanDigital2", 10, "一\u96f6"),
+    ("koreanDigital2", 20, "二\u96f6"),
+    ("koreanDigital2", 101, "一\u96f6一"),
+    # Sino-Korean numerals. 십, 백 and 천 take no leading 일.
+    ("koreanCounting", 1, "일"),
+    ("koreanCounting", 10, "십"),
+    ("koreanCounting", 11, "십일"),
+    ("koreanCounting", 20, "이십"),
+    ("koreanCounting", 30, "삼십"),
+    ("koreanCounting", 99, "구십구"),
+    ("koreanCounting", 100, "백"),
+    ("koreanCounting", 101, "백일"),
+    ("koreanCounting", 110, "백십"),
+    ("koreanCounting", 999, "구백구십구"),
+    ("koreanCounting", 1000, "천"),
+    ("koreanCounting", 1001, "천일"),
+    ("koreanCounting", 9999, "구천구백구십구"),
+    # Native Korean numerals to 99, Sino-Korean numerals from 100.
+    ("koreanLegal", 1, "하나"),
+    ("koreanLegal", 10, "열"),
+    ("koreanLegal", 11, "열하나"),
+    ("koreanLegal", 12, "열둘"),
+    ("koreanLegal", 20, "스물"),
+    ("koreanLegal", 21, "스물하나"),
+    ("koreanLegal", 50, "쉰"),
+    ("koreanLegal", 99, "아흔아홉"),
+    ("koreanLegal", 100, "백"),
+    ("koreanLegal", 101, "백일"),
+    # Values that no reference covers stay decimal.
+    ("ganada", 0, "0"),
+    ("chosung", 0, "0"),
+    ("koreanCounting", 0, "0"),
+    ("koreanLegal", 0, "0"),
+    ("koreanCounting", 10000, "10000"),
+    ("koreanLegal", 10000, "10000"),
+]
+
+
+@pytest.mark.parametrize(
+    ("num_fmt", "counter", "expected"),
+    [
+        pytest.param(num_fmt, counter, expected, id=f"{num_fmt}-{counter}")
+        for num_fmt, counter, expected in _KOREAN_MARKER_CASES
+    ],
+)
+def test_format_enum_counter_korean_num_fmt(num_fmt, counter, expected):
+    assert _format_enum_counter(counter, num_fmt) == expected
+
+
+def test_list_markers_follow_korean_num_fmt_end_to_end(tmp_path):
+    """Korean ``w:numFmt`` levels must keep their markers through convert().
+
+    Korean official documents and contracts number items with ``가.``, ``나.``
+    under a decimal level, and articles with ``제%1조``. These formats used to
+    be treated as non-numbered, so the items came out as bullets with an empty
+    marker.
+    """
+
+    doc = Document()
+    numbering = doc.part.numbering_part.element
+
+    def add_numbering(
+        abstract_id: str, num_id: str, levels: list[tuple[str, str, int]]
+    ):
+        abstract_num = OxmlElement("w:abstractNum")
+        abstract_num.set(qn("w:abstractNumId"), abstract_id)
+        for ilvl, (num_fmt, lvl_text, start_val) in enumerate(levels):
+            lvl = OxmlElement("w:lvl")
+            lvl.set(qn("w:ilvl"), str(ilvl))
+            start = OxmlElement("w:start")
+            start.set(qn("w:val"), str(start_val))
+            lvl.append(start)
+            fmt = OxmlElement("w:numFmt")
+            fmt.set(qn("w:val"), num_fmt)
+            lvl.append(fmt)
+            text_el = OxmlElement("w:lvlText")
+            text_el.set(qn("w:val"), lvl_text)
+            lvl.append(text_el)
+            abstract_num.append(lvl)
+        numbering.append(abstract_num)
+        num = OxmlElement("w:num")
+        num.set(qn("w:numId"), num_id)
+        ref = OxmlElement("w:abstractNumId")
+        ref.set(qn("w:val"), abstract_id)
+        num.append(ref)
+        numbering.append(num)
+
+    # The usual outline of a Korean official document: 1. / 가. / ㄱ)
+    add_numbering(
+        "500",
+        "501",
+        [("decimal", "%1.", 1), ("ganada", "%2.", 1), ("chosung", "%3)", 1)],
+    )
+    # Articles start at 9 so the list crosses the 십 boundary.
+    add_numbering("600", "601", [("koreanCounting", "제%1조", 9)])
+    add_numbering("700", "701", [("koreanLegal", "%1.", 1)])
+    add_numbering("800", "801", [("koreanDigital", "%1.", 10)])
+    add_numbering("900", "901", [("koreanDigital2", "%1.", 10)])
+
+    def add_item(text: str, num_id: str, ilvl_val: int = 0):
+        paragraph = doc.add_paragraph(text, style="List Paragraph")
+        num_pr = OxmlElement("w:numPr")
+        ilvl = OxmlElement("w:ilvl")
+        ilvl.set(qn("w:val"), str(ilvl_val))
+        num_pr.append(ilvl)
+        num_id_elem = OxmlElement("w:numId")
+        num_id_elem.set(qn("w:val"), num_id)
+        num_pr.append(num_id_elem)
+        paragraph._element.get_or_add_pPr().append(num_pr)
+
+    add_item("first section", "501", 0)
+    add_item("first item", "501", 1)
+    add_item("second item", "501", 1)
+    add_item("first point", "501", 2)
+    add_item("second point", "501", 2)
+    add_item("second section", "501", 0)
+
+    add_item("article nine", "601")
+    add_item("article ten", "601")
+    add_item("article eleven", "601")
+    add_item("legal one", "701")
+    add_item("legal two", "701")
+    add_item("digital ten", "801")
+    add_item("hanja ten", "901")
+
+    docx_path = tmp_path / "korean_num_fmt_markers.docx"
+    doc.save(str(docx_path))
+
+    in_doc = InputDocument(
+        path_or_stream=docx_path,
+        format=InputFormat.DOCX,
+        backend=MsWordDocumentBackend,
+        filename=docx_path.name,
+    )
+    converted = MsWordDocumentBackend(in_doc=in_doc, path_or_stream=docx_path).convert()
+
+    items = [
+        (item.text, item.marker, item.enumerated)
+        for item, _ in converted.iterate_items()
+        if isinstance(item, ListItem)
+    ]
+
+    assert items == [
+        ("first section", "1.", True),
+        ("first item", "가.", True),
+        ("second item", "나.", True),
+        ("first point", "ㄱ)", True),
+        ("second point", "ㄴ)", True),
+        ("second section", "2.", True),
+        ("article nine", "제구조", True),
+        ("article ten", "제십조", True),
+        ("article eleven", "제십일조", True),
+        ("legal one", "하나.", True),
+        ("legal two", "둘.", True),
+        ("digital ten", "일영.", True),
+        ("hanja ten", "一\u96f6.", True),
+    ]
+
+
 def _make_empty_docx():
     """Return an in-memory .docx with no content."""
 
