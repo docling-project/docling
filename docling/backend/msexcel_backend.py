@@ -73,6 +73,8 @@ from docling.backend.utils.archive_limits import (
 )
 from docling.backend.utils.charts import (
     MAX_CHART_TABLE_CELLS,
+    build_category_levels,
+    build_chart_grid,
     build_chart_table,
     datetime_to_iso,
 )
@@ -2886,9 +2888,22 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             return None
         column_cells = max(1, MAX_CHART_TABLE_CELLS // (1 + len(plot_series)))
 
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         for plot, series in plot_series:
+            if series.cat is not None and series.cat.multiLvlStrRef is not None:
+                cache = series.cat.multiLvlStrRef.multiLvlStrCache
+                if cache is not None:
+                    category_levels = build_category_levels(
+                        [
+                            {point.idx: point.v or "" for point in lvl.pt}
+                            for lvl in cache.lvl
+                        ],
+                        column_cells,
+                    )
+                    corner = self._category_axis_title(plot)
+                    break
             cat_ref = self._ref_formula(series.cat) or self._ref_formula(series.xVal)
             if cat_ref:
                 categories = self._resolve_reference(cat_ref, column_cells)
@@ -2913,6 +2928,14 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 name = ""
             columns.append((name, values))
 
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     @staticmethod
