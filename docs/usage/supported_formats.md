@@ -20,7 +20,7 @@ Below you can find a listing of all supported input and output formats.
 | Markdown | |
 | AsciiDoc | Human-readable, plain-text markup language for structured technical content |
 | LaTeX | Scientific document preparation system |
-| HTML, XHTML | |
+| HTML, XHTML | Code blocks retain recognized language hints from Sphinx highlighting wrappers. |
 | MHTML, MHT | MIME HTML archives |
 | CSV | |
 | PNG, JPEG, TIFF, BMP, WEBP | Image formats |

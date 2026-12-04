@@ -1699,6 +1699,30 @@ def test_code_language_hint_prefers_prefixed_class():
 
 
 @pytest.mark.parametrize(
+    ("wrapper", "inner", "content", "expected"),
+    [
+        ("highlight-python3", "highlight", "<span>x = 1</span>", "Python"),
+        (
+            "highlight-python3",
+            "highlight",
+            '<code class="language-bash">x = 1</code>',
+            "Bash",
+        ),
+        ("highlight-shell-session", "highlight", "x = 1", "unknown"),
+        ("highlight-python3", "other", "x = 1", "unknown"),
+    ],
+)
+def test_sphinx_code_language(wrapper: str, inner: str, content: str, expected: str):
+    doc = _convert_html(
+        f'<div class="{wrapper} notranslate"><div class="{inner}"><pre>{content}</pre></div></div>'.encode()
+    )
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [(code.text, code.code_language.value) for code in codes] == [
+        ("x = 1", expected)
+    ]
+
+
+@pytest.mark.parametrize(
     ("pre_html", "expected"),
     [
         (

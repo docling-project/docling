@@ -4217,6 +4217,21 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for token in (*prefixed, *bare):
             if normalize_code_language(token) is not CodeLanguageLabel.UNKNOWN:
                 return token
+
+        # Sphinx places the lexer on div.highlight-<lexer> > div.highlight > pre.
+        highlight = tag.parent
+        if (
+            isinstance(highlight, Tag)
+            and highlight.name == "div"
+            and "highlight" in HTMLDocumentBackend._get_tag_classes(highlight)
+            and isinstance(wrapper := highlight.parent, Tag)
+            and wrapper.name == "div"
+        ):
+            for token in sorted(HTMLDocumentBackend._get_tag_classes(wrapper)):
+                if token.startswith("highlight-"):
+                    lexer = token.removeprefix("highlight-")
+                    if normalize_code_language(lexer) is not CodeLanguageLabel.UNKNOWN:
+                        return lexer
         return None
 
     @staticmethod
