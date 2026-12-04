@@ -622,8 +622,13 @@ class SimpleSceneChangeFrameSampler:
     def detect_scenes(self, video_path: Path) -> list[VideoScene]:
         """Detect scene boundaries using local peak detection on frame diffs."""
         timestamps, diffs = self._probe_diffs(video_path)
-        if len(timestamps) < 2:
+        if not timestamps:
             return []
+        if len(timestamps) == 1:
+            # No cut can be measured, but the single probe is a valid sampling point.
+            return [
+                VideoScene(scene_id=0, start_time=timestamps[0], end_time=timestamps[0])
+            ]
 
         w = max(1, self.smooth_window)
         smoothed = np.convolve(diffs, np.ones(w) / w, mode="same")
