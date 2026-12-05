@@ -7,7 +7,7 @@
 #
 # What this example does
 # - Runs the VLM-powered pipeline on a PDF (by URL) and prints Markdown output.
-# - Shows two setups: default (Transformers/GraniteDocling) and macOS MPS/MLX.
+# - Shows two setups: default (`granite_docling_v2_500m`) and macOS MPS/MLX.
 # - Uses the LEGACY vlm_model_specs approach (still supported for backward compatibility)
 #
 # Prerequisites
@@ -37,8 +37,8 @@ from docling.pipeline.vlm_pipeline import VlmPipeline
 source = "https://arxiv.org/pdf/2501.17887"
 
 ###### USING SIMPLE DEFAULT VALUES
-# - GraniteDocling model
-# - Using the transformers framework
+# - Default VLM preset (`granite_docling_v2_500m`)
+# - The runtime is selected automatically for your platform
 
 converter = DocumentConverter(
     format_options={
