@@ -115,3 +115,15 @@ curl --fail-with-body --noproxy 127.0.0.1 \
 ### 测试
 
 从仓库根目录运行 `python -m unittest web.test_semantic web.test_word_layout` 可以验证拆句、合并、Word 文档提取和页面标注。
+
+## Word 与扫描件语义溯源
+
+从工作台打开「语义溯源」，上传一份 Word 和一份 PDF 或图片。页面处理扫描件的前 10 页，为每个 Word 分片列出最多三个 OCR 候选。点击候选可定位原图中的识别框。数字或否定措辞有差异时，页面会提示核对。同一意思可能出现在多个来源，审核人员可以逐条确认。确认记录保存在当前页面。
+
+溯源使用上面的本地 multilingual E5 和 RapidOCR 模型设置。也可以单独启动溯源页面：
+
+```sh
+python -m uvicorn web.provenance:create_app --factory --host 127.0.0.1 --port 3000
+```
+
+访问 `/workspace/provenance.html`。页面内的「查看示例」使用预设候选和分数，供核对交互。

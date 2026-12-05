@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>语义溯源 · Docling</title>
+    <link rel="stylesheet" href="./workspace.css">
+    <link rel="stylesheet" href="./provenance.css">
+    <script src="./provenance.js" defer></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner"><a class="brand" href="./">Docling</a></div>
+    </header>
+    <main class="workspace">
+      <div class="intro">
+        <h1>语义溯源</h1>
+        <p>查找与 Word 分片语义相近的扫描原文，并在原图中核对。</p>
+      </div>
+      <form class="panel trace-inputs" id="trace-form">
+        <label>Word 文档 <input id="word" type="file" accept=".docx,.doc" required></label>
+        <label>扫描件 <input id="scan" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" required></label>
+        <button class="primary-button" id="run">开始匹配</button>
+        <button class="text-button" type="button" id="demo">查看示例</button>
+        <p class="hint trace-hint">单个文件最多 20 MB，扫描件最多处理前 10 页。</p>
+      </form>
+      <p id="trace-status" role="status" aria-live="polite"></p>
+      <div class="trace-grid" id="results" hidden>
+        <section class="panel trace-panel">
+          <h2>Word 分片</h2>
+          <div id="chunks" class="trace-list"></div>
+        </section>
+        <section class="panel trace-panel">
+          <h2>OCR 候选</h2>
+          <div id="candidates" class="trace-list"></div>
+        </section>
+        <section class="panel trace-panel">
+          <h2 id="preview-heading">扫描原图</h2>
+          <div class="trace-image" id="preview" hidden>
+            <img id="source-image" alt="扫描件原图">
+            <div id="source-boxes" aria-hidden="true"></div>
+          </div>
+          <button class="text-button" type="button" id="confirm" hidden>确认这条关联</button>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
