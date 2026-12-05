@@ -24,22 +24,12 @@ MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
 MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
 
-MACROS_CITATION = frozenset(
-    [
-        "cite",
-        "citep",
-        "citet",
-        "citealt",
-        "citeauthor",
-        "citeyear",
-        "ref",
-        "eqref",
-        "pageref",
-        "autoref",
-        "cref",
-        "Cref",
-        "vref",
-    ]
+MACROS_CITATION_VARIANTS = frozenset(
+    ["citealt", "citeauthor", "citeyear", "pageref", "autoref", "cref", "Cref", "vref"]
+)
+
+MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"]) | (
+    MACROS_CITATION_VARIANTS
 )
 
 MACROS_COLOR = frozenset(["color", "definecolor", "colorlet"])

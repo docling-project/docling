@@ -28,6 +28,19 @@ def _build_context_db() -> Any:
         environments=[EnvironmentSpec("longtable", "[{")],
         prepend=True,
     )
+    # Register the label argument and consume the optional no-link star
+    # before the label on hyperref and cleveref references.
+    db.add_context_category(
+        "docling-references",
+        macros=[
+            MacroSpec("pageref", "*{"),
+            MacroSpec("autoref", "*{"),
+            MacroSpec("cref", "*{"),
+            MacroSpec("Cref", "*{"),
+            MacroSpec("vref", "{"),
+        ],
+        prepend=True,
+    )
     db.add_context_category(
         "docling-metadata-and-bibliography",
         macros=[
@@ -56,13 +69,6 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-links",
         macros=[MacroSpec("href", "[{{")],
-        prepend=True,
-    )
-    # pylatexenc does not know varioref's \vref or hyperref's \pageref, so their
-    # label argument would stay in the body and be read as bare text.
-    db.add_context_category(
-        "docling-references",
-        macros=[MacroSpec("pageref", "{"), MacroSpec("vref", "{")],
         prepend=True,
     )
     # Consume \tabularnewline's optional star and length so they do not enter cells.

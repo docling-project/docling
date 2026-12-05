@@ -170,6 +170,40 @@ def test_latex_reference_macros_use_brackets(tmp_path):
     )
 
 
+def test_latex_starred_reference_macros_use_labels(tmp_path):
+    latex_path = tmp_path / "starred-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \pageref*{p:1}, \autoref*{eq:2}, \cref*{sec:a,sec:b} and \Cref*{sec:c}."
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert doc.export_to_markdown() == "See [p:1], [eq:2], [sec:a,sec:b] and [sec:c]."
+
+
+def test_latex_reference_variants_in_table_and_nested_text(tmp_path):
+    latex_path = tmp_path / "nested-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \textbf{\textit{\autoref*{eq:nested}}}."
+        rb"\begin{tabular}{ll} \cref{sec:cell} & \citeauthor{author} \\ \end{tabular}"
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert "[eq:nested]" in doc.export_to_markdown()
+    assert len(doc.tables) == 1
+    assert [cell.text.strip() for cell in doc.tables[0].data.table_cells] == [
+        "[sec:cell]",
+        "[author]",
+    ]
+
+
 def test_latex_citet_macro():
     """Test citet macro (textual citation)"""
     latex_content = b"""
