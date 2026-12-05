@@ -1,0 +1,100 @@
+.parameter { display: grid; gap: 8px; padding-block: 12px; }
+.parameter + .parameter { border-top: 1px solid var(--border); }
+.parameter-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.parameter output { min-width: 3.1em; padding: 3px 7px; border-radius: 5px; background: var(--pale-blue); color: var(--blue); text-align: center; font-variant-numeric: tabular-nums; }
+.parameter input[type="range"] { width: 100%; margin: 3px 0; accent-color: var(--blue); }
+.parameter input[type="number"] { width: 6em; min-height: 40px; padding: 5px 8px; border: 1px solid #aab9ce; border-radius: 6px; color: var(--ink); }
+.semantic-workspace .workspace-grid { grid-template-columns: minmax(260px, 310px) minmax(0, 1fr); }
+.semantic-workspace .result { padding: 0; }
+.semantic-workspace .result-toolbar { padding: 12px 18px; gap: 6px 14px; border-bottom: 1px solid var(--border); }
+.exports { display: flex; flex-wrap: wrap; }
+.formats { flex-wrap: wrap; }
+.formats button:disabled { opacity: .55; }
+.layout-note { padding: 10px 18px; color: #835017; background: #fff7e9; font-size: .875rem; }
+.layout-pages {
+  display: grid;
+  gap: 20px;
+  padding: clamp(10px, 2.5vw, 24px);
+  border-radius: 0 0 15px 15px;
+  background: #edf1f6;
+}
+.layout-page { min-width: 0; margin: 0; }
+.layout-caption { margin-bottom: 5px; color: var(--muted); font-size: .8rem; }
+.layout-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #d6deea;
+  background: #fff;
+}
+.document-surface { padding: clamp(14px, 3vw, 30px); background: #edf1f6; border-radius: 0 0 15px 15px; }
+.source-document {
+  max-width: 75ch;
+  min-height: 340px;
+  margin-inline: auto;
+  padding: clamp(18px, 4vw, 42px);
+  border: 1px solid #dce4ee;
+  border-radius: 5px;
+  background: #fff;
+  overflow-wrap: anywhere;
+  font: 16px/1.85 "Songti SC", "Noto Serif CJK SC", "Microsoft YaHei", Georgia, serif;
+  color: #233047;
+}
+.source-heading {
+  margin-block: 1.55em .55em;
+  color: #172842;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.source-heading:first-child { margin-top: 0; }
+h3.source-heading { font-size: 1.45rem; }
+h4.source-heading { font-size: 1.2rem; }
+h5.source-heading, h6.source-heading { font-size: 1.05rem; }
+.source-heading + .source-heading { margin-top: .55em; }
+.source-frame {
+  margin-top: 10px;
+  padding: 8px 14px 11px;
+  border: 1px solid #aec6ea;
+  border-radius: 6px;
+  background: #f7faff;
+}
+.source-heading + .source-frame, .source-frame:first-child { margin-top: 0; }
+.source-frame:hover { border-color: #648bc9; }
+.source-document[data-view="sentences"] .source-frame {
+  margin-top: 7px;
+  border-color: #b5d5cc;
+  background: #f5faf8;
+}
+.frame-label {
+  margin-bottom: 2px;
+  font: 600 .75rem/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: #385989;
+  font-variant-numeric: tabular-nums;
+}
+[data-view="sentences"] .frame-label { color: #38655a; }
+.source-text { white-space: pre-wrap; }
+.source-text + .source-text, .source-table + .source-text { margin-top: .7em; }
+.source-table {
+  min-height: 0;
+  max-height: none;
+  margin: .5em 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  white-space: pre;
+  overflow-x: auto;
+}
+@media (max-width: 1030px) {
+  .semantic-workspace .result-toolbar { flex-wrap: wrap; }
+}
+@media (max-width: 780px) {
+  .semantic-workspace .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .header-tools { gap: 2px; }
+  .service { font-size: 12px; }
+  .semantic-workspace .result-toolbar { padding-inline: 12px; }
+  .source-frame { padding-inline: 10px; }
+}
