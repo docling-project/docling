@@ -113,6 +113,7 @@ from docling.service_client.watchers import (
     _poll_sleep_duration,
     is_terminal_task_status,
 )
+from docling.utils.image_utils import open_image
 
 if TYPE_CHECKING:
     from docling.service_client._async_client import AsyncDoclingServiceClient
@@ -599,8 +600,13 @@ class _BaseDoclingServiceClient:
 
     def _guess_input_format(self, name: str) -> InputFormat:
         lowered = name.lower()
-        extension = (
-            "tar.gz" if lowered.endswith(".tar.gz") else Path(name).suffix[1:].lower()
+        extension = next(
+            (
+                suffix
+                for suffix in ("tar.gz", "xml.gz", "wiki.gz", "wikitext.gz")
+                if lowered.endswith(f".{suffix}")
+            ),
+            Path(name).suffix[1:].lower(),
         )
         if extension in self._extension_to_format:
             return self._extension_to_format[extension]
@@ -1970,7 +1976,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
                 raise ArtifactDownloadError(
                     f"Resource bundle references an image outside the bundle: {uri}"
                 )
-            with PILImage.open(resolved) as pil_image:
+            with open_image(resolved) as pil_image:
                 pil_image.load()
                 return ImageRef.from_pil(pil_image.copy(), dpi=image_ref.dpi)
 
