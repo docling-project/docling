@@ -9,7 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageChops
 from pypdfium2 import raw
 
 from docling.backend.docx.drawingml import utils as drawingml_utils
@@ -92,6 +92,32 @@ class WordLayoutTests(TestCase):
                 [Sentence(1, (), 0, "A sentence that is not on the page.")],
                 [Chunk(1, 1, 1, (), "A sentence that is not on the page.")],
             )
+
+    def test_interactive_preview_keeps_adjacent_and_cross_page_lines_separate(
+        self,
+    ) -> None:
+        sentences = [
+            Sentence(1, (), 0, "First sentence."),
+            Sentence(2, (), 0, "Second sentence."),
+            Sentence(3, (), 0, "Third sentence."),
+        ]
+        chunks = [
+            Chunk(1, 1, 1, (), sentences[0].text),
+            Chunk(2, 2, 3, (), "Second sentence.\nThird sentence."),
+        ]
+        first, second = preview_pdf(sample_pdf(), sentences, chunks, interactive=True)
+        left, right = first.line_boxes
+        (continued,) = second.line_boxes
+        self.assertEqual((left.chunk, right.chunk, continued.chunk), (1, 2, 2))
+        self.assertLessEqual(left.bounds.right, right.bounds.left)
+        self.assertGreater(left.bounds.top, right.bounds.top - 1)
+        self.assertLess(left.bounds.top, right.bounds.top + 1)
+        self.assertLess(continued.bounds.top, right.bounds.top)
+        self.assertLessEqual(right.bounds.right, first.width)
+
+        with Image.open(BytesIO(b64decode(first.image))) as image:
+            grey_rgb = image.convert("L").convert("RGB")
+            self.assertIsNone(ImageChops.difference(image, grey_rgb).getbbox())
 
     def test_page_limit_rejects_before_rendering(self) -> None:
         with patch("web.word_layout.MAX_LAYOUT_PAGES", 1):

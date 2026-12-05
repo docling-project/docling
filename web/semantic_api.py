@@ -77,6 +77,7 @@ def _process(
     threshold: float,
     max_chars: int,
     include_layout: bool,
+    interactive_layout: bool = False,
 ) -> Analysis:
     with processing:
         try:
@@ -119,7 +120,12 @@ def _process(
                     timeout_s=45,
                     max_output_bytes=32 * 1024 * 1024,
                 )
-                result.pages = preview_pdf(pdf.getvalue(), sentences, result.chunks)
+                result.pages = preview_pdf(
+                    pdf.getvalue(),
+                    sentences,
+                    result.chunks,
+                    interactive=interactive_layout,
+                )
             except LayoutError as exc:
                 result.layout_error = str(exc)
             except (ImportError, OSError, RuntimeError, SubprocessError) as exc:
@@ -137,6 +143,7 @@ async def analyze_word(
     threshold: float = Query(default=0.84, ge=0.70, le=0.98),
     max_chars: int = Query(default=600, ge=50, le=2_000),
     include_layout: bool = False,
+    interactive_layout: bool = False,
 ) -> Analysis:
     if suffix == ".doc" and not _allow_legacy():
         raise HTTPException(
@@ -156,5 +163,12 @@ async def analyze_word(
     if not body:
         raise HTTPException(status_code=422, detail="文件为空。")
     return await run_in_threadpool(
-        _process, bytes(body), suffix, model_dir, threshold, max_chars, include_layout
+        _process,
+        bytes(body),
+        suffix,
+        model_dir,
+        threshold,
+        max_chars,
+        include_layout or interactive_layout,
+        interactive_layout,
     )

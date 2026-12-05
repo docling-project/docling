@@ -36,15 +36,6 @@ class LayoutError(ValueError):
 
 
 @dataclass(frozen=True)
-class PagePreview:
-    page: int
-    width: int
-    height: int
-    image: str
-    chunks: tuple[int, ...]
-
-
-@dataclass(frozen=True)
 class Bounds:
     left: float
     top: float
@@ -58,6 +49,22 @@ class Bounds:
             max(self.right, other.right),
             max(self.bottom, other.bottom),
         )
+
+
+@dataclass(frozen=True)
+class ChunkLine:
+    chunk: int
+    bounds: Bounds
+
+
+@dataclass(frozen=True)
+class PagePreview:
+    page: int
+    width: int
+    height: int
+    image: str
+    chunks: tuple[int, ...]
+    line_boxes: tuple[ChunkLine, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -245,9 +252,13 @@ def _draw_frames(
 
 
 def preview_pdf(
-    pdf_data: bytes, sentences: list[Sentence], chunks: list[Chunk]
+    pdf_data: bytes,
+    sentences: list[Sentence],
+    chunks: list[Chunk],
+    *,
+    interactive: bool = False,
 ) -> list[PagePreview]:
-    """Render a LibreOffice PDF with frames in the same page coordinates."""
+    """Render Word pages with drawn frames or interactive line coordinates."""
     with open_pdf(BytesIO(pdf_data)) as pdf:
         if len(pdf) > MAX_LAYOUT_PAGES:
             raise LayoutError(f"原版式预览最多支持 {MAX_LAYOUT_PAGES} 页。")
@@ -270,7 +281,23 @@ def preview_pdf(
                 image = bitmap.to_pil().convert("RGB")
             with image, BytesIO() as buffer:
                 page_frames = frames.get(index, {})
-                _draw_frames(ImageDraw.Draw(image), page_frames, image.width)
+                line_boxes: tuple[ChunkLine, ...] = ()
+                if interactive:
+                    line_boxes = tuple(
+                        ChunkLine(
+                            chunk,
+                            Bounds(
+                                max(0, box.left * PAGE_SCALE),
+                                max(0, box.top * PAGE_SCALE),
+                                min(image.width, box.right * PAGE_SCALE),
+                                min(image.height, box.bottom * PAGE_SCALE),
+                            ),
+                        )
+                        for chunk, rows in page_frames.items()
+                        for _, box in sorted(rows.items())
+                    )
+                else:
+                    _draw_frames(ImageDraw.Draw(image), page_frames, image.width)
                 image.save(buffer, format="PNG")
                 total_bytes += buffer.tell()
                 if total_bytes > MAX_LAYOUT_BYTES:
@@ -282,6 +309,7 @@ def preview_pdf(
                         image.height,
                         b64encode(buffer.getbuffer()).decode("ascii"),
                         tuple(page_frames),
+                        line_boxes,
                     )
                 )
         return previews

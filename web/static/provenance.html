@@ -12,33 +12,40 @@
     <header class="app-header">
       <div class="header-inner"><a class="brand" href="./">Docling</a></div>
     </header>
-    <main class="workspace">
+    <main class="workspace trace-workspace">
       <div class="intro">
         <h1>语义溯源</h1>
-        <p>查找与 Word 分片语义相近的扫描原文，并在原图中核对。</p>
+        <p>点击 Word 原文中的框，逐行核对扫描件上的文字。</p>
       </div>
       <form class="panel trace-inputs" id="trace-form">
         <label>Word 文档 <input id="word" type="file" accept=".docx,.doc" required></label>
-        <label>扫描件 <input id="scan" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" required></label>
+        <label>扫描件（可多选） <input id="scan" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" aria-describedby="scan-limits" multiple required></label>
         <button class="primary-button" id="run">开始匹配</button>
         <button class="text-button" type="button" id="demo">查看示例</button>
-        <p class="hint trace-hint">单个文件最多 20 MB，扫描件最多处理前 10 页。</p>
+        <p class="hint trace-hint" id="scan-limits">单个文件最多 20 MB。每份 PDF 最多识别前 10 页，一次最多识别 20 页。</p>
       </form>
       <p id="trace-status" role="status" aria-live="polite"></p>
       <div class="trace-grid" id="results" hidden>
-        <section class="panel trace-panel">
-          <h2>Word 分片</h2>
-          <div id="chunks" class="trace-list"></div>
+        <section class="panel trace-panel trace-word-panel" aria-labelledby="word-heading">
+          <h2 id="word-heading">Word 原文</h2>
+          <p id="word-layout-note" class="hint" hidden></p>
+          <div id="chunks" class="trace-word" aria-label="可选择的 Word 原文"></div>
         </section>
-        <section class="panel trace-panel">
-          <h2>OCR 候选</h2>
-          <div id="candidates" class="trace-list"></div>
-        </section>
-        <section class="panel trace-panel">
+        <section class="panel trace-panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">扫描原图</h2>
-          <div class="trace-image" id="preview" hidden>
-            <img id="source-image" alt="扫描件原图">
-            <div id="source-boxes" aria-hidden="true"></div>
+          <p class="hint" id="review-empty" role="status" hidden>未找到可核对的文字或字段。</p>
+          <div class="trace-controls" id="review-controls" hidden>
+            <span class="hint" id="review-position" role="status"></span>
+            <div class="trace-navigation" id="review-navigation" role="group" aria-label="切换候选位置" hidden>
+              <button class="text-button" id="previous-match" type="button">上一处</button>
+              <button class="text-button" id="next-match" type="button">下一处</button>
+            </div>
+          </div>
+          <div class="trace-scan-scroll" id="preview" hidden>
+            <div class="trace-image">
+              <img id="source-image" alt="扫描件原图">
+              <div id="source-boxes" aria-hidden="true"></div>
+            </div>
           </div>
           <button class="text-button" type="button" id="confirm" hidden>确认这条关联</button>
         </section>

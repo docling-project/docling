@@ -1,7 +1,14 @@
 const byId = (id) => document.getElementById(id);
 const status = byId("trace-status");
 const maxBytes = 20 * 1024 * 1024;
-const maxPages = 10;
+const maxPagesPerFile = 10;
+const maxScanPages = 20;
+const matchLabels = {
+  date: "仅日期对应",
+  quarter: "仅报告季度对应",
+  amount: "仅金额对应",
+  refund_terms: "退款条件、凭证和结果对应",
+};
 let review;
 
 async function requestJson(url, options) {
@@ -13,112 +20,236 @@ async function requestJson(url, options) {
   return result;
 }
 
-function item(meta, text, handler) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "trace-item";
-  button.setAttribute("aria-pressed", "false");
-  const label = document.createElement("span");
-  label.className = "trace-meta";
-  label.textContent = meta;
-  button.append(label, document.createTextNode(text));
-  button.addEventListener("click", handler);
-  return button;
+function placeBox(box, bounds, width = 1, height = 1) {
+  const { left, right, top, bottom } = bounds;
+  box.style.inset = `${top / height * 100}% ${(1 - right / width) * 100}% ${(1 - bottom / height) * 100}% ${left / width * 100}%`;
 }
 
-function selectButton(container, button) {
-  for (const child of container.children) {
-    child.setAttribute("aria-pressed", String(child === button));
-  }
-}
-
-function showSource(entry) {
-  byId("preview-heading").textContent = `${review.filename} · 第 ${entry.page.page} 页`;
-  byId("source-image").src = `data:image/png;base64,${entry.page.image}`;
-  const boxes = entry.segment.line_indexes.map((index) => {
-    const line = entry.page.lines[index];
+function showSource({ filename, page, segment }) {
+  byId("preview-heading").textContent = `${filename} · 第 ${page.page} 页`;
+  byId("source-image").src = `data:image/png;base64,${page.image}`;
+  const boxes = segment.line_indexes.map((index) => {
+    const line = page.lines[index];
     const box = document.createElement("span");
     box.className = "trace-box";
-    box.style.inset = `${line.top * 100}% ${(1 - line.right) * 100}% ${(1 - line.bottom) * 100}% ${line.left * 100}%`;
+    placeBox(box, line);
     return box;
   });
   byId("source-boxes").replaceChildren(...boxes);
-  byId("preview").hidden = false;
+  const preview = byId("preview");
+  preview.hidden = false;
+  preview.scrollTop = 0;
+  const target = boxes[0];
+  if (target) {
+    const reveal = () => {
+      if (target.isConnected) preview.scrollTop = target.offsetTop - preview.clientHeight / 3;
+    };
+    byId("source-image").decode().then(reveal, () => {});
+  }
 }
 
-function showCandidates(chunkIndex) {
-  const list = byId("candidates");
+function showCandidate(chunkIndex, matchIndex = 0) {
   const candidates = review.matches[chunkIndex];
-  byId("preview").hidden = true;
-  byId("confirm").hidden = true;
-  byId("preview-heading").textContent = "扫描原图";
-  if (candidates.length === 0) {
-    list.textContent = "未找到达到相似度门槛的 OCR 候选。";
+  const candidate = candidates[matchIndex];
+  const confirm = byId("confirm");
+  byId("review-controls").hidden = !candidate;
+  byId("review-empty").hidden = Boolean(candidate);
+  confirm.hidden = !candidate;
+  if (!candidate) {
+    byId("preview").hidden = true;
+    byId("preview-heading").textContent = "扫描原图";
     return;
   }
-  const buttons = candidates.map((candidate) => {
-    const entry = review.segments[candidate.segment];
-    const key = `${chunkIndex}:${candidate.segment}`;
-    const similarity = Math.round(candidate.similarity * 100);
-    const note = review.confirmed.has(key)
+  showSource(review.segments[candidate.segment]);
+  byId("review-navigation").hidden = candidates.length === 1;
+  const previous = byId("previous-match");
+  previous.disabled = matchIndex === 0;
+  previous.onclick = () => showCandidate(chunkIndex, matchIndex - 1);
+  const next = byId("next-match");
+  next.disabled = matchIndex === candidates.length - 1;
+  next.onclick = () => showCandidate(chunkIndex, matchIndex + 1);
+
+  const key = `${chunkIndex}:${candidate.segment}`;
+  const updateConfirmation = () => {
+    const confirmed = review.confirmed.has(key);
+    const note = confirmed
       ? "人工已确认"
-      : candidate.differences.join("、") || "待核对";
-    const button = item(
-      `第 ${entry.page.page} 页 · 相似度 ${similarity}% · ${note}`,
-      entry.segment.text,
-      () => {
-        selectButton(list, button);
-        showSource(entry);
-        const confirm = byId("confirm");
-        confirm.hidden = false;
-        confirm.disabled = review.confirmed.has(key);
-        confirm.textContent = confirm.disabled ? "已确认" : "确认这条关联";
-        confirm.onclick = () => {
-          review.confirmed.add(key);
-          showCandidates(chunkIndex);
-          list.children[candidates.indexOf(candidate)].click();
-          status.textContent = review.demo
-            ? "示例关联已确认。"
-            : "已确认关联，刷新页面后本次审核记录会清除。";
-        };
-      },
-    );
-    return button;
-  });
-  list.replaceChildren(...buttons);
-  buttons[0].click();
+      : ["待核对", matchLabels[candidate.basis], ...candidate.differences].filter(Boolean).join(" · ");
+    byId("review-position").textContent = `候选位置 ${matchIndex + 1} / ${candidates.length} · ${note}`;
+    confirm.disabled = confirmed;
+    confirm.textContent = confirmed ? "已确认" : "确认这条关联";
+  };
+  updateConfirmation();
+  confirm.onclick = () => {
+    review.confirmed.add(key);
+    updateConfirmation();
+    status.textContent = review.demo
+      ? "示例关联已确认。"
+      : "已确认关联，刷新页面后本次审核记录会清除。";
+  };
 }
 
-function showReview({ filename, chunks, matches, segments, demo = false }) {
-  review = { filename, matches, segments, demo, confirmed: new Set() };
-  const list = byId("chunks");
-  const buttons = chunks.map((chunk, index) => {
-    const button = item(`分片 ${chunk.id} · ${matches[index].length} 条候选`, chunk.text, () => {
-      selectButton(list, button);
-      showCandidates(index);
-    });
-    return button;
+function selectChunk(index) {
+  review.wordTargets.get(review.selected)?.forEach((target) => target.setAttribute("aria-pressed", "false"));
+  review.wordTargets.get(index)?.forEach((target) => target.setAttribute("aria-pressed", "true"));
+  review.selected = index;
+  showCandidate(index);
+}
+
+function registerWordTarget(target, index) {
+  const count = review.matches[index].length;
+  const chunk = review.chunks[index];
+  const label = `分片 ${chunk.id} · ${count} 条候选`;
+  const targets = review.wordTargets.get(index) ?? [];
+  target.tabIndex = targets.length === 0 ? 0 : -1;
+  target.dataset.match = String(count > 0);
+  target.setAttribute("aria-pressed", "false");
+  target.setAttribute("aria-label", `${label}。 ${chunk.text}`);
+  target.title = label;
+  target.addEventListener("click", () => selectChunk(index));
+  targets.push(target);
+  review.wordTargets.set(index, targets);
+}
+
+function renderWordPages(pages) {
+  const indexes = new Map(review.chunks.map((chunk, index) => [chunk.id, index]));
+  return pages.map((page) => {
+    const figure = document.createElement("figure");
+    figure.className = "trace-word-page";
+    const caption = document.createElement("figcaption");
+    caption.textContent = `第 ${page.page} 页`;
+    const surface = document.createElement("div");
+    surface.className = "trace-image";
+    const image = document.createElement("img");
+    image.alt = `Word 原文第 ${page.page} 页`;
+    image.width = page.width;
+    image.height = page.height;
+    image.loading = page.page === 1 ? "eager" : "lazy";
+    image.src = `data:image/png;base64,${page.image}`;
+    surface.append(image);
+    for (const line of page.line_boxes) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "trace-word-box";
+      placeBox(button, line.bounds, page.width, page.height);
+      registerWordTarget(button, indexes.get(line.chunk));
+      surface.append(button);
+    }
+    figure.append(caption, surface);
+    return figure;
   });
-  list.replaceChildren(...buttons);
-  byId("results").hidden = !buttons.length;
-  buttons[0]?.click();
+}
+
+function renderWordText(sentences) {
+  const documentText = document.createElement("article");
+  documentText.className = "trace-word-text";
+  let previousHeadings = [];
+  for (const [index, chunk] of review.chunks.entries()) {
+    const entries = sentences.slice(chunk.start - 1, chunk.end);
+    const headings = chunk.headings ?? [];
+    const changedLevel = headings.findIndex((name, level) => name !== previousHeadings[level]);
+    if (changedLevel === -1 && index > 0) {
+      documentText.append(document.createTextNode(entries[0]?.separator ?? "\n"));
+    }
+    for (let level = changedLevel; level >= 0 && level < headings.length; level += 1) {
+      const title = document.createElement(`h${Math.min(level + 3, 6)}`);
+      title.textContent = headings[level];
+      documentText.append(title);
+    }
+    const fragment = document.createElement("span");
+    fragment.className = "trace-word-fragment";
+    fragment.setAttribute("role", "button");
+    fragment.textContent = entries.length
+      ? entries[0].text + entries.slice(1).map((entry) => entry.separator + entry.text).join("")
+      : chunk.text;
+    fragment.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        fragment.click();
+      }
+    });
+    documentText.append(fragment);
+    registerWordTarget(fragment, index);
+    previousHeadings = headings;
+  }
+  return [documentText];
+}
+
+function showReview({ chunks, matches, segments, sentences = [], pages, layoutError, demo = false }) {
+  review = { chunks, matches, segments, demo, confirmed: new Set(), wordTargets: new Map() };
+  const note = byId("word-layout-note");
+  note.textContent = layoutError ? `显示提取的正文。 ${layoutError}` : "";
+  note.hidden = !layoutError;
+  const word = byId("chunks");
+  word.replaceChildren(...(pages?.length ? renderWordPages(pages) : renderWordText(sentences)));
+  word.scrollTop = 0;
+  byId("results").hidden = !chunks.length;
+  const firstMatch = matches.findIndex((candidates) => candidates.length > 0);
+  if (firstMatch >= 0) {
+    selectChunk(firstMatch);
+    review.wordTargets.get(firstMatch)?.[0]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  } else if (chunks.length) {
+    showCandidate(0);
+  }
+}
+
+async function scanEvidence(sources) {
+  const segments = [];
+  let scannedPages = 0;
+  let totalPages = 0;
+  for (const [index, source] of sources.entries()) {
+    // Reserve one page for each later file in the batch.
+    const remainingFiles = sources.length - index - 1;
+    const pageLimit = Math.min(maxPagesPerFile, maxScanPages - scannedPages - remainingFiles);
+    let pageCount = 1;
+    for (let number = 1; number <= Math.min(pageLimit, pageCount); number += 1) {
+      status.textContent = `正在识别 ${index + 1} / ${sources.length} 个文件 · ${source.name} 第 ${number} 页…`;
+      let page;
+      try {
+        page = await requestJson(`../api/ocr/page?page=${number}`, {
+          method: "POST", body: source,
+        });
+      } catch (error) {
+        throw new Error(`${source.name} 第 ${number} 页识别失败。 ${error.message}`);
+      }
+      scannedPages += 1;
+      pageCount = page.page_count;
+      for (const segment of page.segments) {
+        if (segment.text.trim()) segments.push({ filename: source.name, page, segment });
+      }
+      if (segments.length > 3000) {
+        throw new Error("OCR 文本超过 3000 条，请分批上传扫描件。");
+      }
+    }
+    totalPages += pageCount;
+  }
+  return { segments, scannedPages, totalPages };
 }
 
 byId("trace-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const word = byId("word").files[0];
-  const source = byId("scan").files[0];
-  if (word.size > maxBytes || source.size > maxBytes) {
-    status.textContent = "文件超过 20 MB，请缩小后重试。";
+  const wordInput = byId("word");
+  const scanInput = byId("scan");
+  const word = wordInput.files[0];
+  const sources = Array.from(scanInput.files);
+  if (sources.length > maxScanPages) {
+    status.textContent = `一次最多选择 ${maxScanPages} 份扫描件，请分批上传。`;
+    return;
+  }
+  const oversized = [word, ...sources].find((file) => file.size > maxBytes);
+  if (oversized) {
+    status.textContent = `${oversized.name} 超过 20 MB，请缩小后重试。`;
     return;
   }
   const suffix = word.name.toLowerCase().endsWith(".docx") ? ".docx" : ".doc";
   byId("run").disabled = true;
   byId("demo").disabled = true;
+  wordInput.disabled = true;
+  scanInput.disabled = true;
   byId("results").hidden = true;
   status.textContent = "正在拆分 Word 文档…";
   try {
-    const analysis = await requestJson(`../api/semantic/analyze?suffix=${suffix}`, {
+    const analysis = await requestJson(`../api/semantic/analyze?suffix=${suffix}&interactive_layout=true`, {
       method: "POST", body: word,
     });
     if (analysis.chunks.length === 0) {
@@ -128,21 +259,7 @@ byId("trace-form").addEventListener("submit", async (event) => {
     if (analysis.chunks.length > 400) {
       throw new Error("Word 分片超过 400 块，请缩小文件范围。");
     }
-    const segments = [];
-    let pageCount = 1;
-    for (let number = 1; number <= Math.min(maxPages, pageCount); number += 1) {
-      status.textContent = `正在识别扫描件第 ${number} 页…`;
-      const page = await requestJson(`../api/ocr/page?page=${number}`, {
-        method: "POST", body: source,
-      });
-      pageCount = page.page_count;
-      for (const segment of page.segments) {
-        if (segment.text.trim()) segments.push({ page, segment });
-      }
-      if (segments.length > 3000) {
-        throw new Error("OCR 文本超过 3000 条，请缩小扫描范围。");
-      }
-    }
+    const { segments, scannedPages, totalPages } = await scanEvidence(sources);
     status.textContent = "正在检索语义候选…";
     const matches = await requestJson("../api/provenance/match", {
       method: "POST",
@@ -152,13 +269,25 @@ byId("trace-form").addEventListener("submit", async (event) => {
         segments: segments.map((entry) => entry.segment.text),
       }),
     });
-    showReview({ filename: source.name, chunks: analysis.chunks, matches, segments });
-    status.textContent = `已匹配 ${analysis.chunks.length} 个分片，扫描了 ${Math.min(maxPages, pageCount)} / ${pageCount} 页。候选需核对。`;
+    showReview({
+      chunks: analysis.chunks, matches, segments,
+      sentences: analysis.sentences, pages: analysis.pages, layoutError: analysis.layout_error,
+    });
+    const matchedChunks = matches.filter((candidates) => candidates.length > 0).length;
+    const progress = `已扫描 ${sources.length} 个文件，共 ${scannedPages} / ${totalPages} 页。`;
+    const summary = !segments.length
+      ? "扫描件中没有识别到文字。"
+      : matchedChunks
+        ? `${matchedChunks} / ${analysis.chunks.length} 个 Word 分片找到候选。`
+        : `已检索 ${analysis.chunks.length} 个 Word 分片，未找到可核对的候选。`;
+    status.textContent = `${progress} ${summary}`;
   } catch (error) {
     status.textContent = error.message;
   } finally {
     byId("run").disabled = false;
     byId("demo").disabled = false;
+    wordInput.disabled = false;
+    scanInput.disabled = false;
   }
 });
 
@@ -182,10 +311,9 @@ byId("demo").addEventListener("click", () => {
   }
   const page = { page: 1, image: canvas.toDataURL("image/png").split(",")[1], lines };
   const segments = lines.map((line, index) => ({
-    page, segment: { text: line.text, line_indexes: [index] },
+    filename: "合同示例.pdf", page, segment: { text: line.text, line_indexes: [index] },
   }));
   showReview({
-    filename: "合同示例.pdf",
     chunks: [
       { id: 1, text: "验收合格后 30 天内付款。" },
       { id: 2, text: "保修期为两年。" },
