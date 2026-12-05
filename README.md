@@ -114,6 +114,8 @@ installation, usage, concepts, recipes, extensions, and more.
 Go hands-on with our [examples](https://docling-project.github.io/docling/examples/),
 demonstrating how to address different application use cases with Docling.
 
+The [local Word chunking workspace](web/README.md#word-文档语义分片) shows semantic chunk boundaries on rendered Word pages. Its setup guide includes Python and HTTP API examples that use the same chunking pipeline.
+
 ## Integrations
 
 To further accelerate your AI application development, check out Docling's native

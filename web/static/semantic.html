@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>语义分片 · Docling</title>
+    <link rel="stylesheet" href="./workspace.css">
+    <link rel="stylesheet" href="./semantic.css">
+    <script src="./semantic.js" defer></script>
+  </head>
+  <body class="semantic-workspace">
+    <header class="app-header">
+      <div class="header-inner">
+        <a class="brand" href="./" aria-label="Docling 文档工作台">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>Docling</span>
+        </a>
+        <div class="header-tools">
+          <a class="text-button nav-link" href="./">文档转换</a>
+          <span id="service" class="service" data-state="checking" role="status">正在检查本地模型</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="intro">
+        <h1>文档语义分片</h1>
+        <p>拆句并合并语义相近的相邻句，在 Word 原版式上查看分片边框。</p>
+      </div>
+      <div class="workspace-grid">
+        <section class="panel input-panel" aria-labelledby="input-title">
+          <div class="panel-heading"><h2 id="input-title">输入文档</h2></div>
+          <form id="semantic-form">
+            <div id="dropzone" class="dropzone">
+              <span class="upload-icon" aria-hidden="true"><i></i></span>
+              <button class="file-picker" id="pick-file" type="button">选择 Word 文件</button>
+              <span id="formats" class="hint">或拖入 .doc、.docx 文件，最大 20 MB</span>
+            </div>
+            <input id="file" type="file" accept=".doc,.docx" hidden>
+            <div id="selection" class="selection" hidden>
+              <div class="file-mark" aria-hidden="true"></div>
+              <div class="file-details"><strong id="file-name"></strong><span id="file-size" class="hint"></span></div>
+              <button id="remove-file" class="text-button" type="button" aria-label="移除文档">移除</button>
+            </div>
+            <div class="options">
+              <h3>合并设置</h3>
+              <div class="parameter">
+                <div class="parameter-label">
+                  <label for="threshold">语义相似度阈值</label>
+                  <output id="threshold-value" for="threshold">0.84</output>
+                </div>
+                <input id="threshold" type="range" min="0.70" max="0.98" step="0.01" value="0.84" aria-describedby="threshold-hint">
+                <p id="threshold-hint" class="hint">阈值越高，合并条件越严格。</p>
+              </div>
+              <div class="parameter">
+                <div class="parameter-label">
+                  <label for="max-chars">每片字符上限</label>
+                  <input id="max-chars" type="number" min="50" max="2000" step="1" value="600" required aria-describedby="length-hint">
+                </div>
+                <p id="length-hint" class="hint">超过上限的单句或表格会保留在独立分片中。</p>
+              </div>
+            </div>
+            <p id="input-error" class="error" role="alert" hidden></p>
+            <button class="primary" id="analyze" type="submit" disabled>开始拆句与合并</button>
+          </form>
+        </section>
+
+        <section class="panel result-panel" aria-labelledby="result-title">
+          <div class="panel-heading result-heading">
+            <h2 id="result-title">原文预览</h2>
+            <span id="result-status" class="result-status" data-state="idle" role="status">等待上传</span>
+          </div>
+          <div id="result-empty" class="empty-result">
+            <div class="document-stack" aria-hidden="true">
+              <i class="back-sheet"></i>
+              <div class="sheet"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <p>等待处理 Word 文档</p>
+            <span class="hint">处理后，边框会标出 Word 页面中的每个分片。</span>
+          </div>
+          <div id="task" class="task" hidden>
+            <strong>正在处理文档</strong>
+            <progress aria-label="正在处理文档"></progress>
+            <p class="hint">正在提取正文、合并分片并渲染 Word 页面。</p>
+          </div>
+          <div id="result" class="result" hidden>
+            <div class="result-toolbar">
+              <div role="group" aria-label="结果视图" class="formats">
+                <button type="button" data-view="layout" aria-pressed="true">Word 原版式</button>
+                <button type="button" data-view="chunks" aria-pressed="false">分片文本 <span id="chunk-count"></span></button>
+                <button type="button" data-view="sentences" aria-pressed="false">句子框 <span id="sentence-count"></span></button>
+                <button type="button" data-view="original" aria-pressed="false">正文</button>
+              </div>
+              <div role="group" aria-label="下载结果" class="exports">
+                <button class="text-button" id="download-markdown" type="button">下载 Markdown</button>
+                <button class="text-button" id="download-json" type="button">下载 JSON</button>
+              </div>
+            </div>
+            <p id="layout-note" class="layout-note" role="status" hidden></p>
+            <div id="layout-pages" class="layout-pages" aria-label="标有分片框的 Word 页面" hidden></div>
+            <div id="text-preview" class="document-surface" hidden>
+              <article id="items" class="source-document" aria-label="带标注的原文"></article>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

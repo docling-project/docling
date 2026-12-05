@@ -277,6 +277,8 @@ def convert_to_modern_format(
     source_suffix: str,
     target_suffix: str,
     timeout_s: int = 120,
+    *,
+    max_output_bytes: int | None = None,
 ) -> BytesIO:
     """Convert a legacy binary Office file to modern Open XML format via LibreOffice.
 
@@ -295,6 +297,7 @@ def convert_to_modern_format(
         target_suffix: Target extension without leading dot (``"docx"``,
             ``"xlsx"``, or ``"pptx"``).
         timeout_s: Timeout in seconds for the LibreOffice subprocess.
+        max_output_bytes: Maximum number of bytes to read from the output file.
 
     Returns:
         A ``BytesIO`` buffer with the converted file contents.
@@ -337,7 +340,13 @@ def convert_to_modern_format(
                 f"LibreOffice did not produce the expected output: {converted_path}"
             )
 
-        return BytesIO(converted_path.read_bytes())
+        if max_output_bytes is None:
+            return BytesIO(converted_path.read_bytes())
+        with converted_path.open("rb") as output:
+            data = output.read(max_output_bytes + 1)
+        if len(data) > max_output_bytes:
+            raise RuntimeError("LibreOffice output exceeded the maximum size.")
+        return BytesIO(data)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
