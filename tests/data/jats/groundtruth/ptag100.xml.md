@@ -380,6 +380,8 @@ Our solutions are essential for analyzing quark–antiquark pairs, which form th
 
 Open Access funding: SCOAP3.
 
+## Appendix A. Derivation of the normalization constants
+
 Although normalization is formally defined for the full wave functions, the phase factors do not affect the outcome. Therefore, in the normalization process, it suffices to consider only Eq. (47), which corresponds to the eigenfunctions. The normalization condition associated with Eq. (47) is given by
 
 $$\begin{eqnarray}
