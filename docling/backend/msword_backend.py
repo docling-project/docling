@@ -240,6 +240,12 @@ _VISIBLE_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset(
         "japaneseCounting",
         "decimalFullWidth",
         "decimalEnclosedCircle",
+        "ganada",
+        "chosung",
+        "koreanDigital",
+        "koreanDigital2",
+        "koreanCounting",
+        "koreanLegal",
     }
 )
 """OOXML numFmt values that produce visible list/heading markers."""
@@ -590,6 +596,52 @@ def _int_to_japanese_counting_marker(value: int) -> str:
     return text
 
 
+_KOREAN_GANADA: Final[tuple[str, ...]] = (
+    "가", "나", "다", "라", "마", "바", "사", "아", "자", "차", "카", "타", "파", "하",
+)
+_KOREAN_CHOSUNG: Final[tuple[str, ...]] = (
+    "ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "ㅂ", "ㅅ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ",
+)
+_KOREAN_DIGITAL_DIGITS: Final[tuple[str, ...]] = (
+    "영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구",
+)
+_KOREAN_DIGITAL2_DIGITS: Final[tuple[str, ...]] = (
+    "零", "一", "二", "三", "四", "五", "六", "七", "八", "九",
+)
+_KOREAN_LEGAL_UNITS: Final[tuple[str, ...]] = (
+    "", "하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉",
+)
+_KOREAN_LEGAL_TENS: Final[tuple[str, ...]] = (
+    "", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔",
+)
+
+
+def _int_to_korean_counting_marker(value: int) -> str:
+    if value <= 0 or value >= 10000:
+        return str(value)
+    digits = _KOREAN_DIGITAL_DIGITS
+    units = ("", "십", "백", "천")
+    parts: list[str] = []
+    for pos, ch in enumerate(reversed(str(value))):
+        d = int(ch)
+        if d == 0:
+            continue
+        if pos == 0:
+            parts.append(digits[d])
+        elif d == 1:
+            parts.append(units[pos])
+        else:
+            parts.append(digits[d] + units[pos])
+    return "".join(reversed(parts))
+
+
+def _int_to_korean_legal_marker(value: int) -> str:
+    if 1 <= value <= 99:
+        tens, ones = divmod(value, 10)
+        return _KOREAN_LEGAL_TENS[tens] + _KOREAN_LEGAL_UNITS[ones]
+    return str(value)
+
+
 _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
     "chineseCounting": _int_to_chinese_counting_marker,
     "chineseCountingThousand": _int_to_chinese_counting_thousand_marker,
@@ -613,6 +665,16 @@ _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
     "decimalEnclosedCircle": lambda value: _int_to_sequence_marker(
         value, _ENCLOSED_CIRCLE_NUMBERS
     ),
+    "ganada": lambda value: _int_to_sequence_marker(value, _KOREAN_GANADA),
+    "chosung": lambda value: _int_to_sequence_marker(value, _KOREAN_CHOSUNG),
+    "koreanDigital": lambda value: _int_to_positional_marker(
+        value, _KOREAN_DIGITAL_DIGITS
+    ),
+    "koreanDigital2": lambda value: _int_to_positional_marker(
+        value, _KOREAN_DIGITAL2_DIGITS
+    ),
+    "koreanCounting": _int_to_korean_counting_marker,
+    "koreanLegal": _int_to_korean_legal_marker,
 }
 """East Asian ``w:numFmt`` values mapped to their counter renderers."""
 
