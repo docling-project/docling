@@ -545,6 +545,28 @@ the data. The picture shows the image that PowerPoint stores for these charts,
 when the file has one. LibreOffice does not draw them, so `render_chart_images`
 has no effect on them.
 
+### PowerPoint SmartArt
+
+The text of a SmartArt diagram on a PowerPoint slide becomes a bulleted list
+in the place of the diagram. Each item of the diagram is a list item, and the
+child items of an item are a nested list under it. The top list group of each
+diagram has the name `smartart`, so you can find it:
+
+```python
+from docling.document_converter import DocumentConverter
+
+deck = DocumentConverter().convert("deck.pptx").document
+diagrams = [group for group in deck.groups if group.name == "smartart"]
+```
+
+The text comes from the diagram's data, in the order that the data gives
+for the items. The paragraphs of an item join with a space, and an item
+without text is dropped, with its child items moved up to its place. An
+equation in an item stays in the item text as inline LaTeX, because a list
+item has one text. The list has no picture of the diagram. One document gives
+at most 10,000 SmartArt items, and items nested deeper than 32 levels are
+dropped.
+
 ### Apple iWork options
 
 Pages (`.pages`), Numbers (`.numbers`) and Keynote (`.key`) share their

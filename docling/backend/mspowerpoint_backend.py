@@ -40,6 +40,7 @@ from docling_core.types.doc import (
     ListGroup,
     ListItem,
     MediaRef,
+    NodeItem,
     PictureClassificationLabel,
     PictureClassificationMetaField,
     PictureClassificationPrediction,
@@ -87,6 +88,11 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.smartart import (
+    DIAGRAM_NAMESPACE,
+    SmartArtNode,
+    read_smartart,
+)
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
@@ -112,7 +118,6 @@ try:  # pragma: no cover - import-time guard
     from pptx.exc import InvalidXmlError
     from pptx.oxml import parse_xml
     from pptx.oxml.ns import qn
-    from pptx.oxml.text import CT_TextLineBreak
     from pptx.shapes.autoshape import Shape
     from pptx.shapes.base import BaseShape
     from pptx.shapes.graphfrm import GraphicFrame
@@ -186,6 +191,12 @@ _CHARTEX_CHART_PATH: Final = (
     f"/{{{CHARTEX_NAMESPACE}}}chart"
 )
 """Path from a ``p:graphicFrame`` to the ``cx:chart`` of an Office 2016 chart."""
+_SMARTART_REL_IDS_PATH: Final = (
+    f"{{{_DRAWINGML_NAMESPACE}}}graphic"
+    f"/{{{_DRAWINGML_NAMESPACE}}}graphicData[@uri='{DIAGRAM_NAMESPACE}']"
+    f"/{{{DIAGRAM_NAMESPACE}}}relIds"
+)
+"""Path from a ``p:graphicFrame`` to the ``dgm:relIds`` of a SmartArt diagram."""
 
 
 def _shape_parent(element: etree._Element) -> Optional[etree._Element]:
@@ -263,7 +274,7 @@ def _paragraph_fragments(element: etree._Element) -> list[tuple[DocItemLabel, st
             equation = str(oMath2Latex(child)).strip()
             if equation:
                 fragments.append((DocItemLabel.FORMULA, equation))
-        elif isinstance(child, CT_TextLineBreak):
+        elif child.tag == qn("a:br"):
             text += " "
         else:
             run_text = child.find(qn("a:t"))
@@ -272,6 +283,18 @@ def _paragraph_fragments(element: etree._Element) -> list[tuple[DocItemLabel, st
     if text:
         fragments.append((DocItemLabel.TEXT, text))
     return fragments
+
+
+def _smartart_paragraph_text(paragraph: etree._Element) -> str:
+    """Return the text of one paragraph of a SmartArt item.
+
+    The runs and line breaks give the same text as in a text box. A list item
+    has one text, so a formula is kept inline as LaTeX, with one space on
+    each side.
+    """
+    return " ".join(
+        text.strip() for _, text in _paragraph_fragments(paragraph) if text.strip()
+    )
 
 
 def _trim_fragment_edges(
@@ -443,6 +466,10 @@ _AUTO_NUMBER_PUNCTUATION: Final[dict[str, tuple[str, str]]] = {
 """The text before and after the counter for the end of a scheme name, such as
 ``ParenR``."""
 
+_MAX_SMARTART_NODES: Final = 10_000
+"""The largest number of SmartArt items that one document gives. The limit is
+for the document, so many diagrams cannot add up to a very large output."""
+
 _MAX_AUTO_NUMBER_START: Final = 32767
 """The largest ``a:buAutoNum/@startAt`` value that ``ST_TextBulletStartAtNum``
 allows. A larger value is invalid and would build very long letter or Roman
@@ -609,6 +636,10 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.pptx_to_pdf_converter_init: bool = False
         self._render_charts: bool = False
         self._metafile_hint_emitted: bool = False
+        # The items of each SmartArt data part, by part name, so that a part
+        # that many diagrams link to is parsed one time.
+        self._smartart_parts: dict[str, list[SmartArtNode]] = {}
+        self._smartart_items_left: int = _MAX_SMARTART_NODES
 
         self.pptx_obj: Optional[presentation.Presentation] = None
         self.valid: bool = False
@@ -2127,6 +2158,85 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             slide_size,
         )
 
+    def _handle_smartart(
+        self, shape, rel_ids, parent_slide, slide_ind, doc, slide_size
+    ):
+        """Add the text of a SmartArt diagram as a nested list.
+
+        Each item of the diagram is a list item. The child items of an item
+        are a nested list under it. The text comes from the data part that
+        ``r:dm`` links to (see ``read_smartart``), not from the drawing that
+        PowerPoint caches, because the drawing can join many items in one
+        shape. Each list item gets the box of the diagram frame. A diagram
+        that cannot be read adds nothing.
+
+        Args:
+            shape: The graphic-frame shape holding the diagram.
+            rel_ids: The ``dgm:relIds`` element of the frame.
+            parent_slide: The parent slide group.
+            slide_ind: Zero-based slide index.
+            doc: The DoclingDocument to update.
+            slide_size: The slide size, used for provenance.
+        """
+        rid = rel_ids.get(qn("r:dm"), "")
+        try:
+            part = shape.part.related_part(rid)
+            part_name = str(part.partname)
+            nodes = self._smartart_parts.get(part_name)
+            if nodes is None:
+                nodes = read_smartart(
+                    etree.fromstring(part.blob, parser=_SAFE_XML_PARSER),
+                    _smartart_paragraph_text,
+                    _MAX_SMARTART_NODES,
+                )
+                self._smartart_parts[part_name] = nodes
+        except (KeyError, ValueError, etree.XMLSyntaxError) as exc:
+            _log.warning("Could not read a SmartArt diagram: %s", exc)
+            return
+        if not nodes or self._smartart_items_left <= 0:
+            return
+
+        shape_prov = self._generate_prov(shape, slide_ind, "", slide_size)
+        self._add_smartart_items(doc, parent_slide, nodes, shape_prov)
+
+    def _add_smartart_items(
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem,
+        nodes: list[SmartArtNode],
+        shape_prov: ProvenanceItem,
+        group_name: str = "smartart",
+    ) -> None:
+        """Add SmartArt items as a list group under ``parent``.
+
+        The top group of a diagram has the name ``smartart``, so that a reader
+        can find the diagram. A nested group has the name ``list``, as for the
+        nested bullets of a text box. The items count against
+        ``_MAX_SMARTART_NODES`` for the document. The depth is limited by
+        ``read_smartart``.
+        """
+        if self._smartart_items_left <= 0:
+            return
+        group = doc.add_list_group(name=group_name, parent=parent)
+        for node in nodes:
+            if self._smartart_items_left <= 0:
+                return
+            self._smartart_items_left -= 1
+            item = doc.add_list_item(
+                text=node.text,
+                enumerated=False,
+                parent=group,
+                prov=ProvenanceItem(
+                    page_no=shape_prov.page_no,
+                    charspan=[0, len(node.text)],
+                    bbox=shape_prov.bbox.model_copy(),
+                ),
+            )
+            if node.children:
+                self._add_smartart_items(
+                    doc, item, node.children, shape_prov, group_name="list"
+                )
+
     def _chartex_fallback_image(self, shape) -> Optional[ImageRef]:
         """Return the picture PowerPoint keeps for a chartex chart, if any.
 
@@ -2416,6 +2526,16 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 if shape._element.find(_CHARTEX_CHART_PATH) is not None:
                     self._handle_chartex(
                         shape, parent_slide, slide_ind, doc, slide_size
+                    )
+                smartart_rel_ids = shape._element.find(_SMARTART_REL_IDS_PATH)
+                if smartart_rel_ids is not None:
+                    self._handle_smartart(
+                        shape,
+                        smartart_rel_ids,
+                        parent_slide,
+                        slide_ind,
+                        doc,
+                        slide_size,
                     )
                 if isinstance(shape, (Picture, Movie)):
                     # Handle Pictures, including those inserted into a picture
