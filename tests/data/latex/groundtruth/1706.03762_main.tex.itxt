@@ -259,7 +259,7 @@ item-0 at level 0: unspecified: group _root_
       item-248 at level 3: text:  is the kernel size of convolutions and 
       item-249 at level 3: formula: r
       item-250 at level 3: text:  the size of the neighborhood in restricted self-attention.
-  item-251 at level 1: table with [7x4]
+  item-251 at level 1: table with [6x4]
     item-251 at level 2: caption: 
     item-252 at level 2: unspecified: group group
       item-253 at level 3: text: 
@@ -381,7 +381,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
   item-367 at level 1: section_header: Results
   item-368 at level 1: section_header: Machine Translation
   item-369 at level 1: caption: The Transformer achieves better  ... ts at a fraction of the training cost.
-  item-370 at level 1: table with [13x43]
+  item-370 at level 1: table with [12x43]
     item-370 at level 2: caption: The Transformer achieves better BLEU scores than previous state-of-the-art models on the English-to-German and English-to-French newstest2014 tests at a fraction of the training cost.
     item-371 at level 2: unspecified: group group
       item-372 at level 3: text: 
@@ -477,7 +477,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
   item-462 at level 1: text: .
   item-463 at level 1: section_header: Model Variations
   item-464 at level 1: caption: Variations on the Transformer ar ...  be compared to per-word perplexities.
-  item-465 at level 1: table with [23x13]
+  item-465 at level 1: table with [22x13]
     item-465 at level 2: caption: Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities.
     item-466 at level 2: unspecified: group group
       item-467 at level 3: text: 
@@ -532,7 +532,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
       item-516 at level 3: text:  hurts model quality. This sugge ... y identical results to the base model.
   item-517 at level 1: section_header: English Constituency Parsing
   item-518 at level 1: caption: The Transformer generalizes well ... ing (Results are on Section 23 of WSJ)
-  item-519 at level 1: table with [14x4]
+  item-519 at level 1: table with [13x4]
     item-519 at level 2: caption: The Transformer generalizes well to English constituency parsing (Results are on Section 23 of WSJ)
   item-520 at level 1: text: To evaluate if the Transformer c ... lts in small-data regimes [KVparse15].
   item-521 at level 1: text: 

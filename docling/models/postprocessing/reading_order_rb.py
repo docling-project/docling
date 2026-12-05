@@ -624,8 +624,11 @@ class ReadingOrderPredictor:
                         ind_p1 < len(sorted_elements)
                         and sorted_elements[ind_p1].label == elem.label
                         and (
-                            elem.page_no != sorted_elements[ind_p1].page_no
-                            or elem.is_strictly_left_of(sorted_elements[ind_p1])
+                            sorted_elements[check_ind].page_no
+                            != sorted_elements[ind_p1].page_no
+                            or sorted_elements[check_ind].is_strictly_left_of(
+                                sorted_elements[ind_p1]
+                            )
                         )
                     ):
                         m1 = re.fullmatch(
@@ -1016,8 +1019,9 @@ class ReadingOrderPredictor:
                     x0 = x0_dil
                     x1 = x1_dil
 
-            pelem_i.l = x0
-            pelem_i.r = x1
+            dilated_box = BoundingBox(
+                l=x0, b=y0, r=x1, t=y1, coord_origin=pelem_i.coord_origin
+            )
 
             overlaps_with_rest: bool = False
             for j, pelem_j in enumerate(page_elems):
@@ -1025,7 +1029,7 @@ class ReadingOrderPredictor:
                     continue
 
                 if not overlaps_with_rest:
-                    overlaps_with_rest = pelem_j.overlaps(pelem_i)
+                    overlaps_with_rest = pelem_j.overlaps(dilated_box)
 
             # update
             if not overlaps_with_rest:
