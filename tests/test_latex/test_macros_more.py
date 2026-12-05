@@ -12,7 +12,7 @@ from docling.datamodel.document import InputDocument
 
 
 def test_latex_subparagraph_heading():
-    """Test \\subparagraph emits heading level 5"""
+    """Test \\paragraph and \\subparagraph emit heading levels 4 and 5"""
     latex_content = b"""
     \\documentclass{article}
     \\begin{document}
@@ -32,11 +32,69 @@ def test_latex_subparagraph_heading():
     doc = backend.convert()
 
     headers = [t for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
-    assert any("Subpara Level" in h.text for h in headers)
+    assert [(h.text, h.level) for h in headers] == [
+        ("Para Level", 4),
+        ("Subpara Level", 5),
+    ]
 
     md = doc.export_to_markdown()
     assert "Content A" in md
     assert "Content B" in md
+
+
+def _body_items(latex_content: bytes) -> list[tuple[str, int | None, str]]:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    return [
+        (item.label.value, getattr(item, "level", None), item.text)
+        for item in doc.texts
+        if item.content_layer == ContentLayer.BODY
+    ]
+
+
+def test_latex_paragraph_and_part_starred_and_short_title():
+    """Test starred \\paragraph and \\part, and an optional short title, give headings"""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \part*{Unnumbered Part}
+    \part[Short]{Long Part}
+    \paragraph*{Unnumbered Para} Text A.
+    \paragraph[Short]{Long Para} Text B.
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("section_header", 1, "Unnumbered Part"),
+        ("section_header", 1, "Long Part"),
+        ("section_header", 4, "Unnumbered Para"),
+        ("text", None, "Text A."),
+        ("section_header", 4, "Long Para"),
+        ("text", None, "Text B."),
+    ]
+
+
+def test_latex_redefined_paragraph_and_part_keep_their_arguments():
+    """Test a document's own \\paragraph and \\part expand with their arguments"""
+    latex_content = rb"""
+    \documentclass{article}
+    \renewcommand{\paragraph}[1]{#1}
+    \renewcommand{\part}[1]{Part: #1.}
+    \begin{document}
+    \paragraph{Keep me} Body.
+
+    \part{Keep me too}
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("text", None, "Keep me Body."),
+        ("text", None, "Part: Keep me too."),
+    ]
 
 
 def test_latex_bibliography():
