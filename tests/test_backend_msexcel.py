@@ -1604,6 +1604,9 @@ def test_format_excel_value_matches_excel_display() -> None:
         (0, '"$"0;("$"0);"-"', "-"),
         (0, '"$"0;("$"0);', ""),
         (12.5, '0.00"$"', "12.50$"),
+        # Brackets inside quoted literals are text, not color or condition codes.
+        (0, '$0;-$0;"[Red] Out of stock"', "[Red] Out of stock"),
+        (0, '0;-0;"[note]"', "[note]"),
         # Currencies other than $: quoted symbols and [$<symbol>-<locale>] tags.
         (1234.5, '"€"#,##0.00', "€1,234.50"),
         (1234.5, '"£"#,##0.00', "£1,234.50"),

@@ -260,16 +260,22 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     fmt = _OPENPYXL_FORMAT_FIXES.get(fmt, fmt)
     # Conditions, unsupported locale markers, optional decimals and scaling
     # must not be silently removed and mistaken for a supported number format.
-    without_colors = re.sub(
-        r"\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow)\]",
-        "",
-        fmt,
-        flags=re.IGNORECASE,
-    )
-    currency_format = _LOCALE_CURRENCY_TAG_RE.sub(
-        lambda tag: '"' + tag.group("symbol") + '"', without_colors
-    )
-    if "[" in currency_format or r"\;" in currency_format:
+    literal_token = r'("[^"]*"|\\.)'
+    format_parts = re.split(literal_token, fmt)
+    for index in range(0, len(format_parts), 2):
+        part = re.sub(
+            r"\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow)\]",
+            "",
+            format_parts[index],
+            flags=re.IGNORECASE,
+        )
+        if "[" in _LOCALE_CURRENCY_TAG_RE.sub("", part):
+            return str(value)
+        format_parts[index] = _LOCALE_CURRENCY_TAG_RE.sub(
+            lambda tag: '"' + tag.group("symbol") + '"', part
+        )
+    currency_format = "".join(format_parts)
+    if r"\;" in currency_format:
         return str(value)
     sections = re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', currency_format)
     if len(sections) > 4:
