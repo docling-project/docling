@@ -594,6 +594,13 @@ flags are `--keep-media` and `--convert-media` (which uses the `--asr-*` options
 media files load only with the backend options `enable_remote_fetch` /
 `enable_local_fetch`.
 
+## PPTX SmartArt
+
+The text of a SmartArt diagram becomes a nested bulleted list in the place of
+the diagram: one list item per diagram item, child items as a nested list.
+The top list group has `name == "smartart"`. There is no picture of the
+diagram and no option to turn this off.
+
 ## Exporting images and tables
 
 To keep and export page/figure images, tell the pipeline to generate them, then
