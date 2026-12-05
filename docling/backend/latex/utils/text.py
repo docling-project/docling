@@ -22,10 +22,12 @@ from docling.backend.latex.constants import (
     MACROS_ESCAPED,
     MACROS_IGNORED,
     MACROS_LETTERS,
+    MACROS_PARAGRAPH_BREAK,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    MACROS_WORD_SEPARATOR,
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
@@ -245,15 +247,20 @@ class TextHelperMixin:
             self._list_item_lines.pop(item.self_ref, None)
 
     def _char_macro_to_text(self, node: LatexMacroNode) -> str | None:
-        """Return the Unicode text of an accent or letter macro.
+        """Return the Unicode text of an accent, letter, or separator macro.
 
         ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ`` and ``\\ss`` gives ``ß``.
-        ``None`` means the node is not one of these: another macro, or a name
-        the document redefines.
+        A space or paragraph break macro gives the matching separator, so the
+        words on each side do not join. ``None`` means the node is not one of
+        these: another macro, or a name the document redefines.
         """
         name = node.macroname
         if name in self._custom_macros:
             return None
+        if name in MACROS_PARAGRAPH_BREAK:
+            return "\n\n"
+        if name in MACROS_WORD_SEPARATOR:
+            return " "
         if name in MACROS_ACCENTS:
             args = node.nodeargd.argnlist if node.nodeargd else []
             arg = next((a for a in args if a is not None), None)
