@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>OCR 对照 · Docling</title>
+    <link rel="stylesheet" href="./workspace.css">
+    <link rel="stylesheet" href="./ocr.css">
+    <script src="./ocr.js" defer></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner">
+        <a class="brand" href="./" aria-label="Docling 文档工作台">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>Docling</span>
+        </a>
+        <nav class="header-tools" aria-label="工作台">
+          <a class="text-button nav-link" href="./">文档转换</a>
+          <a class="text-button nav-link" href="./semantic.html">语义分片</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="workspace ocr-workspace">
+      <div class="intro ocr-intro">
+        <div>
+          <h1>OCR 对照</h1>
+          <p>跨行语句会自动合并。点击识别框或文字，可定位到另一侧。</p>
+        </div>
+        <div id="ocr-upload" class="ocr-upload">
+          <button id="pick-image" class="text-button ocr-pick" type="button">选择图片或 PDF</button>
+          <input id="ocr-file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf" hidden>
+          <span id="file-info" class="hint">支持拖放，最大 20 MB</span>
+        </div>
+      </div>
+
+      <p id="ocr-error" class="error" role="alert" hidden></p>
+      <div class="ocr-grid">
+        <section class="panel ocr-pane" aria-labelledby="source-title">
+          <div class="ocr-pane-header">
+            <h2 id="source-title">原图与识别框</h2>
+            <div class="ocr-controls">
+              <label for="zoom">缩放</label>
+              <select id="zoom" disabled>
+                <option value="100">适应宽度</option>
+                <option value="140">放大 1.4 倍</option>
+                <option value="180">放大 1.8 倍</option>
+              </select>
+            </div>
+          </div>
+          <div id="image-scroll" class="ocr-image-scroll">
+            <div id="image-empty" class="ocr-placeholder">
+              <strong>等待上传</strong>
+              <span>选择一张图片或一份扫描 PDF。</span>
+            </div>
+            <div id="ocr-sheet" class="ocr-sheet" hidden>
+              <img id="ocr-image" alt="正在对照的原始页面" draggable="false">
+              <div id="regions" class="ocr-regions" aria-label="识别区域"></div>
+            </div>
+          </div>
+          <nav class="ocr-pagination" aria-label="文档页码">
+            <button id="prev-page" type="button" class="text-button" disabled>上一页</button>
+            <span id="page-info" class="hint" role="status">第 — 页</span>
+            <button id="next-page" type="button" class="text-button" disabled>下一页</button>
+          </nav>
+        </section>
+
+        <section class="panel ocr-pane" aria-labelledby="text-title">
+          <div class="ocr-pane-header">
+            <h2 id="text-title">识别文字</h2>
+            <div class="ocr-controls">
+              <select id="line-display" aria-label="文字显示方式" disabled>
+                <option value="merged">按语义合并</option>
+                <option value="raw">逐行显示</option>
+              </select>
+              <span id="ocr-status" class="result-status" data-state="idle" role="status">等待识别</span>
+            </div>
+          </div>
+          <div id="text-scroll" class="ocr-text-scroll">
+            <p id="text-empty" class="ocr-placeholder">识别结果将在这里显示。</p>
+            <ol id="text-lines" class="ocr-lines" hidden></ol>
+          </div>
+          <div class="ocr-text-actions">
+            <span id="selection-info" class="hint" role="status"></span>
+            <button id="copy-text" type="button" class="text-button" disabled>复制本页</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

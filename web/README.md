@@ -18,6 +18,23 @@ DOCLING_DEVICE=cpu DOCLING_SERVE_ENABLE_REMOTE_SERVICES=false \
 
 页面显示排队、转换、结果读取和完成状态，以及已用时间。Docling Serve 的接口提供文档级状态和计数。停止等待会暂停网页查询，可用「继续查看进度」恢复查询。
 
+## OCR 原图对照
+
+在 `docling-serve` 环境中装好 RapidOCR、PyTorch 和 `pypdfium2`，然后下载本地模型。
+
+```bash
+docling-tools models download rapidocr --rapidocr-backend-lang torch:ch \
+  -o "$HOME/.cache/docling/models"
+```
+
+按「启动」中的命令启动工作台，点击顶部的「OCR 对照」，或打开 <http://127.0.0.1:5002/workspace/ocr.html>。如果同一个工作台启动在 `5003`，将链接端口改为 `5003`。模型保存在其他目录时，启动前将 `DOCLING_WEB_OCR_ARTIFACTS_DIR` 设为包含 `RapidOcr` 子目录的路径。
+
+选择或拖入不超过 20 MB 的 PNG、JPEG、WebP 或 PDF 文件，页面会识别第一页。左侧显示原图和识别框，右侧显示识别文字。点击任一侧可选中并定位另一侧的对应区域。PDF 可以翻页逐页识别。点击「复制所选」复制当前条目，未选择时可复制本页文字。
+
+右侧默认使用「按语义合并」。页面结合标点、行距和对齐判断跨行续句。配置 `DOCLING_WEB_EMBEDDING_DIR` 后，位置上可能相连的行还会用 Word 分片的本地模型比较语义。一个合并条目可对应多个原始识别框。切换「逐行显示」可以核对 OCR 原始行。
+
+HTTP 接口 `POST /api/ocr/page?page=1` 接收文件的二进制请求体。返回的 `lines` 包含 OCR 原始行，每行含 `left`、`top`、`right` 和 `bottom`，坐标以预览左上角为原点，并按图像宽高归一化到 `0` 到 `1`。合并后的 `segments` 包含 `text` 和从零开始的原始行索引 `line_indexes`。
+
 ## Word 文档语义分片
 
 工作台顶部的「语义分片」打开 `/workspace/semantic.html`。上传 Word 并处理后，默认显示带分片框的 Word 页面。跨页的同一分片使用相同编号。可切换到分片文本、句子框和正文，并下载 Markdown 或 JSON。
