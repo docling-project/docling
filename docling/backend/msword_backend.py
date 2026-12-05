@@ -60,9 +60,11 @@ from docling.backend.utils.archive_limits import (
     read_member,
 )
 from docling.backend.utils.charts import (
+    build_chart_grid,
     build_chart_table,
     chart_points_to_list,
     max_chart_data_rows,
+    read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
@@ -5137,9 +5139,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             return None
         max_rows = max_chart_data_rows(1 + len(series_list))
 
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         for series in series_list:
             cat = series.find("c:cat", namespaces=ns)
+            category_levels = read_chart_category_levels(cat, max_rows)
+            if category_levels:
+                break
             if cat is None:
                 cat = series.find("c:xVal", namespaces=ns)
             resolved = self._read_chart_cache(cat, max_rows)
@@ -5155,6 +5161,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             values = self._read_chart_cache(val, max_rows)
             columns.append((self._chart_series_name(series), values))
 
+        if category_levels:
+            return build_chart_grid([("", level) for level in category_levels], columns)
         return build_chart_table(categories, columns)
 
     def _render_chart_image(self, drawing_el: Any) -> Image.Image | None:
