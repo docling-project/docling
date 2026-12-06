@@ -242,10 +242,14 @@ def _time_fields(entry: Component) -> list[str]:
         # DTEND of an all-day entry is exclusive: a one-day event ends the next day.
         end = property_time(end_prop) if end_prop is not None else None
         last_day = None
-        if end is not None and end.all_day:
-            last_day = end.value - timedelta(days=1)
-        elif end is None and duration is not None and duration >= timedelta(days=1):
-            last_day = start.value + duration - timedelta(days=1)
+        try:
+            if end is not None and end.all_day:
+                last_day = end.value - timedelta(days=1)
+            elif end is None and duration is not None and duration >= timedelta(days=1):
+                last_day = start.value + duration - timedelta(days=1)
+        except OverflowError:
+            # The last day falls outside the years 1 to 9999 that `date` holds.
+            pass
         if end is not None and not end.all_day:
             fields.append(f"Start: {format_time(start)}")
             fields.append(f"End: {format_time(end)}")

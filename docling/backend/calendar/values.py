@@ -164,19 +164,23 @@ def parse_duration(raw: str) -> timedelta | None:
 
     Returns:
         The duration, negative for a leading ``-``, or ``None`` if the text
-        is not a valid duration.
+        is not a valid duration or is too long to hold.
     """
     match = _DURATION.fullmatch(raw.strip())
     if match is None or not any(match.groups()[1:]):
         return None
     sign, weeks, days, hours, minutes, seconds = match.groups()
-    delta = timedelta(
-        weeks=int(weeks or 0),
-        days=int(days or 0),
-        hours=int(hours or 0),
-        minutes=int(minutes or 0),
-        seconds=int(seconds or 0),
-    )
+    try:
+        delta = timedelta(
+            weeks=int(weeks or 0),
+            days=int(days or 0),
+            hours=int(hours or 0),
+            minutes=int(minutes or 0),
+            seconds=int(seconds or 0),
+        )
+    except OverflowError:
+        # Longer than ``timedelta`` can hold (about 2.7 million years).
+        return None
     return -delta if sign == "-" else delta
 
 
