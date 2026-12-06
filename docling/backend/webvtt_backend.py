@@ -163,6 +163,9 @@ class WebVTTDocumentBackend(DeclarativeDocumentBackend):
                         # voice spans cannot be embedded
                         item.voice = component.start_tag.annotation
 
+                    if component.internal_text.terminator is not None:
+                        cue_text.append(AnnotatedPar(items=[]))
+
                     parents.append(item)
                     _extract_components(component.internal_text.components)
                     parents.pop()
