@@ -73,6 +73,8 @@ _INLINE_TAGS = frozenset(
     }
 )
 _TABLE_TAGS = frozenset({"caption", "thead", "tbody", "tfoot", "tr", "td", "th"})
+# Tags the tokenizer may close implicitly, leaving them without a body.
+_BODILESS_HIDDEN_TAGS = frozenset({"li", "dt", "dd", "tr", "td", "th"})
 _HIDDEN_TAGS = frozenset(
     {"categorytree", "includeonly", "references", "script", "style", "templatedata"}
 )
@@ -555,6 +557,12 @@ class _Renderer:
             return self.inlines(default[0]) if default else ""
         if isinstance(node.start, tokens.TagOpenOpen):
             tag = _tag(node)
+            # A list item or table cell without a body, such as a lone <li> in a
+            # template argument, has nothing to show and would split the paragraph.
+            if tag.name in _BODILESS_HIDDEN_TAGS and not any(
+                isinstance(child, tokens.TagCloseOpen) for child in node.children
+            ):
+                return ""
             if tag.name == "ref":
                 return self._reference(node, tag)
             if tag.name == "references":
