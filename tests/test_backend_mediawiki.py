@@ -559,6 +559,47 @@ def test_mediawiki_formula_code_and_picture_caption() -> None:
     assert "Before $x^2$ after." in doc.export_to_markdown()
 
 
+def test_mediawiki_gallery_matches_file_links() -> None:
+    converter = DocumentConverter()
+    doc = converter.convert_string(
+        '==Gallery==\n<gallery mode="packed-hover">\n'
+        "File:A.jpg|thumb|A [[Topic|link]]\n\n"
+        "File:B.jpg\n</gallery>\n==Next==\nText.",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    control = converter.convert_string(
+        "==Gallery==\n[[File:A.jpg|thumb|A [[Topic|link]]]]\n"
+        "[[File:B.jpg]]\n==Next==\nText.",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert len(doc.pictures) == 2
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "A link",
+        "B.jpg",
+    ]
+    assert all(picture.image is None for picture in doc.pictures)
+    assert doc.export_to_markdown() == control.export_to_markdown()
+
+
+def test_mediawiki_gallery_skips_invalid_entries() -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            "<gallery>\n"
+            "No namespace.jpg\n"
+            "File: |Empty filename\n"
+            "File:Broken.jpg]] trailing text\n"
+            "iMaGe:Valid.jpg\n"
+            "</gallery>",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Valid.jpg"]
+
+
 def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     doc = (
         _converter()
@@ -616,6 +657,20 @@ def test_inline_reference_budget_applies_to_the_whole_export() -> None:
     assert result.status is ConversionStatus.FAILURE
     assert any(
         "max_inline_reference_bytes" in error.error_message for error in result.errors
+    )
+
+
+def test_gallery_entries_share_the_tokenizer_work_budget() -> None:
+    source = "<gallery>\nFile:A.jpg\nFile:B.jpg\n</gallery>"
+    # The budget covers the literal gallery and the first entry only.
+    result = _converter(max_total_tokenizer_work=200).convert(
+        DocumentStream(name="gallery.wiki", stream=BytesIO(source.encode())),
+        raises_on_error=False,
+    )
+
+    assert result.status is ConversionStatus.FAILURE
+    assert any(
+        "max_total_tokenizer_work" in error.error_message for error in result.errors
     )
 
 
