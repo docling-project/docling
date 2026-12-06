@@ -750,6 +750,30 @@ class Tokenizer:
                 self._emit_text(this)
             self._head += 1
 
+    def _closes_enclosing_tag(self) -> bool:
+        """Return whether the closing tag at the head ends a tag around this one.
+
+        An element whose end tag is optional, such as <li> or <td>, ends with
+        the element around it: in "<ul><li>a</ul>", "</ul>" also ends the <li>.
+        """
+        name = normalize_tag_name(self._stack[1]["text"])
+        if not is_single(name) or self._read(3) != ">":
+            return False
+        closing = self._read(2)
+        if not isinstance(closing, str) or normalize_tag_name(closing) == name:
+            return False
+        closing = normalize_tag_name(closing)
+        for frame in self._stacks[:-1]:
+            stack = frame[0]
+            if (
+                frame[1] & contexts.TAG_BODY
+                and len(stack) > 1
+                and isinstance(stack[1], tokens.Text)
+                and normalize_tag_name(stack[1]["text"]) == closing
+            ):
+                return True
+        return False
+
     def _handle_single_only_tag_end(self):
         """Handle the end of an implicitly closing single-only HTML tag."""
         padding = self._stack.pop().get("padding")
@@ -1355,6 +1379,9 @@ class Tokenizer:
                 else:
                     self._emit_text(this)
             elif this == "<" and nxt == "/" and self._read(2) is not END:
+                if self._context & contexts.TAG_BODY and self._closes_enclosing_tag():
+                    self._head -= 1  # The enclosing tag reads the closer next
+                    return self._handle_single_tag_end()
                 if self._context & contexts.TAG_BODY:
                     self._handle_tag_open_close()
                 else:
