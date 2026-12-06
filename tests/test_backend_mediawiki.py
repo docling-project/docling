@@ -654,6 +654,40 @@ def test_mediawiki_gallery_keeps_escaped_markup_in_a_caption() -> None:
     assert gallery.export_to_markdown() == links.export_to_markdown()
 
 
+def test_mediawiki_gallery_keeps_a_list_marker_at_the_start_of_a_caption() -> None:
+    doc = (
+        _converter()
+        .convert_string(
+            "<gallery>\nFile:A.jpg|#1 hit\nFile:B.jpg|* note\n</gallery>",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "#1 hit",
+        "* note",
+    ]
+
+
+def test_mediawiki_gallery_after_a_leading_space_keeps_the_pictures() -> None:
+    doc = (
+        _converter()
+        .convert_string(
+            "Intro.\n\n <gallery>\nFile:Sample.png|A caption\n"
+            "File:Other.jpg\n</gallery>\n\nAfter.",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "A caption",
+        "Other.jpg",
+    ]
+    assert doc.export_to_markdown() == (
+        "Intro.\n\nA caption\n\n<!-- image -->\n\nOther.jpg\n\n<!-- image -->\n\nAfter."
+    )
+
+
 def test_mediawiki_gallery_captions_obey_the_tokenizer_work_budget() -> None:
     # The page costs 2579 work units without the 40 caption parses, 3339 with them.
     source = "<gallery>\n" + "File:A.jpg|a caption\n" * 40 + "</gallery>"

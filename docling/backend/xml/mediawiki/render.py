@@ -467,10 +467,12 @@ class _Renderer:
 
             flush_lists()
             rendered = self.inlines(content)
+            # A gallery after a leading space stays a picture, as a file link does.
             if (
                 content
                 and isinstance(content[0], tokens.Text)
                 and content[0]["text"].startswith(" ")
+                and "<figure" not in rendered
             ):
                 flush_paragraph()
                 preformatted.append(rendered.removeprefix(" "))
@@ -810,14 +812,13 @@ class _Renderer:
             if colon and namespace.lower() in {"file", "image"}:
                 title = local_title.strip()
             if title and not _BOGUS_TITLE_CHARS.intersection(title):
-                output.append(
-                    self._figure(
-                        title,
-                        _file_options(
-                            parse_wikitext(rest, work_budget=self._work_budget)
-                        ),
-                    )
-                )
+                # A caption is not at a line start, so a list marker at its
+                # start is text (MediaWiki).
+                prefix = "x" if rest[:1] in ("*", "#", ";", ":") else ""
+                nodes = parse_wikitext(f"{prefix}{rest}", work_budget=self._work_budget)
+                if prefix and isinstance(nodes[0], tokens.Text):
+                    nodes[0] = tokens.Text(text=str(nodes[0]["text"])[1:])
+                output.append(self._figure(title, _file_options(nodes)))
         return "".join(output)
 
 
