@@ -20,6 +20,7 @@ from docling_core.types.doc import (
     ImageRef,
     ListItem,
     NodeItem,
+    Script,
     TableCell,
     TableData,
     TextItem,
@@ -99,8 +100,16 @@ _LINK_ATTRS: Final = r"(?:[^\[\]\\]|\\.)*"
 # constrained (single, valid only at word boundaries, so "snake_case" and
 # "2*3*4" stay plain text), as in Asciidoctor. A constrained span does not
 # contain its own mark, so each scan stops at the next mark on the line.
+# Superscript (^x^) and subscript (~x~) are unconstrained, so "E=mc^2^" and
+# "H~2~O" work, but their text has no whitespace, as in Asciidoctor, so
+# "x^2 + y^2" stays plain. A backslash before the mark keeps it as text.
+# A math macro (stem:[...], latexmath:[...], asciimath:[...]) comes first and
+# stays as written: its "^", "~", "*" and "_" belong to the formula, and
+# Asciidoctor formats nothing inside it.
 _INLINE_FORMAT_RE: Final = re.compile(
-    rf"{_URL_START}(?P<url>{_URL_SCHEME}[^\s\[\]]+)\[(?P<url_text>{_LINK_ATTRS})\]"
+    r"(?<!\\)(?P<math>(?:stem|latexmath|asciimath):(?:[a-z]+(?:,[a-z-]+)*)?"
+    r"\[(?:[^\]\\]|\\.)*\])"
+    rf"|{_URL_START}(?P<url>{_URL_SCHEME}[^\s\[\]]+)\[(?P<url_text>{_LINK_ATTRS})\]"
     rf"|<(?P<angle_url>{_URL_SCHEME}[^\s<>\[\]]+)>"
     rf"|{_URL_START}(?P<bare_url>{_URL_SCHEME}[^\s\[\]<]*[^\s,.?!\[\]<)])"
     r"|(?<![\w\\])(?:link|(?P<mailto>mailto)):"
@@ -111,6 +120,8 @@ _INLINE_FORMAT_RE: Final = re.compile(
     r"|(?<!\w)`(?P<mono>[^`\s](?:[^`]*?[^`\s])?)`(?!\w)"
     r"|(?<!\w)\*(?P<bold>[^*\s](?:[^*]*?[^*\s])?)\*(?!\w)"
     r"|(?<!\w)_(?P<italic>[^_\s](?:[^_]*?[^_\s])?)_(?!\w)"
+    r"|(?<!\\)\^(?P<sup>\S+?)\^"
+    r"|(?<!\\)~(?P<sub>\S+?)~"
 )
 
 
@@ -121,6 +132,7 @@ class _InlineRun:
     italic: bool = False
     code: bool = False
     hyperlink: str | None = None
+    script: Script = Script.BASELINE
 
 
 @dataclass(frozen=True)
@@ -998,7 +1010,12 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         text = AsciiDocBackend._join_lines(text_data)
         runs = AsciiDocBackend._parse_inline(text, bold=bold)
         if not any(
-            run.bold != bold or run.italic or run.code or run.hyperlink for run in runs
+            run.bold != bold
+            or run.italic
+            or run.code
+            or run.hyperlink
+            or run.script != Script.BASELINE
+            for run in runs
         ):
             doc.add_text(
                 text="".join(run.text for run in runs) if bold else text,
@@ -1037,8 +1054,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     label=DocItemLabel.TEXT,
                     parent=group,
                     formatting=(
-                        Formatting(bold=run.bold, italic=run.italic)
-                        if run.bold or run.italic
+                        Formatting(bold=run.bold, italic=run.italic, script=run.script)
+                        if run.bold or run.italic or run.script != Script.BASELINE
                         else None
                     ),
                     hyperlink=hyperlink,
@@ -1048,18 +1065,24 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     @staticmethod
     def _parse_inline(
         text: str,
+        *,
         bold: bool = False,
         italic: bool = False,
         hyperlink: str | None = None,
+        script: Script = Script.BASELINE,
     ) -> list[_InlineRun]:
         """Split text into runs of plain, bold, italic, monospace and link text.
 
-        `hyperlink` is set inside the text of a link. A link has no links in
-        it, so a link form found there stays text of the outer link.
+        Runs also carry superscript or subscript. `hyperlink` is set inside the
+        text of a link. A link has no links in it, so a link form found there
+        stays text of the outer link.
         """
         runs: list[_InlineRun] = []
         position = 0
         for match in _INLINE_FORMAT_RE.finditer(text):
+            if match.group("math") is not None:
+                # The macro stays in the plain text around it, as written.
+                continue
             if match.start() > position:
                 runs.append(
                     _InlineRun(
@@ -1067,40 +1090,83 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         bold=bold,
                         italic=italic,
                         hyperlink=hyperlink,
+                        script=script,
                     )
                 )
             if (link := AsciiDocBackend._match_link(match)) is not None:
                 target, link_text = link
                 if hyperlink is not None:
                     runs.append(
-                        _InlineRun(match.group(0), bold, italic, hyperlink=hyperlink)
+                        _InlineRun(
+                            match.group(0),
+                            bold,
+                            italic,
+                            hyperlink=hyperlink,
+                            script=script,
+                        )
                     )
                 elif link_text is None:
                     # No link text: the target itself is shown, as written.
                     shown = match.group("macro_target") or target
-                    runs.append(_InlineRun(shown, bold, italic, hyperlink=target))
+                    runs.append(
+                        _InlineRun(shown, bold, italic, hyperlink=target, script=script)
+                    )
                     # Blank brackets have no link text, but their whitespace stays.
                     blank = match.group("url_text") or match.group("macro_text") or ""
                     if blank.isspace():
-                        runs.append(_InlineRun(blank, bold, italic))
+                        runs.append(_InlineRun(blank, bold, italic, script=script))
                 else:
                     runs.extend(
-                        AsciiDocBackend._parse_inline(link_text, bold, italic, target)
+                        AsciiDocBackend._parse_inline(
+                            link_text,
+                            bold=bold,
+                            italic=italic,
+                            hyperlink=target,
+                            script=script,
+                        )
                     )
             elif (code := match.group("umono") or match.group("mono")) is not None:
                 runs.append(_InlineRun(code, code=True, hyperlink=hyperlink))
             elif (inner := match.group("ubold") or match.group("bold")) is not None:
                 runs.extend(
-                    AsciiDocBackend._parse_inline(inner, True, italic, hyperlink)
+                    AsciiDocBackend._parse_inline(
+                        inner,
+                        bold=True,
+                        italic=italic,
+                        hyperlink=hyperlink,
+                        script=script,
+                    )
+                )
+            elif (inner := match.group("sup") or match.group("sub")) is not None:
+                runs.extend(
+                    AsciiDocBackend._parse_inline(
+                        inner,
+                        bold=bold,
+                        italic=italic,
+                        hyperlink=hyperlink,
+                        script=Script.SUPER if match.group("sup") else Script.SUB,
+                    )
                 )
             else:
                 inner = match.group("uitalic") or match.group("italic")
-                runs.extend(AsciiDocBackend._parse_inline(inner, bold, True, hyperlink))
+                runs.extend(
+                    AsciiDocBackend._parse_inline(
+                        inner,
+                        bold=bold,
+                        italic=True,
+                        hyperlink=hyperlink,
+                        script=script,
+                    )
+                )
             position = match.end()
         if position < len(text):
             runs.append(
                 _InlineRun(
-                    text[position:], bold=bold, italic=italic, hyperlink=hyperlink
+                    text[position:],
+                    bold=bold,
+                    italic=italic,
+                    hyperlink=hyperlink,
+                    script=script,
                 )
             )
         return runs
