@@ -18,6 +18,7 @@ from docling_core.types.doc.document import (
 from docling.backend.latex.constants import (
     MACROS_ACCENTS,
     MACROS_CITATION,
+    MACROS_CITATION_VARIANTS,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
     MACROS_IGNORED,
@@ -505,6 +506,9 @@ class TextHelperMixin:
                 if isinstance(text_arg, LatexGroupNode):
                     return (self._nodes_to_text(text_arg.nodelist), consumed)
             return ("", consumed)
+        if node.macroname in MACROS_CITATION_VARIANTS:
+            label = self._extract_macro_arg(node)
+            return (f"[{label}]" if label else "", consumed)
         if node.macroname in MACROS_CITATION:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
