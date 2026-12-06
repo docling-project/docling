@@ -37,7 +37,7 @@ def _build_context_db() -> Any:
             MacroSpec("autoref", "*{"),
             MacroSpec("cref", "*{"),
             MacroSpec("Cref", "*{"),
-            MacroSpec("vref", "{"),
+            MacroSpec("vref", "*{"),
         ],
         prepend=True,
     )
