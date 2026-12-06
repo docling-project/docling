@@ -583,6 +583,71 @@ def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     assert cell.ref.resolve(doc).children == [formula.get_ref()]
 
 
+@pytest.mark.parametrize(
+    ("source", "names", "rest"),
+    [
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n==Next==\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h2>Next</h2><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n===Sub===\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h3>Sub</h3><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n* [[File:A.jpg]]\n* [[File:B.jpg]]\n\n==Next==\nText.",
+            ["A.jpg", "B.jpg"],
+            '<ul><li><figure><img alt="A.jpg"></figure></li>'
+            '<li><figure><img alt="B.jpg"></figure></li></ul>'
+            "<h2>Next</h2><p>Text.</p>",
+        ),
+    ],
+    ids=["next_heading", "page_end", "subheading", "list"],
+)
+def test_picture_only_section_keeps_its_heading_and_pictures(
+    source: str, names: list[str], rest: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == "<h2>Gallery</h2>" + rest
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == names
+
+
+def test_picture_only_table_keeps_its_section_and_pictures() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    source = (
+        "==Gallery==\n{|\n| [[File:A.jpg]]\n| [[File:B.jpg]]\n|}\n\n==Next==\nText."
+    )
+    html = render_wikitext(source)
+    assert html.startswith("<h2>Gallery</h2><table>")
+    assert html.count("<img") == 2
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["A.jpg", "B.jpg"]
+
+
+def test_section_without_text_or_pictures_still_vanishes() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert (
+        render_wikitext("==Empty==\n* \n\n==Next==\nText.")
+        == "<h2>Next</h2><p>Text.</p>"
+    )
+    assert render_wikitext("==Empty==\n") == ""
+
+
 def test_inline_reference_budget_counts_each_reuse() -> None:
     one = '<ref name="a">A named reference</ref>'
     repeat = '<ref name="a"/>'
