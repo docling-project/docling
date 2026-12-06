@@ -370,3 +370,52 @@ def test_crlf_and_cr_line_terminators(converter, terminator, tmp_path):
 
     for doc in (stream_doc, file_doc):
         assert _process_vtt_doc(doc) == "Hello there"
+
+
+def test_line_terminator_after_span_start_tag_starts_new_paragraph(converter):
+    """A line break right after a start tag sits on internal_text.terminator.
+
+    It should break the cue into separate paragraphs just like a line break
+    after a text span, instead of gluing adjacent lines into one inline group.
+    """
+    # Two speakers separated by a newline right inside the second voice tag.
+    speakers_vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n<v Alice>Hello</v><v Bob>\nHi there</v>\n"
+    speakers_doc = converter.convert(_create_vtt_stream(speakers_vtt)).document
+    assert [item.text for item in speakers_doc.texts] == ["Hello", "Hi there"]
+    assert [item.source[0].voice for item in speakers_doc.texts] == ["Alice", "Bob"]
+    assert speakers_doc.groups == []
+
+    # Styled and nested spans with a leading newline after the opening tag.
+    styled_vtt = (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nHello <b>\nworld</b>\n\n"
+        "00:00:06.000 --> 00:00:09.000\nFirst<b><i>\nSecond</i></b>\n"
+    )
+    styled_doc = converter.convert(_create_vtt_stream(styled_vtt)).document
+    assert [item.text for item in styled_doc.texts] == [
+        "Hello ",
+        "world",
+        "First",
+        "Second",
+    ]
+    assert styled_doc.groups == []
+    assert styled_doc.texts[1].formatting is not None
+    assert styled_doc.texts[1].formatting.bold is True
+    assert styled_doc.texts[3].formatting is not None
+    assert styled_doc.texts[3].formatting.bold is True
+    assert styled_doc.texts[3].formatting.italic is True
+    md = styled_doc.export_to_markdown(escape_html=False)
+    assert "Hello\n\n**world**" in md or "Hello \n\n**world**" in md
+
+    # Span wrapping only a line break still separates surrounding text.
+    empty_span_vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nHello<b>\n</b>world\n"
+    empty_span_doc = converter.convert(_create_vtt_stream(empty_span_vtt)).document
+    assert [item.text for item in empty_span_doc.texts] == ["Hello", "world"]
+    assert empty_span_doc.groups == []
+
+    # Ruby text (<rt>) is dropped even when a newline follows <rt>, so base text stays together.
+    ruby_vtt = (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n<ruby>漢<rt>\nかん</rt>字</ruby>\n"
+    )
+    ruby_doc = converter.convert(_create_vtt_stream(ruby_vtt)).document
+    assert "".join(item.text for item in ruby_doc.texts) == "漢字"
+    assert len(ruby_doc.texts) <= 2
