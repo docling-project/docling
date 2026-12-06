@@ -1044,6 +1044,34 @@ def test_ordered_lists():
 
 
 @pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ('<ol><li>a</li><li value="10">b</li><li>c</li></ol>', "1. a\n10. b\n11. c"),
+        ('<ol><li value="5">a</li><li>b</li></ol>', "5. a\n6. b"),
+        (
+            '<ol start="3"><li>a</li><li value="7">b</li><li>c</li></ol>',
+            "3. a\n7. b\n8. c",
+        ),
+        ('<ol><li value="3">a</li><li value="1">b</li></ol>', "3. a\n1. b"),
+        # An item after a block that interrupts the list keeps counting on.
+        (
+            '<ol><li value="4">a</li><p>break</p><li>b</li></ol>',
+            "4. a\n\nbreak\n\n5. b",
+        ),
+        # A value that is not an HTML integer is ignored, as in browsers.
+        ('<ol><li value="x">a</li><li>b</li></ol>', "1. a\n2. b"),
+        ('<ol><li>a</li><li value="-2">b</li></ol>', "1. a\n2. b"),
+        ('<ol start="3"><li>a</li><li value="x">b</li></ol>', "3. a\n4. b"),
+        # The value of an item in an unordered list has no effect.
+        ('<ul><li value="5">a</li><li>b</li></ul>', "- a\n- b"),
+    ],
+)
+def test_ordered_list_item_value(html, expected):
+    doc = _convert_html(f"<html><body>{html}</body></html>".encode())
+    assert doc.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
     ("items", "expected"),
     [
         # A CSS string sets the marker the browser renders for the item

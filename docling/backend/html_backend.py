@@ -3377,6 +3377,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         # Track the number of list items added (not all children)
         list_item_counter: int = 0
+        # The number of the next item, once it is known: from start, or from the
+        # value of an earlier item. Until then, the items are numbered from 1.
+        next_number: Optional[int] = start
 
         # Handle description lists (<dl> with <dt> and <dd>)
         if is_description:
@@ -3481,18 +3484,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             else:
                 if list_group is None:
-                    if is_ordered and start is None:
-                        start = 1
-                    list_group = open_list_group(
-                        start + list_item_counter if start is not None else None
-                    )
+                    if is_ordered and next_number is None:
+                        next_number = list_item_counter + 1
+                    list_group = open_list_group(next_number)
+
+                # The value attribute gives this item its number, and the items
+                # after it count on from there.
+                value_attr = li.get("value")
+                if isinstance(value_attr, str):
+                    item_number = _parse_ol_start(value_attr)
+                    if item_number is not None:
+                        next_number = item_number
 
                 # 1) determine the marker: an explicit marker set on the item
                 # wins, otherwise use the counter
                 marker: str = self._get_list_style_marker(li) or (
-                    f"{start + list_item_counter}."
-                    if is_ordered and start is not None
-                    else ""
+                    f"{next_number}." if is_ordered and next_number is not None else ""
                 )
 
                 # 2) Find inputs and checkboxes in this <li>
@@ -3547,6 +3554,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 # Increment counter only when a list item is actually added
                 if list_item:
                     list_item_counter += 1
+                    if next_number is not None:
+                        next_number += 1
                     prev_item = list_item
 
                 if list_item or inputs_in_li or custom_checkboxes_in_li:
