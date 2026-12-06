@@ -1159,6 +1159,10 @@ def test_list_style_none_item_keeps_formatted_text(item: str, expected: str):
             '<ol reversed><li>x</li><li value="10">y</li><li>z</li></ol>',
             ["3.", "10.", "9."],
         ),
+        # An empty item is not converted, but it takes an ordinal value
+        ('<ol><li value="7"></li><li>x</li></ol>', ["8."]),
+        ('<ol reversed start="10"><li value="7"></li><li>x</li></ol>', ["6."]),
+        ('<ol type="a"><li></li><li>x</li></ol>', ["b."]),
         # The numbering continues after content that interrupts the list
         ('<ol type="a"><li>x</li><p>between</p><li>y</li></ol>', ["a.", "b."]),
         # An unknown type is ignored, as in browsers

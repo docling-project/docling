@@ -3624,11 +3624,12 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                             prov=self._make_text_prov(text="", tag=li),
                         )
 
+                # Every <li> takes an ordinal value, also when no item is added
+                if ordinal is not None:
+                    ordinal += step
                 # Increment counter only when a list item is actually added
                 if list_item:
                     list_item_counter += 1
-                    if ordinal is not None:
-                        ordinal += step
                     prev_item = list_item
 
                 if list_item or inputs_in_li or custom_checkboxes_in_li:
