@@ -387,3 +387,35 @@ def test_describe_rrule_monthly_and_yearly_day_without_position(rule, expected):
     BYMONTHDAY in a yearly rule without BYMONTH is a day of every month.
     """
     assert describe_rrule(rule) == expected
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # The last day of a one-day event on the last date `date` can hold.
+        (
+            ["DTSTART;VALUE=DATE:99991231", "DURATION:P1D"],
+            ["Date: 9999-12-31 (all day)"],
+        ),
+        (
+            ["DTSTART;VALUE=DATE:99991231", "DURATION:P2D"],
+            ["Date: 9999-12-31 (all day)"],
+        ),
+        (
+            ["DTSTART;VALUE=DATE:00010101", "DTEND;VALUE=DATE:00010101"],
+            ["Date: 0001-01-01 (all day)"],
+        ),
+        # Longer than a timedelta can hold.
+        (
+            ["DTSTART:20261020T090000Z", "DURATION:P1000000000D"],
+            ["Start: 2026-10-20 09:00 UTC"],
+        ),
+    ],
+)
+def test_out_of_range_dates_do_not_fail_the_conversion(converter, lines, expected):
+    raw = _calendar("BEGIN:VEVENT", "SUMMARY:E", *lines, "END:VEVENT")
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert _texts(result.document)[1:] == expected
