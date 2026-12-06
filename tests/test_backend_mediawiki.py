@@ -583,6 +583,90 @@ def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     assert cell.ref.resolve(doc).children == [formula.get_ref()]
 
 
+def test_mediawiki_gallery_entries_become_pictures() -> None:
+    doc = (
+        _converter()
+        .convert_string(
+            'Intro.\n\n==Gallery==\n<gallery mode="packed-hover">\n'
+            "File:Sample.png|thumb|200px|A [[Topic|link]] <nowiki>|</nowiki> caption\n"
+            "\n"
+            "<!-- File:Hidden.png|A commented-out entry -->\n"
+            "File:|No file name\n"
+            "Image:Other.jpg|alt=Alt text\n"
+            "Plain.svg\n"
+            "</gallery>\n\n==Next==\nText.",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "A link | caption",
+        "Other.jpg",
+        "Plain.svg",
+    ]
+    for picture in doc.pictures:
+        assert picture.image is None
+        assert picture.parent is not None
+        assert picture.parent.resolve(doc).label is DocItemLabel.SECTION_HEADER
+    assert doc.export_to_markdown() == (
+        "Intro.\n\n## Gallery\n\nA link | caption\n\n<!-- image -->\n\nOther.jpg\n"
+        "\n<!-- image -->\n\nPlain.svg\n\n<!-- image -->\n\n## Next\n\nText."
+    )
+
+
+def test_mediawiki_gallery_keeps_its_owner_in_nested_content() -> None:
+    doc = (
+        _converter()
+        .convert_string(
+            "* Intro\n* <gallery>\nFile:Sample.png|thumb|A caption\n</gallery>\n\n"
+            "{|\n| <gallery>\nFile:Other.jpg\n</gallery>\n|}",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+    first, second = doc.pictures
+    assert first.parent is not None
+    assert first.parent.resolve(doc).label is DocItemLabel.LIST_ITEM
+    assert first.caption_text(doc) == "A caption"
+    cell = doc.tables[0].data.grid[0][0]
+    assert isinstance(cell, RichTableCell)
+    assert cell.ref.resolve(doc).children == [second.get_ref()]
+
+
+def test_mediawiki_gallery_keeps_escaped_markup_in_a_caption() -> None:
+    converter = _converter()
+    gallery = converter.convert_string(
+        "<gallery>\n"
+        "File:A.jpg|The &lt;b&gt;bold&lt;/b&gt; tags\n"
+        "File:B.jpg|a &#124; b\n"
+        "</gallery>",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    links = converter.convert_string(
+        "[[File:A.jpg|The &lt;b&gt;bold&lt;/b&gt; tags]]\n\n[[File:B.jpg|a &#124; b]]",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert [picture.caption_text(gallery) for picture in gallery.pictures] == [
+        "The <b>bold</b> tags",
+        "a | b",
+    ]
+    assert gallery.export_to_markdown() == links.export_to_markdown()
+
+
+def test_mediawiki_gallery_captions_obey_the_tokenizer_work_budget() -> None:
+    # The page costs 2579 work units without the 40 caption parses, 3339 with them.
+    source = "<gallery>\n" + "File:A.jpg|a caption\n" * 40 + "</gallery>"
+    result = _converter(max_total_tokenizer_work=3000).convert(
+        DocumentStream(name="gallery.wiki", stream=BytesIO(source.encode())),
+        raises_on_error=False,
+    )
+    assert result.status is ConversionStatus.FAILURE
+    assert any(
+        "max_total_tokenizer_work" in error.error_message for error in result.errors
+    )
+
+
 def test_inline_reference_budget_counts_each_reuse() -> None:
     one = '<ref name="a">A named reference</ref>'
     repeat = '<ref name="a"/>'
