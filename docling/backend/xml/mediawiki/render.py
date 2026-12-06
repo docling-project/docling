@@ -728,6 +728,8 @@ class _Renderer:
             return f"<code>{escape(_plain(tag.body), quote=False)}</code>"
         if name == "table":
             return self._table(tag.body)
+        if name == "poem":
+            return f"<div>{self._poem(tag.body)}</div>"
         if content is None:
             content = self.inlines(tag.body)
         if name == "a":
@@ -746,6 +748,23 @@ class _Renderer:
                 )
             return f"<{name}{attrs}>{content}</{name}>"
         return content
+
+    def _poem(self, nodes: Sequence[Node]) -> str:
+        # The Poem extension keeps every source line as a line of the output.
+        # It drops one newline at each end of the body and turns the others
+        # into line breaks.
+        parts = [self.inline(node) for node in nodes]
+        last = len(parts) - 1
+        for index, node in enumerate(nodes):
+            if not isinstance(node, tokens.Text):
+                continue
+            part = parts[index]
+            if index == 0:
+                part = part.removeprefix("\n")
+            if index == last:
+                part = part.removesuffix("\n")
+            parts[index] = part.replace("\n", "<br>")
+        return "".join(parts)
 
     def _table(self, nodes: Sequence[Node]) -> str:
         output: list[str] = []
