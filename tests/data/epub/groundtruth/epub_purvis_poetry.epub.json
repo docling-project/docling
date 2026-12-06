@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "name": "epub_purvis_poetry",
   "origin": {
     "mimetype": "application/epub+zip",
@@ -2363,8 +2363,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Poetry ",
-      "text": "Poetry ",
+      "orig": "Poetry\n",
+      "text": "Poetry\n",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -2382,8 +2382,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "was compiled from poems published between 1831 and 1836 by ",
-      "text": "was compiled from poems published between 1831 and 1836 by "
+      "orig": "was compiled from poems published between 1831 and 1836 by\n",
+      "text": "was compiled from poems published between 1831 and 1836 by\n"
     },
     {
       "self_ref": "#/texts/126",
@@ -2419,8 +2419,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "This ebook was transcribed and produced for ",
-      "text": "This ebook was transcribed and produced for "
+      "orig": "This ebook was transcribed and produced for\n",
+      "text": "This ebook was transcribed and produced for\n"
     },
     {
       "self_ref": "#/texts/129",
@@ -2431,8 +2431,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Standard Ebooks ",
-      "text": "Standard Ebooks ",
+      "orig": "Standard Ebooks\n",
+      "text": "Standard Ebooks\n",
       "hyperlink": "https://standardebooks.org/"
     },
     {
@@ -2444,8 +2444,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "by ",
-      "text": "by "
+      "orig": "by\n",
+      "text": "by\n"
     },
     {
       "self_ref": "#/texts/131",
@@ -2469,8 +2469,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ",\nand is based on digital scans from the ",
-      "text": ",\nand is based on digital scans from the "
+      "orig": ",\nand is based on digital scans from the\n",
+      "text": ",\nand is based on digital scans from the\n"
     },
     {
       "self_ref": "#/texts/133",
@@ -2506,8 +2506,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The cover page is adapted from ",
-      "text": "The cover page is adapted from "
+      "orig": "The cover page is adapted from\n",
+      "text": "The cover page is adapted from\n"
     },
     {
       "self_ref": "#/texts/136",
@@ -2537,8 +2537,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ",\na painting completed in 1877 by ",
-      "text": ",\na painting completed in 1877 by "
+      "orig": ",\na painting completed in 1877 by\n",
+      "text": ",\na painting completed in 1877 by\n"
     },
     {
       "self_ref": "#/texts/138",
@@ -2562,8 +2562,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ".\nThe cover and title pages feature the ",
-      "text": ".\nThe cover and title pages feature the "
+      "orig": ".\nThe cover and title pages feature the\n",
+      "text": ".\nThe cover and title pages feature the\n"
     },
     {
       "self_ref": "#/texts/140",
@@ -2605,8 +2605,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Sorts Mill Goudy ",
-      "text": "Sorts Mill Goudy ",
+      "orig": "Sorts Mill Goudy\n",
+      "text": "Sorts Mill Goudy\n",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -2624,8 +2624,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "typefaces created in 2014 and 2009 by ",
-      "text": "typefaces created in 2014 and 2009 by "
+      "orig": "typefaces created in 2014 and 2009 by\n",
+      "text": "typefaces created in 2014 and 2009 by\n"
     },
     {
       "self_ref": "#/texts/144",
@@ -2661,8 +2661,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "This edition was released on ",
-      "text": "This edition was released on "
+      "orig": "This edition was released on\n",
+      "text": "This edition was released on\n"
     },
     {
       "self_ref": "#/texts/147",
@@ -2673,8 +2673,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "May 21, 2026, 6:29 p.m. ",
-      "text": "May 21, 2026, 6:29 p.m. ",
+      "orig": "May 21, 2026, 6:29 p.m.\n",
+      "text": "May 21, 2026, 6:29 p.m.\n",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -2692,8 +2692,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and is based on ",
-      "text": "and is based on "
+      "orig": "and is based on\n",
+      "text": "and is based on\n"
     },
     {
       "self_ref": "#/texts/149",
@@ -2723,8 +2723,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at ",
-      "text": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at "
+      "orig": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at\n",
+      "text": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at\n"
     },
     {
       "self_ref": "#/texts/151",

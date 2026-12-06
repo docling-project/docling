@@ -3137,6 +3137,34 @@ Text with pre-existing sentinel{_BR_SENTINEL}character should be cleaned.
     )
 
 
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<p>First<br><b>second</b></p>", "First  \n**second**"),
+        ("<p><b>First</b><br>second</p>", "**First**  \nsecond"),
+        ("<p><b>First</b><br><i>second</i></p>", "**First**  \n*second*"),
+        (
+            '<p>First <br> <a href="https://example.com/">second</a></p>',
+            "First  \n[second](https://example.com/)",
+        ),
+        ("<p>First<br><code>second</code></p>", "First  \n`second`"),
+        ("<p><code>First</code><br><code>second</code></p>", "`First`  \n`second`"),
+        ("<p>First<br><br><b>second</b></p>", "First\n\n**second**"),
+        ("<p>First <b>second</b></p>", "First **second**"),
+        ("<p><b>First</b><br></p>", "**First**"),
+    ],
+)
+def test_html_line_break_between_inline_runs(html, expected):
+    # A <br> right before or after a formatted run or a link is still a line break.
+    doc = _convert_html(html.encode())
+    assert doc.export_to_markdown() == expected
+
+
+def test_html_line_break_between_inline_runs_in_table_cell():
+    doc = _convert_html(b"<table><tr><td>First<br><b>second</b></td></tr></table>")
+    assert [item.text for item in doc.texts] == ["First\n", "second"]
+
+
 def test_html_line_break_outside_paragraphs():
     # A <br> outside a paragraph or a table cell, e.g. in a heading or a list
     # item, is a line break, as in a paragraph. The text of a checkbox stays on
