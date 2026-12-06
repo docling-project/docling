@@ -381,10 +381,6 @@ _LIST_STYLE_TYPES: Final = {
     "lower-roman": "i",
     "upper-roman": "I",
 }
-_LIST_STYLE_KEYWORD_RE: Final = re.compile(
-    r"(?:^|;)\s*list-style(?:-type)?\s*:(?P<value>[^;]*)", re.IGNORECASE
-)
-_CSS_IMPORTANT_RE: Final = re.compile(r"!\s*important\s*$", re.IGNORECASE)
 _ROMAN_NUMERALS: Final = (
     (1000, "m"),
     (900, "cm"),
@@ -3671,42 +3667,27 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _inline_css_property(style: str, property_name: str) -> str | None:
-        """Return the value of a CSS property from an inline style string, or None."""
-        name = property_name.lower()
+    def _inline_css_property(style: str, *property_names: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None.
+
+        Of several declarations of the given properties, an `!important` one
+        wins, else the last one. The value is returned without `!important`.
+        """
+        names = {name.lower() for name in property_names}
+        result: str | None = None
+        result_important = False
         for declaration in style.split(";"):
             parts = declaration.split(":", 1)
-            if len(parts) != 2:
+            if len(parts) != 2 or parts[0].strip().lower() not in names:
                 continue
-            prop, value = parts[0].strip().lower(), parts[1].strip()
-            if prop == name:
-                return value
-        return None
-
-    @staticmethod
-    def _get_ol_type(tag: Tag) -> str:
-        """Return the kind of marker of the items of an `<ol>`, one of `_OL_TYPES`.
-
-        A `list-style-type` keyword in the inline style wins over the `type`
-        attribute, as in browsers. Of several declarations, an `!important` one
-        wins, else the last one. Other keywords and stylesheets are ignored.
-        """
-        style = tag.get("style")
-        value: Optional[str] = None
-        important = False
-        for match in _LIST_STYLE_KEYWORD_RE.finditer(
-            style if isinstance(style, str) else ""
-        ):
-            declared, is_important = _CSS_IMPORTANT_RE.subn("", match.group("value"))
-            if is_important or not important:
-                value, important = declared, bool(is_important)
-        for keyword in (value or "").lower().split():
-            if keyword in _LIST_STYLE_TYPES:
-                return _LIST_STYLE_TYPES[keyword]
-        type_attr = tag.get("type")
-        return (
-            type_attr if isinstance(type_attr, str) and type_attr in _OL_TYPES else "1"
-        )
+            value = parts[1].strip()
+            head, bang, tail = value.rpartition("!")
+            important = bool(bang) and tail.strip().lower() == "important"
+            if important:
+                value = head.strip()
+            if important or not result_important:
+                result, result_important = value, important
+        return result
 
     @staticmethod
     def _get_list_style_marker(li: Tag) -> str:
@@ -3721,6 +3702,30 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
             return value[1:-1].strip()
         return ""
+
+    @staticmethod
+    def _get_ol_type(tag: Tag) -> str:
+        """Return the kind of marker of the items of an `<ol>`, one of `_OL_TYPES`.
+
+        A `list-style-type` keyword in the inline style wins over the `type`
+        attribute, as in browsers. The `list-style` shorthand also sets it. Other
+        keywords and stylesheets are ignored.
+        """
+        style = tag.get("style")
+        value = (
+            HTMLDocumentBackend._inline_css_property(
+                style, "list-style-type", "list-style"
+            )
+            if isinstance(style, str)
+            else None
+        )
+        for keyword in (value or "").lower().split():
+            if keyword in _LIST_STYLE_TYPES:
+                return _LIST_STYLE_TYPES[keyword]
+        type_attr = tag.get("type")
+        return (
+            type_attr if isinstance(type_attr, str) and type_attr in _OL_TYPES else "1"
+        )
 
     @staticmethod
     def _has_text_outside_sublists(element: Tag) -> bool:

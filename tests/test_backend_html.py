@@ -1092,6 +1092,10 @@ def test_ordered_list_item_marker_from_list_style_string(items: str, expected: s
             '<li style="list-style-type: none"><ol><li>a</li><li>b</li></ol></li>',
             "1. a\n2. b",
         ),
+        (
+            '<li style="list-style-type: none !important"><ul><li>sub</li></ul></li>',
+            "- sub",
+        ),
     ],
 )
 def test_list_style_none_item_keeps_formatted_text(item: str, expected: str):
