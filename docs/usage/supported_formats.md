@@ -13,6 +13,7 @@ Below you can find a listing of all supported input and output formats.
 | DOC, XLS, PPT | Legacy binary Office formats (97–2004); requires LibreOffice |
 | RTF | Rich Text Format; requires LibreOffice |
 | ODT, ODS, ODP | OpenDocument Format for text documents, spreadsheets, and presentations |
+| HWPX | Korean Hangul Word Processor XML format (OWPML, KS X 6101); parses paragraphs, outline headings, numbered/bulleted lists, tables with merged cells, embedded pictures, footnotes and equations. The legacy binary `.hwp` format is not supported |
 | EPUB | Electronic Publication format for e-books |
 | Pages | Apple Pages documents (`.pages`), both container generations (Pages 5+ and iWork '09); requires the `format-iwork` extra |
 | Numbers | Apple Numbers spreadsheets (`.numbers`), both container generations (Numbers 3+ and iWork '09); requires the `format-iwork` extra |
