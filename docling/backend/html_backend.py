@@ -321,10 +321,6 @@ _FORM_MARKER_ID_RE: Final = re.compile(r"^key(?P<key_id>[A-Za-z0-9]+)_marker$")
 _FORM_VALUE_ID_RE: Final = re.compile(
     r"^key(?P<key_id>[A-Za-z0-9]+)_value(?P<value_id>[A-Za-z0-9]+)$"
 )
-_LIST_STYLE_KEYWORD_RE: Final = re.compile(
-    r"(?:^|;)\s*list-style(?:-type)?\s*:(?P<value>[^;]*)", re.IGNORECASE
-)
-_CSS_IMPORTANT_RE: Final = re.compile(r"!\s*important\s*$", re.IGNORECASE)
 # The `start` attribute of an `<ol>`, by the HTML rules for parsing integers:
 # leading ASCII whitespace, an optional plus sign, and ASCII digits.
 _OL_START_RE: Final = re.compile(r"[ \t\n\f\r]*\+?(?P<digits>[0-9]+)")
@@ -3594,38 +3590,27 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _inline_css_property(style: str, property_name: str) -> str | None:
-        """Return the value of a CSS property from an inline style string, or None."""
-        name = property_name.lower()
+    def _inline_css_property(style: str, *property_names: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None.
+
+        Of several declarations of the given properties, an `!important` one
+        wins, else the last one. The value is returned without `!important`.
+        """
+        names = {name.lower() for name in property_names}
+        result: str | None = None
+        result_important = False
         for declaration in style.split(";"):
             parts = declaration.split(":", 1)
-            if len(parts) != 2:
+            if len(parts) != 2 or parts[0].strip().lower() not in names:
                 continue
-            prop, value = parts[0].strip().lower(), parts[1].strip()
-            if prop == name:
-                return value
-        return None
-
-    @staticmethod
-    def _hides_list_marker(li: Tag) -> bool:
-        """Return True if the inline style of `li` hides its marker.
-
-        `list-style-type: none` and a `list-style` shorthand with only `none` and
-        a position hide the marker. In `list-style: none disc` or
-        `list-style: none url(...)`, `none` sets the image, and a marker stays. Of
-        several declarations, an `!important` one wins, else the last one.
-        """
-        style = li.get("style")
-        value = ""
-        important = False
-        for match in _LIST_STYLE_KEYWORD_RE.finditer(
-            style if isinstance(style, str) else ""
-        ):
-            declared, is_important = _CSS_IMPORTANT_RE.subn("", match.group("value"))
-            if is_important or not important:
-                value, important = declared, bool(is_important)
-        keywords = set(value.lower().split())
-        return "none" in keywords and keywords <= {"none", "inside", "outside"}
+            value = parts[1].strip()
+            head, bang, tail = value.rpartition("!")
+            important = bool(bang) and tail.strip().lower() == "important"
+            if important:
+                value = head.strip()
+            if important or not result_important:
+                result, result_important = value, important
+        return result
 
     @staticmethod
     def _get_list_style_marker(li: Tag) -> str:
@@ -3653,6 +3638,25 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             elif str(child).strip():
                 return True
         return False
+
+    @staticmethod
+    def _hides_list_marker(li: Tag) -> bool:
+        """Return True if the inline style of `li` hides its marker.
+
+        `list-style-type: none` and a `list-style` shorthand with only `none` and
+        a position hide the marker. In `list-style: none disc` or
+        `list-style: none url(...)`, `none` sets the image, and a marker stays.
+        """
+        style = li.get("style")
+        value = (
+            HTMLDocumentBackend._inline_css_property(
+                style, "list-style-type", "list-style"
+            )
+            if isinstance(style, str)
+            else None
+        )
+        keywords = set((value or "").lower().split())
+        return "none" in keywords and keywords <= {"none", "inside", "outside"}
 
     @staticmethod
     def _is_invisible_wrapper_list(ul: Tag) -> bool:
