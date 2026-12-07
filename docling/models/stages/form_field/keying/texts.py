@@ -354,7 +354,7 @@ def line_candidates(
     out = {}
     for p in wanted:
         b = boxes[p]
-        near = sorted((gap(bb, b), k) for k, bb in near_all if gap(bb, b) <= RADIUS * h)
+        near = sorted((d, k) for k, bb in near_all if (d := gap(bb, b)) <= RADIUS * h)
         keep = [k for _, k in near[:MAX_LINE_CANDIDATES]]
         far = column_above(b, pieces, h)
         for side in ("left", "right"):
