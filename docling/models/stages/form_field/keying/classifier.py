@@ -37,17 +37,13 @@ from docling_core.types.doc.page import PdfWidget
 from docling.datamodel.base_models import Cluster
 from docling.models.stages.form_field.keying.candidates import candidates_for
 from docling.models.stages.form_field.keying.geometry import side_of as facing
-from docling.models.stages.form_field.keying.inputs import (
-    MAX_KEY_TEXTS,
-    inputs,
-    regions,
-)
+from docling.models.stages.form_field.keying.inputs import inputs, regions
 from docling.models.stages.form_field.keying.solver import (
-    MAX_KEY_VALUE_PAIRS,
     NULL_COST,
     abstained,
     assign,
     in_checkbox_blocks,
+    over_page_limit,
 )
 from docling.models.stages.form_field.keying.symmetry import (
     mark_sequences,
@@ -623,19 +619,15 @@ def prepare(
         return Prepared(None, None, found, [], reason)
     read = inputs(widgets, found, table_cells, height)
     values, key_texts = read.values, read.key_texts
-    too_big = (
-        len(key_texts) > MAX_KEY_TEXTS
-        or len(values) * len(key_texts) > MAX_KEY_VALUE_PAIRS
-    )
+    too_big = over_page_limit(values, key_texts)
     # The geometric candidates see only the free-form key texts: table_fields
     # appends the cell keys to key_texts.
     free_form = list(key_texts)
     tables, slots = table_fields(
         found, table_cells, rules or [], height, values, key_texts
     )
-    if too_big:
-        status = f"skipped: {len(values)} values x {len(key_texts)} key texts exceed the page limit"
-        assignment = abstained(values, key_texts, tables, status, slots)
+    if too_big is not None:
+        assignment = abstained(values, key_texts, tables, too_big, slots)
         assignment.sources, assignment.painted_cells = read.sources, read.painted_cells
         return Prepared(None, assignment, found, [])
     text = page_text(words, lines)
