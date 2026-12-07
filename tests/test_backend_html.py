@@ -2397,6 +2397,11 @@ data_fix_par = [
         "<table><tr><th>Name</th><th>Age</th></tr><tr><td>Alice</td><td>29</td></tr>"
         "<tr><td>Bob</td><td>34</td></tr></table>",
     ),
+    # An earlier empty <p> equals the emptied <p> by content; the text must stay in place.
+    (
+        "<p></p><p>ONE</p><p>TWO</p><p>THREE<p>FOUR",
+        "<p></p><p>ONE</p><p>TWO</p><p>THREE</p><p>FOUR</p>",
+    ),
 ]
 
 
