@@ -655,8 +655,6 @@ jobs:
 
       - name: Load the default OCR plugins without extras
         run: |
-          # The PDF and image pipelines load every OCR engine class through this
-          # entry point, so it must import on the base dependencies alone.
           cd /tmp && /tmp/venv/bin/python -c "from docling.models.plugins.defaults import ocr_engines; ocr_engines()"
 
   check:
