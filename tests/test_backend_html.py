@@ -3454,3 +3454,31 @@ def test_details_in_table_cell_stays_in_the_cell(details: str):
     assert markdown.count("Run it twice") == 1
     assert "exampleRun" not in markdown
     assert markdown.rstrip().endswith("After the table")
+
+
+def test_rich_cell_items_move_from_the_body_into_their_cell():
+    # Each item of a rich cell is moved out of the body list into its cell
+    # group. The other body items must stay, in their order.
+    html = (
+        b"<html><body><p>before 1</p><p>before 2</p><table><tr>"
+        b"<td><p>a</p><p>b</p></td><td><p>c</p><p>d</p></td>"
+        b"</tr></table><p>after</p></body></html>"
+    )
+    doc = _convert_html(html)
+
+    body_items = [ref.resolve(doc) for ref in doc.body.children]
+    assert [item.label for item in body_items] == [
+        DocItemLabel.TEXT,
+        DocItemLabel.TEXT,
+        DocItemLabel.TABLE,
+        DocItemLabel.TEXT,
+    ]
+    assert [body_items[i].text for i in (0, 1, 3)] == ["before 1", "before 2", "after"]
+
+    table = doc.tables[0]
+    for texts in (["a", "b"], ["c", "d"]):
+        items = [next(t for t in doc.texts if t.text == text) for text in texts]
+        assert items[0].parent is not None
+        group = items[0].parent.resolve(doc)
+        assert group.parent == table.get_ref()
+        assert group.children == [item.get_ref() for item in items]

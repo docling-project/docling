@@ -2125,8 +2125,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             group_element.children.append(prov)
             pr_item = prov.resolve(doc)
             item_parent = pr_item.parent.resolve(doc)
-            if pr_item.get_ref() in item_parent.children:
-                item_parent.children.remove(pr_item.get_ref())
+            # The item was just added, so it is near the end: search from there.
+            children = item_parent.children
+            ref = pr_item.get_ref()
+            for i in range(len(children) - 1, -1, -1):
+                if children[i] == ref:
+                    del children[i]
+                    break
             pr_item.parent = group_element.get_ref()
         ref_for_rich_cell = group_element.get_ref()
         return ref_for_rich_cell
