@@ -175,6 +175,47 @@ def test_ambiguous_single_letter_resolves_alpha_in_alpha_context():
     assert levels == {0: 1, 1: 1, 2: 1}  # same scheme -> same level
 
 
+def test_ambiguous_letter_continuing_roman_sections_stays_roman():
+    # IEEE-style paper: Roman sections with lettered subsections. "V." follows "IV."
+    # and must stay a section, although the document also has alpha markers.
+    levels = _levels(
+        [
+            "I. Introduction",
+            "II. Related Work",
+            "A. Prior Art",
+            "B. Baselines",
+            "III. Method",
+            "A. Setup",
+            "B. Model",
+            "C. Training",
+            "IV. Experiments",
+            "A. Data",
+            "V. Conclusion",
+        ]
+    )
+    assert levels == {
+        0: 1,
+        1: 1,
+        2: 2,
+        3: 2,
+        4: 1,
+        5: 2,
+        6: 2,
+        7: 2,
+        8: 1,
+        9: 2,
+        10: 1,
+    }
+
+
+def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
+    # "I." right after "H." is the ninth letter, not Roman one, in a document
+    # that also has Roman sections.
+    texts = ["I. Scope", *(f"{c}. Item" for c in "ABCDEFGHIJ"), "II. Annex"]
+    levels = _levels(texts)
+    assert levels == {0: 1, **dict.fromkeys(range(1, 11), 2), 11: 1}
+
+
 def test_keyword_part_and_article():
     assert _parse_marker("PART I").family == "part"
     assert _parse_marker("Article 1 - Scope").family == "article"
