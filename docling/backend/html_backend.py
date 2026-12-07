@@ -3393,6 +3393,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             ):
                 # A reversed list counts down from its number of items
                 start = len(items) if step == -1 else 1
+            # The list starts at the ordinal value of its first item
+            first_value = items[0].get("value") if start is not None and items else None
+            if (
+                isinstance(first_value, str)
+                and (value := _parse_ol_start(first_value)) is not None
+            ):
+                start = value
             name = "ordered list" + (f" start {start}" if start is not None else "")
         else:
             name = "list"
@@ -3552,13 +3559,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         prev_item = None
 
             else:
-                if list_group is None:
-                    if is_ordered and ordinal is None:
-                        ordinal = list_item_counter + 1
-                    list_group = open_list_group(ordinal)
-
                 # The `value` attribute of an item sets its ordinal value, and
-                # the items after it continue from there
+                # the items after it continue from there. Read it before a list
+                # group opens again, so that the group starts at this value
                 value_attr = li.get("value")
                 if (
                     ordinal is not None
@@ -3566,6 +3569,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     and (value := _parse_ol_start(value_attr)) is not None
                 ):
                     ordinal = value
+
+                if list_group is None:
+                    if is_ordered and ordinal is None:
+                        ordinal = list_item_counter + 1
+                    list_group = open_list_group(ordinal)
 
                 # 1) determine the marker: an explicit marker set on the item
                 # wins, otherwise use the counter

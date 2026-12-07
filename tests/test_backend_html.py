@@ -1184,6 +1184,33 @@ def test_ordered_list_item_marker_from_attributes(items: str, expected: list[str
     assert markers == expected
 
 
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        # The name of a list group has the ordinal value of its first item
+        (
+            '<ol><li value="2">x</li><p>between</p><li value="9">y</li></ol>',
+            ["ordered list start 2", "ordered list start 9"],
+        ),
+        (
+            "<ol reversed><li>x</li><p>between</p><li>y</li></ol>",
+            ["ordered list start 2", "ordered list start 1"],
+        ),
+    ],
+)
+def test_ordered_list_group_start_from_attributes(items: str, expected: list[str]):
+    html = f"<html><body>{items}</body></html>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = in_doc._backend.convert()
+    names = [group.name for group in doc.groups if group.label == GroupLabel.LIST]
+    assert names == expected
+
+
 def test_list_item_markers_survive_html_export_round_trip():
     # Docling's HTML export writes the original list item markers as a CSS
     # string list-style-type. Converting that HTML again must keep them.
