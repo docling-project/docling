@@ -11,8 +11,9 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 
+pytestmark = pytest.mark.ml_pdf_model
 
-@pytest.mark.ml_pdf_model
+
 def test_long_figure_caption_is_labeled_and_linked() -> None:
     # A synthetic chart with a 2,190-character caption that starts with a
     # production code. Run the default layout model on its rendered page.
