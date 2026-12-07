@@ -3483,18 +3483,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         prev_item = None
 
             else:
-                if list_group is None:
-                    if is_ordered and next_number is None:
-                        next_number = list_item_counter + 1
-                    list_group = open_list_group(next_number)
-
                 # The value attribute gives this item its number, and the items
-                # after it count on from there.
+                # after it count on from there. It is read before a list is
+                # reopened, so the new group starts at this item's number.
                 value_attr = li.get("value")
                 if isinstance(value_attr, str):
                     item_number = _parse_ol_start(value_attr)
                     if item_number is not None:
                         next_number = item_number
+
+                if list_group is None:
+                    if is_ordered and next_number is None:
+                        next_number = list_item_counter + 1
+                    list_group = open_list_group(next_number)
 
                 # 1) determine the marker: an explicit marker set on the item
                 # wins, otherwise use the counter

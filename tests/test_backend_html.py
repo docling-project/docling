@@ -1072,6 +1072,24 @@ def test_ordered_list_item_value(html, expected):
 
 
 @pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            '<ol><li value="2">a</li><p>x</p><li value="9">b</li></ol>',
+            ["ordered list", "ordered list start 9"],
+        ),
+        (
+            '<ol><li value="2">a</li><p>x</p><li>b</li></ol>',
+            ["ordered list", "ordered list start 3"],
+        ),
+    ],
+)
+def test_reopened_list_starts_at_item_value(html, expected):
+    doc = _convert_html(f"<html><body>{html}</body></html>".encode())
+    assert [group.name for group in doc.groups] == expected
+
+
+@pytest.mark.parametrize(
     ("items", "expected"),
     [
         # A CSS string sets the marker the browser renders for the item
