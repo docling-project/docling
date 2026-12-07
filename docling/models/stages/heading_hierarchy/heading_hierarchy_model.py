@@ -176,17 +176,22 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     upper_roman, upper_alpha = _has("roman_u"), _has("alpha_u")
     lower_roman, lower_alpha = _has("roman_l"), _has("alpha_l")
 
-    def _next_same_case(index: int, upper: bool) -> _Marker | None:
-        """The next unambiguous Roman/alpha marker after ``index`` with the same case."""
-        for following in markers[index + 1 :]:
-            if (
-                following is not None
-                and not following.ambiguous
-                and following.token is not None
-                and following.token.isupper() == upper
-            ):
-                return following
-        return None
+    # For each index, the next unambiguous Roman/alpha marker after it, per case
+    # (upper, lower). One reverse pass keeps the look-ahead linear. The ambiguous
+    # markers are only resolved below, at their own index, so they never count here.
+    next_by_case: list[tuple[_Marker | None, _Marker | None]] = [(None, None)] * len(
+        markers
+    )
+    next_upper: _Marker | None = None
+    next_lower: _Marker | None = None
+    for index in range(len(markers) - 1, -1, -1):
+        next_by_case[index] = (next_upper, next_lower)
+        marker = markers[index]
+        if marker is not None and not marker.ambiguous and marker.token is not None:
+            if marker.token.isupper():
+                next_upper = marker
+            else:
+                next_lower = marker
 
     # The ordinal of the latest marker of each family, in document order.
     last: dict[str, int] = {}
@@ -199,7 +204,7 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
             alpha_family = "alpha_u" if upper else "alpha_l"
             roman_value = _roman_value(m.token)
             alpha_value = ord(m.token.lower()) - ord("a") + 1
-            following = _next_same_case(index, upper)
+            following = next_by_case[index][0 if upper else 1]
             following_ordinal = _ordinal(following) if following else None
             followed_by_roman = (
                 following is not None

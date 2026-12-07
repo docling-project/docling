@@ -216,6 +216,16 @@ def test_roman_list_starting_after_h_stays_roman():
     assert levels == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2, 10: 2}
 
 
+def test_many_ambiguous_markers_resolve_in_linear_time():
+    # Long Roman/alpha outlines are resolved with one look-ahead pass, not one
+    # scan of the remaining headings per ambiguous letter.
+    sections = ["I. One", "II. Two", "III. Three", "IV. Four", "V. Five"]
+    texts = [*sections, *(["A. Item", "B. Item", "C. Item"] * 20_000)]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(5)] == [1] * 5
+    assert {levels[i] for i in range(5, len(texts))} == {2}
+
+
 def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
     # "I." right after "H." is the ninth letter, not Roman one, in a document
     # that also has Roman sections.
