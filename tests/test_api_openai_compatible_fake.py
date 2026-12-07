@@ -539,6 +539,7 @@ def test_http_client_params_reach_the_transport(api, endpoint, image, caller):
                 VlmEngineInput(
                     image=image,
                     prompt="describe",
+                    response_prefix="Prefill: ",
                     extra_generation_config={
                         "custom_stopping_criteria": [_ClosingTagStopper]
                     }
@@ -573,4 +574,10 @@ def test_http_client_params_reach_the_transport(api, endpoint, image, caller):
     assert sent.headers.get("cookie") == "tenant=acme"
     assert "http_client_params" not in sent.json()
     assert sent.json()["model"] == "m"
+    if caller.startswith("engine"):
+        assert sent.json()["messages"][-1] == {
+            "role": "assistant",
+            "content": "Prefill: ",
+        }
+        assert result.text.startswith("Prefill: ")
     assert sent.json().get("stream", False) is streaming

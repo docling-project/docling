@@ -88,6 +88,30 @@ def load_string(string: str) -> Iterator[str]:
         yield str(oMath2Latex(omath))
 
 
+def _unwrap_ensuremath(text: str) -> str:
+    """Strip \\ensuremath{...} wrappers while keeping balanced inner braces."""
+    prefix = "\\ensuremath{"
+    prefix_len = len(prefix)
+    while (start := text.find(prefix)) >= 0:
+        depth = 1
+        idx = start + prefix_len
+        while depth > 0 and idx < len(text):
+            ch = text[idx]
+            if ch == "\\":
+                idx += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            idx += 1
+        if depth != 0:
+            break
+        inner = text[start + prefix_len : idx - 1]
+        text = f"{text[:start]} {inner} {text[idx:]}"
+    return text
+
+
 def escape_latex(strs: str) -> str:
     """Escape special LaTeX characters in a string.
 
@@ -239,7 +263,7 @@ class Pr(Tag2Method):
         Args:
             elm: XML element containing properties.
         """
-        self.__val_tags = ("chr", "pos", "begChr", "endChr", "type")
+        self.__val_tags = ("chr", "pos", "begChr", "endChr", "sepChr", "type")
         self.__innerdict = {}
         self.text = self.process_children(elm)
 
@@ -295,6 +319,7 @@ class Pr(Tag2Method):
         "pos": do_common,
         "begChr": do_common,
         "endChr": do_common,
+        "sepChr": do_common,
         "type": do_common,
     }
 
@@ -412,23 +437,30 @@ class oMath2Latex(Tag2Method):
     def do_d(self, elm: _Element) -> str:
         """Process delimiter element.
 
+        A delimiter holds one or more elements (``m:e``). The separator
+        character (``m:sepChr``, ``|`` by default) goes between them, as in
+        ``(a|b)`` or ``{x|x>0}``.
+
         Args:
             elm: XML element containing delimiter.
 
         Returns:
             LaTeX string with delimiters applied.
         """
-        c_dict = self.process_children_dict(elm)
-        pr = self._get_properties(c_dict, "dPr")
+        children = list(self.process_children_list(elm))
+        pr = self._get_properties({stag: t for stag, t, _ in children}, "dPr")
         null = D_DEFAULT["null"]
 
         s_val = get_val(pr.begChr, default=D_DEFAULT["left"], store=T)
         e_val = get_val(pr.endChr, default=D_DEFAULT["right"], store=T)
+        sep_val = get_val(pr.sepChr, default=D_DEFAULT["sep"], store=T)
         delim = pr.text + (
             D
             % {
                 "left": null if not s_val else escape_latex(s_val),
-                "text": c_dict["e"],
+                "text": escape_latex(sep_val).join(
+                    t for stag, t, _ in children if stag == "e"
+                ),
                 "right": null if not e_val else escape_latex(e_val),
             }
         )
@@ -810,8 +842,7 @@ class oMath2Latex(Tag2Method):
             out_latex_str = f" {out_latex_str[1:-1]} "
 
         if "ensuremath" in out_latex_str:
-            out_latex_str = out_latex_str.replace("\\ensuremath{", " ")
-            out_latex_str = out_latex_str.replace("}", " ")
+            out_latex_str = _unwrap_ensuremath(out_latex_str)
 
         if out_latex_str.strip().startswith("\\text"):
             out_latex_str = f" \\text{{{out_latex_str}}} "

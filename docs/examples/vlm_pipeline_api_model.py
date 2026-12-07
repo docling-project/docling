@@ -192,7 +192,7 @@ def run_lmstudio_example(input_doc_path: Path) -> bool:
     vlm_options = VlmConvertOptions.from_preset(
         "granite_docling",
         engine_options=ApiVlmEngineOptions(
-            runtime_type=VlmEngineType.API_LMSTUDIO,
+            engine_type=VlmEngineType.API_LMSTUDIO,
             # url is pre-configured for LM Studio (http://localhost:1234/v1/chat/completions)
             # model name is pre-configured from the preset
             timeout=90,
@@ -260,7 +260,7 @@ def run_ollama_example(input_doc_path: Path) -> bool:
     vlm_options = VlmConvertOptions.from_preset(
         "granite_docling",
         engine_options=ApiVlmEngineOptions(
-            runtime_type=VlmEngineType.API_OLLAMA,
+            engine_type=VlmEngineType.API_OLLAMA,
             # url is pre-configured for Ollama (http://localhost:11434/v1/chat/completions)
             # model name is pre-configured from the preset
             timeout=90,
@@ -317,7 +317,7 @@ def run_vllm_example(input_doc_path: Path) -> bool:
     vlm_options = VlmConvertOptions.from_preset(
         "granite_docling",
         engine_options=ApiVlmEngineOptions(
-            runtime_type=VlmEngineType.API,  # Generic API type
+            engine_type=VlmEngineType.API,  # Generic API type
             url="http://localhost:8000/v1/chat/completions",
             params={
                 "model": "ibm-granite/granite-docling-258M",
@@ -394,7 +394,7 @@ def run_watsonx_example(input_doc_path: Path) -> bool:
     vlm_options = VlmConvertOptions.from_preset(
         "granite_docling",
         engine_options=ApiVlmEngineOptions(
-            runtime_type=VlmEngineType.API,  # Generic API type
+            engine_type=VlmEngineType.API,  # Generic API type
             url="https://us-south.ml.cloud.ibm.com/ml/v1/text/chat?version=2023-05-29",
             headers={
                 "Authorization": "Bearer " + _get_iam_access_token(api_key=api_key),

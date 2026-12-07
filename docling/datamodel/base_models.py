@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Type, Union
 import numpy as np
 from docling_core.types.doc import (
     BoundingBox,
+    CodeLanguageLabel,
     DocItemLabel,
     NodeItem,
     PictureDataType,
@@ -120,6 +121,7 @@ class InputFormat(str, Enum):
     XML_DOCLANG = "xml_doclang"
     DCLX = "dclx"
     METS_GBS = "mets_gbs"
+    MEDIAWIKI = "mediawiki"
     JSON_DOCLING = "json_docling"
     AUDIO = "audio"
     VIDEO = "video"
@@ -175,6 +177,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.ODP: ["odp", "otp"],
     InputFormat.XML_USPTO: ["xml", "txt"],
     InputFormat.METS_GBS: ["tar.gz"],
+    InputFormat.MEDIAWIKI: ["wiki", "wikitext", "xml.gz", "wiki.gz", "wikitext.gz"],
     InputFormat.JSON_DOCLING: ["json"],
     InputFormat.AUDIO: ["wav", "mp3", "m4a", "aac", "ogg", "flac"],
     InputFormat.VIDEO: ["mp4", "avi", "mov", "mkv", "webm"],
@@ -251,6 +254,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     ],
     InputFormat.XML_USPTO: ["application/xml", "text/plain"],
     InputFormat.METS_GBS: ["application/mets+xml"],
+    InputFormat.MEDIAWIKI: ["text/plain", "application/xml"],
     InputFormat.JSON_DOCLING: ["application/json"],
     InputFormat.AUDIO: [
         "audio/x-wav",
@@ -372,6 +376,7 @@ class Cluster(BaseModel):
     bbox: BoundingBox
     confidence: float = 1.0
     cells: list[TextCell] = []
+    code_language: CodeLanguageLabel | None = None
     children: list["Cluster"] = []  # Add child cluster support
 
     @field_serializer("confidence")
