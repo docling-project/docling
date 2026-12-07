@@ -121,10 +121,18 @@ def line_page(
     return page, block
 
 
+def save_model(trees: TreeEnsemble, artifacts_path: Path) -> None:
+    """Save ``trees`` where the stage reads the published model."""
+    folder = artifacts_path / FORM_FIELD_CLASSIFIER_FOLDER
+    folder.mkdir()
+    trees.save(folder / FORM_FIELD_CLASSIFIER_FILE)
+
+
 def run_stage(page: Page, tmp_path: Path) -> None:
-    path = tmp_path / "trees.npz"
-    nearest_before().save(path)
-    stage = PdfFormFieldModel(enabled=True, keying="classifier", classifier_path=path)
+    save_model(nearest_before(), tmp_path)
+    stage = PdfFormFieldModel(
+        enabled=True, keying="classifier", artifacts_path=tmp_path
+    )
     input_doc = InputDocument.model_construct(
         file=PurePath("input.pdf"),
         document_hash="0" * 64,
@@ -487,23 +495,9 @@ def test_invalid_trees_are_rejected(defect: str) -> None:
 def test_the_stage_rejects_a_model_with_other_features(tmp_path: Path) -> None:
     good = nearest_before()
     other = TreeEnsemble(**{**broken("none"), "names": tuple(reversed(good.names))})
-    path = tmp_path / "trees.npz"
-    other.save(path)
+    save_model(other, tmp_path)
     with pytest.raises(ValueError, match="other features"):
-        PdfFormFieldModel(enabled=True, keying="classifier", classifier_path=path)
-
-
-def test_a_classifier_path_without_classifier_keying_warns(
-    tmp_path: Path, caplog
-) -> None:
-    path = tmp_path / "trees.npz"
-    nearest_before().save(path)
-    with caplog.at_level(logging.WARNING):
-        stage = PdfFormFieldModel(
-            enabled=True, keying="geometric", classifier_path=path
-        )
-    assert stage._trees is None
-    assert "is ignored" in caplog.text
+        PdfFormFieldModel(enabled=True, keying="classifier", artifacts_path=tmp_path)
 
 
 def test_a_classifier_failure_on_a_page_falls_back_to_geometric(
@@ -522,9 +516,7 @@ def test_a_classifier_failure_on_a_page_falls_back_to_geometric(
 
 
 def test_the_published_model_is_read_from_artifacts_path(tmp_path: Path) -> None:
-    folder = tmp_path / FORM_FIELD_CLASSIFIER_FOLDER
-    folder.mkdir()
-    nearest_before().save(folder / FORM_FIELD_CLASSIFIER_FILE)
+    save_model(nearest_before(), tmp_path)
     stage = PdfFormFieldModel(
         enabled=True, keying="classifier", artifacts_path=tmp_path
     )

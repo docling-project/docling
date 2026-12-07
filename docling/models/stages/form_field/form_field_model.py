@@ -420,7 +420,6 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         *,
         enabled: bool,
         keying: Literal["geometric", "classifier"] = "geometric",
-        classifier_path: Path | None = None,
         artifacts_path: Path | None = None,
     ) -> None:
         self.enabled = enabled
@@ -428,15 +427,9 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         if not enabled:
             return
         if keying == "classifier":
-            path = classifier_path or self._published_model(artifacts_path)
+            path = self._published_model(artifacts_path)
             # Checks the file once, so a bad model fails here and not per page.
             self._trees = TreeEnsemble.load(path, names=FEATURE_NAMES)
-        elif classifier_path is not None:
-            _log.warning(
-                "form_field_classifier_path is ignored: form_field_keying is %r, "
-                "not 'classifier'",
-                keying,
-            )
 
     @classmethod
     def _published_model(cls, artifacts_path: Path | None) -> Path:

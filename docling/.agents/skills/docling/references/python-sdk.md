@@ -65,7 +65,7 @@ Useful `PdfPipelineOptions` / base fields:
 | `do_ocr` | Run OCR (default engine EasyOCR) |
 | `do_table_structure` | Detect table structure |
 | `extract_form_fields` | Convert docling-parse PDF widgets (AcroForm) into fillable fields with keys from printed text |
-| `form_field_keying` / `form_field_classifier_path` | Choose field keys with a tree classifier over geometric and word candidates (default) or the geometric integer program |
+| `form_field_keying` | Choose field keys with a tree classifier over geometric and word candidates (default) or the geometric integer program |
 | `do_code_enrichment` / `do_formula_enrichment` | Enrich code / formulas |
 | `code_formula_options` | Code/formula model, crop margin (`expansion_factor`), and stopping repeated output (`stop_on_repetition`, on by default) |
 | `ocr_options` | Choose/parametrize the OCR engine (see below) |
@@ -95,8 +95,7 @@ service client, and not supported by the DocTags export.
 
 `form_field_keying="classifier"` (the default) chooses the keys of widgets
 outside detected tables with a tree classifier on the CPU. Its model is
-downloaded from Hugging Face (or read from `artifacts_path`);
-`form_field_classifier_path` overrides it with a local `.npz` file. It also
+downloaded from Hugging Face (or read from `artifacts_path`). It also
 proposes parts of text lines, stacked lines, row captions and column headers as
 keys. `form_field_keying="geometric"` uses the integer program alone, with no
 model. Pages without word cells use the geometric keying.

@@ -2447,15 +2447,6 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = "classifier"
-    form_field_classifier_path: Annotated[
-        Path | None,
-        Field(
-            description=(
-                "A local tree model (.npz) for form_field_keying='classifier', instead of the "
-                "published one."
-            )
-        ),
-    ] = None
     do_ocr: Annotated[
         bool,
         Field(
