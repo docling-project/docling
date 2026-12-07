@@ -2092,6 +2092,60 @@ def test_hyperlink_keeps_runs_nested_in_a_wrapper(tmp_path, wrapper):
     assert links == [("the docs", "https://example.com/")]
 
 
+@pytest.mark.parametrize("form", ["complex", "simple"])
+def test_hyperlink_field_keeps_its_target(tmp_path, form):
+    """Word can store a link as a HYPERLINK field instead of a w:hyperlink.
+
+    The field is either complex (w:fldChar begin, w:instrText, separate, the
+    result runs, end) or a w:fldSimple. Its result runs form one link, like
+    the runs of a w:hyperlink. Other fields, such as PAGE, stay plain text.
+    """
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    instruction = ' HYPERLINK "https://example.com/guide" \\l "setup" \\o "Open" '
+    result_runs = [
+        f'<w:r {w}><w:t xml:space="preserve">the </w:t></w:r>',
+        f"<w:r {w}><w:rPr><w:b/></w:rPr><w:t>guide</w:t></w:r>",
+    ]
+
+    def complex_field(instr: str, runs: list[str]) -> list[str]:
+        return [
+            f'<w:r {w}><w:fldChar w:fldCharType="begin"/></w:r>',
+            f'<w:r {w}><w:instrText xml:space="preserve">{instr}</w:instrText></w:r>',
+            f'<w:r {w}><w:fldChar w:fldCharType="separate"/></w:r>',
+            *runs,
+            f'<w:r {w}><w:fldChar w:fldCharType="end"/></w:r>',
+        ]
+
+    if form == "complex":
+        link_xml = complex_field(instruction, result_runs)
+    else:
+        escaped = instruction.replace('"', "&quot;")
+        link_xml = [
+            f'<w:fldSimple {w} w:instr="{escaped}">{"".join(result_runs)}</w:fldSimple>'
+        ]
+
+    doc = Document()
+    para = doc.add_paragraph("Read ")
+    for xml in link_xml:
+        para._p.append(parse_xml(xml))
+    para.add_run(" now.")
+    page = doc.add_paragraph("Page ")
+    for xml in complex_field(" PAGE ", [f"<w:r {w}><w:t>3</w:t></w:r>"]):
+        page._p.append(parse_xml(xml))
+
+    result = _convert_built(doc, tmp_path)
+
+    links = [
+        (item.text, str(item.hyperlink))
+        for item, _ in result.iterate_items()
+        if isinstance(item, TextItem) and item.hyperlink is not None
+    ]
+    assert links == [("the guide", "https://example.com/guide#setup")]
+    assert result.export_to_markdown() == (
+        "Read [the guide](https://example.com/guide#setup) now.\n\nPage 3"
+    )
+
+
 def test_trailing_whitespace_run_keeps_paragraph_formatting(tmp_path):
     """A whitespace-only trailing run must not overwrite the paragraph's formatting.
 
