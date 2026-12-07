@@ -21,6 +21,9 @@ data = doc.export_to_dict()  # structured / lossless
 `result.status` reports success/failure; `result.document` is always a
 `DoclingDocument`.
 
+Use `converter.convert("export.xml.gz")` for an export or `converter.convert_string(text, format=InputFormat.MEDIAWIKI)` for wikitext in memory.
+See [MediaWiki supported formats](https://docling-project.github.io/docling/usage/supported_formats/#mediawiki) for limits and formatting options.
+
 ## Configuring the pipeline with PipelineOptions
 
 `DocumentConverter(format_options=...)` maps an **`InputFormat`** to a
@@ -253,6 +256,20 @@ converter = DocumentConverter(
     }
 )
 result = converter.convert("report.pdf")
+```
+
+To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
+model returns only those elements; without `DocLangTask.LAYOUT` they have no
+bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
+
+```python
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.datamodel.vlm_prompts import DocLangTask
+
+vlm_options = VlmConvertOptions.from_preset(
+    "granite_docling_v2_2b",
+    doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]),
+)  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:

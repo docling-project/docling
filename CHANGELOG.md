@@ -1,3 +1,34 @@
+## [v2.156.0](https://github.com/docling-project/docling/releases/tag/v2.156.0) - 2026-12-02
+
+### Feature
+
+* Use Granite Docling V2 500m as default VLM preset ([#5693](https://github.com/docling-project/docling/issues/5693)) ([`d7d3c58`](https://github.com/docling-project/docling/commit/d7d3c58a854a84ba8689605f035d496f1477c29d))
+
+### Fix
+
+* **mineru:** Normalize equation delimiters before export ([#5223](https://github.com/docling-project/docling/issues/5223)) ([`086c8d1`](https://github.com/docling-project/docling/commit/086c8d105af27e471357b5c70723a28edbe81f59))
+* Adapt backends and ground truth to docling-core serializer improvements ([#5643](https://github.com/docling-project/docling/issues/5643)) ([`d84605b`](https://github.com/docling-project/docling/commit/d84605b945259fc142368224ec0832a4cb8e9a77))
+
+### Performance
+
+* **vlm:** Decode Granite Docling v2 on MLX with its MTP heads ([#5695](https://github.com/docling-project/docling/issues/5695)) ([`c3d7ba6`](https://github.com/docling-project/docling/commit/c3d7ba62bd2517ad3e4f58b5767a829d5929be70))
+
+## [v2.155.0](https://github.com/docling-project/docling/releases/tag/v2.155.0) - 2026-11-30
+
+### Feature
+
+* **vlm:** Add Granite Docling v2 presets (500M, 2B) with MLX, doclang tasks and crop-based layout path ([#5612](https://github.com/docling-project/docling/issues/5612)) ([`cc8aa2b`](https://github.com/docling-project/docling/commit/cc8aa2be71a40ed659cf5321e3e9e1e517bb2856))
+
+### Fix
+
+* **pptx:** Read a chart title linked to a cell ([#5622](https://github.com/docling-project/docling/issues/5622)) ([`01f7db4`](https://github.com/docling-project/docling/commit/01f7db4097b6050e691898d6656b537cbf627540))
+* **table:** Preserve native line cells when word cells are absent ([#5531](https://github.com/docling-project/docling/issues/5531)) ([`68a965c`](https://github.com/docling-project/docling/commit/68a965c936cc0eb978e79d836798169719bde7c3))
+
+### Documentation
+
+* Add security rules for untrusted input to AGENTS.md ([#5616](https://github.com/docling-project/docling/issues/5616)) ([`40e490c`](https://github.com/docling-project/docling/commit/40e490c8d93ef51e4f270feb02c3bb14851f0405))
+* Copy the VLM spec before mutating it in the RTX guide ([#5632](https://github.com/docling-project/docling/issues/5632)) ([`6d2b925`](https://github.com/docling-project/docling/commit/6d2b925b57e8cfee111500a09aebff60e9b38033))
+
 ## [v2.154.0](https://github.com/docling-project/docling/releases/tag/v2.154.0) - 2026-11-26
 
 ### Feature
