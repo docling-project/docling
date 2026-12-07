@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+import posixpath
 import re
 import shutil
 import warnings
@@ -25,7 +26,7 @@ from typing import (
     Union,
 )
 from urllib.parse import urlparse
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -71,17 +72,22 @@ from docling.backend.utils.archive_limits import (
     ArchiveLimitError,
     ArchiveLimits,
     check_archive_limits,
+    check_referenced_total,
+    read_member,
 )
 from docling.backend.utils.chartex import CHARTEX_NAMESPACE, read_chartex
 from docling.backend.utils.charts import (
     ChartContent,
+    build_chart_grid,
     build_chart_table,
     chart_points_to_list,
     datetime_to_iso,
     max_chart_data_rows,
+    read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
 from docling.datamodel.document import InputDocument
@@ -280,6 +286,8 @@ def _trim_fragment_edges(
     )
 
 
+_NS_PACKAGE_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
+
 _SAFE_XML_PARSER: Final = etree.XMLParser(
     resolve_entities=False,
     load_dtd=False,
@@ -287,6 +295,74 @@ _SAFE_XML_PARSER: Final = etree.XMLParser(
     dtd_validation=False,
 )
 """Safe XML parser to prevent XXE, DTD-over-network and entity-expansion attacks."""
+
+
+def _relationship_targets(
+    zip_file: ZipFile, source: str, max_bytes: int
+) -> dict[str, tuple[str, str]]:
+    """Return the internal relationships of a part, as id to (type, member).
+
+    Args:
+        zip_file: The open archive.
+        source: The member name of the source part, or "" for the package.
+        max_bytes: The largest decompressed size accepted for the rels part.
+    """
+    folder, name = posixpath.split(source)
+    rels_path = posixpath.join(folder, "_rels", f"{name}.rels")
+    if rels_path not in zip_file.NameToInfo:
+        return {}
+    root = etree.fromstring(
+        read_member(zip_file, rels_path, max_bytes), parser=_SAFE_XML_PARSER
+    )
+    targets: dict[str, tuple[str, str]] = {}
+    for rel in root.iterfind(f"{{{_NS_PACKAGE_RELS}}}Relationship"):
+        rel_id = rel.get("Id")
+        target = rel.get("Target")
+        if rel_id is None or target is None or rel.get("TargetMode") == "External":
+            continue
+        member = (
+            target.lstrip("/")
+            if target.startswith("/")
+            else posixpath.normpath(posixpath.join(folder, target))
+        )
+        targets[rel_id] = (rel.get("Type", ""), member)
+    return targets
+
+
+def _slide_references(zip_file: ZipFile, max_bytes: int) -> list[ZipInfo]:
+    """Return the archive member of each entry of the slide list, in order.
+
+    Several entries of ``p:sldIdLst`` can refer to the same slide part.
+
+    Args:
+        zip_file: The open archive.
+        max_bytes: The largest decompressed size accepted for each XML part.
+    """
+    main_parts = [
+        member
+        for rel_type, member in _relationship_targets(zip_file, "", max_bytes).values()
+        if rel_type.endswith("/officeDocument") and member in zip_file.NameToInfo
+    ]
+    if not main_parts:
+        return []
+    main_part = main_parts[0]
+    targets = _relationship_targets(zip_file, main_part, max_bytes)
+    root = etree.fromstring(
+        read_member(zip_file, main_part, max_bytes), parser=_SAFE_XML_PARSER
+    )
+    references: list[ZipInfo] = []
+    for slide_id in root.iterfind(".//{*}sldIdLst/{*}sldId"):
+        # The relationship namespace of r:id differs between Transitional and
+        # Strict files, so any namespaced "id" attribute is taken.
+        rel_ids = [
+            value
+            for key, value in slide_id.attrib.items()
+            if (name := etree.QName(key)).namespace and name.localname == "id"
+        ]
+        target = targets.get(rel_ids[0]) if rel_ids else None
+        if target is not None and (info := zip_file.NameToInfo.get(target[1])):
+            references.append(info)
+    return references
 
 
 @dataclass
@@ -371,6 +447,28 @@ _MAX_AUTO_NUMBER_START: Final = 32767
 """The largest ``a:buAutoNum/@startAt`` value that ``ST_TextBulletStartAtNum``
 allows. A larger value is invalid and would build very long letter or Roman
 markers."""
+
+
+def _declared_span(value: str | None, limit: int) -> int:
+    """Return a cell's ``gridSpan`` or ``rowSpan`` value, clamped to ``[1, limit]``.
+
+    Args:
+        value: The raw attribute value, or ``None`` when the cell has none.
+        limit: The largest span the cell can have at its place in the table.
+
+    Returns:
+        The span. A missing or non-integer value gives 1.
+    """
+    if value is None:
+        return 1
+    digits = value.strip()
+    if not (digits.isascii() and digits.isdigit()):
+        return 1
+    # Any value this long is above the limit; skip converting very long digit
+    # strings to int.
+    if len(digits.lstrip("0")) > len(str(limit)):
+        return max(limit, 1)
+    return clamp_span(int(digits), limit)
 
 
 def _auto_number_marker(value: int, scheme: Optional[str]) -> str:
@@ -543,6 +641,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         with ZipFile(self.path_or_stream, "r") as zip_file:
             check_archive_limits(zip_file, self._archive_limits)
+            # python-pptx returns a slide part once for each entry of the slide
+            # list, and the conversion emits the slide content each time.
+            check_referenced_total(
+                self._archive_limits,
+                _slide_references(zip_file, self._archive_limits.max_file_bytes),
+                zip_file.infolist(),
+            )
         if isinstance(self.path_or_stream, BytesIO):
             self.path_or_stream.seek(0)
 
@@ -1525,41 +1630,26 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         # Handling tables, images, charts
         if shape.has_table:
             table = shape.table
-            table_xml = shape._element
 
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
 
-            num_cols = 0
-            num_rows = len(table.rows)
+            rows = [list(row.cells) for row in table.rows]
+            num_rows = len(rows)
+            num_cols = max((len(cells) for cells in rows), default=0)
             tcells = []
-            # Access the XML element for the shape that contains the table
-            table_xml = shape._element
 
-            for row_idx, row in enumerate(table.rows):
-                if len(row.cells) > num_cols:
-                    num_cols = len(row.cells)
-                for col_idx, cell in enumerate(row.cells):
-                    # Access the XML of the cell (this is the 'tc' element in table XML)
-                    cell_xml = table_xml.xpath(
-                        f".//a:tbl/a:tr[{row_idx + 1}]/a:tc[{col_idx + 1}]"
+            for row_idx, cells in enumerate(rows):
+                for col_idx, cell in enumerate(cells):
+                    # The cell's own a:tc element: the col_idx-th a:tc child of
+                    # the row_idx-th a:tr. Looking it up with an XPath per cell
+                    # scans the table each time.
+                    cell_xml = cell._tc
+                    row_span = _declared_span(
+                        cell_xml.get("rowSpan"), min(MAX_ROWSPAN, num_rows - row_idx)
                     )
-
-                    if not cell_xml:
-                        continue  # If no cell XML is found, skip
-
-                    cell_xml = cell_xml[0]  # Get the first matching XML node
-                    row_span = cell_xml.get("rowSpan")  # Vertical span
-                    col_span = cell_xml.get("gridSpan")  # Horizontal span
-
-                    if row_span is None:
-                        row_span = 1
-                    else:
-                        row_span = int(row_span)
-
-                    if col_span is None:
-                        col_span = 1
-                    else:
-                        col_span = int(col_span)
+                    col_span = _declared_span(
+                        cell_xml.get("gridSpan"), min(MAX_COLSPAN, num_cols - col_idx)
+                    )
 
                     icell = TableCell(
                         text=cell.text.strip(),
@@ -1644,7 +1734,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         if not chart.has_title:
             return None
-        text = chart.chart_title.text_frame.text.strip()
+        title = chart.chart_title
+        # text_frame would replace a title linked to a cell with empty rich text.
+        text = title.text_frame.text.strip() if title.has_text_frame else ""
+        if not text:
+            text = "".join(
+                chart.element.chart.xpath("./c:title/c:tx/c:strRef//c:v/text()")
+            ).strip()
         return text or None
 
     @staticmethod
@@ -1798,7 +1894,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return [_serial_to_iso(label, date1904) for label in labels]
 
     def _bubble_chart_columns(
-        self, chart: Any, x_chart: Any
+        self, chart: Any, x_chart: Any, max_rows: int
     ) -> list[tuple[str, list[str]]]:
         """Read each bubble series as aligned X, Y and size columns.
 
@@ -1817,33 +1913,35 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         x_title = titles[0] if titles and titles[0] else "X"
         y_title = titles[1] if len(titles) > 1 and titles[1] else "Y"
         columns: list[tuple[str, list[str]]] = []
-        for _, series in self._plot_series(x_chart):
-            name = self._cell_text(series.name)
+        for ser, _ in self._plot_series(x_chart):
+            name = self._cached_series_name(ser)
             for tag, title in (
                 ("xVal", x_title),
                 ("yVal", y_title),
                 ("bubbleSize", "Bubble size"),
             ):
-                source = series._element.find(qn(f"c:{tag}"))
-                if source is None:
-                    values = []
-                elif (
-                    source.find(qn("c:strRef")) is not None
-                    or source.find(qn("c:strLit")) is not None
-                ):
-                    # A text X cache cannot use pt_v: python-pptx casts it to float.
-                    points = {
-                        point.idx: point.v.text or ""
-                        for point in source.xpath(".//c:pt")
-                    }
-                    values = [points.get(idx, "") for idx in range(source.ptCount_val)]
-                else:
-                    values = [
-                        self._cell_text(source.pt_v(idx))
-                        for idx in range(source.ptCount_val)
-                    ]
+                source = ser.find(qn(f"c:{tag}"))
+                values = []
+                if source is not None:
+                    is_text = (
+                        source.find(qn("c:strRef")) is not None
+                        or source.find(qn("c:strLit")) is not None
+                    )
+                    points: dict[int, str] = {}
+                    for point in source.xpath(".//c:pt"):
+                        value = point.v.text if is_text else point.value
+                        points.setdefault(point.idx, self._cell_text(value))
+                    values = chart_points_to_list(
+                        self._declared_points(source, points), max_rows
+                    )
                 columns.append((f"{name} ({title})" if name else title, values))
         return columns
+
+    @staticmethod
+    def _cached_series_name(ser: Any) -> str:
+        # python-pptx's series.name reads cached references only, not c:tx/c:v.
+        names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
+        return names[0] if names else ""
 
     def _series_values(self, ser: Any, x_chart: Any, max_rows: int) -> list[str]:
         """Return the cached values of a chart series, one per point index.
@@ -1894,26 +1992,44 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             A TableData, or None if the chart exposes no usable series or no
             populated data row.
         """
-        num_series = sum(len(x_chart.findall(qn("c:ser"))) for x_chart in plots)
-        max_rows = max_chart_data_rows(1 + num_series)
+        bubble_tag = qn("c:bubbleChart")
+        num_series_columns = sum(
+            len(x_chart.findall(qn("c:ser"))) * (3 if x_chart.tag == bubble_tag else 1)
+            for x_chart in plots
+        )
+        max_rows = max_chart_data_rows(1 + num_series_columns)
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         columns: list[tuple[str, list[str]]] = []
         for x_chart in plots:
-            if x_chart.tag == qn("c:bubbleChart"):
-                columns.extend(self._bubble_chart_columns(chart, x_chart))
+            if x_chart.tag == bubble_tag:
+                columns.extend(self._bubble_chart_columns(chart, x_chart, max_rows))
                 continue
-            if not categories:
+            if not categories and not category_levels:
                 axis = self._category_axis(chart, x_chart)
-                categories = self._category_labels(chart, axis, x_chart, max_rows)
+                ser = x_chart.find(qn("c:ser"))
+                category_levels = read_chart_category_levels(
+                    ser.find(qn("c:cat")) if ser is not None else None, max_rows
+                )
+                if not category_levels:
+                    categories = self._category_labels(chart, axis, x_chart, max_rows)
                 corner = self._axis_title_text(axis) if axis is not None else ""
-            for ser, series in self._plot_series(x_chart):
-                name = self._cell_text(series.name) if series.name is not None else ""
+            for ser, _ in self._plot_series(x_chart):
+                name = self._cached_series_name(ser)
                 values = self._series_values(ser, x_chart, max_rows)
                 columns.append((name, values))
 
         if not columns:
             return None
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     def _handle_chart(self, shape, parent_slide, slide_ind, doc, slide_size):

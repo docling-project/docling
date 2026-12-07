@@ -21,6 +21,9 @@ data = doc.export_to_dict()  # structured / lossless
 `result.status` reports success/failure; `result.document` is always a
 `DoclingDocument`.
 
+Use `converter.convert("export.xml.gz")` for an export or `converter.convert_string(text, format=InputFormat.MEDIAWIKI)` for wikitext in memory.
+See [MediaWiki supported formats](https://docling-project.github.io/docling/usage/supported_formats/#mediawiki) for limits and formatting options.
+
 ## Configuring the pipeline with PipelineOptions
 
 `DocumentConverter(format_options=...)` maps an **`InputFormat`** to a
@@ -124,6 +127,10 @@ opts = PdfPipelineOptions(do_ocr=True, ocr_options=OcrMacOptions())  # macOS onl
 ```
 
 Each engine is an optional dependency — see [slim-packaging.md](slim-packaging.md).
+
+If the render DPI hint causes missing or misread text with the Tesseract CLI
+engine, use `TesseractCliOcrOptions(lang=["eng"], embed_render_dpi=False)`
+to let Tesseract determine the resolution.
 
 When a PDF looks right but its text copies out as garbage (a font whose glyphs
 were not mapped to real characters), let OCR replace the text of just those pages.
@@ -249,6 +256,20 @@ converter = DocumentConverter(
     }
 )
 result = converter.convert("report.pdf")
+```
+
+To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
+model returns only those elements; without `DocLangTask.LAYOUT` they have no
+bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
+
+```python
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.datamodel.vlm_prompts import DocLangTask
+
+vlm_options = VlmConvertOptions.from_preset(
+    "granite_docling_v2_2b",
+    doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]),
+)  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
@@ -679,6 +700,25 @@ converter = DocumentConverter(
             backend_options=MsWordBackendOptions(max_file_bytes=512 * 1024 * 1024)
         ),
     }
+)
+```
+
+## Generic ZIP input limits
+
+Docling expands a ZIP archive that is not a known ZIP-based format into one
+document per member (use `convert_all()`). Defaults: 256 MiB per member, 1 GiB
+in total, 10,000 members. Set them with the `max_zip_member_size`,
+`max_zip_expanded_size` and `max_zip_member_count` keyword arguments of
+`convert()`, `convert_all()`, `DocumentExtractor.extract()` or `extract_all()`.
+A member over a size limit fails with a policy rejection and the other members
+still convert. An archive with too many members fails as a whole. A lower
+`max_file_size` replaces the two size limits.
+
+```python
+results = converter.convert_all(
+    ["documents.zip"],
+    max_zip_member_size=512 * 1024 * 1024,
+    max_zip_member_count=50_000,
 )
 ```
 

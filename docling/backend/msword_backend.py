@@ -60,9 +60,11 @@ from docling.backend.utils.archive_limits import (
     read_member,
 )
 from docling.backend.utils.charts import (
+    build_chart_grid,
     build_chart_table,
     chart_points_to_list,
     max_chart_data_rows,
+    read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
@@ -246,6 +248,13 @@ _NON_DECIMAL_NUMBERING_FORMATS: Final[frozenset[str]] = _VISIBLE_NUMBERING_FORMA
     "decimal"
 }
 """numFmt values that cannot be rendered as a raw decimal counter."""
+
+_LEVEL_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"%([1-9])")
+"""A level placeholder in ``w:lvlText``: ``%`` and one digit. ``%113.1.%2`` is
+``%1``, the text ``13.1.`` and ``%2``."""
+
+_HIDDEN_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset({"none", "bullet"})
+"""numFmt values of a level that shows no number."""
 
 _ROMAN_NUMERALS: Final[tuple[tuple[int, str], ...]] = (
     (1000, "M"),
@@ -761,6 +770,68 @@ def _remove_xml_comment_nodes(docx_obj: DocxDocument) -> list[str]:
     return texts
 
 
+_CONTENT_TYPES_PART = "[Content_Types].xml"
+_DOCX_MAIN_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+)
+# Word also writes the same document part under a macro-enabled or template
+# content type. python-docx accepts only the plain document one, so a valid
+# .docm/.dotx/.dotm is rejected before a single paragraph is read.
+_ALT_MAIN_CONTENT_TYPES = frozenset(
+    {
+        "application/vnd.ms-word.document.macroEnabled.main+xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+        "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+    }
+)
+
+
+def _has_alt_main_part(archive: zipfile.ZipFile, limits: ArchiveLimits) -> bool:
+    """Return True if the package declares a macro-enabled or template main part.
+
+    ``python-docx`` refuses such a package with ``ValueError: file ... is not a
+    Word file, content type is '<type>'``, even though the document part is
+    ordinary WordprocessingML. Detecting it here lets the loader rewrite the
+    declaration instead of failing the conversion.
+    """
+    for info in archive.infolist():
+        if info.filename != _CONTENT_TYPES_PART:
+            continue
+        content = read_member(archive, info, limits.max_file_bytes)
+        text = content.decode("utf-8", errors="ignore")
+        return any(content_type in text for content_type in _ALT_MAIN_CONTENT_TYPES)
+    return False
+
+
+def _normalize_alt_main_part(
+    archive: zipfile.ZipFile, limits: ArchiveLimits
+) -> BytesIO:
+    """Rewrite a macro-enabled or template package as a plain document package.
+
+    Only the ``[Content_Types].xml`` declaration of the main document part is
+    changed; the part itself, its relationships and every other member are
+    copied through untouched, so the macros or template settings are preserved
+    for anything that reads the file afterwards. The archive is validated
+    against zip-slip and checked against the decompressed size ``limits`` first.
+    """
+    for info in archive.infolist():
+        if not _is_safe_zip_member(info.filename):
+            raise SecurityError(f"ZIP slip attempt: {info.filename}")
+    check_archive_limits(archive, limits)
+    normalized = BytesIO()
+    with zipfile.ZipFile(normalized, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in archive.infolist():
+            content = read_member(archive, info, limits.max_file_bytes)
+            if info.filename == _CONTENT_TYPES_PART:
+                text = content.decode("utf-8")
+                for content_type in _ALT_MAIN_CONTENT_TYPES:
+                    text = text.replace(content_type, _DOCX_MAIN_CONTENT_TYPE)
+                content = text.encode("utf-8")
+            target.writestr(info, content)
+    normalized.seek(0)
+    return normalized
+
+
 def _sanitize_docx(archive: zipfile.ZipFile, limits: ArchiveLimits) -> BytesIO:
     """Rewrite a DOCX archive in memory, removing fragment-only relationship targets.
 
@@ -1027,6 +1098,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         self.level_start_ilevel: int = 0
         self.parents: dict[int, NodeItem | None] = {}
         self.numbered_headers: dict[int, int] = {}
+        # Counter of the last numbered heading, per (numId, ilvl).
+        self.heading_counters: dict[tuple[int, int], int] = {}
         self.equation_bookends: str = "<eq>{EQ}</eq>"
         # Track processed textbox elements to avoid duplication
         self.processed_textbox_elements: set[etree._Element] = set()
@@ -1220,6 +1293,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         return Document(_normalize_strict_ooxml(archive, limits))
                     if has_fragment_rels:
                         return Document(_sanitize_docx(archive, limits))
+                    if _has_alt_main_part(archive, limits):
+                        return Document(_normalize_alt_main_part(archive, limits))
                 return Document(str(path_or_stream))
             elif isinstance(path_or_stream, BytesIO):
                 with zipfile.ZipFile(path_or_stream) as archive:
@@ -1232,6 +1307,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         return Document(_normalize_strict_ooxml(archive, limits))
                     if has_fragment_rels:
                         return Document(_sanitize_docx(archive, limits))
+                    if _has_alt_main_part(archive, limits):
+                        return Document(_normalize_alt_main_part(archive, limits))
                 path_or_stream.seek(0)
                 return Document(path_or_stream)
             else:
@@ -2083,6 +2160,67 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 _format_enum_counter(counter, self._get_level_num_fmt(numid, lvl))
             )
         return ".".join(parts) + "."
+
+    def _set_heading_counter(self, numid: int, ilvl: int, counter: int) -> None:
+        """Store the counter of a numbered heading and clear the deeper levels."""
+        self.heading_counters = {
+            key: value
+            for key, value in self.heading_counters.items()
+            if key[0] != numid or key[1] < ilvl
+        }
+        self.heading_counters[(numid, ilvl)] = counter
+
+    def _build_heading_marker(self, numid: int, ilvl: int) -> str | None:
+        """Return the heading number that the ``w:lvlText`` of the level gives.
+
+        Each ``%N`` in the template is replaced with the counter of level
+        ``N - 1``, in the number format of that level. Other text in the
+        template is kept: ``1.1.%2`` gives ``1.1.3`` for the third heading of
+        level 1.
+
+        A level without ``w:lvlText``, or with an empty one, shows no number. A
+        template without ``%N`` is shown as it is.
+
+        Returns ``None`` for a template that only joins the decimal counters of
+        level 0 to ``ilvl``, such as ``%1.%2.``. The caller then writes the
+        counters joined with dots (``1.2``).
+        """
+        lvl_element = self._get_level_element(numid, ilvl)
+        if lvl_element is None:
+            return None
+        lvl_text_element = lvl_element.find("w:lvlText", namespaces=_OOXML_NAMESPACES)
+        lvl_text = (
+            lvl_text_element.get(self.XML_KEY) if lvl_text_element is not None else None
+        ) or ""
+
+        referenced_levels = [
+            int(digit) - 1 for digit in _LEVEL_PLACEHOLDER.findall(lvl_text)
+        ]
+        num_fmts = {
+            level: self._get_level_num_fmt(numid, level)
+            for level in set(referenced_levels)
+        }
+
+        only_separators = not _LEVEL_PLACEHOLDER.sub("", lvl_text).strip(" .)(:[]")
+        all_levels_in_order = referenced_levels == list(range(ilvl + 1))
+        all_decimal = not any(
+            num_fmt in _NON_DECIMAL_NUMBERING_FORMATS for num_fmt in num_fmts.values()
+        )
+        if only_separators and all_levels_in_order and all_decimal:
+            return None
+
+        def _level_number(match: re.Match[str]) -> str:
+            level = int(match.group(1)) - 1
+            if num_fmts[level] in _HIDDEN_NUMBERING_FORMATS:
+                return ""
+            # A level with no heading under the current parent heading shows
+            # its start value.
+            counter = self.heading_counters.get((numid, level))
+            if counter is None:
+                counter = self._get_start_value(numid, level)
+            return _format_enum_counter(counter, num_fmts[level])
+
+        return _LEVEL_PLACEHOLDER.sub(_level_number, lvl_text).strip()
 
     def _get_caption_numbering_marker(
         self, numid: int, ilevel: int, p_style_id: str
@@ -2988,13 +3126,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             for attr_name in ["y", "top", "positionY", "y-position", "position"]:
                 value = elem.get(attr_name)
                 if value:
-                    try:
-                        # Remove any non-numeric characters (like 'pt', 'px', etc.)
-                        clean_value = re.sub(r"[^0-9.]", "", value)
-                        if clean_value:
-                            return float(clean_value)
-                    except (ValueError, TypeError):
-                        pass
+                    # Read the leading number and ignore a unit suffix like
+                    # 'pt' or 'px'. The sign is part of it: a drawing anchored
+                    # above or left of its reference point carries a legal
+                    # negative offset, and dropping the minus turns it into a
+                    # position further down. A value with no number at all
+                    # falls through to the next candidate.
+                    match = re.search(r"-?\d*\.?\d+", value)
+                    if match:
+                        return float(match.group())
 
             # Check for position in transform attribute
             transform = elem.get("transform")
@@ -3681,6 +3821,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             add_level = 1
 
         if is_numbered_style:
+            unnumbered_text = text
             if add_level in self.numbered_headers:
                 self.numbered_headers[add_level] += 1
             else:
@@ -3741,6 +3882,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 # with the same numId (e.g. "Tabell %1.%7"). Don't let the
                 # first list item reset that shared numbering sequence.
                 self.started_numids.add(numid)
+
+                self._set_heading_counter(
+                    numid, heading_ilevel, self.numbered_headers[add_level]
+                )
+                # Use the number from the w:lvlText of the level when it gives one.
+                marker = self._build_heading_marker(numid, heading_ilevel)
+                if marker is not None:
+                    text = f"{marker} {unnumbered_text}".strip()
 
         hd = doc.add_heading(
             parent=self.parents[parent_level],
@@ -4903,6 +5052,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         Handles both cached references (``c:numCache``/``c:strCache``) and inline
         literals (``c:numLit``/``c:strLit``). Points are indexed by ``@idx`` and
         gaps are filled with empty strings so every series aligns to the same rows.
+        Only numeric caches are normalized; string caches keep their spelling.
         The list is sized by the points that are present and holds at most
         ``max_rows`` entries; the declared ``c:ptCount`` is not used (see
         ``chart_points_to_list``).
@@ -4918,6 +5068,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if cache is None:
             return []
 
+        numeric = etree.QName(cache).localname in ("numCache", "numLit")
         points: dict[int, str] = {}
         for pt in cache.findall("c:pt", namespaces=ns):
             try:
@@ -4925,9 +5076,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             except ValueError:
                 continue
             value = pt.find("c:v", namespaces=ns)
-            points[idx] = self._chart_cell_text(
-                value.text if value is not None else None
-            )
+            text = (value.text or "") if value is not None else ""
+            points[idx] = self._chart_cell_text(text) if numeric else text
         return chart_points_to_list(points, max_rows, warn=warn)
 
     def _chart_series_name(self, series: Any) -> str:
@@ -4939,7 +5089,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if cached:
             return cached[0]
         literal = tx.find("c:v", namespaces=_OOXML_NAMESPACES)
-        return self._chart_cell_text(literal.text) if literal is not None else ""
+        return (literal.text or "") if literal is not None else ""
 
     def _chart_title_text(self, chart_root: Any) -> str | None:
         """Extract the chart's title text, or None when it has no title.
@@ -4989,9 +5139,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             return None
         max_rows = max_chart_data_rows(1 + len(series_list))
 
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         for series in series_list:
             cat = series.find("c:cat", namespaces=ns)
+            category_levels = read_chart_category_levels(cat, max_rows)
+            if category_levels:
+                break
             if cat is None:
                 cat = series.find("c:xVal", namespaces=ns)
             resolved = self._read_chart_cache(cat, max_rows)
@@ -5007,6 +5161,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             values = self._read_chart_cache(val, max_rows)
             columns.append((self._chart_series_name(series), values))
 
+        if category_levels:
+            return build_chart_grid([("", level) for level in category_levels], columns)
         return build_chart_table(categories, columns)
 
     def _render_chart_image(self, drawing_el: Any) -> Image.Image | None:
