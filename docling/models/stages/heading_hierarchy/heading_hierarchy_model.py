@@ -154,10 +154,14 @@ def _ordinal(marker: _Marker) -> int | None:
 def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     """Resolve single-letter Roman/alpha markers in place, in document order.
 
-    The sequence decides first: a ``V.`` right after ``IV.`` continues the Roman
-    numbering, and a ``C.`` right after ``B.`` continues the alphabet, even when the
-    document mixes Roman sections with lettered subsections (``I. -> A. -> B. -> II.``).
-    When the letter continues neither or both sequences, document-wide evidence
+    The sequence decides first. The next unambiguous marker of the same case is checked
+    first: when it continues the letter's Roman value or its alphabet position, it
+    decides, so ``(h) -> (i) -> (ii)`` starts a Roman list at ``(i)`` and ``H. -> I. ->
+    J.`` stays alphabetic. Otherwise the previous marker decides: a ``V.`` right after
+    ``IV.`` continues the Roman numbering, and a ``C.`` right after ``B.`` continues the
+    alphabet, even when the document mixes Roman sections with lettered subsections
+    (``I. -> A. -> B. -> II.``). When the letter continues neither or both sequences
+    on either side, document-wide evidence
     decides: a lone ``I.`` is Roman when the document also contains unambiguous Roman
     markers (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers
     (``B``, ``F`` ...). When that evidence is absent or conflicting, ``I``/``i`` default
@@ -172,18 +176,46 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     upper_roman, upper_alpha = _has("roman_u"), _has("alpha_u")
     lower_roman, lower_alpha = _has("roman_l"), _has("alpha_l")
 
+    def _next_same_case(index: int, upper: bool) -> _Marker | None:
+        """The next unambiguous Roman/alpha marker after ``index`` with the same case."""
+        for following in markers[index + 1 :]:
+            if (
+                following is not None
+                and not following.ambiguous
+                and following.token is not None
+                and following.token.isupper() == upper
+            ):
+                return following
+        return None
+
     # The ordinal of the latest marker of each family, in document order.
     last: dict[str, int] = {}
-    for m in markers:
+    for index, m in enumerate(markers):
         if m is None:
             continue
         if m.ambiguous and m.token is not None:
             upper = m.token.isupper()
             roman_family = "roman_u" if upper else "roman_l"
             alpha_family = "alpha_u" if upper else "alpha_l"
-            continues_roman = last.get(roman_family) == _roman_value(m.token) - 1
-            continues_alpha = last.get(alpha_family) == ord(m.token.lower()) - ord("a")
-            if continues_roman != continues_alpha:
+            roman_value = _roman_value(m.token)
+            alpha_value = ord(m.token.lower()) - ord("a") + 1
+            following = _next_same_case(index, upper)
+            following_ordinal = _ordinal(following) if following else None
+            followed_by_roman = (
+                following is not None
+                and following.family == roman_family
+                and following_ordinal == roman_value + 1
+            )
+            followed_by_alpha = (
+                following is not None
+                and following.family == alpha_family
+                and following_ordinal == alpha_value + 1
+            )
+            continues_roman = last.get(roman_family) == roman_value - 1
+            continues_alpha = last.get(alpha_family) == alpha_value - 1
+            if followed_by_roman != followed_by_alpha:
+                roman = followed_by_roman
+            elif continues_roman != continues_alpha:
                 roman = continues_roman
             else:
                 has_roman = upper_roman if upper else lower_roman

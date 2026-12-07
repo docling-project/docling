@@ -208,6 +208,14 @@ def test_ambiguous_letter_continuing_roman_sections_stays_roman():
     }
 
 
+def test_roman_list_starting_after_h_stays_roman():
+    # "(i)" follows "(h)", but "(ii)" right after it shows that "(i)" starts a
+    # nested Roman list: all three Roman items share one level below "(a)".."(h)".
+    texts = [f"({c}) Item" for c in "abcdefgh"] + ["(i) One", "(ii) Two", "(iii) Three"]
+    levels = _levels(texts)
+    assert levels == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2, 10: 2}
+
+
 def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
     # "I." right after "H." is the ninth letter, not Roman one, in a document
     # that also has Roman sections.
