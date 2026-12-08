@@ -109,7 +109,8 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
     # the sniffer then picks the first one in its preference order, e.g. `,`
     # for `a;b (x, y);c`. The following rows can tell them apart, so prefer a
     # sample-based dialect when its delimiter splits the line into at least as
-    # many fields. Only occurrences outside brackets count: ragged rows can make
+    # many fields, or when only the sample delimiter occurs beyond the header.
+    # Only occurrences outside brackets count in the header: ragged rows can make
     # the sample favour a delimiter that only appears inside a header field,
     # like the `:` in `Time (hh:mm:ss)`, and a column name rarely splits there.
     # The sample never switches the file to `:`: time values make it look
@@ -122,14 +123,21 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
     # `,` and the header delimiter is not recovered.
     if sum(delimiter in head for delimiter in _DELIMITERS) > 1:
         try:
-            sample_dialect = csv.Sniffer().sniff(read_sample(), _DELIMITERS)
+            sample = read_sample()
+            sample_dialect = csv.Sniffer().sniff(sample, _DELIMITERS)
         except csv.Error:
             return dialect
         if sample_dialect.delimiter in (dialect.delimiter, ":"):
             return dialect
         sample_count = _count_outside_brackets(head, sample_dialect.delimiter)
-        if sample_count and sample_count >= _count_outside_brackets(
-            head, dialect.delimiter
+        body_sample = sample[len(head) :]
+        body_supports_sample = (
+            sample_dialect.delimiter in body_sample
+            and dialect.delimiter not in body_sample
+        )
+        if sample_count and (
+            body_supports_sample
+            or sample_count >= _count_outside_brackets(head, dialect.delimiter)
         ):
             return _with_delimiter(dialect, sample_dialect)
     return dialect
