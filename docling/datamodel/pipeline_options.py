@@ -2449,6 +2449,22 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = "classifier"
+    form_field_slot_source: Annotated[
+        Literal["auto", "acroform", "detector"],
+        Field(
+            description=(
+                "Where extract_form_fields finds the fields of a page. 'auto' (default): the page's "
+                "AcroForm widgets when it has any; otherwise a form field detector (FFDNet, ONNX, run "
+                "with onnxruntime on the CPU) finds text boxes, check boxes and signature boxes on the "
+                "page image, and they are keyed like widgets without a value. If onnxruntime or the "
+                "detector model is missing, 'auto' uses AcroForm widgets only. 'acroform': AcroForm "
+                "widgets only. 'detector': the detector on every page, also on pages with widgets. "
+                "The model is downloaded from Hugging Face (docling-project/docling-form-field-detector), "
+                "or read from artifacts_path ('docling-tools models download form_field_detector'). "
+                "The detector is trained on native (born-digital) form pages."
+            )
+        ),
+    ] = "auto"
     do_ocr: Annotated[
         bool,
         Field(
