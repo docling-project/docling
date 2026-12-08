@@ -341,3 +341,79 @@ def test_extraction_pipeline_failure_is_categorized() -> None:
     err = result.errors[0]
     assert err.component_type == DoclingComponentType.PIPELINE
     assert err.category == FailureCategory.UNKNOWN
+
+
+def test_extract_all_continues_after_pipeline_initialization_failure(
+    tmp_path: Path,
+) -> None:
+    from docling.backend.docling_parse_backend import (
+        ThreadedDoclingParseDocumentBackend,
+    )
+    from docling.backend.image_backend import ImageDocumentBackend
+    from docling.datamodel.base_models import ConversionStatus, DoclingComponentType
+    from docling.datamodel.extraction import ExtractedPageData
+    from docling.datamodel.pipeline_options import (
+        PipelineOptions,
+        VlmExtractionPipelineOptions,
+    )
+    from docling.document_extractor import ExtractionFormatOption
+    from docling.pipeline.base_extraction_pipeline import BaseExtractionPipeline
+    from docling.pipeline.extraction_vlm_pipeline import ExtractionVlmPipeline
+
+    class _EchoPipeline(BaseExtractionPipeline):
+        def _extract_data(self, ext_res, template=None):
+            ext_res.pages.append(
+                ExtractedPageData(page_no=1, extracted_data={"bill_no": "3139"})
+            )
+            return ext_res
+
+        def _determine_status(self, ext_res):
+            return ConversionStatus.SUCCESS
+
+        @classmethod
+        def get_default_options(cls):
+            return PipelineOptions()
+
+    missing_models = tmp_path / "missing-models"
+    extractor = DocumentExtractor(
+        allowed_formats=[InputFormat.PDF, InputFormat.IMAGE],
+        extraction_format_options={
+            InputFormat.PDF: ExtractionFormatOption(
+                pipeline_cls=ExtractionVlmPipeline,
+                pipeline_options=VlmExtractionPipelineOptions(
+                    artifacts_path=missing_models
+                ),
+                backend=ThreadedDoclingParseDocumentBackend,
+            ),
+            InputFormat.IMAGE: ExtractionFormatOption(
+                pipeline_cls=_EchoPipeline,
+                pipeline_options=PipelineOptions(),
+                backend=ImageDocumentBackend,
+            ),
+        },
+    )
+    data = Path(__file__).parent / "data"
+    pdf = data / "pdf" / "sources" / "2305.03393v1-pg9.pdf"
+    img = data / "ocr" / "sources" / "qr_bill_example.jpg"
+
+    failed, following = extractor.extract_all(
+        [pdf, img], template={"bill_no": "string"}, raises_on_error=False
+    )
+
+    assert failed.status == ConversionStatus.FAILURE
+    assert failed.input.file.name == pdf.name
+    assert any(
+        error.component_type == DoclingComponentType.PIPELINE
+        and error.module_name == "ExtractionVlmPipeline"
+        and missing_models.name in error.error_message
+        for error in failed.errors
+    )
+    assert following.status == ConversionStatus.SUCCESS
+    assert following.pages[0].extracted_data == {"bill_no": "3139"}
+
+    with pytest.raises(RuntimeError, match=missing_models.name):
+        list(
+            extractor.extract_all(
+                [pdf], template={"bill_no": "string"}, raises_on_error=True
+            )
+        )
