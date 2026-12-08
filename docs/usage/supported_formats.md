@@ -88,6 +88,7 @@ Schema-specific support:
 | MediaWiki XML | MediaWiki page exports (`.xml`, `.xml.gz`) |
 | EBCDIC | Mainframe fixed-width data files; needs the COBOL record layout passed through `EbcdicBackendOptions`; supported extensions: `.ebc`, `.ebcdic` |
 | Docling JSON | JSON-serialized [Docling Document](../concepts/docling_document.md); images referencing local files are ignored unless enabled, see [Docling JSON input](./advanced_options.md#docling-json-input) |
+| OXR JSON | Saved [SoMark OXR](https://github.com/SoMarkAI/OXR) parse result; supported suffix: `.oxr.json`; see [OXR JSON input](./advanced_options.md#oxr-json-input) |
 
 ### MediaWiki
 
