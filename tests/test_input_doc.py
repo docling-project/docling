@@ -413,6 +413,17 @@ def test_guess_format_markdown_extension(tmp_path):
     assert dci._guess_format(markdown_path) is InputFormat.MD
 
 
+@pytest.mark.parametrize(
+    "name", ["./notes.md", "../docs/notes.md", ".cache/notes.md", ".notes.md"]
+)
+def test_guess_format_stream_name_with_leading_dot(name):
+    # A stream name keeps its extension when it starts with a dot, as a Path does.
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    stream = DocumentStream(name=name, stream=BytesIO(b"# Title\n"))
+
+    assert dci._guess_format(stream) is InputFormat.MD
+
+
 _HTML_PAST_SNIFF_WINDOW = (
     b"<!--\n"
     b"  A licence header comment, longer than the sniff window, that\n"
