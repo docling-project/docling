@@ -704,10 +704,23 @@ class LayoutPostprocessor:
         confidence. Two predictions of one paragraph can therefore take its
         lines in turns, and each prediction becomes its own item.
 
-        A box alternates when another box of the same label owns a line
-        between its first and last assigned line. The more confident box then
-        takes every such line that it still covers. One handoff between two
-        contiguous blocks is left as assigned.
+        A line moves only under one of two rules. Being in an interleaving
+        does not let a box take a line from a third box that it meets at a
+        single boundary.
+
+        1. Interleaving. In source order, two successive lines of one box
+           with another box of the same label between them form a bracket.
+           The lines involved are those two lines and the interrupting lines
+           between them. The less confident box of that pair gives up its
+           involved lines that the other box still covers. Lines past the
+           bracket stay put. One handoff between two contiguous blocks has
+           no line between it, so the boundary line stays as assigned.
+
+        2. Distant tails. A weak box that owns only isolated lines, with
+           other lines between every one of them, gives each line to the box
+           that owns the previous line when that box is more confident and
+           still covers it. This is the page-level box that took the last
+           line of two far-apart paragraphs.
         """
         groups: dict[DocItemLabel, list[Cluster]] = defaultdict(list)
         for cluster in clusters:
@@ -719,113 +732,202 @@ class LayoutPostprocessor:
         return clusters
 
     def _reclaim_alternating_group(self, group: list[Cluster]) -> None:
-        alternating_ids = self._alternating_cluster_ids(group)
-        if not alternating_ids:
+        sequence = self._lines_in_source_order(group)
+        if len(sequence) < 3:
             return
 
-        moves = self._alternating_line_moves(group, alternating_ids)
-        if not moves:
+        claims = self._alternating_line_claims(group, sequence)
+        if not claims:
             return
 
-        moved_indexes = {cell.index for cell, _ in moves}
+        moved_indexes = set(claims)
         for cluster in group:
             cluster.cells = [
                 cell for cell in cluster.cells if cell.index not in moved_indexes
             ]
-        for cell, destination in moves:
+        for cell, destination in claims.values():
             destination.cells.append(cell)
         for cluster in group:
             cluster.cells = self._sort_cells(self._deduplicate_cells(cluster.cells))
 
-    def _alternating_cluster_ids(self, group: list[Cluster]) -> set[int]:
-        """Return clusters whose lines are interrupted by another cluster."""
-        ranges = {
-            cluster.id: (
-                min(cell.index for cell in cluster.cells),
-                max(cell.index for cell in cluster.cells),
-            )
-            for cluster in group
-        }
-        alternating: set[int] = set()
-        for cluster in group:
-            low, high = ranges[cluster.id]
-            if low == high:
-                continue
-            if self._range_contains_other_line(cluster.id, low, high, group):
-                alternating.add(cluster.id)
-        return alternating
-
-    def _range_contains_other_line(
-        self,
-        cluster_id: int,
-        low: int,
-        high: int,
-        group: list[Cluster],
-    ) -> bool:
-        for other in group:
-            if other.id == cluster_id:
-                continue
-            if any(low < cell.index < high for cell in other.cells):
-                return True
-        return False
-
-    def _alternating_line_moves(
-        self,
-        group: list[Cluster],
-        alternating_ids: set[int],
+    def _lines_in_source_order(
+        self, group: list[Cluster]
     ) -> list[tuple[TextCell, Cluster]]:
-        moves: list[tuple[TextCell, Cluster]] = []
-        for source in group:
-            for cell in source.cells:
-                destination = self._alternating_line_destination(
-                    cell, source, group, alternating_ids
-                )
-                if destination is None:
-                    continue
-                moves.append((cell, destination))
-        return moves
+        sequence = [(cell, cluster) for cluster in group for cell in cluster.cells]
+        sequence.sort(key=lambda item: item[0].index)
+        return sequence
 
-    def _alternating_line_destination(
+    def _alternating_line_claims(
         self,
-        cell: TextCell,
-        source: Cluster,
         group: list[Cluster],
-        alternating_ids: set[int],
-    ) -> Cluster | None:
-        cell_bbox = cell.rect.to_bounding_box()
-        if cell_bbox.area() <= 0:
-            return None
+        sequence: list[tuple[TextCell, Cluster]],
+    ) -> dict[int, tuple[TextCell, Cluster]]:
+        """Pick at most one destination per line.
 
-        best: Cluster | None = None
-        best_key: tuple[float, float, int] | None = None
-        for other in group:
+        The destination must intersect the line. Higher confidence wins,
+        then greater coverage, then the lower cluster id.
+        """
+        offers = self._interleaved_line_offers(sequence)
+        offers.extend(self._distant_tail_offers(sequence))
+        if not offers:
+            return {}
+
+        spatial_index = SpatialClusterIndex(group)
+        best: dict[int, tuple[tuple[float, float, int], TextCell, Cluster]] = {}
+        for cell, source, destination in offers:
             claim = self._alternating_claim_key(
-                cell_bbox, source, other, alternating_ids
+                cell, source, destination, spatial_index
             )
             if claim is None:
                 continue
-            if best_key is None or claim > best_key:
-                best = other
-                best_key = claim
-        return best
+            current = best.get(cell.index)
+            if current is None or claim > current[0]:
+                best[cell.index] = (claim, cell, destination)
+        return {
+            index: (cell, destination) for index, (_, cell, destination) in best.items()
+        }
 
     def _alternating_claim_key(
         self,
-        cell_bbox: BoundingBox,
+        cell: TextCell,
         source: Cluster,
-        other: Cluster,
-        alternating_ids: set[int],
+        destination: Cluster,
+        spatial_index: SpatialClusterIndex,
     ) -> tuple[float, float, int] | None:
-        if other.id == source.id or other.confidence <= source.confidence:
-            return None
-        if source.id not in alternating_ids and other.id not in alternating_ids:
+        if destination.id == source.id or destination.confidence <= source.confidence:
             return None
 
-        coverage = cell_bbox.intersection_over_self(ordered_bounding_box(other.bbox))
+        cell_bbox = cell.rect.to_bounding_box()
+        if cell_bbox.area() <= 0:
+            return None
+        # Boxes that miss the line cannot cover it. Skip the coverage math.
+        if destination.id not in spatial_index.find_candidates(cell_bbox):
+            return None
+
+        coverage = cell_bbox.intersection_over_self(
+            ordered_bounding_box(destination.bbox)
+        )
         if coverage <= self.ALTERNATING_LINE_COVERAGE:
             return None
-        # Higher confidence, then greater coverage, then the lower id.
-        return (other.confidence, coverage, -other.id)
+        return (destination.confidence, coverage, -destination.id)
+
+    def _interleaved_line_offers(
+        self, sequence: list[tuple[TextCell, Cluster]]
+    ) -> list[tuple[TextCell, Cluster, Cluster]]:
+        """Offers for lines that sit in an interleaving bracket."""
+        involved = self._interleaved_line_indexes(sequence)
+        if not involved:
+            return []
+
+        cluster_by_id: dict[int, Cluster] = {}
+        cell_by_index: dict[int, TextCell] = {}
+        owner_by_index: dict[int, Cluster] = {}
+        for cell, cluster in sequence:
+            cluster_by_id[cluster.id] = cluster
+            cell_by_index[cell.index] = cell
+            owner_by_index[cell.index] = cluster
+
+        offers: list[tuple[TextCell, Cluster, Cluster]] = []
+        for (left_id, right_id), indexes in involved.items():
+            left = cluster_by_id[left_id]
+            right = cluster_by_id[right_id]
+            if left.confidence == right.confidence:
+                continue
+            if left.confidence > right.confidence:
+                winner, loser = left, right
+            else:
+                winner, loser = right, left
+            for index in indexes:
+                if owner_by_index[index].id != loser.id:
+                    continue
+                offers.append((cell_by_index[index], loser, winner))
+        return offers
+
+    def _interleaved_line_indexes(
+        self, sequence: list[tuple[TextCell, Cluster]]
+    ) -> dict[tuple[int, int], set[int]]:
+        """Indexes that form each interleaving pair.
+
+        One forward pass records, for each box, the gap between its
+        successive lines. A gap that holds another box is a bracket. The
+        pair's involved lines are the bracket's two ends and the
+        interrupting lines. A later contiguous run of the wider box is
+        outside every bracket, so it is not involved.
+        """
+        involved: dict[tuple[int, int], set[int]] = defaultdict(set)
+        last_pos: dict[int, int] = {}
+        for pos, (cell, cluster) in enumerate(sequence):
+            previous = last_pos.get(cluster.id)
+            last_pos[cluster.id] = pos
+            if previous is None or pos <= previous + 1:
+                continue
+
+            intruder_indexes: dict[int, list[int]] = defaultdict(list)
+            for mid_cell, mid_cluster in sequence[previous + 1 : pos]:
+                if mid_cluster.id == cluster.id:
+                    continue
+                intruder_indexes[mid_cluster.id].append(mid_cell.index)
+
+            opening = sequence[previous][0].index
+            closing = cell.index
+            for intruder_id, indexes in intruder_indexes.items():
+                pair = (
+                    (cluster.id, intruder_id)
+                    if cluster.id < intruder_id
+                    else (intruder_id, cluster.id)
+                )
+                bucket = involved[pair]
+                bucket.add(opening)
+                bucket.add(closing)
+                bucket.update(indexes)
+        return involved
+
+    def _distant_tail_offers(
+        self, sequence: list[tuple[TextCell, Cluster]]
+    ) -> list[tuple[TextCell, Cluster, Cluster]]:
+        """Isolated lines of a weak box return to the previous paragraph.
+
+        Page 47 of #5824: a weak box owns only the last line of two
+        paragraphs, hundreds of points apart. The first paragraph's lines
+        sit before the weak box's range, so that tail is not an interleaving
+        with the first paragraph. It is still the next line after it.
+        """
+        isolated = self._isolated_line_owner_ids(sequence)
+        if not isolated:
+            return []
+
+        offers: list[tuple[TextCell, Cluster, Cluster]] = []
+        for pos, (cell, cluster) in enumerate(sequence):
+            if pos == 0 or cluster.id not in isolated:
+                continue
+            previous = sequence[pos - 1][1]
+            offers.append((cell, cluster, previous))
+        return offers
+
+    def _isolated_line_owner_ids(
+        self, sequence: list[tuple[TextCell, Cluster]]
+    ) -> set[int]:
+        """Owners whose every source-order run is one separated line."""
+        run_count: dict[int, int] = defaultdict(int)
+        longest_run: dict[int, int] = defaultdict(int)
+        start = 0
+        for pos in range(1, len(sequence) + 1):
+            same_owner = (
+                pos < len(sequence) and sequence[pos][1].id == sequence[start][1].id
+            )
+            if same_owner:
+                continue
+            owner_id = sequence[start][1].id
+            length = pos - start
+            run_count[owner_id] += 1
+            if length > longest_run[owner_id]:
+                longest_run[owner_id] = length
+            start = pos
+        return {
+            owner_id
+            for owner_id, count in run_count.items()
+            if count >= 2 and longest_run[owner_id] == 1
+        }
 
     def _find_unassigned_cells(self, clusters: list[Cluster]) -> list[TextCell]:
         """Find cells not assigned to any cluster."""

@@ -604,6 +604,22 @@ def test_contiguous_paragraphs_keep_a_boundary_line() -> None:
     assert _assigned_lines(cells, first, second) == {1: [0, 1], 2: [2, 3, 4]}
 
 
+def test_third_cluster_keeps_both_lines_after_one_handoff() -> None:
+    # Owners A, B, A, C, C. B sits between A's lines, so A takes that line
+    # back. C meets A at one boundary only. A still covers 0.75 of C's first
+    # line and is more confident, and C keeps both of its lines.
+    cells = [_line_cell(index, index * 20) for index in range(5)]
+    cells[1] = _line_cell(1, 20, right=200.5)
+    paragraph = _cluster(1, BoundingBox(l=10, t=0, r=200, b=69), confidence=0.80)
+    intruder = _cluster(2, BoundingBox(l=0, t=18, r=220, b=34), confidence=0.51)
+    follower = _cluster(3, BoundingBox(l=0, t=55, r=220, b=120), confidence=0.60)
+
+    assert _assigned_lines(cells, paragraph, intruder, follower) == {
+        1: [0, 1, 2],
+        3: [3, 4],
+    }
+
+
 def test_equal_confidence_boxes_keep_the_turn_assignment() -> None:
     cells = _paragraph_lines()
     first = _cluster(1, BoundingBox(l=10, t=0, r=200, b=69), confidence=0.80)
