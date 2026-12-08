@@ -32,7 +32,7 @@ from docling.backend.iwork.archives import (
     safe_fields,
 )
 from docling.backend.iwork.charts import TSCH_CHART_DRAWABLE, iwa_chart
-from docling.backend.iwork.content import Block, Comment, Geometry, Paragraph
+from docling.backend.iwork.content import Block, Comment, Geometry, Paragraph, titled
 from docling.backend.iwork.iwa import IWAObject
 from docling.backend.iwork.keynote_content import (
     DEFAULT_SLIDE_HEIGHT,
@@ -205,26 +205,6 @@ def slide_size(show: IWAObject) -> tuple[float, float]:
     if size is None or size[0] <= 0 or size[1] <= 0:
         return DEFAULT_SLIDE_WIDTH, DEFAULT_SLIDE_HEIGHT
     return size
-
-
-def titled(block: Block, label: DocItemLabel) -> Block:
-    """Relabel a paragraph by where it sits on the slide, not by its style name.
-
-    A Keynote theme names its paragraph styles in the language it was written
-    in, so a style called "Title" is not something a reader can rely on seeing.
-    The placeholder is, and it is what decides here; a list item is left alone,
-    since it is already labelled by the marker it carries.
-
-    Args:
-        block: One block read out of a placeholder or a drawable.
-        label: The label to give it, if it is a paragraph.
-
-    Returns:
-        The block, relabelled where that means anything.
-    """
-    if not isinstance(block, Paragraph) or block.list_label is not None:
-        return block
-    return block._replace(label=label, level=None)
 
 
 class KeynoteReader(IWAReader):

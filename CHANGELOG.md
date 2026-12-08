@@ -1,3 +1,21 @@
+## [v2.157.0](https://github.com/docling-project/docling/releases/tag/v2.157.0) - 2026-12-08
+
+### Feature
+
+* **forms:** Key form fields with a trained classifier ([#5712](https://github.com/docling-project/docling/issues/5712)) ([`dd1a6ec`](https://github.com/docling-project/docling/commit/dd1a6ec60074bfedc70b6abf484896bcfc1ae85d))
+* **xml:** Add wikitext xml backend ([#5536](https://github.com/docling-project/docling/issues/5536)) ([`c58d312`](https://github.com/docling-project/docling/commit/c58d312a0eaaecaa94401ed7e566b99141c1c0d8))
+* **xlsx:** Render elapsed-time number formats ([#5647](https://github.com/docling-project/docling/issues/5647)) ([`673cfc7`](https://github.com/docling-project/docling/commit/673cfc7e213a2f84b1be1a135a0b25a79f8c15c4))
+
+### Fix
+
+* **docx,xlsx,pptx:** Keep every level of multi-level chart categories ([#5683](https://github.com/docling-project/docling/issues/5683)) ([`a0bd015`](https://github.com/docling-project/docling/commit/a0bd0155522ad8d058d78a642f65b7fb4335a652))
+* **msword:** Load .docm, .dotx and .dotm instead of failing before extraction ([#5652](https://github.com/docling-project/docling/issues/5652)) ([`63524cc`](https://github.com/docling-project/docling/commit/63524ccd3249a038abb61fbd86f479186bf79795))
+* **csv:** Accept any separator named by the sep= hint ([#5285](https://github.com/docling-project/docling/issues/5285)) ([`9fff493`](https://github.com/docling-project/docling/commit/9fff49337485017edf8d135bfeb1541d26a1c06d))
+
+### Performance
+
+* **pdf:** Bound pages in flight in the threaded pipeline ([#4706](https://github.com/docling-project/docling/issues/4706)) ([`cefbff1`](https://github.com/docling-project/docling/commit/cefbff1b37784ad2df425ef6e3e0fc08d700f564))
+
 ## [v2.156.0](https://github.com/docling-project/docling/releases/tag/v2.156.0) - 2026-12-02
 
 ### Feature
