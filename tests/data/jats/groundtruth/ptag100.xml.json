@@ -1434,17 +1434,17 @@
     {
       "self_ref": "#/groups/44",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/404"
-        },
         {
           "$ref": "#/texts/405"
         },
         {
           "$ref": "#/texts/406"
+        },
+        {
+          "$ref": "#/texts/407"
         }
       ],
       "content_layer": "body",
@@ -1454,12 +1454,9 @@
     {
       "self_ref": "#/groups/45",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/410"
-        },
         {
           "$ref": "#/texts/411"
         },
@@ -1477,6 +1474,9 @@
         },
         {
           "$ref": "#/texts/416"
+        },
+        {
+          "$ref": "#/texts/417"
         }
       ],
       "content_layer": "body",
@@ -1486,17 +1486,17 @@
     {
       "self_ref": "#/groups/46",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/418"
-        },
         {
           "$ref": "#/texts/419"
         },
         {
           "$ref": "#/texts/420"
+        },
+        {
+          "$ref": "#/texts/421"
         }
       ],
       "content_layer": "body",
@@ -1506,17 +1506,17 @@
     {
       "self_ref": "#/groups/47",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/422"
-        },
         {
           "$ref": "#/texts/423"
         },
         {
           "$ref": "#/texts/424"
+        },
+        {
+          "$ref": "#/texts/425"
         }
       ],
       "content_layer": "body",
@@ -1526,17 +1526,17 @@
     {
       "self_ref": "#/groups/48",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/426"
-        },
         {
           "$ref": "#/texts/427"
         },
         {
           "$ref": "#/texts/428"
+        },
+        {
+          "$ref": "#/texts/429"
         }
       ],
       "content_layer": "body",
@@ -1546,12 +1546,9 @@
     {
       "self_ref": "#/groups/49",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/430"
-        },
         {
           "$ref": "#/texts/431"
         },
@@ -1575,6 +1572,9 @@
         },
         {
           "$ref": "#/texts/438"
+        },
+        {
+          "$ref": "#/texts/439"
         }
       ],
       "content_layer": "body",
@@ -1584,12 +1584,9 @@
     {
       "self_ref": "#/groups/50",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [
-        {
-          "$ref": "#/texts/442"
-        },
         {
           "$ref": "#/texts/443"
         },
@@ -1631,6 +1628,9 @@
         },
         {
           "$ref": "#/texts/456"
+        },
+        {
+          "$ref": "#/texts/457"
         }
       ],
       "content_layer": "body",
@@ -1640,12 +1640,9 @@
     {
       "self_ref": "#/groups/51",
       "parent": {
-        "$ref": "#/texts/457"
+        "$ref": "#/texts/458"
       },
       "children": [
-        {
-          "$ref": "#/texts/458"
-        },
         {
           "$ref": "#/texts/459"
         },
@@ -1794,7 +1791,7 @@
           "$ref": "#/texts/507"
         },
         {
-          "$ref": "#/texts/511"
+          "$ref": "#/texts/508"
         },
         {
           "$ref": "#/texts/512"
@@ -1807,6 +1804,9 @@
         },
         {
           "$ref": "#/texts/515"
+        },
+        {
+          "$ref": "#/texts/516"
         }
       ],
       "content_layer": "body",
@@ -1816,17 +1816,17 @@
     {
       "self_ref": "#/groups/52",
       "parent": {
-        "$ref": "#/texts/507"
+        "$ref": "#/texts/508"
       },
       "children": [
-        {
-          "$ref": "#/texts/508"
-        },
         {
           "$ref": "#/texts/509"
         },
         {
           "$ref": "#/texts/510"
+        },
+        {
+          "$ref": "#/texts/511"
         }
       ],
       "content_layer": "body",
@@ -1840,13 +1840,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/517"
-        },
-        {
           "$ref": "#/texts/518"
         },
         {
           "$ref": "#/texts/519"
+        },
+        {
+          "$ref": "#/texts/520"
         }
       ],
       "content_layer": "furniture",
@@ -1860,10 +1860,10 @@
       },
       "children": [
         {
-          "$ref": "#/texts/520"
+          "$ref": "#/texts/521"
         },
         {
-          "$ref": "#/texts/521"
+          "$ref": "#/texts/522"
         }
       ],
       "content_layer": "furniture",
@@ -1897,10 +1897,10 @@
           "$ref": "#/texts/398"
         },
         {
-          "$ref": "#/texts/457"
+          "$ref": "#/texts/458"
         },
         {
-          "$ref": "#/texts/516"
+          "$ref": "#/texts/517"
         },
         {
           "$ref": "#/groups/53"
@@ -7142,60 +7142,6 @@
         },
         {
           "$ref": "#/texts/402"
-        },
-        {
-          "$ref": "#/texts/403"
-        },
-        {
-          "$ref": "#/groups/44"
-        },
-        {
-          "$ref": "#/texts/407"
-        },
-        {
-          "$ref": "#/texts/408"
-        },
-        {
-          "$ref": "#/texts/409"
-        },
-        {
-          "$ref": "#/groups/45"
-        },
-        {
-          "$ref": "#/texts/417"
-        },
-        {
-          "$ref": "#/groups/46"
-        },
-        {
-          "$ref": "#/texts/421"
-        },
-        {
-          "$ref": "#/groups/47"
-        },
-        {
-          "$ref": "#/texts/425"
-        },
-        {
-          "$ref": "#/groups/48"
-        },
-        {
-          "$ref": "#/texts/429"
-        },
-        {
-          "$ref": "#/groups/49"
-        },
-        {
-          "$ref": "#/texts/439"
-        },
-        {
-          "$ref": "#/texts/440"
-        },
-        {
-          "$ref": "#/texts/441"
-        },
-        {
-          "$ref": "#/groups/50"
         }
       ],
       "content_layer": "body",
@@ -7253,6 +7199,77 @@
       "parent": {
         "$ref": "#/texts/398"
       },
+      "children": [
+        {
+          "$ref": "#/texts/403"
+        },
+        {
+          "$ref": "#/texts/404"
+        },
+        {
+          "$ref": "#/groups/44"
+        },
+        {
+          "$ref": "#/texts/408"
+        },
+        {
+          "$ref": "#/texts/409"
+        },
+        {
+          "$ref": "#/texts/410"
+        },
+        {
+          "$ref": "#/groups/45"
+        },
+        {
+          "$ref": "#/texts/418"
+        },
+        {
+          "$ref": "#/groups/46"
+        },
+        {
+          "$ref": "#/texts/422"
+        },
+        {
+          "$ref": "#/groups/47"
+        },
+        {
+          "$ref": "#/texts/426"
+        },
+        {
+          "$ref": "#/groups/48"
+        },
+        {
+          "$ref": "#/texts/430"
+        },
+        {
+          "$ref": "#/groups/49"
+        },
+        {
+          "$ref": "#/texts/440"
+        },
+        {
+          "$ref": "#/texts/441"
+        },
+        {
+          "$ref": "#/texts/442"
+        },
+        {
+          "$ref": "#/groups/50"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Appendix A. Derivation of the normalization constants",
+      "text": "Appendix A. Derivation of the normalization constants",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/403",
+      "parent": {
+        "$ref": "#/texts/402"
+      },
       "children": [],
       "content_layer": "body",
       "label": "text",
@@ -7261,9 +7278,9 @@
       "text": "Although normalization is formally defined for the full wave functions, the phase factors do not affect the outcome. Therefore, in the normalization process, it suffices to consider only Eq. (47), which corresponds to the eigenfunctions. The normalization condition associated with Eq. (47) is given by"
     },
     {
-      "self_ref": "#/texts/403",
+      "self_ref": "#/texts/404",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7273,7 +7290,7 @@
       "text": "\\begin{eqnarray}\n\\int _0^{2\\pi } \\int _0^\\pi \\int _0^\\infty \\left|\\Phi _{nlm} (r,\\theta ,\\varphi ,t) \\right|^{2}r^{2} \\sin \\theta dr d\\theta d\\varphi =1.\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/404",
+      "self_ref": "#/texts/405",
       "parent": {
         "$ref": "#/groups/44"
       },
@@ -7285,7 +7302,7 @@
       "text": "Because the angular part "
     },
     {
-      "self_ref": "#/texts/405",
+      "self_ref": "#/texts/406",
       "parent": {
         "$ref": "#/groups/44"
       },
@@ -7297,7 +7314,7 @@
       "text": "Y_{lm} (\\theta ,\\varphi )"
     },
     {
-      "self_ref": "#/texts/406",
+      "self_ref": "#/texts/407",
       "parent": {
         "$ref": "#/groups/44"
       },
@@ -7309,9 +7326,9 @@
       "text": ", defined in Eq. (21), is already normalized, we only need to consider the radial part in this evaluation. Thus, based on the radial part of Eq. (47), Eq. (A.1) can be rewritten as"
     },
     {
-      "self_ref": "#/texts/407",
+      "self_ref": "#/texts/408",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7321,9 +7338,9 @@
       "text": "\\begin{eqnarray}\n\\frac{\\left|N_{nl}\\right|^{2}}{\\rho (t) }\\int _{0}^{\\infty }e^{-2\\lambda \\delta \\frac{r}{\\rho (t)}}\\left( 1-e^{-\\delta \\frac{r}{\\rho (t)}}\\right) ^{2\\upsilon }\\left[ {_{2}F_{1}}(\\bar{a},\\bar{b};\\bar{c};e^{-\\delta \\frac{r}{\\rho (t)}})\\right] ^{2}dr =1.\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/408",
+      "self_ref": "#/texts/409",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7333,9 +7350,9 @@
       "text": "To simplify the integral, we introduce the substitution"
     },
     {
-      "self_ref": "#/texts/409",
+      "self_ref": "#/texts/410",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7345,7 +7362,7 @@
       "text": "\\begin{eqnarray}\nz=e^{-\\delta \\frac{r}{\\rho (t)}},\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/410",
+      "self_ref": "#/texts/411",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7357,7 +7374,7 @@
       "text": "and consider the fact that "
     },
     {
-      "self_ref": "#/texts/411",
+      "self_ref": "#/texts/412",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7369,7 +7386,7 @@
       "text": "\\bar{a}"
     },
     {
-      "self_ref": "#/texts/412",
+      "self_ref": "#/texts/413",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7381,7 +7398,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/413",
+      "self_ref": "#/texts/414",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7393,7 +7410,7 @@
       "text": "\\bar{b}"
     },
     {
-      "self_ref": "#/texts/414",
+      "self_ref": "#/texts/415",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7405,7 +7422,7 @@
       "text": " in this case can be expressed in terms of "
     },
     {
-      "self_ref": "#/texts/415",
+      "self_ref": "#/texts/416",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7424,7 +7441,7 @@
       }
     },
     {
-      "self_ref": "#/texts/416",
+      "self_ref": "#/texts/417",
       "parent": {
         "$ref": "#/groups/45"
       },
@@ -7436,9 +7453,9 @@
       "text": " as"
     },
     {
-      "self_ref": "#/texts/417",
+      "self_ref": "#/texts/418",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7448,7 +7465,7 @@
       "text": "\\begin{eqnarray}\n\\bar{a}=-n,~~~~~~~ \\bar{b}=2(\\upsilon +\\lambda )+n,\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/418",
+      "self_ref": "#/texts/419",
       "parent": {
         "$ref": "#/groups/46"
       },
@@ -7460,7 +7477,7 @@
       "text": "along with Eq. (44) as the formula of "
     },
     {
-      "self_ref": "#/texts/419",
+      "self_ref": "#/texts/420",
       "parent": {
         "$ref": "#/groups/46"
       },
@@ -7472,7 +7489,7 @@
       "text": "\\bar{c}"
     },
     {
-      "self_ref": "#/texts/420",
+      "self_ref": "#/texts/421",
       "parent": {
         "$ref": "#/groups/46"
       },
@@ -7484,9 +7501,9 @@
       "text": ". Then, Eq. (A.2) becomes"
     },
     {
-      "self_ref": "#/texts/421",
+      "self_ref": "#/texts/422",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7496,7 +7513,7 @@
       "text": "\\begin{eqnarray}\n\\frac{\\left|N_{nl}\\right|^{2}}{\\delta }g_{\\rm int}=1,\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/422",
+      "self_ref": "#/texts/423",
       "parent": {
         "$ref": "#/groups/47"
       },
@@ -7508,7 +7525,7 @@
       "text": "where "
     },
     {
-      "self_ref": "#/texts/423",
+      "self_ref": "#/texts/424",
       "parent": {
         "$ref": "#/groups/47"
       },
@@ -7520,7 +7537,7 @@
       "text": "g_{\\rm int}"
     },
     {
-      "self_ref": "#/texts/424",
+      "self_ref": "#/texts/425",
       "parent": {
         "$ref": "#/groups/47"
       },
@@ -7532,9 +7549,9 @@
       "text": " is the integral part:"
     },
     {
-      "self_ref": "#/texts/425",
+      "self_ref": "#/texts/426",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7544,7 +7561,7 @@
       "text": "\\begin{eqnarray}\ng_{\\rm int}=\\int _{0}^{1}z^{2\\lambda -1} \\left( 1-z\\right) ^{2\\upsilon }\\left[ {_{2}F_{1}}(-n,2(\\upsilon +\\lambda )+n;2\\lambda +1;z)\\right] ^{2}dz .\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/426",
+      "self_ref": "#/texts/427",
       "parent": {
         "$ref": "#/groups/48"
       },
@@ -7556,7 +7573,7 @@
       "text": "To evaluate the integration "
     },
     {
-      "self_ref": "#/texts/427",
+      "self_ref": "#/texts/428",
       "parent": {
         "$ref": "#/groups/48"
       },
@@ -7568,7 +7585,7 @@
       "text": "g_{\\rm int}"
     },
     {
-      "self_ref": "#/texts/428",
+      "self_ref": "#/texts/429",
       "parent": {
         "$ref": "#/groups/48"
       },
@@ -7580,9 +7597,9 @@
       "text": ", we use the expansion formula for the hypergeometric function (see formula 15.2.4 of Ref. [45]):"
     },
     {
-      "self_ref": "#/texts/429",
+      "self_ref": "#/texts/430",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7592,7 +7609,7 @@
       "text": "\\begin{eqnarray}\n{_{2}F_{1}}(-n,b;c;s)=\\sum _{k=0}^n (-1)^k \\binom{n}{k} \\frac{(b)_k}{(c)_k}s^k,\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/430",
+      "self_ref": "#/texts/431",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7604,7 +7621,7 @@
       "text": "which holds when "
     },
     {
-      "self_ref": "#/texts/431",
+      "self_ref": "#/texts/432",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7616,7 +7633,7 @@
       "text": "n=0,1,2,\\cdots"
     },
     {
-      "self_ref": "#/texts/432",
+      "self_ref": "#/texts/433",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7628,7 +7645,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/433",
+      "self_ref": "#/texts/434",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7640,7 +7657,7 @@
       "text": "c \\ne 0,-1,-2,\\cdots"
     },
     {
-      "self_ref": "#/texts/434",
+      "self_ref": "#/texts/435",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7652,7 +7669,7 @@
       "text": ". This relation also holds when "
     },
     {
-      "self_ref": "#/texts/435",
+      "self_ref": "#/texts/436",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7664,7 +7681,7 @@
       "text": "c=-n-j"
     },
     {
-      "self_ref": "#/texts/436",
+      "self_ref": "#/texts/437",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7676,7 +7693,7 @@
       "text": ", where "
     },
     {
-      "self_ref": "#/texts/437",
+      "self_ref": "#/texts/438",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7688,7 +7705,7 @@
       "text": "j=0,1,2,\\cdots"
     },
     {
-      "self_ref": "#/texts/438",
+      "self_ref": "#/texts/439",
       "parent": {
         "$ref": "#/groups/49"
       },
@@ -7700,9 +7717,9 @@
       "text": ". Substituting this series expansion into Eq. (A.6), we obtain"
     },
     {
-      "self_ref": "#/texts/439",
+      "self_ref": "#/texts/440",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7712,9 +7729,9 @@
       "text": "\\begin{eqnarray}\ng_{\\rm int}&=&\\sum _{k=0}^n\\sum _{k^{\\prime }=0}^n(-1)^{k+k^{\\prime }}\\binom{n}{k} \\binom{n}{k^{\\prime }} \\frac{(2(\\upsilon +\\lambda )+n)_k (2(\\upsilon +\\lambda )+n)_{k^{\\prime }}}{(2\\lambda +1)_k(2\\lambda +1)_{k^{\\prime }}} \\\\&&\\times \\int _{0}^{1}z^{k+k^{\\prime }+2\\lambda -1} \\left( 1-z\\right) ^{2\\upsilon }dz .\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/440",
+      "self_ref": "#/texts/441",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7724,9 +7741,9 @@
       "text": "The integral in the above equation is the Beta function, which is defined as [48]"
     },
     {
-      "self_ref": "#/texts/441",
+      "self_ref": "#/texts/442",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/402"
       },
       "children": [],
       "content_layer": "body",
@@ -7736,7 +7753,7 @@
       "text": "\\begin{eqnarray}\n\\mathrm{B}(a_1,a_2)= \\int _0^1 s^{a_1-1} (1-s)^{a_2-1} ds,\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/442",
+      "self_ref": "#/texts/443",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7748,7 +7765,7 @@
       "text": "under the conditions "
     },
     {
-      "self_ref": "#/texts/443",
+      "self_ref": "#/texts/444",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7760,7 +7777,7 @@
       "text": "{\\rm Re}a_1\\gt 0"
     },
     {
-      "self_ref": "#/texts/444",
+      "self_ref": "#/texts/445",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7772,7 +7789,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/445",
+      "self_ref": "#/texts/446",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7784,7 +7801,7 @@
       "text": "{\\rm Re}a_2\\gt 0"
     },
     {
-      "self_ref": "#/texts/446",
+      "self_ref": "#/texts/447",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7796,7 +7813,7 @@
       "text": ". The two shape parameters of this function, in our case, are "
     },
     {
-      "self_ref": "#/texts/447",
+      "self_ref": "#/texts/448",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7808,7 +7825,7 @@
       "text": "a_1=k+k^{\\prime }+2\\lambda"
     },
     {
-      "self_ref": "#/texts/448",
+      "self_ref": "#/texts/449",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7820,7 +7837,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/449",
+      "self_ref": "#/texts/450",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7832,7 +7849,7 @@
       "text": "a_2=2\\upsilon +1"
     },
     {
-      "self_ref": "#/texts/450",
+      "self_ref": "#/texts/451",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7844,7 +7861,7 @@
       "text": ". Thus, considering that the Pochhammer number is given by "
     },
     {
-      "self_ref": "#/texts/451",
+      "self_ref": "#/texts/452",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7856,7 +7873,7 @@
       "text": "(a)_k=\\Gamma (a+k)/\\Gamma (a)"
     },
     {
-      "self_ref": "#/texts/452",
+      "self_ref": "#/texts/453",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7868,7 +7885,7 @@
       "text": ", where "
     },
     {
-      "self_ref": "#/texts/453",
+      "self_ref": "#/texts/454",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7880,7 +7897,7 @@
       "text": "a \\ne 0,-1,-2,\\cdots"
     },
     {
-      "self_ref": "#/texts/454",
+      "self_ref": "#/texts/455",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7892,7 +7909,7 @@
       "text": ", a rearrangement of Eq. (A.5) with Eq. (A.8) leads directly to the expression for the normalization constants "
     },
     {
-      "self_ref": "#/texts/455",
+      "self_ref": "#/texts/456",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7904,7 +7921,7 @@
       "text": "N_{nl}"
     },
     {
-      "self_ref": "#/texts/456",
+      "self_ref": "#/texts/457",
       "parent": {
         "$ref": "#/groups/50"
       },
@@ -7916,7 +7933,7 @@
       "text": ", as presented in Eq. (48) of the text."
     },
     {
-      "self_ref": "#/texts/457",
+      "self_ref": "#/texts/458",
       "parent": {
         "$ref": "#/texts/0"
       },
@@ -7933,7 +7950,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/458",
+      "self_ref": "#/texts/459",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -7947,7 +7964,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/459",
+      "self_ref": "#/texts/460",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -7961,7 +7978,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/460",
+      "self_ref": "#/texts/461",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -7975,7 +7992,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/461",
+      "self_ref": "#/texts/462",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -7989,7 +8006,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/462",
+      "self_ref": "#/texts/463",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8003,7 +8020,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/463",
+      "self_ref": "#/texts/464",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8017,7 +8034,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/464",
+      "self_ref": "#/texts/465",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8031,7 +8048,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/465",
+      "self_ref": "#/texts/466",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8045,7 +8062,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/466",
+      "self_ref": "#/texts/467",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8059,7 +8076,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/467",
+      "self_ref": "#/texts/468",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8073,7 +8090,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/468",
+      "self_ref": "#/texts/469",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8087,7 +8104,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/469",
+      "self_ref": "#/texts/470",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8101,7 +8118,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/470",
+      "self_ref": "#/texts/471",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8115,7 +8132,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/471",
+      "self_ref": "#/texts/472",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8129,7 +8146,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/472",
+      "self_ref": "#/texts/473",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8143,7 +8160,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/473",
+      "self_ref": "#/texts/474",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8157,7 +8174,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/474",
+      "self_ref": "#/texts/475",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8171,7 +8188,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/475",
+      "self_ref": "#/texts/476",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8185,7 +8202,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/476",
+      "self_ref": "#/texts/477",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8199,7 +8216,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/477",
+      "self_ref": "#/texts/478",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8213,7 +8230,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/478",
+      "self_ref": "#/texts/479",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8227,7 +8244,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/479",
+      "self_ref": "#/texts/480",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8241,7 +8258,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/480",
+      "self_ref": "#/texts/481",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8255,7 +8272,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/481",
+      "self_ref": "#/texts/482",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8269,7 +8286,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/482",
+      "self_ref": "#/texts/483",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8283,7 +8300,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/483",
+      "self_ref": "#/texts/484",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8297,7 +8314,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/484",
+      "self_ref": "#/texts/485",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8311,7 +8328,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/485",
+      "self_ref": "#/texts/486",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8325,7 +8342,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/486",
+      "self_ref": "#/texts/487",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8339,7 +8356,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/487",
+      "self_ref": "#/texts/488",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8353,7 +8370,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/488",
+      "self_ref": "#/texts/489",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8367,7 +8384,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/489",
+      "self_ref": "#/texts/490",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8381,7 +8398,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/490",
+      "self_ref": "#/texts/491",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8395,7 +8412,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/491",
+      "self_ref": "#/texts/492",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8409,7 +8426,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/492",
+      "self_ref": "#/texts/493",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8423,7 +8440,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/493",
+      "self_ref": "#/texts/494",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8437,7 +8454,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/494",
+      "self_ref": "#/texts/495",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8451,7 +8468,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/495",
+      "self_ref": "#/texts/496",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8465,7 +8482,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/496",
+      "self_ref": "#/texts/497",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8479,7 +8496,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/497",
+      "self_ref": "#/texts/498",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8493,7 +8510,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/498",
+      "self_ref": "#/texts/499",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8507,7 +8524,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/499",
+      "self_ref": "#/texts/500",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8521,7 +8538,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/500",
+      "self_ref": "#/texts/501",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8535,7 +8552,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/501",
+      "self_ref": "#/texts/502",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8549,7 +8566,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/502",
+      "self_ref": "#/texts/503",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8563,7 +8580,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/503",
+      "self_ref": "#/texts/504",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8577,7 +8594,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/504",
+      "self_ref": "#/texts/505",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8591,7 +8608,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/505",
+      "self_ref": "#/texts/506",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8605,7 +8622,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/506",
+      "self_ref": "#/texts/507",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8619,7 +8636,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/507",
+      "self_ref": "#/texts/508",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8637,7 +8654,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/508",
+      "self_ref": "#/texts/509",
       "parent": {
         "$ref": "#/groups/52"
       },
@@ -8649,7 +8666,7 @@
       "text": "T. Asselmeyer-Maluga, M. Lulli, A. Marcianò, R. Pasechnik, E. Zappala, arXiv:2408.15986v3 [hep-th] ["
     },
     {
-      "self_ref": "#/texts/509",
+      "self_ref": "#/texts/510",
       "parent": {
         "$ref": "#/groups/52"
       },
@@ -8662,7 +8679,7 @@
       "hyperlink": "https://inspirehep.net/literature?q=find%20EPRINT%202408.15986v3"
     },
     {
-      "self_ref": "#/texts/510",
+      "self_ref": "#/texts/511",
       "parent": {
         "$ref": "#/groups/52"
       },
@@ -8674,7 +8691,7 @@
       "text": "]."
     },
     {
-      "self_ref": "#/texts/511",
+      "self_ref": "#/texts/512",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8688,7 +8705,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/512",
+      "self_ref": "#/texts/513",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8702,7 +8719,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/513",
+      "self_ref": "#/texts/514",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8716,7 +8733,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/514",
+      "self_ref": "#/texts/515",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8730,7 +8747,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/515",
+      "self_ref": "#/texts/516",
       "parent": {
         "$ref": "#/groups/51"
       },
@@ -8744,7 +8761,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/516",
+      "self_ref": "#/texts/517",
       "parent": {
         "$ref": "#/texts/0"
       },
@@ -8756,7 +8773,7 @@
       "text": "© The Author(s) 2026. Published by Oxford University Press on behalf of the Physical Society of Japan."
     },
     {
-      "self_ref": "#/texts/517",
+      "self_ref": "#/texts/518",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8768,7 +8785,7 @@
       "text": "This is an Open Access article distributed under the terms of the Creative Commons Attribution License ("
     },
     {
-      "self_ref": "#/texts/518",
+      "self_ref": "#/texts/519",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8781,7 +8798,7 @@
       "hyperlink": "https://creativecommons.org/licenses/by/4.0/"
     },
     {
-      "self_ref": "#/texts/519",
+      "self_ref": "#/texts/520",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8793,7 +8810,7 @@
       "text": "), which permits unrestricted reuse, distribution, and reproduction in any medium, provided the original work is properly cited."
     },
     {
-      "self_ref": "#/texts/520",
+      "self_ref": "#/texts/521",
       "parent": {
         "$ref": "#/groups/54"
       },
@@ -8805,7 +8822,7 @@
       "text": "Funded by SCOAP"
     },
     {
-      "self_ref": "#/texts/521",
+      "self_ref": "#/texts/522",
       "parent": {
         "$ref": "#/groups/54"
       },

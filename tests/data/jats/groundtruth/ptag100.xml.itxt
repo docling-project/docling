@@ -549,144 +549,145 @@ N_{nl}=\sqrt{\d ... rime }) \Bigg ]^{-1/2},
         item-444 at level 4: text: Open Access funding: SCOAP
         item-445 at level 4: text: 3
         item-446 at level 4: text: .
-      item-447 at level 3: text: Although normalization is formal ... n associated with Eq. (47) is given by
-      item-448 at level 3: formula: \begin{eqnarray}
+      item-447 at level 3: section_header: Appendix A. Derivation of the normalization constants
+        item-448 at level 4: text: Although normalization is formal ... n associated with Eq. (47) is given by
+        item-449 at level 4: formula: \begin{eqnarray}
 \int _0^{2\pi } ... dr d\theta d\varphi =1.
 \end{eqnarray}
-      item-449 at level 3: inline: group group
-        item-450 at level 4: text: Because the angular part 
-        item-451 at level 4: formula: Y_{lm} (\theta ,\varphi )
-        item-452 at level 4: text: , defined in Eq. (21), is alread ... q. (47), Eq. (A.1) can be rewritten as
-      item-453 at level 3: formula: \begin{eqnarray}
+        item-450 at level 4: inline: group group
+          item-451 at level 5: text: Because the angular part 
+          item-452 at level 5: formula: Y_{lm} (\theta ,\varphi )
+          item-453 at level 5: text: , defined in Eq. (21), is alread ... q. (47), Eq. (A.1) can be rewritten as
+        item-454 at level 4: formula: \begin{eqnarray}
 \frac{\left|N_{ ... t)}})\right] ^{2}dr =1.
 \end{eqnarray}
-      item-454 at level 3: text: To simplify the integral, we introduce the substitution
-      item-455 at level 3: formula: \begin{eqnarray}
+        item-455 at level 4: text: To simplify the integral, we introduce the substitution
+        item-456 at level 4: formula: \begin{eqnarray}
 z=e^{-\delta \frac{r}{\rho (t)}},
 \end{eqnarray}
-      item-456 at level 3: inline: group group
-        item-457 at level 4: text: and consider the fact that 
-        item-458 at level 4: formula: \bar{a}
-        item-459 at level 4: text:  and 
-        item-460 at level 4: formula: \bar{b}
-        item-461 at level 4: text:  in this case can be expressed in terms of 
-        item-462 at level 4: text: n
-        item-463 at level 4: text:  as
-      item-464 at level 3: formula: \begin{eqnarray}
+        item-457 at level 4: inline: group group
+          item-458 at level 5: text: and consider the fact that 
+          item-459 at level 5: formula: \bar{a}
+          item-460 at level 5: text:  and 
+          item-461 at level 5: formula: \bar{b}
+          item-462 at level 5: text:  in this case can be expressed in terms of 
+          item-463 at level 5: text: n
+          item-464 at level 5: text:  as
+        item-465 at level 4: formula: \begin{eqnarray}
 \bar{a}=-n,~~~~ ... (\upsilon +\lambda )+n,
 \end{eqnarray}
-      item-465 at level 3: inline: group group
-        item-466 at level 4: text: along with Eq. (44) as the formula of 
-        item-467 at level 4: formula: \bar{c}
-        item-468 at level 4: text: . Then, Eq. (A.2) becomes
-      item-469 at level 3: formula: \begin{eqnarray}
+        item-466 at level 4: inline: group group
+          item-467 at level 5: text: along with Eq. (44) as the formula of 
+          item-468 at level 5: formula: \bar{c}
+          item-469 at level 5: text: . Then, Eq. (A.2) becomes
+        item-470 at level 4: formula: \begin{eqnarray}
 \frac{\left|N_{ ... {\delta }g_{\rm int}=1,
 \end{eqnarray}
-      item-470 at level 3: inline: group group
-        item-471 at level 4: text: where 
-        item-472 at level 4: formula: g_{\rm int}
-        item-473 at level 4: text:  is the integral part:
-      item-474 at level 3: formula: \begin{eqnarray}
+        item-471 at level 4: inline: group group
+          item-472 at level 5: text: where 
+          item-473 at level 5: formula: g_{\rm int}
+          item-474 at level 5: text:  is the integral part:
+        item-475 at level 4: formula: \begin{eqnarray}
 g_{\rm int}=\in ... a +1;z)\right] ^{2}dz .
 \end{eqnarray}
-      item-475 at level 3: inline: group group
-        item-476 at level 4: text: To evaluate the integration 
-        item-477 at level 4: formula: g_{\rm int}
-        item-478 at level 4: text: , we use the expansion formula f ... ion (see formula 15.2.4 of Ref. [45]):
-      item-479 at level 3: formula: \begin{eqnarray}
+        item-476 at level 4: inline: group group
+          item-477 at level 5: text: To evaluate the integration 
+          item-478 at level 5: formula: g_{\rm int}
+          item-479 at level 5: text: , we use the expansion formula f ... ion (see formula 15.2.4 of Ref. [45]):
+        item-480 at level 4: formula: \begin{eqnarray}
 {_{2}F_{1}}(-n, ... \frac{(b)_k}{(c)_k}s^k,
 \end{eqnarray}
-      item-480 at level 3: inline: group group
-        item-481 at level 4: text: which holds when 
-        item-482 at level 4: formula: n=0,1,2,\cdots
-        item-483 at level 4: text:  and 
-        item-484 at level 4: formula: c \ne 0,-1,-2,\cdots
-        item-485 at level 4: text: . This relation also holds when 
-        item-486 at level 4: formula: c=-n-j
-        item-487 at level 4: text: , where 
-        item-488 at level 4: formula: j=0,1,2,\cdots
-        item-489 at level 4: text: . Substituting this series expansion into Eq. (A.6), we obtain
-      item-490 at level 3: formula: \begin{eqnarray}
+        item-481 at level 4: inline: group group
+          item-482 at level 5: text: which holds when 
+          item-483 at level 5: formula: n=0,1,2,\cdots
+          item-484 at level 5: text:  and 
+          item-485 at level 5: formula: c \ne 0,-1,-2,\cdots
+          item-486 at level 5: text: . This relation also holds when 
+          item-487 at level 5: formula: c=-n-j
+          item-488 at level 5: text: , where 
+          item-489 at level 5: formula: j=0,1,2,\cdots
+          item-490 at level 5: text: . Substituting this series expansion into Eq. (A.6), we obtain
+        item-491 at level 4: formula: \begin{eqnarray}
 g_{\rm int}&=&\ ... ight) ^{2\upsilon }dz .
 \end{eqnarray}
-      item-491 at level 3: text: The integral in the above equati ... eta function, which is defined as [48]
-      item-492 at level 3: formula: \begin{eqnarray}
+        item-492 at level 4: text: The integral in the above equati ... eta function, which is defined as [48]
+        item-493 at level 4: formula: \begin{eqnarray}
 \mathrm{B}(a_1, ... _1-1} (1-s)^{a_2-1} ds,
 \end{eqnarray}
-      item-493 at level 3: inline: group group
-        item-494 at level 4: text: under the conditions 
-        item-495 at level 4: formula: {\rm Re}a_1\gt 0
-        item-496 at level 4: text:  and 
-        item-497 at level 4: formula: {\rm Re}a_2\gt 0
-        item-498 at level 4: text: . The two shape parameters of this function, in our case, are 
-        item-499 at level 4: formula: a_1=k+k^{\prime }+2\lambda
-        item-500 at level 4: text:  and 
-        item-501 at level 4: formula: a_2=2\upsilon +1
-        item-502 at level 4: text: . Thus, considering that the Pochhammer number is given by 
-        item-503 at level 4: formula: (a)_k=\Gamma (a+k)/\Gamma (a)
-        item-504 at level 4: text: , where 
-        item-505 at level 4: formula: a \ne 0,-1,-2,\cdots
-        item-506 at level 4: text: , a rearrangement of Eq. (A.5) w ... ssion for the normalization constants 
-        item-507 at level 4: formula: N_{nl}
-        item-508 at level 4: text: , as presented in Eq. (48) of the text.
-    item-509 at level 2: section_header: References
-      item-510 at level 3: list: group list
-        item-511 at level 4: list_item: H.-T. Ding, O. Kaczmarek, A.-L.  ... (2019).10.1016/j.nuclphysa.2018.09.075
-        item-512 at level 4: list_item: É. Chapon et al., Prog. Part. Nu ... 3906 (2022).10.1016/j.ppnp.2021.103906
-        item-513 at level 4: list_item: H. Bahl, S. Koren, L.-T. Wang, E ... (2024).10.1140/epjc/s10052-024-13411-3
-        item-514 at level 4: list_item: M. Doser, G. Farrar, G. Kornakov ... (2023).10.1140/epjc/s10052-023-12319-8
-        item-515 at level 4: list_item: T. Li, X.-D. Ma, M. A. Schmidt,  ... 024 (2021).10.1103/PhysRevD.104.035024
-        item-516 at level 4: list_item: E. Oks, New Astron. Rev. 93, 101632 (2021).10.1016/j.newar.2021.101632
-        item-517 at level 4: list_item: Q. Bonnefoy, L. Hall, C. A. Manz ... 045 (2024).10.1103/PhysRevD.109.055045
-        item-518 at level 4: list_item: S. Catto, F. Gürsey, Nuovo Cimento A. 99, 685 (1988).10.1007/BF02730633
-        item-519 at level 4: list_item: S. Catto, H. Y. Cheung, F. Gürse ...  3485 (1991).10.1142/S0217732391004024
-        item-520 at level 4: list_item: A. S. de Castro, Phys. Lett. A.  ...  (2005).10.1016/j.physleta.2005.07.065
-        item-521 at level 4: list_item: Y.-S. Choun, S.-J. Sin, Prog. Th ... 21, 013A01 (2021).10.1093/ptep/ptaa157
-        item-522 at level 4: list_item: H. S. Vieira, V. B. Bezerra, J.  ... s. 56, 092501 (2015).10.1063/1.4930871
-        item-523 at level 4: list_item: D. M. Reyna-Muñoz, M. A. Reyes,  ... , Rev. Mex. Fis. E. 21, 010209 (2024).
-        item-524 at level 4: list_item: A. Ishkhanyan, K.-A. Suominen, J ... 301 (2001).10.1088/0305-4470/34/32/309
-        item-525 at level 4: list_item: F. Caruso, J. Martins, V. Oguri, ... , 130 (2014).10.1016/j.aop.2014.04.023
-        item-526 at level 4: list_item: J. Karwowski, H. A. Witek, Theor ...  1494 (2014).10.1007/s00214-014-1494-5
-        item-527 at level 4: list_item: A. Roseau, Bull. Belg. Math. Soc. 9, 321 (2002).
-        item-528 at level 4: list_item: E. R. Arriola, A. Zarzo, J. S. D ... 61 (1991).10.1016/0377-0427(91)90114-Y
-        item-529 at level 4: list_item: E. S. Cheb-Terrab, J. Phys. A: M ... 923 (2004).10.1088/0305-4470/37/42/007
-        item-530 at level 4: list_item: P. Bagchi, A. Das, A. P. Mishra, ... 50051 (2026).10.1142/S0217732326500513
-        item-531 at level 4: list_item: Y. Akamatsu, Prog. Part. Nucl. P ... 3932 (2022).10.1016/j.ppnp.2021.103932
-        item-532 at level 4: list_item: T. Hayata, K. Nawa, T. Hatsuda,  ... 1(R) (2013).10.1103/PhysRevD.87.101901
-        item-533 at level 4: list_item: H. R. Lewis Jr, Phys. Rev. Lett. 18, 510 (1967).10.1103/PhysRevLett.18.510
-        item-534 at level 4: list_item: H. R. Lewis Jr, W. B. Riesenfeld ... hys. 10, 1458 (1969).10.1063/1.1664991
-        item-535 at level 4: list_item: S. Menouar, J. R. Choi, AIP Adv. 6, 095110 (2016).10.1063/1.4962995
-        item-536 at level 4: list_item: J. R. Choi, Chin. Phys. C. 35, 233 (2011).10.1088/1674-1137/35/3/005
-        item-537 at level 4: list_item: J.-H. Mun, H. Sakai, D.-E. Kim,  ... . 22, 8514 (2021).10.3390/ijms22168514
-        item-538 at level 4: list_item: S. Menouar, J. R. Choi, Ann. Phy ... , 307 (2015).10.1016/j.aop.2014.11.014
-        item-539 at level 4: list_item: A. N. Ikot, U. S. Okorie, P. O.  ... R. Sever, Few-Body Syst. 62, 1 (2021).
-        item-540 at level 4: list_item: A. F. Nikiforov, V. B. Uvarov, S ... 988), p. 205.10.1007/978-1-4757-1595-8
-        item-541 at level 4: list_item: C. Tezcan, R. Sever, Int. J. The ... , 337 (2009).10.1007/s10773-008-9806-y
-        item-542 at level 4: list_item: S. Medjber, H. Bekkar, S. Menoua ... 6, 3693572 (2016).10.1155/2016/3693572
-        item-543 at level 4: list_item: J. R. Choi, S. Menouar, S. Medjb ... 052001 (2017).10.1088/2399-6528/aa83f6
-        item-544 at level 4: list_item: S. Menouar, J. R. Choi, R. Sever ... , 659 (2018).10.1007/s11071-018-4081-9
-        item-545 at level 4: list_item: M. Abramowitz, I. A. Stegun, Han ... atical Tables (Dover, New York, 1972).
-        item-546 at level 4: list_item: R. L. Greene, C. Aldrich, Phys.  ... , 2363 (1976).10.1103/PhysRevA.14.2363
-        item-547 at level 4: list_item: R. Horchani, E. Omugbe, I. J. Nj ... 8582 (2024).10.1038/s41598-024-80123-9
-        item-548 at level 4: list_item: C. Ertugay, C. O. Edet, A. N. Ik ... 7 (2025).10.1080/00268976.2024.2411327
-        item-549 at level 4: list_item: A. N. Ikot, U. S. Okorie, R. Sev ... , Eur. Phys. J. Plus, 134, 386 (2019).
-        item-550 at level 4: list_item: D.-H. Lin, F.-X. Xie, Acta Phys. Sin. 33, 1569 (1984).10.7498/aps.33.1569
-        item-551 at level 4: list_item: B.-Q. Li, K.-T. Chao, Commun. Th ... , 653 (2009).10.1088/0253-6102/52/4/20
-        item-552 at level 4: list_item: J. Dereziński, Ann. Henri Poinca ...  1569 (2014).10.1007/s00023-013-0282-4
-        item-553 at level 4: list_item: W. Koepf, Hypergeometric Summati ... ondon, 2014).10.1007/978-1-4471-6464-7
-        item-554 at level 4: list_item: G. Kristensson, Confluent hyperg ...  7, p. 123.10.1007/978-1-4419-7020-6_7
-        item-555 at level 4: list_item: F. W. J. Olver, D. W. Lozier, R. ... a 15.2.4) and p. 393 (formula 15.9.1).
-        item-556 at level 4: list_item: H. Hellmann, Einführung in die Quantenchemie (F. Deuticke, Leipzig, 1937).
-        item-557 at level 4: list_item: R. P. Feynman, Phys. Rev. 56, 340 (1939).10.1103/PhysRev.56.340
-        item-558 at level 4: list_item: I. S. Gradshteyn, I. M. Ryzhik,  ... .380(1)) or p. 315 (formula 3.191(3)).
-        item-559 at level 4: list_item: S. Banerjee, M. Dorband, J. Erdm ... 23, 026 (2023).10.1007/JHEP10(2023)026
-        item-560 at level 4: list_item: 
-          item-561 at level 5: inline: group group
-            item-562 at level 6: text: T. Asselmeyer-Maluga, M. Lulli,  ... Zappala, arXiv:2408.15986v3 [hep-th] [
-            item-563 at level 6: text: Search inSPIRE
-            item-564 at level 6: text: ].
-        item-565 at level 4: list_item: M. Alberg, G. A. Miller, Phys. R ... 01 (2024).10.1103/PhysRevC.110.L042201
-        item-566 at level 4: list_item: G. Ganbold, EPJ Web Conf. 3, 03014 (2010).10.1051/epjconf/20100303014
-        item-567 at level 4: list_item: G. F. de Téramond, S. J. Brodsky ... . J. Mod. Phys. A. 39, 2441007 (2024).
-        item-568 at level 4: list_item: N. Hüsken, E. S. Norella, I. Pol ... od. Phys. Lett. A. 40, 2530002 (2025).
-        item-569 at level 4: list_item: ALICE Collaboration, Eur. Phys. J. C. 84, 813 (2024).
+        item-494 at level 4: inline: group group
+          item-495 at level 5: text: under the conditions 
+          item-496 at level 5: formula: {\rm Re}a_1\gt 0
+          item-497 at level 5: text:  and 
+          item-498 at level 5: formula: {\rm Re}a_2\gt 0
+          item-499 at level 5: text: . The two shape parameters of this function, in our case, are 
+          item-500 at level 5: formula: a_1=k+k^{\prime }+2\lambda
+          item-501 at level 5: text:  and 
+          item-502 at level 5: formula: a_2=2\upsilon +1
+          item-503 at level 5: text: . Thus, considering that the Pochhammer number is given by 
+          item-504 at level 5: formula: (a)_k=\Gamma (a+k)/\Gamma (a)
+          item-505 at level 5: text: , where 
+          item-506 at level 5: formula: a \ne 0,-1,-2,\cdots
+          item-507 at level 5: text: , a rearrangement of Eq. (A.5) w ... ssion for the normalization constants 
+          item-508 at level 5: formula: N_{nl}
+          item-509 at level 5: text: , as presented in Eq. (48) of the text.
+    item-510 at level 2: section_header: References
+      item-511 at level 3: list: group list
+        item-512 at level 4: list_item: H.-T. Ding, O. Kaczmarek, A.-L.  ... (2019).10.1016/j.nuclphysa.2018.09.075
+        item-513 at level 4: list_item: É. Chapon et al., Prog. Part. Nu ... 3906 (2022).10.1016/j.ppnp.2021.103906
+        item-514 at level 4: list_item: H. Bahl, S. Koren, L.-T. Wang, E ... (2024).10.1140/epjc/s10052-024-13411-3
+        item-515 at level 4: list_item: M. Doser, G. Farrar, G. Kornakov ... (2023).10.1140/epjc/s10052-023-12319-8
+        item-516 at level 4: list_item: T. Li, X.-D. Ma, M. A. Schmidt,  ... 024 (2021).10.1103/PhysRevD.104.035024
+        item-517 at level 4: list_item: E. Oks, New Astron. Rev. 93, 101632 (2021).10.1016/j.newar.2021.101632
+        item-518 at level 4: list_item: Q. Bonnefoy, L. Hall, C. A. Manz ... 045 (2024).10.1103/PhysRevD.109.055045
+        item-519 at level 4: list_item: S. Catto, F. Gürsey, Nuovo Cimento A. 99, 685 (1988).10.1007/BF02730633
+        item-520 at level 4: list_item: S. Catto, H. Y. Cheung, F. Gürse ...  3485 (1991).10.1142/S0217732391004024
+        item-521 at level 4: list_item: A. S. de Castro, Phys. Lett. A.  ...  (2005).10.1016/j.physleta.2005.07.065
+        item-522 at level 4: list_item: Y.-S. Choun, S.-J. Sin, Prog. Th ... 21, 013A01 (2021).10.1093/ptep/ptaa157
+        item-523 at level 4: list_item: H. S. Vieira, V. B. Bezerra, J.  ... s. 56, 092501 (2015).10.1063/1.4930871
+        item-524 at level 4: list_item: D. M. Reyna-Muñoz, M. A. Reyes,  ... , Rev. Mex. Fis. E. 21, 010209 (2024).
+        item-525 at level 4: list_item: A. Ishkhanyan, K.-A. Suominen, J ... 301 (2001).10.1088/0305-4470/34/32/309
+        item-526 at level 4: list_item: F. Caruso, J. Martins, V. Oguri, ... , 130 (2014).10.1016/j.aop.2014.04.023
+        item-527 at level 4: list_item: J. Karwowski, H. A. Witek, Theor ...  1494 (2014).10.1007/s00214-014-1494-5
+        item-528 at level 4: list_item: A. Roseau, Bull. Belg. Math. Soc. 9, 321 (2002).
+        item-529 at level 4: list_item: E. R. Arriola, A. Zarzo, J. S. D ... 61 (1991).10.1016/0377-0427(91)90114-Y
+        item-530 at level 4: list_item: E. S. Cheb-Terrab, J. Phys. A: M ... 923 (2004).10.1088/0305-4470/37/42/007
+        item-531 at level 4: list_item: P. Bagchi, A. Das, A. P. Mishra, ... 50051 (2026).10.1142/S0217732326500513
+        item-532 at level 4: list_item: Y. Akamatsu, Prog. Part. Nucl. P ... 3932 (2022).10.1016/j.ppnp.2021.103932
+        item-533 at level 4: list_item: T. Hayata, K. Nawa, T. Hatsuda,  ... 1(R) (2013).10.1103/PhysRevD.87.101901
+        item-534 at level 4: list_item: H. R. Lewis Jr, Phys. Rev. Lett. 18, 510 (1967).10.1103/PhysRevLett.18.510
+        item-535 at level 4: list_item: H. R. Lewis Jr, W. B. Riesenfeld ... hys. 10, 1458 (1969).10.1063/1.1664991
+        item-536 at level 4: list_item: S. Menouar, J. R. Choi, AIP Adv. 6, 095110 (2016).10.1063/1.4962995
+        item-537 at level 4: list_item: J. R. Choi, Chin. Phys. C. 35, 233 (2011).10.1088/1674-1137/35/3/005
+        item-538 at level 4: list_item: J.-H. Mun, H. Sakai, D.-E. Kim,  ... . 22, 8514 (2021).10.3390/ijms22168514
+        item-539 at level 4: list_item: S. Menouar, J. R. Choi, Ann. Phy ... , 307 (2015).10.1016/j.aop.2014.11.014
+        item-540 at level 4: list_item: A. N. Ikot, U. S. Okorie, P. O.  ... R. Sever, Few-Body Syst. 62, 1 (2021).
+        item-541 at level 4: list_item: A. F. Nikiforov, V. B. Uvarov, S ... 988), p. 205.10.1007/978-1-4757-1595-8
+        item-542 at level 4: list_item: C. Tezcan, R. Sever, Int. J. The ... , 337 (2009).10.1007/s10773-008-9806-y
+        item-543 at level 4: list_item: S. Medjber, H. Bekkar, S. Menoua ... 6, 3693572 (2016).10.1155/2016/3693572
+        item-544 at level 4: list_item: J. R. Choi, S. Menouar, S. Medjb ... 052001 (2017).10.1088/2399-6528/aa83f6
+        item-545 at level 4: list_item: S. Menouar, J. R. Choi, R. Sever ... , 659 (2018).10.1007/s11071-018-4081-9
+        item-546 at level 4: list_item: M. Abramowitz, I. A. Stegun, Han ... atical Tables (Dover, New York, 1972).
+        item-547 at level 4: list_item: R. L. Greene, C. Aldrich, Phys.  ... , 2363 (1976).10.1103/PhysRevA.14.2363
+        item-548 at level 4: list_item: R. Horchani, E. Omugbe, I. J. Nj ... 8582 (2024).10.1038/s41598-024-80123-9
+        item-549 at level 4: list_item: C. Ertugay, C. O. Edet, A. N. Ik ... 7 (2025).10.1080/00268976.2024.2411327
+        item-550 at level 4: list_item: A. N. Ikot, U. S. Okorie, R. Sev ... , Eur. Phys. J. Plus, 134, 386 (2019).
+        item-551 at level 4: list_item: D.-H. Lin, F.-X. Xie, Acta Phys. Sin. 33, 1569 (1984).10.7498/aps.33.1569
+        item-552 at level 4: list_item: B.-Q. Li, K.-T. Chao, Commun. Th ... , 653 (2009).10.1088/0253-6102/52/4/20
+        item-553 at level 4: list_item: J. Dereziński, Ann. Henri Poinca ...  1569 (2014).10.1007/s00023-013-0282-4
+        item-554 at level 4: list_item: W. Koepf, Hypergeometric Summati ... ondon, 2014).10.1007/978-1-4471-6464-7
+        item-555 at level 4: list_item: G. Kristensson, Confluent hyperg ...  7, p. 123.10.1007/978-1-4419-7020-6_7
+        item-556 at level 4: list_item: F. W. J. Olver, D. W. Lozier, R. ... a 15.2.4) and p. 393 (formula 15.9.1).
+        item-557 at level 4: list_item: H. Hellmann, Einführung in die Quantenchemie (F. Deuticke, Leipzig, 1937).
+        item-558 at level 4: list_item: R. P. Feynman, Phys. Rev. 56, 340 (1939).10.1103/PhysRev.56.340
+        item-559 at level 4: list_item: I. S. Gradshteyn, I. M. Ryzhik,  ... .380(1)) or p. 315 (formula 3.191(3)).
+        item-560 at level 4: list_item: S. Banerjee, M. Dorband, J. Erdm ... 23, 026 (2023).10.1007/JHEP10(2023)026
+        item-561 at level 4: list_item: 
+          item-562 at level 5: inline: group group
+            item-563 at level 6: text: T. Asselmeyer-Maluga, M. Lulli,  ... Zappala, arXiv:2408.15986v3 [hep-th] [
+            item-564 at level 6: text: Search inSPIRE
+            item-565 at level 6: text: ].
+        item-566 at level 4: list_item: M. Alberg, G. A. Miller, Phys. R ... 01 (2024).10.1103/PhysRevC.110.L042201
+        item-567 at level 4: list_item: G. Ganbold, EPJ Web Conf. 3, 03014 (2010).10.1051/epjconf/20100303014
+        item-568 at level 4: list_item: G. F. de Téramond, S. J. Brodsky ... . J. Mod. Phys. A. 39, 2441007 (2024).
+        item-569 at level 4: list_item: N. Hüsken, E. S. Norella, I. Pol ... od. Phys. Lett. A. 40, 2530002 (2025).
+        item-570 at level 4: list_item: ALICE Collaboration, Eur. Phys. J. C. 84, 813 (2024).
