@@ -570,6 +570,29 @@ def test_weak_page_box_does_not_join_distant_paragraph_tails() -> None:
     }
 
 
+def test_adjacent_column_keeps_both_lines_of_a_real_paragraph() -> None:
+    # Owners A, A, C, B, C. C is one paragraph. B is the adjacent column and
+    # its line sits between C's lines in source order. A covers 0.6 of C's
+    # first line and is more confident. The lines are one pitch apart, and
+    # B does not meet C, so C keeps both lines.
+    cells = [
+        _line_cell(0, 0),
+        _line_cell(1, 20),
+        _line_cell(2, 40),
+        _line_cell(3, 40, left=300, right=480),
+        _line_cell(4, 60),
+    ]
+    paragraph_a = _cluster(1, BoundingBox(l=10, t=0, r=200, b=47.2), confidence=0.90)
+    column_b = _cluster(2, BoundingBox(l=300, t=40, r=480, b=52), confidence=0.75)
+    paragraph_c = _cluster(3, BoundingBox(l=10, t=40, r=200, b=72), confidence=0.70)
+
+    assert _assigned_lines(cells, paragraph_a, column_b, paragraph_c) == {
+        1: [0, 1],
+        2: [3],
+        3: [2, 4],
+    }
+
+
 def test_confident_box_reclaims_an_interior_line_from_a_later_paragraph() -> None:
     # #5824 page 70. The weaker box covers the page and wins one middle line
     # by 1.0000 against 0.997. That line must not join the later paragraph.

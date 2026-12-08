@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import itertools
 import logging
 import sys
 from collections import defaultdict
@@ -14,6 +15,7 @@ from docling.datamodel.spatial import (
     BoundingBoxSpatialIndex,
     has_positive_area,
     ordered_bounding_box,
+    ordered_bounds,
 )
 
 _log = logging.getLogger(__name__)
@@ -131,6 +133,10 @@ class LayoutPostprocessor:
     # Majority of the line. A slight boundary overlap stays with its assignment.
     # In #5824 the paragraph box still covers 0.7758 of the line it should keep.
     ALTERNATING_LINE_COVERAGE = 0.5
+    # Weak-box lines are distant when the space between them exceeds this
+    # multiple of the page's normal line pitch. One skipped line is about
+    # two pitches, so it stays one paragraph. Page 47 is many pitches apart.
+    DISTANT_LINE_PITCH_FACTOR = 3.0
 
     CONFIDENCE_THRESHOLDS = {
         DocItemLabel.CAPTION: 0.5,
@@ -716,11 +722,11 @@ class LayoutPostprocessor:
            bracket stay put. One handoff between two contiguous blocks has
            no line between it, so the boundary line stays as assigned.
 
-        2. Distant tails. A weak box that owns only isolated lines, with
-           other lines between every one of them, gives each line to the box
-           that owns the previous line when that box is more confident and
-           still covers it. This is the page-level box that took the last
-           line of two far-apart paragraphs.
+        2. Distant tails. A weak box that owns only isolated lines gives each
+           line to a different, more confident box when the lines are farther
+           apart than normal line spacing and the box between them overlaps
+           the weak box. A neighbor that only separates the lines in source
+           order does not qualify, so one real paragraph keeps its first line.
         """
         groups: dict[DocItemLabel, list[Cluster]] = defaultdict(list)
         for cluster in clusters:
@@ -767,12 +773,15 @@ class LayoutPostprocessor:
         The destination must intersect the line. Higher confidence wins,
         then greater coverage, then the lower cluster id.
         """
-        offers = self._interleaved_line_offers(sequence)
-        offers.extend(self._distant_tail_offers(sequence))
+        # Geometry first. Disjoint boxes never become pairs, so a page of
+        # separate columns does not scan every gap.
+        spatial_index = SpatialClusterIndex(group)
+        partners = self._intersecting_partner_ids(group, spatial_index)
+        offers = self._interleaved_line_offers(sequence, partners)
+        offers.extend(self._distant_tail_offers(sequence, spatial_index))
         if not offers:
             return {}
 
-        spatial_index = SpatialClusterIndex(group)
         best: dict[int, tuple[tuple[float, float, int], TextCell, Cluster]] = {}
         for cell, source, destination in offers:
             claim = self._alternating_claim_key(
@@ -811,11 +820,26 @@ class LayoutPostprocessor:
             return None
         return (destination.confidence, coverage, -destination.id)
 
+    def _intersecting_partner_ids(
+        self,
+        group: list[Cluster],
+        spatial_index: SpatialClusterIndex,
+    ) -> dict[int, set[int]]:
+        """Same-label boxes whose bboxes meet. The index already is one label."""
+        partners: dict[int, set[int]] = {}
+        for cluster in group:
+            hits = spatial_index.find_candidates(cluster.bbox)
+            hits.discard(cluster.id)
+            partners[cluster.id] = hits
+        return partners
+
     def _interleaved_line_offers(
-        self, sequence: list[tuple[TextCell, Cluster]]
+        self,
+        sequence: list[tuple[TextCell, Cluster]],
+        partners: dict[int, set[int]],
     ) -> list[tuple[TextCell, Cluster, Cluster]]:
         """Offers for lines that sit in an interleaving bracket."""
-        involved = self._interleaved_line_indexes(sequence)
+        involved = self._interleaved_line_indexes(sequence, partners)
         if not involved:
             return []
 
@@ -844,15 +868,17 @@ class LayoutPostprocessor:
         return offers
 
     def _interleaved_line_indexes(
-        self, sequence: list[tuple[TextCell, Cluster]]
+        self,
+        sequence: list[tuple[TextCell, Cluster]],
+        partners: dict[int, set[int]],
     ) -> dict[tuple[int, int], set[int]]:
         """Indexes that form each interleaving pair.
 
         One forward pass records, for each box, the gap between its
-        successive lines. A gap that holds another box is a bracket. The
-        pair's involved lines are the bracket's two ends and the
-        interrupting lines. A later contiguous run of the wider box is
-        outside every bracket, so it is not involved.
+        successive lines. A gap is scanned only when the box meets another
+        box on the page. The pair's involved lines are the bracket's two
+        ends and the interrupting lines. A later contiguous run of the
+        wider box is outside every bracket, so it is not involved.
         """
         involved: dict[tuple[int, int], set[int]] = defaultdict(set)
         last_pos: dict[int, int] = {}
@@ -861,10 +887,13 @@ class LayoutPostprocessor:
             last_pos[cluster.id] = pos
             if previous is None or pos <= previous + 1:
                 continue
+            partner_ids = partners.get(cluster.id)
+            if not partner_ids:
+                continue
 
             intruder_indexes: dict[int, list[int]] = defaultdict(list)
             for mid_cell, mid_cluster in sequence[previous + 1 : pos]:
-                if mid_cluster.id == cluster.id:
+                if mid_cluster.id == cluster.id or mid_cluster.id not in partner_ids:
                     continue
                 intruder_indexes[mid_cluster.id].append(mid_cell.index)
 
@@ -883,26 +912,157 @@ class LayoutPostprocessor:
         return involved
 
     def _distant_tail_offers(
-        self, sequence: list[tuple[TextCell, Cluster]]
+        self,
+        sequence: list[tuple[TextCell, Cluster]],
+        spatial_index: SpatialClusterIndex,
     ) -> list[tuple[TextCell, Cluster, Cluster]]:
-        """Isolated lines of a weak box return to the previous paragraph.
+        """Isolated lines of a weak box return to the paragraphs that hold them.
 
         Page 47 of #5824: a weak box owns only the last line of two
-        paragraphs, hundreds of points apart. The first paragraph's lines
-        sit before the weak box's range, so that tail is not an interleaving
-        with the first paragraph. It is still the next line after it.
+        paragraphs, hundreds of points apart. Source order alone is not
+        enough. The lines must be farther apart than normal line spacing,
+        each must lie in a different more confident box, and every box
+        between them must overlap the weak box.
         """
         isolated = self._isolated_line_owner_ids(sequence)
         if not isolated:
             return []
+        pitch = self._median_line_pitch(sequence)
+        if pitch <= 0:
+            return []
+
+        cluster_by_id: dict[int, Cluster] = {}
+        cells_by_owner: dict[int, list[TextCell]] = defaultdict(list)
+        for cell, cluster in sequence:
+            cluster_by_id[cluster.id] = cluster
+            cells_by_owner[cluster.id].append(cell)
 
         offers: list[tuple[TextCell, Cluster, Cluster]] = []
-        for pos, (cell, cluster) in enumerate(sequence):
-            if pos == 0 or cluster.id not in isolated:
+        for owner_id in isolated:
+            cluster = cluster_by_id[owner_id]
+            cells = cells_by_owner[owner_id]
+            if not self._lines_exceed_normal_spacing(cells, pitch):
                 continue
-            previous = sequence[pos - 1][1]
-            offers.append((cell, cluster, previous))
+            if not self._gap_owners_overlap_box(sequence, cluster, spatial_index):
+                continue
+            paired = self._distinct_stronger_containers(
+                cells, cluster, cluster_by_id, spatial_index
+            )
+            if paired is None:
+                continue
+            for cell, destination in paired:
+                offers.append((cell, cluster, destination))
         return offers
+
+    def _median_line_pitch(self, sequence: list[tuple[TextCell, Cluster]]) -> float:
+        """Median top-to-top distance of lines that do not share a band."""
+        lows: list[float] = []
+        for cell, _cluster in sequence:
+            _left, low, _right, high = ordered_bounds(cell.rect.to_bounding_box())
+            if high <= low:
+                continue
+            lows.append(low)
+        if len(lows) < 2:
+            return 0.0
+        lows.sort()
+        pitches = [nxt - prev for prev, nxt in itertools.pairwise(lows) if nxt > prev]
+        if not pitches:
+            return 0.0
+        pitches.sort()
+        return pitches[len(pitches) // 2]
+
+    def _lines_exceed_normal_spacing(self, cells: list[TextCell], pitch: float) -> bool:
+        lows: list[float] = []
+        for cell in cells:
+            _left, low, _right, high = ordered_bounds(cell.rect.to_bounding_box())
+            if high <= low:
+                continue
+            lows.append(low)
+        if len(lows) < 2:
+            return False
+        lows.sort()
+        limit = self.DISTANT_LINE_PITCH_FACTOR * pitch
+        return all(nxt - prev > limit for prev, nxt in itertools.pairwise(lows))
+
+    def _gap_owners_overlap_box(
+        self,
+        sequence: list[tuple[TextCell, Cluster]],
+        cluster: Cluster,
+        spatial_index: SpatialClusterIndex,
+    ) -> bool:
+        """The boxes between this box's lines are the same label and meet it.
+
+        The caller already grouped by label. A column neighbor can still
+        sit between two lines in source order without meeting this box.
+        """
+        partners = spatial_index.find_candidates(cluster.bbox)
+        partners.discard(cluster.id)
+        if not partners:
+            return False
+
+        positions = [
+            pos for pos, item in enumerate(sequence) if item[1].id == cluster.id
+        ]
+        saw_intruder = False
+        for left, right in itertools.pairwise(positions):
+            for mid in range(left + 1, right):
+                intruder = sequence[mid][1]
+                if intruder.id == cluster.id:
+                    continue
+                if intruder.label != cluster.label or intruder.id not in partners:
+                    return False
+                saw_intruder = True
+        return saw_intruder
+
+    def _distinct_stronger_containers(
+        self,
+        cells: list[TextCell],
+        source: Cluster,
+        cluster_by_id: dict[int, Cluster],
+        spatial_index: SpatialClusterIndex,
+    ) -> list[tuple[TextCell, Cluster]] | None:
+        """Each line lies in a different more confident box, or none do."""
+        paired: list[tuple[TextCell, Cluster]] = []
+        seen: set[int] = set()
+        for cell in cells:
+            container = self._stronger_container(
+                cell, source, cluster_by_id, spatial_index
+            )
+            if container is None or container.id in seen:
+                return None
+            seen.add(container.id)
+            paired.append((cell, container))
+        return paired
+
+    def _stronger_container(
+        self,
+        cell: TextCell,
+        source: Cluster,
+        cluster_by_id: dict[int, Cluster],
+        spatial_index: SpatialClusterIndex,
+    ) -> Cluster | None:
+        cell_bbox = cell.rect.to_bounding_box()
+        if cell_bbox.area() <= 0:
+            return None
+
+        best: Cluster | None = None
+        best_key: tuple[float, float, int] | None = None
+        for other_id in spatial_index.find_candidates(cell_bbox):
+            other = cluster_by_id.get(other_id)
+            if other is None or other.id == source.id:
+                continue
+            if other.confidence <= source.confidence:
+                continue
+            coverage = cell_bbox.intersection_over_self(
+                ordered_bounding_box(other.bbox)
+            )
+            if coverage <= self.ALTERNATING_LINE_COVERAGE:
+                continue
+            key = (other.confidence, coverage, -other.id)
+            if best_key is None or key > best_key:
+                best = other
+                best_key = key
+        return best
 
     def _isolated_line_owner_ids(
         self, sequence: list[tuple[TextCell, Cluster]]
