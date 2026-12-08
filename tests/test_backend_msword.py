@@ -3789,3 +3789,17 @@ def test_alt_main_part_detection_leaves_plain_docx_alone():
             )
             is True
         )
+
+
+def test_convert_twice_gives_same_document():
+    docx_path = Path("./tests/data/docx/sources/word_sample.docx")
+    in_doc = InputDocument(
+        path_or_stream=docx_path,
+        format=InputFormat.DOCX,
+        backend=MsWordDocumentBackend,
+    )
+    backend = in_doc._backend
+    assert isinstance(backend, MsWordDocumentBackend)
+    first = backend.convert()
+    second = backend.convert()
+    assert second.export_to_markdown() == first.export_to_markdown()

@@ -1092,17 +1092,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # Word file:
         self.path_or_stream: BytesIO | Path = path_or_stream
         self.valid: bool = False
-        # Initialise the parents for the hierarchy
-        self.max_levels: int = 10
-        self.level_at_new_list: int | None = None
-        self.level_start_ilevel: int = 0
-        self.parents: dict[int, NodeItem | None] = {}
-        self.numbered_headers: dict[int, int] = {}
-        # Counter of the last numbered heading, per (numId, ilvl).
-        self.heading_counters: dict[tuple[int, int], int] = {}
         self.equation_bookends: str = "<eq>{EQ}</eq>"
-        # Track processed textbox elements to avoid duplication
-        self.processed_textbox_elements: set[etree._Element] = set()
         self.docx_to_pdf_converter: Callable | None = None
         self.docx_to_pdf_converter_init = False
         self.display_drawingml_warning = True
@@ -1116,38 +1106,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         ) = None
         self._xml_comments: list[str] = []
 
-        for i in range(-1, self.max_levels):
-            self.parents[i] = None
-
-        self.level = 0
-        self.listIter = 0
-        # Track list counters per numId and ilvl
-        self.list_counters: dict[tuple[int, int], int] = {}
-        # numIds already opened in this document. Word numbers continuously
-        # per numId, so a numId that reappears is a resumed list, not a new one
-        self.started_numids: set[int] = set()
-        # Track the last numId to handle list continuation after interruptions
-        self.last_numid: int | None = None
-        # Track the last list group and its parent to reuse only in same context
-        self.last_list_group: ListGroup | None = None
-        self.last_list_group_numid: int | None = None
-        self.last_list_group_parent: NodeItem | None = None
-        # Empty paragraphs before a resumed list item, deleted at the end of
-        # convert(); keyed by reference, as a later resume finds them again
-        self._deferred_empty_paragraphs: dict[str, TextItem] = {}
-        # Lists nested under an open list's item by left indentation, innermost
-        # last, and the last list item's effective left indentation in twips
-        self.nested_lists: list[_NestedList] = []
-        self.last_list_left_indent: int = 0
-        # Set starting content layer
-        self.content_layer = ContentLayer.BODY
-
-        self.history: dict[str, Any] = {
-            "names": [None],
-            "levels": [None],
-            "numids": [None],
-            "indents": [None],
-        }
+        self._reset_walk_state()
 
         # Track comment mappings: comment_id -> comment object
         self.comment_map: dict[str, Any] = {}
@@ -1222,6 +1181,50 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
     def supported_formats(cls) -> set[InputFormat]:
         return {InputFormat.DOCX, InputFormat.DOC, InputFormat.RTF}
 
+    def _reset_walk_state(self) -> None:
+        """Reset the state that a conversion pass builds up."""
+        # Initialise the parents for the hierarchy
+        self.max_levels: int = 10
+        self.level_at_new_list: int | None = None
+        self.level_start_ilevel: int = 0
+        self.parents: dict[int, NodeItem | None] = {}
+        for i in range(-1, self.max_levels):
+            self.parents[i] = None
+        self.numbered_headers: dict[int, int] = {}
+        # Counter of the last numbered heading, per (numId, ilvl).
+        self.heading_counters: dict[tuple[int, int], int] = {}
+        # Track processed textbox elements to avoid duplication
+        self.processed_textbox_elements: set[etree._Element] = set()
+        self.level = 0
+        self.listIter = 0
+        # Track list counters per numId and ilvl
+        self.list_counters: dict[tuple[int, int], int] = {}
+        # numIds already opened in this document. Word numbers continuously
+        # per numId, so a numId that reappears is a resumed list, not a new one
+        self.started_numids: set[int] = set()
+        # Track the last numId to handle list continuation after interruptions
+        self.last_numid: int | None = None
+        # Track the last list group and its parent to reuse only in same context
+        self.last_list_group: ListGroup | None = None
+        self.last_list_group_numid: int | None = None
+        self.last_list_group_parent: NodeItem | None = None
+        # Empty paragraphs before a resumed list item, deleted at the end of
+        # convert(); keyed by reference, as a later resume finds them again
+        self._deferred_empty_paragraphs: dict[str, TextItem] = {}
+        # Lists nested under an open list's item by left indentation, innermost
+        # last, and the last list item's effective left indentation in twips
+        self.nested_lists: list[_NestedList] = []
+        self.last_list_left_indent: int = 0
+        # Set starting content layer
+        self.content_layer = ContentLayer.BODY
+
+        self.history: dict[str, Any] = {
+            "names": [None],
+            "levels": [None],
+            "numids": [None],
+            "indents": [None],
+        }
+
     @override
     def convert(self) -> DoclingDocument:
         """Parses the DOCX into a structured document model.
@@ -1243,6 +1246,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             self.paragraph_comment_map.clear()
             self.paragraph_to_items.clear()
             self._deferred_empty_paragraphs.clear()
+            self._reset_walk_state()
             doc, _ = self._walk_linear(self.docx_obj.element.body, doc)
             self._add_header_footer(self.docx_obj, doc)
             # Add comments and link them to annotated paragraphs
