@@ -833,6 +833,45 @@ environment variables, downloads go through the proxy and Docling does not check
 the destination addresses; the proxy is then responsible for restricting which
 destinations it connects to.
 
+### Keep HTML JSON-LD data
+
+Web pages often hold machine-readable facts, such as product identifiers,
+prices, article authors and dates, or FAQ answers, in JSON-LD blocks
+(`<script type="application/ld+json">`). The HTML backend removes all scripts by
+default. Set `extract_json_ld=True` on `HTMLBackendOptions` to keep these blocks:
+they are parsed and stored, in document order, as a list in
+`doc.body.meta` under the key `docling__json_ld`. Other scripts are still
+removed, and a remote `@context` is not fetched.
+
+```python
+from docling.datamodel.backend_options import HTMLBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, HTMLFormatOption
+
+converter = DocumentConverter(
+    format_options={
+        InputFormat.HTML: HTMLFormatOption(
+            backend_options=HTMLBackendOptions(extract_json_ld=True)
+        )
+    }
+)
+doc = converter.convert("page.html").document
+meta = doc.body.meta
+blocks = meta.get_custom_part().get("docling__json_ld", []) if meta else []
+```
+
+A block is skipped with a warning when it is not valid JSON (this includes
+`NaN`, `Infinity`, and out-of-range numbers such as `1e999`), when it is larger
+than `max_json_ld_bytes` (default 1 MiB), or when its arrays and objects nest
+deeper than `max_json_ld_depth` (default 64). Reading stops, with one warning,
+after `max_json_ld_blocks` blocks (default 100) or at the first block that
+would take the page over `max_json_ld_total_bytes` (default 2 MiB), so one page
+never gives more than 2 MiB of JSON-LD text to parse.
+
+Like other custom metadata, the blocks also appear in the Markdown export. To
+leave them out, pass `blocked_meta_names={"docling__json_ld"}` to
+`export_to_markdown()`.
+
 ### XBRL taxonomy references
 
 The XBRL backend reads the schemas and linkbases that an instance document

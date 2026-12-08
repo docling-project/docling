@@ -230,6 +230,44 @@ class HTMLBackendOptions(BaseBackendOptions):
     infer_furniture: bool = Field(
         True, description="Infer all the content before the first header as furniture."
     )
+    extract_json_ld: bool = Field(
+        False,
+        description=(
+            'Keep the JSON-LD data blocks (`<script type="application/ld+json">`) '
+            "of the page as parsed JSON, in document order, in `doc.body.meta` "
+            "under the key `docling__json_ld`. Other scripts are still removed, "
+            "and a remote `@context` is not fetched."
+        ),
+    )
+    max_json_ld_blocks: PositiveInt = Field(
+        100,
+        description=(
+            "The maximum number of JSON-LD blocks read from one page. Later blocks "
+            "are skipped with a warning."
+        ),
+    )
+    max_json_ld_bytes: PositiveInt = Field(
+        1024 * 1024,  # 1 MiB
+        description=(
+            "The maximum size in bytes of one JSON-LD block. A larger block is "
+            "skipped with a warning."
+        ),
+    )
+    max_json_ld_total_bytes: PositiveInt = Field(
+        2 * 1024 * 1024,  # 2 MiB
+        description=(
+            "The maximum size in bytes of all the JSON-LD blocks read from one "
+            "page. The block that would go over it and the later blocks are "
+            "skipped with a warning."
+        ),
+    )
+    max_json_ld_depth: PositiveInt = Field(
+        64,
+        description=(
+            "The maximum nesting depth of arrays and objects in one JSON-LD block. "
+            "A deeper block is skipped with a warning."
+        ),
+    )
     max_image_data_base64_bytes: PositiveInt = Field(
         20 * 1024 * 1024,  # 20 MB
         description="The maximum number of base64 data bytes that the backend will accept.",
