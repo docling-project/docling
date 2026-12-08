@@ -184,9 +184,11 @@ def test_inline_html_break_preserves_formatted_heading_content() -> None:
     assert doc.body.children[-1].resolve(doc).text == "After"
 
 
-_TAG_LIKE_TEXT = "Press <Enter> to go.\n\n<your name>\n\n- Item <one><br>two\n"
+_TAG_LIKE_TEXT = (
+    "Press <Enter> to go.\n<!-- note -->\n\n<your name>\n\n- Item <one><br>two\n"
+)
 _TAG_LIKE_KEPT = [
-    (DocItemLabel.TEXT, "Press <Enter> to go."),
+    (DocItemLabel.TEXT, "Press <Enter> to go. <!-- note -->"),
     (DocItemLabel.TEXT, "<your name>"),
     (DocItemLabel.LIST_ITEM, "Item <one><br>two"),
 ]

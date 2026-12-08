@@ -107,8 +107,9 @@ try:  # pragma: no cover - import-time guard
 
     class _NoHTMLBlock(marko.block.HTMLBlock):
         override = True
+        virtual = True
 
-        # Not `virtual`: `Paragraph.break_paragraph` calls `HTMLBlock.match` directly.
+        # `Paragraph.break_paragraph` calls `HTMLBlock.match` directly.
         @classmethod
         def match(cls, source: marko.source.Source) -> bool:
             return False
