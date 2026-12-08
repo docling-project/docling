@@ -182,12 +182,10 @@
   <footnote>To illustrate why the dot products get large, assume that the components of <formula>q</formula> and <formula>k</formula> are independent random variables with mean <formula>0</formula> and variance <formula>1</formula><content>.  Then their dot product, </content><formula>q \cdot k = \sum_{i=1}^{d_k} q_ik_i</formula>, has mean <formula>0</formula> and variance <formula>d_k</formula>.</footnote>
   <text>. To counteract this effect, we scale the dot products by <formula>\frac{1}{\sqrt{d_k}}</formula>.</text>
   <heading level="4">Multi-Head Attention</heading>
-  <text>[t]0.5</text>
   <text>Scaled Dot-Product Attention</text>
   <picture>
     <caption>(left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.</caption>
   </picture>
-  <text>[t]0.5</text>
   <text>Multi-Head Attention</text>
   <picture></picture>
   <text>Instead of performing a single attention function with <formula>d_{\text{model}}</formula>-dimensional keys, values and queries, we found it beneficial to linearly project the queries, keys and values <formula>h</formula> times with different, learned linear projections to <formula>d_k</formula>, <formula>d_k</formula> and <formula>d_v</formula> dimensions, respectively. On each of these projected versions of queries, keys and values we then perform the attention function in parallel, yielding <formula>d_v</formula>-dimensional output values. These are concatenated and once again projected, resulting in the final values, as depicted in Figure[fig:multi-head-att].</text>
