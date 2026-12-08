@@ -147,3 +147,42 @@ class TestComputeQwen2vlImageSize:
             width=500, height=700, max_size=2000
         )
         assert result_no_clamp == result_with_clamp
+
+
+class TestAppendTextFragment:
+    """Tests for joining a continuation block to the previous text item."""
+
+    @staticmethod
+    def _join(first: str, second: str) -> str:
+        from docling_core.types.doc import DocItemLabel, DoclingDocument
+
+        from docling.utils.vlm_utils import append_text_fragment
+
+        doc = DoclingDocument(name="t")
+        item = doc.add_text(label=DocItemLabel.TEXT, text=first, orig=first)
+        append_text_fragment(item, second, second, None)
+        assert item.orig == item.text
+        return item.text
+
+    def test_chinese_and_japanese_join_without_space(self):
+        assert self._join("这是一个", "测试。") == "这是一个测试。"
+        assert self._join("これは", "テストです。") == "これはテストです。"
+
+    def test_korean_keeps_the_word_space(self):
+        assert self._join("검토를", "완료했다.") == "검토를 완료했다."
+        assert (
+            self._join("經濟 분야의", "성장률(成長率)은")
+            == "經濟 분야의 성장률(成長率)은"
+        )
+
+    def test_han_inside_the_fragment_does_not_remove_the_join_space(self):
+        assert (
+            self._join("Results are shown in", "Table 3 (表3) below.")
+            == "Results are shown in Table 3 (表3) below."
+        )
+
+    def test_latin_next_to_han_still_joins_without_space(self):
+        assert self._join("first part", "第二部分") == "first part第二部分"
+
+    def test_no_double_space(self):
+        assert self._join("ends with space ", "next") == "ends with space next"
