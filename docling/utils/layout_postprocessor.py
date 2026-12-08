@@ -126,6 +126,12 @@ class LayoutPostprocessor:
     WRAPPER_TYPES = CONTAINER_TYPES.union(TABLE_TYPES)
     SPECIAL_TYPES = WRAPPER_TYPES.union({DocItemLabel.PICTURE})
 
+    # Same-label lines that two boxes took in turns. See _reclaim_alternating_lines.
+    ALTERNATING_LINE_LABELS = frozenset({DocItemLabel.TEXT, DocItemLabel.LIST_ITEM})
+    # Majority of the line. A slight boundary overlap stays with its assignment.
+    # In #5824 the paragraph box still covers 0.7758 of the line it should keep.
+    ALTERNATING_LINE_COVERAGE = 0.5
+
     CONFIDENCE_THRESHOLDS = {
         DocItemLabel.CAPTION: 0.5,
         DocItemLabel.FOOTNOTE: 0.5,
@@ -234,6 +240,8 @@ class LayoutPostprocessor:
         if not self.options.skip_cell_assignment:
             # Initial cell assignment
             clusters = self._assign_cells_to_clusters(clusters)
+            # Near-ties can split one paragraph across two boxes. Put those lines back.
+            clusters = self._reclaim_alternating_lines(clusters)
 
             # Remove clusters with no cells (if keep_empty_clusters is False),
             # but always keep clusters with label DocItemLabel.FORMULA
@@ -687,6 +695,137 @@ class LayoutPostprocessor:
             cluster.cells = self._deduplicate_cells(cluster.cells)
 
         return clusters
+
+    def _reclaim_alternating_lines(self, clusters: list[Cluster]) -> list[Cluster]:
+        """Give interrupted lines back to the more confident text or list item.
+
+        ``_assign_cells_to_clusters`` selects the box that covers the largest
+        part of a line and, on a tie, the earlier box. It does not use
+        confidence. Two predictions of one paragraph can therefore take its
+        lines in turns, and each prediction becomes its own item.
+
+        A box alternates when another box of the same label owns a line
+        between its first and last assigned line. The more confident box then
+        takes every such line that it still covers. One handoff between two
+        contiguous blocks is left as assigned.
+        """
+        groups: dict[DocItemLabel, list[Cluster]] = defaultdict(list)
+        for cluster in clusters:
+            if cluster.label in self.ALTERNATING_LINE_LABELS and cluster.cells:
+                groups[cluster.label].append(cluster)
+
+        for group in groups.values():
+            self._reclaim_alternating_group(group)
+        return clusters
+
+    def _reclaim_alternating_group(self, group: list[Cluster]) -> None:
+        alternating_ids = self._alternating_cluster_ids(group)
+        if not alternating_ids:
+            return
+
+        moves = self._alternating_line_moves(group, alternating_ids)
+        if not moves:
+            return
+
+        moved_indexes = {cell.index for cell, _ in moves}
+        for cluster in group:
+            cluster.cells = [
+                cell for cell in cluster.cells if cell.index not in moved_indexes
+            ]
+        for cell, destination in moves:
+            destination.cells.append(cell)
+        for cluster in group:
+            cluster.cells = self._sort_cells(self._deduplicate_cells(cluster.cells))
+
+    def _alternating_cluster_ids(self, group: list[Cluster]) -> set[int]:
+        """Return clusters whose lines are interrupted by another cluster."""
+        ranges = {
+            cluster.id: (
+                min(cell.index for cell in cluster.cells),
+                max(cell.index for cell in cluster.cells),
+            )
+            for cluster in group
+        }
+        alternating: set[int] = set()
+        for cluster in group:
+            low, high = ranges[cluster.id]
+            if low == high:
+                continue
+            if self._range_contains_other_line(cluster.id, low, high, group):
+                alternating.add(cluster.id)
+        return alternating
+
+    def _range_contains_other_line(
+        self,
+        cluster_id: int,
+        low: int,
+        high: int,
+        group: list[Cluster],
+    ) -> bool:
+        for other in group:
+            if other.id == cluster_id:
+                continue
+            if any(low < cell.index < high for cell in other.cells):
+                return True
+        return False
+
+    def _alternating_line_moves(
+        self,
+        group: list[Cluster],
+        alternating_ids: set[int],
+    ) -> list[tuple[TextCell, Cluster]]:
+        moves: list[tuple[TextCell, Cluster]] = []
+        for source in group:
+            for cell in source.cells:
+                destination = self._alternating_line_destination(
+                    cell, source, group, alternating_ids
+                )
+                if destination is None:
+                    continue
+                moves.append((cell, destination))
+        return moves
+
+    def _alternating_line_destination(
+        self,
+        cell: TextCell,
+        source: Cluster,
+        group: list[Cluster],
+        alternating_ids: set[int],
+    ) -> Cluster | None:
+        cell_bbox = cell.rect.to_bounding_box()
+        if cell_bbox.area() <= 0:
+            return None
+
+        best: Cluster | None = None
+        best_key: tuple[float, float, int] | None = None
+        for other in group:
+            claim = self._alternating_claim_key(
+                cell_bbox, source, other, alternating_ids
+            )
+            if claim is None:
+                continue
+            if best_key is None or claim > best_key:
+                best = other
+                best_key = claim
+        return best
+
+    def _alternating_claim_key(
+        self,
+        cell_bbox: BoundingBox,
+        source: Cluster,
+        other: Cluster,
+        alternating_ids: set[int],
+    ) -> tuple[float, float, int] | None:
+        if other.id == source.id or other.confidence <= source.confidence:
+            return None
+        if source.id not in alternating_ids and other.id not in alternating_ids:
+            return None
+
+        coverage = cell_bbox.intersection_over_self(ordered_bounding_box(other.bbox))
+        if coverage <= self.ALTERNATING_LINE_COVERAGE:
+            return None
+        # Higher confidence, then greater coverage, then the lower id.
+        return (other.confidence, coverage, -other.id)
 
     def _find_unassigned_cells(self, clusters: list[Cluster]) -> list[TextCell]:
         """Find cells not assigned to any cluster."""
