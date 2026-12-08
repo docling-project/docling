@@ -2914,12 +2914,17 @@ def test_browser_request_block_reason_local_fetch_confined_to_source_directory()
 def test_coerce_base_url():
     backend = _make_html_backend()
 
-    # Remote and file:// URLs are passed through unchanged
+    # Remote and file:// URLs are passed through unchanged (RFC 3986 case-insensitive schemes)
     assert (
         backend._coerce_base_url("http://example.com/a.html")
         == "http://example.com/a.html"
     )
+    assert (
+        backend._coerce_base_url("HTTPS://example.com/a.html")
+        == "HTTPS://example.com/a.html"
+    )
     assert backend._coerce_base_url("file:///tmp/a.html") == "file:///tmp/a.html"
+    assert backend._coerce_base_url("FILE:///tmp/a.html") == "FILE:///tmp/a.html"
 
     # A local filesystem path is normalized to a file URI
     assert backend._coerce_base_url(

@@ -1204,7 +1204,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return width, height
 
     def _coerce_base_url(self, value: str) -> str:
-        if ImageResourceLoader.is_remote_url(value) or value.startswith("file://"):
+        if ImageResourceLoader.is_remote_url(value) or value.lower().startswith(
+            "file://"
+        ):
             return value
         return Path(value).resolve().as_uri()
 
