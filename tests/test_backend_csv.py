@@ -374,6 +374,36 @@ def test_quoted_newline_with_delimiter_in_first_physical_line(delimiter):
     ]
 
 
+@pytest.mark.parametrize(
+    "delimiter", [",", ";", "\t", "|"], ids=["comma", "semicolon", "tab", "pipe"]
+)
+@pytest.mark.parametrize("length", [20, 4083, 4084, 5000])
+def test_quoted_newline_across_sniff_sample_boundary(delimiter: str, length: int):
+    header = "x" * length + "\ncontinued"
+    payload = f'"{header}"{delimiter}id\nfirst{delimiter}1\n'.encode()
+    result = get_converter().convert(
+        DocumentStream(name="long.csv", stream=BytesIO(payload)),
+        raises_on_error=True,
+    )
+
+    data = result.document.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, 2)
+    assert [cell.text for cell in data.table_cells] == [header, "id", "first", "1"]
+
+
+def test_long_multiline_header_after_first_column(tmp_path: Path):
+    header = "start\n" + "x" * 200_000 + ' "quoted"'
+    quoted_header = header.replace("\n", "\r\n").replace('"', '""')
+    source = tmp_path / "long.csv"
+    source.write_bytes(f'\r\nid|"{quoted_header}"\r\n1|first'.encode())
+    limit_before = csv.field_size_limit()
+
+    data = get_converter().convert(source).document.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, 2)
+    assert [cell.text for cell in data.table_cells] == ["id", header, "1", "first"]
+    assert csv.field_size_limit() == limit_before
+
+
 def test_empty_csv():
     """Regression test: converting an empty CSV file should not raise an IndexError."""
     conv_result = get_converter().convert(
