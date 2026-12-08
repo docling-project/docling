@@ -51,6 +51,10 @@ cells follows separate handling.
 PowerPoint equations stored as Office Math (OMML) in text shapes are converted to
 LaTeX formula items. Equations mixed with text or list content retain their order.
 
+The text of a PowerPoint SmartArt diagram becomes a nested bulleted list in the
+place of the diagram
+(see [PowerPoint SmartArt](advanced_options.md#powerpoint-smartart)).
+
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
 file inside the package, or the link of a linked file. Set `keep_media=True` in the
