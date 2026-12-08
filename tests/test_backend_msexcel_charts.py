@@ -7,12 +7,16 @@ import datetime
 import logging
 from pathlib import Path
 from typing import Optional
+from zipfile import ZipFile
 
 import pytest
 from docling_core.types.doc import PictureClassificationLabel, PictureItem
+from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.chartspace import ChartSpace
 from openpyxl.chart.data_source import StrData, StrRef, StrVal
+from openpyxl.chart.reader import read_chart
 from openpyxl.chart.text import Text
 from openpyxl.chart.title import Title
 
@@ -22,6 +26,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter, ExcelFormatOption
 
 from .test_backend_msexcel import get_converter
+from .test_backend_pptx_charts import _save_category_levels
 
 _MONTHS = [datetime.datetime(2012, month, 1) for month in range(1, 13)]
 _BARS = {
@@ -269,3 +274,40 @@ def test_whole_column_range_ends_at_the_last_used_row(tmp_path: Path):
     grid = _grid(_only_chart(path))
 
     assert grid[1:] == [["Jan", "10"], ["Feb", "20"], ["Mar", "30"]]
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    """Keep each column of python-pptx's embedded category range in Excel."""
+    pptx = tmp_path / "category_levels.pptx"
+    _save_category_levels(pptx, depth)
+    path = pptx.with_suffix(".xlsx")
+    with ZipFile(pptx) as archive:
+        embedded = next(
+            n for n in archive.namelist() if n.startswith("ppt/embeddings/")
+        )
+        path.write_bytes(archive.read(embedded))
+        root = etree.fromstring(
+            archive.read("ppt/charts/chart1.xml"),
+            etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True),
+        )
+    root.remove(
+        root.find(
+            "{http://schemas.openxmlformats.org/drawingml/2006/chart}externalData"
+        )
+    )
+    workbook = load_workbook(path)
+    workbook.active.add_chart(read_chart(ChartSpace.from_tree(root)), "J1")
+    workbook.save(path)
+    expected = (
+        [["Market", "Sales"], ["North", "10"], ["South", "20"]]
+        if depth == 1
+        else [
+            ["Market", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ]
+    )
+    assert _grid(_only_chart(path)) == expected
