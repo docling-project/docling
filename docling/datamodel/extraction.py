@@ -19,6 +19,7 @@ from docling.datamodel.base_models import (
     ConversionStatus,
     ErrorItem,
     OpenAiResponseUsage,
+    VlmPrediction,
     VlmStopReason,
 )
 from docling.datamodel.document import InputDocument
@@ -104,14 +105,27 @@ class ExtractionSpec(BaseModel):
         )
 
 
+# Version of the extraction result schema (``ExtractionDocumentResult`` and the
+# models inside it). It is independent of the DoclingDocument schema version.
+#
+# Rules for a change of the result models:
+# - A new optional field needs no version bump: the result models ignore
+#   unknown fields, so an older client still parses the result.
+# - Any other change (a new ``scope`` kind, a changed or removed field) needs a
+#   minor bump here, a new entry in the history, and a projector in
+#   ``docling/datamodel/service/extraction_compat.py`` that downgrades the result by one step.
+EXTRACTION_RESULT_VERSION = "1.0.0"
+EXTRACTION_RESULT_VERSION_HISTORY: tuple[str, ...] = ("1.0.0",)
+
+
 class DocumentScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
     kind: Literal["document"] = "document"
 
 
 class PageScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
     kind: Literal["page"] = "page"
     page_no: int = Field(ge=1, strict=True)
@@ -135,10 +149,16 @@ class VlmInferenceMetadata(BaseModel):
     deliberately not carried on the durable result — no consumer needs it.
     """
 
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     generation_time: float = -1
+    # Engine-specific total: generated tokens for a local engine, the provider
+    # total for an API engine. Use input_tokens/output_tokens for one meaning.
     num_tokens: int | None = None
+    # Tokens of the model input and of the model output. None when the engine
+    # or the provider does not report the count.
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
     usage: dict[str, JsonValue] | None = None
     stop_reason: VlmStopReason = VlmStopReason.UNSPECIFIED
 
@@ -149,11 +169,49 @@ class VlmInferenceMetadata(BaseModel):
             return value.model_dump(mode="json")
         return value
 
+    @classmethod
+    def from_prediction(cls, prediction: VlmPrediction) -> "VlmInferenceMetadata":
+        """Build the metadata of one model prediction, with normalized tokens.
+
+        An API engine reports the counts in the provider ``usage`` mapping. A
+        local engine has no ``usage``: it counts the input tokens itself, and
+        its ``num_tokens`` is the number of generated tokens.
+        """
+        usage = prediction.usage
+        if isinstance(usage, OpenAiResponseUsage):
+            usage = usage.model_dump(mode="json")
+        if isinstance(usage, dict):
+            input_tokens = _first_token_count(usage, "prompt_tokens", "input_tokens")
+            output_tokens = _first_token_count(
+                usage, "completion_tokens", "output_tokens"
+            )
+        else:
+            input_tokens = prediction.num_input_tokens
+            output_tokens = prediction.num_tokens
+        return cls(
+            generation_time=prediction.generation_time,
+            num_tokens=prediction.num_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            usage=usage,
+            stop_reason=prediction.stop_reason,
+        )
+
+
+def _first_token_count(usage: dict[str, Any], *keys: str) -> int | None:
+    """Return the first non-negative integer that ``usage`` has under ``keys``."""
+    for key in keys:
+        value = usage.get(key)
+        # bool is an int subclass, and a provider can send any JSON value.
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
+
 
 class ExtractionItem(BaseModel):
     """One durable outcome, without source content or image resources."""
 
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     scope: ExtractionScope
     extracted_data: dict[str, JsonValue] | None = None

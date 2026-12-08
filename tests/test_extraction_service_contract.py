@@ -22,6 +22,7 @@ from docling.datamodel.base_models import (
     VlmStopReason,
 )
 from docling.datamodel.extraction import (
+    EXTRACTION_RESULT_VERSION,
     DocumentExtractionResult,
     ExtractionItem,
     ExtractionSpec,
@@ -193,10 +194,24 @@ def test_document_and_task_json_roundtrips():
     assert restored == task
     assert restored.result.documents[0].items[0].scope.page_no == 3
     assert restored.result.documents[0].source_uri == "s3://bucket/archive/report.pdf"
-    payload = inline.documents[0].model_dump()
-    for old_field in ("pages", "input", "backend"):
-        with pytest.raises(ValidationError):
-            ExtractionDocumentResult.model_validate({**payload, old_field: []})
+
+
+def test_result_from_newer_server_with_unknown_fields_still_parses():
+    """A new optional field must not break a client with older result models."""
+    payload = response().model_dump(mode="json")
+    payload["future_field"] = 1
+    document = payload["documents"][0]
+    document["future_field"] = []
+    document["items"][0]["future_field"] = "x"
+    document["items"][0]["scope"]["future_field"] = "x"
+    document["items"][0]["inference_metadata"] = {"future_field": 1}
+
+    restored = ExtractDocumentResponse.model_validate(payload)
+
+    assert restored.version == EXTRACTION_RESULT_VERSION
+    assert restored.documents[0].version == EXTRACTION_RESULT_VERSION
+    assert restored.documents[0].items[0].scope == PageScope(page_no=3)
+    assert "future_field" not in restored.model_dump_json()
 
 
 @pytest.mark.parametrize(
@@ -204,7 +219,6 @@ def test_document_and_task_json_roundtrips():
     [
         {"kind": "page", "page_no": 0},
         {"kind": "page", "page_no": True},
-        {"kind": "document", "page_no": 1},
         {"kind": "chunk"},
     ],
 )

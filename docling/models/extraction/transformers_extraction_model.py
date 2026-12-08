@@ -314,7 +314,18 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
             if eos_token_id is not None
             else set()
         )
-        for text, sequence in zip(decoded_texts, trimmed_sequences):
+        # Padding is not model input: count the attended tokens of each row.
+        if "attention_mask" in processor_inputs:
+            input_token_counts = [
+                int(count)
+                for count in processor_inputs["attention_mask"].sum(dim=1).tolist()
+            ]
+        else:
+            input_token_counts = [input_len] * len(decoded_texts)
+
+        for text, sequence, num_input_tokens in zip(
+            decoded_texts, trimmed_sequences, input_token_counts
+        ):
             token_ids = sequence.tolist()
             if any(stop in text for stop in self.model_spec.stop_strings):
                 stop_reason = VlmStopReason.STOP_SEQUENCE
@@ -328,5 +339,6 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
                 text=strip_stop_strings([text], self.model_spec.stop_strings)[0],
                 generation_time=generation_time,
                 num_tokens=len(token_ids),
+                num_input_tokens=num_input_tokens,
                 stop_reason=stop_reason,
             )

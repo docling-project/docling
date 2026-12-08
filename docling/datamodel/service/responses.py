@@ -18,7 +18,7 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
-from docling.datamodel.extraction import ExtractionItem
+from docling.datamodel.extraction import EXTRACTION_RESULT_VERSION, ExtractionItem
 from docling.datamodel.service.tasks import TaskProcessingMeta, TaskType
 from docling.utils.profiling import ProfilingItem
 
@@ -224,10 +224,15 @@ class PresignedArtifactResult(BaseModel):
 
 
 class ExtractionDocumentResult(BaseModel):
-    """JSON-safe extraction envelope owned by one expanded source document."""
+    """JSON-safe extraction envelope owned by one expanded source document.
 
-    model_config = ConfigDict(extra="forbid")
+    ``version`` is the extraction result schema version of this envelope. It is
+    in each document, because a stored result file is read without its request.
+    """
 
+    model_config = ConfigDict(extra="ignore")
+
+    version: str = EXTRACTION_RESULT_VERSION
     source_index: int = Field(ge=0, strict=True)
     source_uri: str
     filename: str
@@ -338,6 +343,7 @@ class PresignedUrlConvertResponse(PresignedUrlConvertDocumentResponse):
 class ExtractDocumentResponse(ConvertedOutcomeCountsMixin):
     """In-body extraction response with task-level counts and timing."""
 
+    version: str = EXTRACTION_RESULT_VERSION
     documents: list[ExtractionDocumentResult]
     processing_time: float
 

@@ -63,6 +63,7 @@ from docling.datamodel.base_models import (
 )
 from docling.datamodel.document import AssembledUnit, ConversionResult, InputDocument
 from docling.datamodel.extraction import (
+    EXTRACTION_RESULT_VERSION,
     DocumentExtractionResult,
     ExtractionItem,
     ExtractionSpec,
@@ -73,6 +74,7 @@ from docling.datamodel.service.chunking import (
     HierarchicalChunkerOptions,
     HybridChunkerOptions,
 )
+from docling.datamodel.service.extraction_compat import ACCEPT_EXTRACTION_VERSION_HEADER
 from docling.datamodel.service.options import (
     ConvertDocumentsOptions as ConvertDocumentsRequestOptions,
     ExtractDocumentsOptions,
@@ -1249,6 +1251,8 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             # Tell the server the newest DoclingDocument version this client's
             # installed docling-core can read; the server down-projects if needed.
             "Accept-Docling-Document-Version": CURRENT_VERSION,
+            # The same for the extraction result schema of this client.
+            ACCEPT_EXTRACTION_VERSION_HEADER: EXTRACTION_RESULT_VERSION,
         }
         if api_key:
             headers["X-Api-Key"] = api_key

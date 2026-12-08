@@ -142,6 +142,19 @@ chunks are accepted over the wire.
 items that failed (no `extracted_data`, an error, or a failed validation). Set it
 to `always` to get the raw model answer for all items.
 
+Each item with a model prediction has `inference_metadata` with `input_tokens`
+and `output_tokens`. They are `None` when the engine or the provider does not
+report the count. The older `num_tokens` is engine-specific.
+
+The extraction result has its own schema version (`EXTRACTION_RESULT_VERSION`,
+independent of the `DoclingDocument` version). `ExtractDocumentResponse` and
+each `ExtractionDocumentResult` carry it in `version`. The service client sends
+the version that it accepts in the `Accept-Docling-Extraction-Version` header,
+and the server downgrades a newer result to it. Without the header the server
+returns its latest version. A request whose result cannot be downgraded to the
+accepted version is rejected with 422. The result models ignore unknown
+fields, so a new optional field does not need a version change.
+
 `extraction_output_mode="schema_constrained"` without
 `extraction_spec.json_schema` is rejected by request validation (client
 `ValidationError`, serve 422). docling-serve also rejects with 422 a

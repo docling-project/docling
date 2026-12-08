@@ -419,9 +419,7 @@ def test_malformed_targets_fail(target: dict) -> None:
         {"kind": "page", "page_no": "1"},
         {"kind": "page", "page_no": 1.0},
         {"kind": "page"},
-        {"kind": "document", "page_no": 1},
         {"kind": "section", "id": "x"},
-        {"kind": "page", "page_no": 1, "end": 2},
         {},
     ],
 )
@@ -455,8 +453,9 @@ def test_item_roundtrip_keeps_scope_outcome_and_prediction_metadata(scope) -> No
     assert ExtractionItem.model_validate_json(item.model_dump_json()) == item
     wire = json.loads(item.model_dump_json())
     assert "content" not in wire and "image" not in wire
-    with pytest.raises(ValidationError):
-        ExtractionItem(scope=scope, content=[])
+    # An unknown field is dropped, so an item never keeps source content.
+    lenient = ExtractionItem.model_validate({"scope": scope, "content": ["page"]})
+    assert "content" not in lenient.model_dump()
     with Image.new("RGB", (1, 1)) as image:
         with pytest.raises(ValidationError):
             ExtractionItem(scope=scope, extracted_data={"image": image})

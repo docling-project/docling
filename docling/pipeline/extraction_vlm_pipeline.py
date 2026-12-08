@@ -449,12 +449,7 @@ class ExtractionVlmPipeline(BaseExtractionPipeline):
         item = ExtractionItem(
             scope=scope,
             raw_text=prediction.text,
-            inference_metadata=VlmInferenceMetadata(
-                generation_time=prediction.generation_time,
-                num_tokens=prediction.num_tokens,
-                usage=prediction.usage,
-                stop_reason=prediction.stop_reason,
-            ),
+            inference_metadata=VlmInferenceMetadata.from_prediction(prediction),
             validation_status="not_run"
             if target.validator is not None
             else "not_requested",

@@ -187,7 +187,13 @@ For storage destinations, callbacks, or a job handle, use `submit_extract`. It
 mirrors the wire request (`ExtractSourcesRequest`): the contract is `spec=` and
 `target=` is the destination, as in `submit`. It returns
 a `ConversionJob` whose in-body result is the wire `ExtractDocumentResponse`
-(`ExtractionDocumentResult`s with `source_index`, `source_uri`, `filename`). Like `submit_batch`, it also accepts dict sources
+(`ExtractionDocumentResult`s with `source_index`, `source_uri`, `filename`). The
+client sends `Accept-Docling-Extraction-Version` with its own extraction result
+version, so a newer server returns a result that this client can parse. With
+callbacks, each `document_completed` event of an extract task has a
+`model_usage` list: one entry for each model step, with `step`, `model`,
+`num_predictions`, `num_failed_predictions`, `input_tokens`, and
+`output_tokens`. Like `submit_batch`, it also accepts dict sources
 (`ExtractSourceRequestInput`, e.g. `{"kind": "s3", ...}` or a plugin connector
 kind):
 
