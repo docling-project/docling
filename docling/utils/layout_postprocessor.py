@@ -3,6 +3,7 @@
 
 import logging
 import sys
+import unicodedata
 from collections import defaultdict
 
 from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, Size
@@ -662,6 +663,8 @@ class LayoutPostprocessor:
             for j in range(i + 1, len(unique_cells)):
                 if not keep[j]:
                     continue
+                if not (unique_cells[i].from_ocr and unique_cells[j].from_ocr):
+                    continue
                 iou = (
                     unique_cells[i]
                     .rect.to_bounding_box()
@@ -758,6 +761,11 @@ class LayoutPostprocessor:
 
         return clusters
 
+    def _is_upright_ltr_cell(self, cell: TextCell) -> bool:
+        return cell.rect.angle_360 % 360 == 0 and not any(
+            unicodedata.bidirectional(ch) in ("R", "AL") for ch in cell.text
+        )
+
     def _sort_cells(self, cells: list[TextCell]) -> list[TextCell]:
         """Sort cells in reading order: top-to-bottom rows, left-to-right within a row.
 
@@ -788,8 +796,14 @@ class LayoutPostprocessor:
         used for TOPLEFT work for either origin without needing page_height to fully
         convert coordinate systems.
         """
-        if not cells:
-            return []
+        # Source order can only be wrong where OCR added cells, and position only
+        # gives reading order for upright, left-to-right text. Everything else
+        # keeps the order its source reported.
+        if not (
+            any(c.from_ocr for c in cells)
+            and all(self._is_upright_ltr_cell(c) for c in cells)
+        ):
+            return sorted(cells, key=lambda c: c.index)
 
         def _row_bounds(cell: TextCell) -> tuple[float, float]:
             bbox = cell.rect.to_bounding_box()

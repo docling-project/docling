@@ -11,7 +11,10 @@ from docling.utils.layout_postprocessor import LayoutPostprocessor
 
 
 def _text_cell(
-    index: int, bbox: BoundingBox | None = None, text: str | None = None
+    index: int,
+    bbox: BoundingBox | None = None,
+    text: str | None = None,
+    from_ocr: bool = False,
 ) -> TextCell:
     value = f"cell-{index}" if text is None else text
     bbox = bbox or BoundingBox(l=0, t=0, r=1, b=1)
@@ -20,7 +23,7 @@ def _text_cell(
         rect=BoundingRectangle.from_bounding_box(bbox),
         text=value,
         orig=value,
-        from_ocr=False,
+        from_ocr=from_ocr,
     )
 
 
@@ -625,3 +628,49 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+@pytest.mark.parametrize("from_ocr, text", [(False, "word"), (True, "שלום")])
+def test_sort_cells_keeps_source_order_for_native_and_rtl_text(
+    from_ocr: bool, text: str
+) -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _text_cell(0, BoundingBox(l=60, t=10, r=100, b=20), text, from_ocr),
+        _text_cell(1, BoundingBox(l=10, t=10, r=50, b=20), text, from_ocr),
+    ]
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [0, 1]
+
+
+def test_sort_cells_keeps_source_order_for_rotated_ocr_text() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(i, (60 - 50 * i, 10, 100 - 50 * i, 20)) for i in (0, 1)
+    ]
+    for cell in cells:
+        r = cell.rect
+        # Turn the rectangle upside down.
+        cell.rect = BoundingRectangle(
+            r_x0=r.r_x2,
+            r_y0=r.r_y2,
+            r_x1=r.r_x3,
+            r_y1=r.r_y3,
+            r_x2=r.r_x0,
+            r_y2=r.r_y0,
+            r_x3=r.r_x1,
+            r_y3=r.r_y1,
+            coord_origin=r.coord_origin,
+        )
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [0, 1]
+
+
+def test_sort_cells_orders_mixed_native_and_ocr_cells_by_position() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _text_cell(0, BoundingBox(l=10, t=30, r=100, b=40), "second line"),
+        _text_cell(9, BoundingBox(l=10, t=10, r=100, b=20), "first line", True),
+    ]
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [9, 0]
