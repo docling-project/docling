@@ -577,10 +577,10 @@ In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide
 becomes a chapter group holding what is on it, and the presenter notes and
 comments of that slide go into `notes` under it. In a Numbers spreadsheet, each
-sheet becomes a page and a sheet group, and the sticky notes on it go into
-`notes`. Either way those layers stay out of the reading order by default; to
-include them in an export, pass the extra layers explicitly (this applies to any
-`DoclingDocument`, not just these):
+sheet becomes a page and a sheet group, and the sticky notes on it and the
+comments on its cells go into `notes`. Either way those layers stay out of the
+reading order by default; to include them in an export, pass the extra layers
+explicitly (this applies to any `DoclingDocument`, not just these):
 
 ```python
 from docling_core.types.doc import ContentLayer
@@ -604,7 +604,7 @@ print(deck.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
 ))
 
-# Numbers: the sticky notes on each sheet are notes.
+# Numbers: the sticky notes and the cell comments of each sheet are notes.
 budget = converter.convert("budget.numbers").document
 print(budget.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
