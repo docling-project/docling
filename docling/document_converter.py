@@ -402,6 +402,8 @@ class NativePdfFormatOption(PdfFormatOption):
     Defaults to the threaded docling-parse backend, configured from the pipeline
     options: it parses with `parser_threads` threads, only decodes the embedded
     bitmaps and only renders page images when the pipeline asks for them.
+    Explicit `backend_options`, for example with a password, keep this
+    configuration: only the fields set on them replace it.
     """
 
     pipeline_cls: Type = NativePdfPipeline
@@ -412,15 +414,19 @@ class NativePdfFormatOption(PdfFormatOption):
         if not isinstance(self.pipeline_options, NativePdfPipelineOptions):
             return self
 
-        if self.backend_options is None:
-            backend_options = ThreadedDoclingParseBackendOptions(
-                parser_threads=self.pipeline_options.parser_threads,
-                include_bitmap_images=self.pipeline_options.generate_picture_images,
-                render_pages=self.pipeline_options.generate_page_images,
-                render_scale=self.pipeline_options.images_scale,
+        backend_options = ThreadedDoclingParseBackendOptions(
+            parser_threads=self.pipeline_options.parser_threads,
+            include_bitmap_images=self.pipeline_options.generate_picture_images,
+            render_pages=self.pipeline_options.generate_page_images,
+            render_scale=self.pipeline_options.images_scale,
+        )
+        if self.backend_options is not None:
+            # Fields the caller set on backend_options win; the pipeline fills the rest.
+            backend_options = backend_options.model_copy(
+                update=self.backend_options.model_dump(
+                    include=self.backend_options.model_fields_set
+                )
             )
-        else:
-            backend_options = self.backend_options.model_copy(deep=True)
 
         backend_options._materialize_char_cells = (
             self.pipeline_options.text_cell_unit == TextCellUnit.CHAR
