@@ -2428,8 +2428,8 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
                 "into its table cell, keyed only by text printed in that same cell; row and column "
                 "headers are not used as keys or hints. Requires the docling-parse backend, which supplies "
                 "page widgets; table cells need table structure. Raw widget metadata remains available only "
-                "on retained parsed pages. Scanned or flattened forms and backends without page widgets are "
-                "unaffected."
+                "on retained parsed pages. Pages without widgets (flattened or never-interactive forms) "
+                "get their fields from a form field detector by default: see form_field_slot_source."
             )
         ),
     ] = False
