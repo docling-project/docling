@@ -76,9 +76,9 @@ from docling.cli.model_table import (
     vlm_rows,
 )
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-from docling.datamodel.asr_model_specs import (
+from docling.datamodel.asr_model_specs import AsrModelType
+from docling.datamodel.asr_preset_registry import (
     _CLI_ASR_PRESETS,
-    AsrModelType,
     _resolve_asr_preset,
 )
 from docling.datamodel.backend_options import (

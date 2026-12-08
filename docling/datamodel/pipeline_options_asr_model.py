@@ -264,7 +264,7 @@ class InlineAsrOptions(BaseAsrOptions):
             List of preset IDs
         """
         # The presets are defined from these classes, so import them here.
-        from docling.datamodel.asr_model_specs import _ASR_PRESETS
+        from docling.datamodel.asr_preset_registry import _ASR_PRESETS
 
         return [model.value for model in _ASR_PRESETS]
 
@@ -282,7 +282,8 @@ class InlineAsrOptions(BaseAsrOptions):
             KeyError: If preset not found
         """
         # The presets are defined from these classes, so import them here.
-        from docling.datamodel.asr_model_specs import _ASR_PRESETS, AsrModelType
+        from docling.datamodel.asr_model_specs import AsrModelType
+        from docling.datamodel.asr_preset_registry import _ASR_PRESETS
         from docling.datamodel.asr_presets import AsrPresetInfo
 
         if preset_id not in _ASR_PRESETS:
@@ -319,9 +320,9 @@ class InlineAsrOptions(BaseAsrOptions):
             KeyError: If preset not found
         """
         # The presets are defined from these classes, so import them here.
-        from docling.datamodel.asr_model_specs import (
+        from docling.datamodel.asr_model_specs import AsrModelType
+        from docling.datamodel.asr_preset_registry import (
             _ASR_PRESETS,
-            AsrModelType,
             _resolve_asr_preset,
         )
 

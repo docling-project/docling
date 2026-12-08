@@ -8,11 +8,11 @@ import pytest
 from docling.cli.main import _resolve_asr_options
 from docling.datamodel.accelerator_options import AcceleratorDevice
 from docling.datamodel.asr_model_specs import (
-    _CLI_ASR_PRESETS,
     WHISPER_TINY,
     WHISPER_TURBO_NATIVE,
     AsrModelType,
 )
+from docling.datamodel.asr_preset_registry import _CLI_ASR_PRESETS
 from docling.datamodel.pipeline_options import AsrPipelineOptions
 from docling.datamodel.pipeline_options_asr_model import (
     InlineAsrMlxAudioOptions,
