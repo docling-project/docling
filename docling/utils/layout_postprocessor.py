@@ -3,6 +3,7 @@
 
 import logging
 import sys
+import unicodedata
 from collections import defaultdict
 
 from docling_core.types.doc import BoundingBox, DocItemLabel, Size
@@ -17,6 +18,12 @@ from docling.datamodel.spatial import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+def _is_symbol_text(text: str) -> bool:
+    """Whether the text has only Unicode symbols and spaces, such as "● ●"."""
+    chars = [ch for ch in text if not ch.isspace()]
+    return bool(chars) and all(unicodedata.category(ch).startswith("S") for ch in chars)
 
 
 class UnionFind:
@@ -146,6 +153,11 @@ class LayoutPostprocessor:
         DocItemLabel.DOCUMENT_INDEX: 0.45,
     }
 
+    # A dropped full-page picture must contain at least this many symbol-only
+    # cells before they count as plot markers. A plot has many markers; a scanned
+    # page can have a few symbol-only cells that are text, such as © or →.
+    MIN_PLOT_MARKER_CELLS = 10
+
     LABEL_REMAPPING = {
         # DocItemLabel.DOCUMENT_INDEX: DocItemLabel.TABLE,
         DocItemLabel.TITLE: DocItemLabel.SECTION_HEADER,
@@ -248,6 +260,7 @@ class LayoutPostprocessor:
             # only an assembly tie-break; the reading-order stage still orders them.
             unassigned = self._find_unassigned_cells(clusters)
             if unassigned and self.options.create_orphan_clusters:
+                unassigned = self._without_plot_markers(unassigned)
                 next_id = max((c.id for c in self.all_clusters), default=0) + 1
                 orphan_clusters = []
                 for i, cell in enumerate(unassigned):
@@ -282,19 +295,12 @@ class LayoutPostprocessor:
             if c.confidence >= self.CONFIDENCE_THRESHOLDS[c.label]
         ]
 
-        # Calculate page area from known page size
         assert self.page_size is not None
-        page_area = self.page_size.width * self.page_size.height
-        if page_area > 0:
-            # Filter out full-page pictures
-            special_clusters = [
-                cluster
-                for cluster in special_clusters
-                if not (
-                    cluster.label == DocItemLabel.PICTURE
-                    and cluster.bbox.area() / page_area > 0.90
-                )
-            ]
+        special_clusters = [
+            cluster
+            for cluster in special_clusters
+            if not self._is_full_page_picture(cluster)
+        ]
 
         picture_clusters = [
             c for c in special_clusters if c.label == DocItemLabel.PICTURE
@@ -394,6 +400,51 @@ class LayoutPostprocessor:
             self._set_cluster_children(container, direct_children + nested_children)
 
         return picture_clusters + table_clusters + container_clusters
+
+    def _is_full_page_picture(self, cluster: Cluster) -> bool:
+        """Whether the cluster is a picture that covers more than 90% of the page.
+
+        `_process_special_clusters` drops these pictures.
+        """
+        assert self.page_size is not None
+        page_area = self.page_size.width * self.page_size.height
+        return (
+            cluster.label == DocItemLabel.PICTURE
+            and page_area > 0
+            and cluster.bbox.area() / page_area > 0.90
+        )
+
+    def _without_plot_markers(self, cells: list[TextCell]) -> list[TextCell]:
+        """Remove the plot markers of dropped full-page pictures from orphan cells.
+
+        A plot can draw its markers as glyphs: R's pdf() device draws a filled
+        circle as a ZapfDingbats glyph, which the parser reads as "●". In a kept
+        picture, the orphan clusters of these cells become children of the
+        picture (containment > 0.8), so they do not reach the body text. A
+        picture that covers more than 90% of the page is dropped, and without
+        this step each marker becomes a text cluster of its own. Thus a
+        symbol-only cell that a dropped full-page picture contains gets no
+        cluster, if the picture contains at least MIN_PLOT_MARKER_CELLS such
+        cells. Other cells in the picture, such as axis labels and legend
+        text, stay.
+        """
+        pictures = [
+            ordered_bounding_box(cluster.bbox)
+            for cluster in self.special_clusters
+            if self._is_full_page_picture(cluster)
+            and cluster.confidence >= self.CONFIDENCE_THRESHOLDS[cluster.label]
+        ]
+        markers: set[int] = set()
+        for picture in pictures:
+            contained = [
+                cell.index
+                for cell in cells
+                if _is_symbol_text(cell.text)
+                and cell.rect.to_bounding_box().intersection_over_self(picture) > 0.8
+            ]
+            if len(contained) >= self.MIN_PLOT_MARKER_CELLS:
+                markers.update(contained)
+        return [cell for cell in cells if cell.index not in markers]
 
     def _set_cluster_children(self, cluster: Cluster, children: list[Cluster]) -> None:
         if not children:

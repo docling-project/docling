@@ -496,3 +496,83 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+def _orphan_texts(picture: Cluster, cells: list[TextCell]) -> list[str]:
+    """Texts of the clusters that the regular pass makes on a 400 x 400 page."""
+    postprocessor = LayoutPostprocessor(
+        _PageStub(cells), [picture], LayoutPostprocessorOptions()
+    )
+    return [
+        cell.text
+        for cluster in postprocessor._process_regular_clusters()
+        for cell in cluster.cells
+    ]
+
+
+def _markers(count: int, first_index: int = 0, top: float = 20) -> list[TextCell]:
+    """Plot markers as a PDF parser reads R's ZapfDingbats circles."""
+    return [
+        _text_cell(
+            first_index + i,
+            _bbox(20 + 7 * i, top, 25 + 7 * i, top + 5),
+            text="● ●" if i % 4 == 0 else "●",
+        )
+        for i in range(count)
+    ]
+
+
+def test_dropped_full_page_picture_keeps_plot_markers_out_of_text() -> None:
+    # The full-page filter drops the picture of a plot grid, so its glyph
+    # markers would each become a text cluster. The labels stay text.
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
+    labels = [
+        _text_cell(100, _bbox(20, 300, 120, 310), text="Proportions of cured"),
+        _text_cell(101, _bbox(20, 320, 120, 330), text="0.2 0.4 0.6 0.8 1.0"),
+        _text_cell(102, _bbox(20, 340, 60, 350), text="+ DHA"),
+    ]
+
+    texts = _orphan_texts(picture, _markers(30) + labels)
+
+    assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
+
+
+def test_dropped_full_page_picture_keeps_a_few_symbol_cells_as_text() -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
+    cells = _markers(LayoutPostprocessor.MIN_PLOT_MARKER_CELLS - 1)
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+def test_symbol_cells_outside_dropped_full_page_picture_stay_text() -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, 370), DocItemLabel.PICTURE, 0.95)
+    inside = _markers(12)
+    outside = _markers(12, first_index=50, top=380)
+
+    texts = _orphan_texts(picture, inside + outside)
+
+    assert texts == [cell.text for cell in outside]
+
+
+def test_full_page_picture_below_threshold_keeps_symbol_cells_as_text() -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.3)
+    cells = _markers(30)
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+def test_dropped_full_page_picture_keeps_bullet_cells_as_text() -> None:
+    # A bullet is punctuation, not a symbol, so a column of bullets stays.
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
+    cells = [
+        _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text="•")
+        for i in range(12)
+    ]
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == ["•"] * 12
