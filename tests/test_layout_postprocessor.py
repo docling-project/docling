@@ -537,7 +537,7 @@ def test_dropped_full_page_picture_keeps_plot_markers_out_of_text() -> None:
     assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
 
 
-def test_dropped_full_page_picture_keeps_a_few_symbol_cells_as_text() -> None:
+def test_dropped_full_page_picture_keeps_a_few_marker_cells_as_text() -> None:
     picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
     cells = _markers(LayoutPostprocessor.MIN_PLOT_MARKER_CELLS - 1)
 
@@ -546,7 +546,7 @@ def test_dropped_full_page_picture_keeps_a_few_symbol_cells_as_text() -> None:
     assert texts == [cell.text for cell in cells]
 
 
-def test_symbol_cells_outside_dropped_full_page_picture_stay_text() -> None:
+def test_marker_cells_outside_dropped_full_page_picture_stay_text() -> None:
     picture = _cluster(1, _bbox(0, 0, 400, 370), DocItemLabel.PICTURE, 0.95)
     inside = _markers(12)
     outside = _markers(12, first_index=50, top=380)
@@ -556,7 +556,7 @@ def test_symbol_cells_outside_dropped_full_page_picture_stay_text() -> None:
     assert texts == [cell.text for cell in outside]
 
 
-def test_full_page_picture_below_threshold_keeps_symbol_cells_as_text() -> None:
+def test_full_page_picture_below_threshold_keeps_marker_cells_as_text() -> None:
     picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.3)
     cells = _markers(30)
 
@@ -565,14 +565,16 @@ def test_full_page_picture_below_threshold_keeps_symbol_cells_as_text() -> None:
     assert texts == [cell.text for cell in cells]
 
 
-def test_dropped_full_page_picture_keeps_bullet_cells_as_text() -> None:
-    # A bullet is punctuation, not a symbol, so a column of bullets stays.
+@pytest.mark.parametrize("text", ["•", "☐", "✓", "+", "\u2212", "★"])
+def test_dropped_full_page_picture_keeps_other_symbol_cells_as_text(text: str) -> None:
+    # Bullets, check boxes, check marks, signs and stars can carry content, so
+    # only geometric shapes count as plot markers.
     picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
     cells = [
-        _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text="•")
+        _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text=text)
         for i in range(12)
     ]
 
     texts = _orphan_texts(picture, cells)
 
-    assert texts == ["•"] * 12
+    assert texts == [text] * 12

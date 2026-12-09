@@ -3,7 +3,6 @@
 
 import logging
 import sys
-import unicodedata
 from collections import defaultdict
 
 from docling_core.types.doc import BoundingBox, DocItemLabel, Size
@@ -20,10 +19,17 @@ from docling.datamodel.spatial import (
 _log = logging.getLogger(__name__)
 
 
-def _is_symbol_text(text: str) -> bool:
-    """Whether the text has only Unicode symbols and spaces, such as "● ●"."""
+# The Unicode Geometric Shapes block. Symbol fonts map plot marker glyphs to
+# it: R's pdf() device draws each circle marker as the ZapfDingbats glyph that
+# the parser reads as "●" (U+25CF), and the ZapfDingbats square, triangles and
+# diamond map to ■ ▲ ▼ ◆.
+_PLOT_MARKER_CODEPOINTS = range(0x25A0, 0x2600)
+
+
+def _is_plot_marker_text(text: str) -> bool:
+    """Whether the text has only geometric shapes and spaces, such as "● ●"."""
     chars = [ch for ch in text if not ch.isspace()]
-    return bool(chars) and all(unicodedata.category(ch).startswith("S") for ch in chars)
+    return bool(chars) and all(ord(ch) in _PLOT_MARKER_CODEPOINTS for ch in chars)
 
 
 class UnionFind:
@@ -153,9 +159,9 @@ class LayoutPostprocessor:
         DocItemLabel.DOCUMENT_INDEX: 0.45,
     }
 
-    # A dropped full-page picture must contain at least this many symbol-only
-    # cells before they count as plot markers. A plot has many markers; a scanned
-    # page can have a few symbol-only cells that are text, such as © or →.
+    # A dropped full-page picture must contain at least this many marker cells
+    # before they count as plot markers. A plot has many markers; a page can have
+    # a few geometric shapes that are text, such as ■ as a bullet.
     MIN_PLOT_MARKER_CELLS = 10
 
     LABEL_REMAPPING = {
@@ -417,16 +423,10 @@ class LayoutPostprocessor:
     def _without_plot_markers(self, cells: list[TextCell]) -> list[TextCell]:
         """Remove the plot markers of dropped full-page pictures from orphan cells.
 
-        A plot can draw its markers as glyphs: R's pdf() device draws a filled
-        circle as a ZapfDingbats glyph, which the parser reads as "●". In a kept
-        picture, the orphan clusters of these cells become children of the
-        picture (containment > 0.8), so they do not reach the body text. A
-        picture that covers more than 90% of the page is dropped, and without
-        this step each marker becomes a text cluster of its own. Thus a
-        symbol-only cell that a dropped full-page picture contains gets no
-        cluster, if the picture contains at least MIN_PLOT_MARKER_CELLS such
-        cells. Other cells in the picture, such as axis labels and legend
-        text, stay.
+        A cell is removed when its text has only geometric shapes, a full-page
+        picture that passes its confidence threshold contains it (containment >
+        0.8), and that picture contains at least MIN_PLOT_MARKER_CELLS such
+        cells. All other cells stay.
         """
         pictures = [
             ordered_bounding_box(cluster.bbox)
@@ -439,7 +439,7 @@ class LayoutPostprocessor:
             contained = [
                 cell.index
                 for cell in cells
-                if _is_symbol_text(cell.text)
+                if _is_plot_marker_text(cell.text)
                 and cell.rect.to_bounding_box().intersection_over_self(picture) > 0.8
             ]
             if len(contained) >= self.MIN_PLOT_MARKER_CELLS:
