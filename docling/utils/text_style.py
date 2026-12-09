@@ -55,6 +55,9 @@ UNDERLINE_MAX_END = 0.6
 # boxes it: the line is a table grid line.
 VERTICAL_RULE_MAX_WIDTH = 3.0
 BOXED_TOLERANCE = 1.5
+# Pages with more thin paths than this (hatching, chart grids) get no underlines: the
+# underline test is not worth its cost there.
+MAX_THIN_PATHS = 5000
 # A line must cover this share of a character's width.
 MIN_UNDERLINE_OVERLAP = 0.8
 # Characters whose baselines differ by less than this share of the size share a line.
@@ -162,6 +165,8 @@ def read_styled_page(
         x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
         return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in tables)
 
+    if len(lines) + len(verticals) > MAX_THIN_PATHS:
+        lines = []
     lines = [ln for ln in lines if not in_table(display((ln[0], ln[2], ln[1], ln[3])))]
     mark_underlines(chars, lines, verticals)
     return StyledPage(
@@ -270,16 +275,17 @@ def mark_underlines(
     baselines = [c.baseline for c in by_baseline]
     min_size = min(c.size for c in chars)
     max_size = max(c.size for c in chars)
+    by_left = sorted(verticals, key=lambda v: v[0])
+    lefts = [v[0] for v in by_left]
+    by_right = sorted(verticals, key=lambda v: v[1])
+    rights = [v[1] for v in by_right]
     for x0, x1, bottom, top in lines:
-        if any(
-            v_bottom - 1 <= (bottom + top) / 2 <= v_top + 1
-            and (abs(v_x0 - x0) <= BOXED_TOLERANCE or abs(v_x1 - x1) <= BOXED_TOLERANCE)
-            for v_x0, v_x1, v_bottom, v_top in verticals
+        if _is_boxed(x0, lefts, by_left, (bottom + top) / 2) or _is_boxed(
+            x1, rights, by_right, (bottom + top) / 2
         ):
             continue
         rows: dict[float, bool] = {}
-        # Only characters whose baseline is close above the line can pass: the bisect keeps
-        # pages with thousands of thin paths cheap.
+        # Only characters whose baseline is close above the line can pass.
         lo = bisect.bisect_left(baselines, top + UNDERLINE_GAP[0] * min_size)
         hi = bisect.bisect_right(baselines, top + UNDERLINE_GAP[1] * max_size)
         for char in by_baseline[lo:hi]:
@@ -298,18 +304,29 @@ def mark_underlines(
             ):
                 continue
             if char.baseline not in rows:
-                rows[char.baseline] = _ends_on_glyphs(x0, x1, char, chars)
+                tolerance = SAME_LINE * char.size
+                row = by_baseline[
+                    bisect.bisect_right(baselines, char.baseline - tolerance) : (
+                        bisect.bisect_left(baselines, char.baseline + tolerance)
+                    )
+                ]
+                rows[char.baseline] = _ends_on_glyphs(x0, x1, char.size, row)
             char.underline = rows[char.baseline]
 
 
-def _ends_on_glyphs(
-    x0: float, x1: float, char: StyledChar, chars: list[StyledChar]
-) -> bool:
-    row = [c for c in chars if abs(c.baseline - char.baseline) < SAME_LINE * char.size]
-    start = min(abs(x0 - c.left) for c in row) / char.size
-    end = min(abs(x1 - c.right) for c in row) / char.size
-    start_any = min(min(abs(x0 - c.left), abs(x0 - c.right)) for c in row) / char.size
-    end_any = min(min(abs(x1 - c.right), abs(x1 - c.left)) for c in row) / char.size
+def _is_boxed(x: float, edges: list[float], verticals: list[Extent], y: float) -> bool:
+    """Tell whether a vertical rule with an edge (sorted in ``edges``) near ``x`` spans
+    height ``y``."""
+    lo = bisect.bisect_left(edges, x - BOXED_TOLERANCE)
+    hi = bisect.bisect_right(edges, x + BOXED_TOLERANCE)
+    return any(v[2] - 1 <= y <= v[3] + 1 for v in verticals[lo:hi])
+
+
+def _ends_on_glyphs(x0: float, x1: float, size: float, row: list[StyledChar]) -> bool:
+    start = min(abs(x0 - c.left) for c in row) / size
+    end = min(abs(x1 - c.right) for c in row) / size
+    start_any = min(min(abs(x0 - c.left), abs(x0 - c.right)) for c in row) / size
+    end_any = min(min(abs(x1 - c.right), abs(x1 - c.left)) for c in row) / size
     return (start <= UNDERLINE_MAX_START and end <= UNDERLINE_MAX_END) or (
         start_any <= UNDERLINE_MAX_START and end_any <= UNDERLINE_MAX_START
     )

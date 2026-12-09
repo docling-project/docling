@@ -24,6 +24,7 @@ from docling.models.stages.text_style.text_style_model import (
 )
 from docling.utils.pdf_char_geometry import open_pdf
 from docling.utils.text_style import (
+    MAX_THIN_PATHS,
     StyledChar,
     mark_underlines,
     read_styled_page,
@@ -302,6 +303,24 @@ def test_table_rule_under_text_is_not_an_underline():
     with open_pdf(BytesIO(data)) as pdf:
         assert all(c.underline for c in read_styled_page(pdf, 0).chars)
         assert not any(c.underline for c in read_styled_page(pdf, 0, [table]).chars)
+
+
+def test_page_with_too_many_thin_paths_gets_no_underlines():
+    """Hatching or a chart grid of thousands of hairlines must not cost lines x rules."""
+    content = _line(700, ("F1", b"Dose"))
+    with open_pdf(BytesIO(_pdf(content))) as pdf:
+        page = read_styled_page(pdf, 0)
+    x0, x1 = min(c.left for c in page.chars), max(c.right for c in page.chars)
+    content += b"%.2f 698.6 %.2f 0.6 re f\n" % (x0, x1 - x0)
+    with open_pdf(BytesIO(_pdf(content))) as pdf:
+        assert all(c.underline for c in read_styled_page(pdf, 0).chars)
+
+    hatch = b"".join(
+        b"%d %d 4 0.2 re f\n" % (10 + 5 * (k % 100), 50 + k // 100)
+        for k in range(MAX_THIN_PATHS)
+    )
+    with open_pdf(BytesIO(_pdf(content + hatch))) as pdf:
+        assert not any(c.underline for c in read_styled_page(pdf, 0).chars)
 
 
 def test_disabled_does_nothing():
