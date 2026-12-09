@@ -566,8 +566,12 @@ class VlmConvertModel(BasePageModel):
 
     def __del__(self):
         """Cleanup engine resources."""
-        if hasattr(self, "engine"):
-            try:
-                self.engine.cleanup()
-            except Exception as e:
+        engine = getattr(self, "engine", None)
+        if engine is None:
+            return
+        try:
+            engine.cleanup()
+        except Exception as e:
+            # Module globals such as _log may already be None during interpreter shutdown
+            if _log is not None:
                 _log.warning(f"Error cleaning up engine: {e}")

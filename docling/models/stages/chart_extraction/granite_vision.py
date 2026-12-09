@@ -245,10 +245,14 @@ class ChartExtractionVlmEngineModel(BaseItemAndImageEnrichmentModel):
         yield from elements
 
     def __del__(self) -> None:
-        if self.engine is not None:
-            try:
-                self.engine.cleanup()
-            except Exception as exc:
+        engine = getattr(self, "engine", None)
+        if engine is None:
+            return
+        try:
+            engine.cleanup()
+        except Exception as exc:
+            # Module globals such as _log may already be None during interpreter shutdown
+            if _log is not None:
                 _log.warning(f"Error cleaning up chart extraction engine: {exc}")
 
 
