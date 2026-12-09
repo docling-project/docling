@@ -82,6 +82,7 @@ from docling.datamodel.asr_preset_registry import (
     _resolve_asr_preset,
 )
 from docling.datamodel.backend_options import (
+    DoclingPdfBackendOptions,
     EpubBackendOptions,
     HTMLBackendOptions,
     LatexBackendOptions,
@@ -1330,7 +1331,7 @@ def convert(  # noqa: C901
         typer.Option(
             ...,
             help="The PDF backend to use.",
-            metavar="[pypdfium2|docling_parse]",
+            metavar="[pypdfium2|docling_parse|docling_pdf]",
         ),
     ] = PdfBackend.THREADED_DOCLING_PARSE,
     pdf_password: Annotated[
@@ -1619,6 +1620,19 @@ def convert(  # noqa: C901
             )
         if selected_backend == PdfBackend.PYPDFIUM2:
             return PyPdfiumDocumentBackend, PdfBackendOptions(password=password)
+        if selected_backend == PdfBackend.DOCLING_PDF:
+            from docling.backend.docling_pdf_backend import DoclingPdfDocumentBackend
+
+            return (
+                DoclingPdfDocumentBackend,
+                DoclingPdfBackendOptions(
+                    password=password,
+                    parser_threads=num_threads,
+                    release_native_memory_every_n_pages=(
+                        release_native_memory_every_n_pages
+                    ),
+                ),
+            )
         raise RuntimeError(f"Unexpected PDF backend type {selected_backend}")
 
     log_format = "%(asctime)s\t%(levelname)s\t%(name)s: %(message)s"

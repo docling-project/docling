@@ -85,6 +85,7 @@ htmlrender = ['docling-slim[format-html-render]==2.157.0']
 remote-serving = ['docling-slim[models-remote]==2.157.0']
 onnxruntime = ['docling-slim[models-onnxruntime]==2.157.0']
 xbrl = ['docling-slim[format-xml-xbrl]==2.157.0']
+docling-pdf = ['docling-slim[format-pdf-docling-pdf]==2.157.0']
 
 # Dependency-only wheel: no Python modules shipped here. All source lives in
 # the docling-slim wheel (built from the repo root). This avoids the prior

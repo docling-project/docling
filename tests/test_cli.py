@@ -58,7 +58,7 @@ def test_convert_help_only_advertises_supported_pdf_backends() -> None:
         for parameter in convert_command.params
         if parameter.name == "pdf_backend"
     )
-    assert pdf_backend_option.metavar == "[pypdfium2|docling_parse]"
+    assert pdf_backend_option.metavar == "[pypdfium2|docling_parse|docling_pdf]"
     assert "threaded_docling_parse" not in result.stdout
     assert "dlparse_v1" not in result.stdout
 

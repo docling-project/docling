@@ -104,6 +104,12 @@ format-pdf = [
   'docling-slim[format-pdf-pypdfium2,format-pdf-docling]',
 ]
 
+# Optional docling-pdf backend (DoclingPdfDocumentBackend); not part of format-pdf,
+# so the default backend stays docling-parse. docling-pdf needs Python 3.11 or later.
+format-pdf-docling-pdf = [
+  'docling-pdf>=8.0.0,<9.0.0 ; python_version >= "3.11"',
+]
+
 # --- Office Formats ---
 format-docx = [
   'python-docx>=1.2.0,<2.0.0',
@@ -421,6 +427,10 @@ members = ["packages/docling", "packages/docling-client"]
 
 [tool.uv.sources]
 docling = { workspace = true }
+# Provisional: unreleased docling-core (TextCellSequence) and docling-pdf. Replace both
+# with released versions before merge.
+docling-core = { git = "https://github.com/docling-project/docling-core.git", rev = "0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" }
+docling-pdf = { git = "https://github.com/cau-git/docling-parse.git", rev = "14b2b8bd787d295c6a2f0c2f5a120843351833a6" }
 # docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", branch = "main" }
 
 [tool.uv]
@@ -517,6 +527,7 @@ allowed-unresolved-imports = [
   "arelle.**",
   "docling_ibm_models.**",
   "docling_parse.**",
+  "docling_pdf.**",
   "easyocr.**",
   "filetype.**",
   "huggingface_hub.**",
