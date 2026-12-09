@@ -911,9 +911,9 @@ def _add_odf_paragraph(
 def _odf_element_text_lines(element: Any) -> list[str]:
     if isinstance(element, OdfList):
         lines: list[str] = []
+        # The children are list items and list headers, which keep their text.
         for child in element.children:
-            if isinstance(child, ListItem):
-                lines.extend(_odf_element_text_lines(child))
+            lines.extend(_odf_element_text_lines(child))
         return lines
 
     if isinstance(element, ListItem):
@@ -1003,9 +1003,20 @@ def _odf_list_has_direct_item_text(
     return False
 
 
+def _odf_list_headers(odf_list: OdfList) -> list[Any]:
+    """Return the text:list-header children of a list.
+
+    Writer saves a paragraph without a number or bullet that opens a list, or a
+    list level, as text:list-header instead of text:list-item.
+    """
+    return [child for child in odf_list.children if child.tag == "text:list-header"]
+
+
 def _odf_list_has_renderable_content(
     odf_list: OdfList, *, flatten_nested_text: bool = True
 ) -> bool:
+    if any(_odf_element_text_lines(header) for header in _odf_list_headers(odf_list)):
+        return True
     for child in odf_list.children:
         if not isinstance(child, ListItem):
             continue
@@ -1651,6 +1662,19 @@ def _add_odf_list(
         odf_list, flatten_nested_text=flatten_nested_text
     ):
         return None
+
+    # A list header has no number or bullet, so its paragraphs go in front of
+    # the list as ordinary blocks. In a nested list the parent is the item the
+    # list belongs to.
+    for header in _odf_list_headers(odf_list):
+        _add_odf_children(
+            doc,
+            header.children,
+            parent=parent,
+            content_layer=content_layer,
+            odf_obj=odf_obj,
+            comments=comments,
+        )
 
     style_enumerated = _odf_list_level_is_enumerated(
         odf_obj, odf_list, level, fallback=enumerated
