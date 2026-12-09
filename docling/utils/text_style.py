@@ -58,6 +58,9 @@ BOXED_TOLERANCE = 1.5
 # Pages with more thin paths than this (hatching, chart grids) get no underlines: the
 # underline test is not worth its cost there.
 MAX_THIN_PATHS = 5000
+# Character checks the underline test may make on one page. Real pages need a few thousand;
+# a page that needs more (many lines under a dense band of text) gets no underlines.
+MAX_UNDERLINE_CHECKS = 200_000
 # A line must cover this share of a character's width.
 MIN_UNDERLINE_OVERLAP = 0.8
 # Characters whose baselines differ by less than this share of the size share a line.
@@ -279,6 +282,7 @@ def mark_underlines(
     lefts = [v[0] for v in by_left]
     by_right = sorted(verticals, key=lambda v: v[1])
     rights = [v[1] for v in by_right]
+    budget = MAX_UNDERLINE_CHECKS
     for x0, x1, bottom, top in lines:
         if _is_boxed(x0, lefts, by_left, (bottom + top) / 2) or _is_boxed(
             x1, rights, by_right, (bottom + top) / 2
@@ -288,6 +292,10 @@ def mark_underlines(
         # Only characters whose baseline is close above the line can pass.
         lo = bisect.bisect_left(baselines, top + UNDERLINE_GAP[0] * min_size)
         hi = bisect.bisect_right(baselines, top + UNDERLINE_GAP[1] * max_size)
+        budget -= hi - lo
+        if budget < 0:
+            _clear_underlines(chars)
+            return
         for char in by_baseline[lo:hi]:
             width = char.right - char.left
             overlap = min(x1, char.right) - max(x0, char.left)
@@ -310,8 +318,17 @@ def mark_underlines(
                         bisect.bisect_left(baselines, char.baseline + tolerance)
                     )
                 ]
+                budget -= len(row)
+                if budget < 0:
+                    _clear_underlines(chars)
+                    return
                 rows[char.baseline] = _ends_on_glyphs(x0, x1, char.size, row)
             char.underline = rows[char.baseline]
+
+
+def _clear_underlines(chars: list[StyledChar]) -> None:
+    for char in chars:
+        char.underline = False
 
 
 def _is_boxed(x: float, edges: list[float], verticals: list[Extent], y: float) -> bool:

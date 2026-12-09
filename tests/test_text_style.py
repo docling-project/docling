@@ -25,6 +25,7 @@ from docling.models.stages.text_style.text_style_model import (
 from docling.utils.pdf_char_geometry import open_pdf
 from docling.utils.text_style import (
     MAX_THIN_PATHS,
+    MAX_UNDERLINE_CHECKS,
     StyledChar,
     mark_underlines,
     read_styled_page,
@@ -321,6 +322,18 @@ def test_page_with_too_many_thin_paths_gets_no_underlines():
     )
     with open_pdf(BytesIO(_pdf(content + hatch))) as pdf:
         assert not any(c.underline for c in read_styled_page(pdf, 0).chars)
+
+
+def test_lines_under_a_dense_band_of_text_get_no_underlines():
+    """Many lines under thousands of characters on one baseline must not cost
+    lines x characters: past the budget the page gets no underlines."""
+    chars = [_char("x", 100 + 5 * k) for k in range(4)]
+    chars += [_char("y", 1000 + 0.01 * k) for k in range(MAX_UNDERLINE_CHECKS // 50)]
+    lines = [_UNDER] * 60
+    mark_underlines(chars, lines, [])
+    assert not any(c.underline for c in chars)
+    mark_underlines(chars[:4], lines, [])
+    assert all(c.underline for c in chars[:4])
 
 
 def test_disabled_does_nothing():
