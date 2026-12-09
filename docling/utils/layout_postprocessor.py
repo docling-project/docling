@@ -420,9 +420,16 @@ class LayoutPostprocessor:
         A cell is removed when its text has only geometric shapes, a picture
         that passes its confidence threshold contains it (containment > 0.8),
         and that picture contains at least MIN_PLOT_MARKER_CELLS such cells. All
-        other cells stay. The pictures are taken before `_process_special_clusters`
-        filters them, so a full-page picture that it drops also counts: without a
-        picture to hold them, its markers would become text clusters in the body.
+        other cells stay.
+
+        The pictures are taken before `_process_special_clusters` filters them, so
+        a picture that it drops also counts: a full-page picture, whose markers
+        would otherwise become text clusters in the body, and a picture that loses
+        an overlap to a table or to another picture.
+
+        The rule cannot tell plot markers from other cells of only geometric
+        shapes. In a confident picture, MIN_PLOT_MARKER_CELLS or more such cells
+        lose their text, for example the answer marks of a check-box grid.
         """
         pictures = [
             ordered_bounding_box(cluster.bbox)
