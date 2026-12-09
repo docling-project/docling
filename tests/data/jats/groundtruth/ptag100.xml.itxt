@@ -3,15 +3,15 @@ item-0 at level 0: unspecified: group _root_
     item-2 at level 2: paragraph: Jeong Ryeol Choi, Salim Medjber, Salah Menouar, Ramazan Sever
     item-3 at level 2: section_header: Abstract
       item-4 at level 3: text: In this work, the dynamics of qu ... its connection to the Higgs mechanism.
-    item-5 at level 2: section_header: 1.
+    item-5 at level 2: section_header: 1. Introduction
       item-6 at level 3: text: Quark–antiquark pairs are a key  ... arches and dark matter theories [4–7].
       item-7 at level 3: text: In light of this, it is essentia ...  functions in their own right [15–19].
       item-8 at level 3: text: To overcome this limitation, the ...  the help of the Schrödinger equation.
       item-9 at level 3: text: Regarding coupling of potentials ...  effects and nonequilibrium processes.
       item-10 at level 3: text: The main contributions of the pr ... verned by time-dependent Hamiltonians.
-    item-11 at level 2: section_header: 2.
-      item-12 at level 3: section_header: 2.1.
-        item-13 at level 4: section_header: 2.1.1.
+    item-11 at level 2: section_header: 2. Analysis of the system
+      item-12 at level 3: section_header: 2.1. Basic formulations: Hamiltonian and invariant
+        item-13 at level 4: section_header: 2.1.1. Setup of the Hamiltonian
           item-14 at level 5: inline: group group
             item-15 at level 6: text: We consider a quark–antiquark pa ... time-dependent effective reduced mass 
             item-16 at level 6: formula: \mu (t)
@@ -52,7 +52,7 @@ L^{2}=-\hbar ^{ ... \theta }\bigg )\bigg ].
 i\hbar \frac{\p ... =H(t)|\Psi (t)\rangle .
 \end{eqnarray}
           item-47 at level 5: text: The time dependence of the Hamil ... on, as will be presented subsequently.
-        item-48 at level 4: section_header: 2.1.2.
+        item-48 at level 4: section_header: 2.1.2. Formulation of the invariant operator
           item-49 at level 5: inline: group group
             item-50 at level 6: text: Because 
             item-51 at level 6: formula: H(t)
@@ -136,7 +136,7 @@ D(t) =2A_{0}\mu (t)Z(t)\rho ^{2}(t),
 \dot{Z}(t)+\big ... \rho (t)}\bigg )Z(t)=0.
 \end{eqnarray}
           item-111 at level 5: text: Equation (7) with Eqs. (8)–(11)  ... l methodology for obtaining solutions.
-        item-112 at level 4: section_header: 2.1.3.
+        item-112 at level 4: section_header: 2.1.3. Solving the eigenvalue equation
           item-113 at level 5: inline: group group
             item-114 at level 6: text: Because the quantum wave functio ... ted in terms of the eigenfunctions of 
             item-115 at level 6: formula: I(t)
@@ -269,7 +269,7 @@ Y_{lm}(\theta , ... _{l}^{m}(\cos \theta ),
             item-218 at level 6: text:  and 
             item-219 at level 6: formula: y^{4}
             item-220 at level 6: text: . To solve this equation, we use ...  [29] outlined in the next subsection.
-      item-221 at level 3: section_header: 2.2.
+      item-221 at level 3: section_header: 2.2. The NUFA method
         item-222 at level 4: text: A second-order differential equa ...  consider the following equation [31]:
         item-223 at level 4: formula: \begin{eqnarray}
 \left[ \frac{d^ ... {2}}\right] \phi (s)=0,
@@ -363,8 +363,8 @@ f (s) = {_{2}F_{1}}(a,b;c;s),
           item-294 at level 5: text:  function thus plays a major rol ... urally leads to the appearance of the 
           item-295 at level 5: formula: {}_2F_1
           item-296 at level 5: text:  function as a solution, is appl ... rse, well suited to handling Eq. (24).
-      item-297 at level 3: section_header: 2.3.
-        item-298 at level 4: section_header: 2.3.1.
+      item-297 at level 3: section_header: 2.3. Wave functions
+        item-298 at level 4: section_header: 2.3.1. Eigenfunctions of the invariant operator
           item-299 at level 5: inline: group group
             item-300 at level 6: text: We now proceed to derive the wav ... re described by the eigenfunctions of 
             item-301 at level 6: formula: I(t)
@@ -502,7 +502,7 @@ N_{nl}=\sqrt{\d ... rime }) \Bigg ]^{-1/2},
             item-403 at level 6: text: whereas 
             item-404 at level 6: formula: {\mathrm{B}}(a_1,a_2)
             item-405 at level 6: text:  denotes the Beta function [48]. ... functions in the following subsection.
-        item-406 at level 4: section_header: 2.3.2.
+        item-406 at level 4: section_header: 2.3.2. Quantum phases and the Schrödinger solutions
           item-407 at level 5: inline: group group
             item-408 at level 6: text: According to Lewis–Riesenfeld th ... sented in terms of the eigenfunctions 
             item-409 at level 6: formula: \Phi _{nlm}(\vec{r},t)
@@ -536,7 +536,7 @@ N_{nl}=\sqrt{\d ... rime }) \Bigg ]^{-1/2},
             item-431 at level 6: text:  are given in Eqs. (51) and (47) ... ng wave functions (52), together with 
             item-432 at level 6: formula: \Lambda _{nl}
             item-433 at level 6: text:  in Eq. (40), serve as fundament ... roperties of the quark–antiquark pair.
-    item-434 at level 2: section_header: 3.
+    item-434 at level 2: section_header: 3. Conclusion
       item-435 at level 3: text: In this study, we investigated t ... tood special functions in mathematics.
       item-436 at level 3: inline: group group
         item-437 at level 4: text: Our solutions are essential for  ... strong CP problem and the role of the 
@@ -549,86 +549,86 @@ N_{nl}=\sqrt{\d ... rime }) \Bigg ]^{-1/2},
         item-444 at level 4: text: Open Access funding: SCOAP
         item-445 at level 4: text: 3
         item-446 at level 4: text: .
-      item-447 at level 3: text: Although normalization is formal ... n associated with Eq. (47) is given by
-      item-448 at level 3: formula: \begin{eqnarray}
+    item-447 at level 2: text: Although normalization is formal ... n associated with Eq. (47) is given by
+    item-448 at level 2: formula: \begin{eqnarray}
 \int _0^{2\pi } ... dr d\theta d\varphi =1.
 \end{eqnarray}
-      item-449 at level 3: inline: group group
-        item-450 at level 4: text: Because the angular part 
-        item-451 at level 4: formula: Y_{lm} (\theta ,\varphi )
-        item-452 at level 4: text: , defined in Eq. (21), is alread ... q. (47), Eq. (A.1) can be rewritten as
-      item-453 at level 3: formula: \begin{eqnarray}
+    item-449 at level 2: inline: group group
+      item-450 at level 3: text: Because the angular part 
+      item-451 at level 3: formula: Y_{lm} (\theta ,\varphi )
+      item-452 at level 3: text: , defined in Eq. (21), is alread ... q. (47), Eq. (A.1) can be rewritten as
+    item-453 at level 2: formula: \begin{eqnarray}
 \frac{\left|N_{ ... t)}})\right] ^{2}dr =1.
 \end{eqnarray}
-      item-454 at level 3: text: To simplify the integral, we introduce the substitution
-      item-455 at level 3: formula: \begin{eqnarray}
+    item-454 at level 2: text: To simplify the integral, we introduce the substitution
+    item-455 at level 2: formula: \begin{eqnarray}
 z=e^{-\delta \frac{r}{\rho (t)}},
 \end{eqnarray}
-      item-456 at level 3: inline: group group
-        item-457 at level 4: text: and consider the fact that 
-        item-458 at level 4: formula: \bar{a}
-        item-459 at level 4: text:  and 
-        item-460 at level 4: formula: \bar{b}
-        item-461 at level 4: text:  in this case can be expressed in terms of 
-        item-462 at level 4: text: n
-        item-463 at level 4: text:  as
-      item-464 at level 3: formula: \begin{eqnarray}
+    item-456 at level 2: inline: group group
+      item-457 at level 3: text: and consider the fact that 
+      item-458 at level 3: formula: \bar{a}
+      item-459 at level 3: text:  and 
+      item-460 at level 3: formula: \bar{b}
+      item-461 at level 3: text:  in this case can be expressed in terms of 
+      item-462 at level 3: text: n
+      item-463 at level 3: text:  as
+    item-464 at level 2: formula: \begin{eqnarray}
 \bar{a}=-n,~~~~ ... (\upsilon +\lambda )+n,
 \end{eqnarray}
-      item-465 at level 3: inline: group group
-        item-466 at level 4: text: along with Eq. (44) as the formula of 
-        item-467 at level 4: formula: \bar{c}
-        item-468 at level 4: text: . Then, Eq. (A.2) becomes
-      item-469 at level 3: formula: \begin{eqnarray}
+    item-465 at level 2: inline: group group
+      item-466 at level 3: text: along with Eq. (44) as the formula of 
+      item-467 at level 3: formula: \bar{c}
+      item-468 at level 3: text: . Then, Eq. (A.2) becomes
+    item-469 at level 2: formula: \begin{eqnarray}
 \frac{\left|N_{ ... {\delta }g_{\rm int}=1,
 \end{eqnarray}
-      item-470 at level 3: inline: group group
-        item-471 at level 4: text: where 
-        item-472 at level 4: formula: g_{\rm int}
-        item-473 at level 4: text:  is the integral part:
-      item-474 at level 3: formula: \begin{eqnarray}
+    item-470 at level 2: inline: group group
+      item-471 at level 3: text: where 
+      item-472 at level 3: formula: g_{\rm int}
+      item-473 at level 3: text:  is the integral part:
+    item-474 at level 2: formula: \begin{eqnarray}
 g_{\rm int}=\in ... a +1;z)\right] ^{2}dz .
 \end{eqnarray}
-      item-475 at level 3: inline: group group
-        item-476 at level 4: text: To evaluate the integration 
-        item-477 at level 4: formula: g_{\rm int}
-        item-478 at level 4: text: , we use the expansion formula f ... ion (see formula 15.2.4 of Ref. [45]):
-      item-479 at level 3: formula: \begin{eqnarray}
+    item-475 at level 2: inline: group group
+      item-476 at level 3: text: To evaluate the integration 
+      item-477 at level 3: formula: g_{\rm int}
+      item-478 at level 3: text: , we use the expansion formula f ... ion (see formula 15.2.4 of Ref. [45]):
+    item-479 at level 2: formula: \begin{eqnarray}
 {_{2}F_{1}}(-n, ... \frac{(b)_k}{(c)_k}s^k,
 \end{eqnarray}
-      item-480 at level 3: inline: group group
-        item-481 at level 4: text: which holds when 
-        item-482 at level 4: formula: n=0,1,2,\cdots
-        item-483 at level 4: text:  and 
-        item-484 at level 4: formula: c \ne 0,-1,-2,\cdots
-        item-485 at level 4: text: . This relation also holds when 
-        item-486 at level 4: formula: c=-n-j
-        item-487 at level 4: text: , where 
-        item-488 at level 4: formula: j=0,1,2,\cdots
-        item-489 at level 4: text: . Substituting this series expansion into Eq. (A.6), we obtain
-      item-490 at level 3: formula: \begin{eqnarray}
+    item-480 at level 2: inline: group group
+      item-481 at level 3: text: which holds when 
+      item-482 at level 3: formula: n=0,1,2,\cdots
+      item-483 at level 3: text:  and 
+      item-484 at level 3: formula: c \ne 0,-1,-2,\cdots
+      item-485 at level 3: text: . This relation also holds when 
+      item-486 at level 3: formula: c=-n-j
+      item-487 at level 3: text: , where 
+      item-488 at level 3: formula: j=0,1,2,\cdots
+      item-489 at level 3: text: . Substituting this series expansion into Eq. (A.6), we obtain
+    item-490 at level 2: formula: \begin{eqnarray}
 g_{\rm int}&=&\ ... ight) ^{2\upsilon }dz .
 \end{eqnarray}
-      item-491 at level 3: text: The integral in the above equati ... eta function, which is defined as [48]
-      item-492 at level 3: formula: \begin{eqnarray}
+    item-491 at level 2: text: The integral in the above equati ... eta function, which is defined as [48]
+    item-492 at level 2: formula: \begin{eqnarray}
 \mathrm{B}(a_1, ... _1-1} (1-s)^{a_2-1} ds,
 \end{eqnarray}
-      item-493 at level 3: inline: group group
-        item-494 at level 4: text: under the conditions 
-        item-495 at level 4: formula: {\rm Re}a_1\gt 0
-        item-496 at level 4: text:  and 
-        item-497 at level 4: formula: {\rm Re}a_2\gt 0
-        item-498 at level 4: text: . The two shape parameters of this function, in our case, are 
-        item-499 at level 4: formula: a_1=k+k^{\prime }+2\lambda
-        item-500 at level 4: text:  and 
-        item-501 at level 4: formula: a_2=2\upsilon +1
-        item-502 at level 4: text: . Thus, considering that the Pochhammer number is given by 
-        item-503 at level 4: formula: (a)_k=\Gamma (a+k)/\Gamma (a)
-        item-504 at level 4: text: , where 
-        item-505 at level 4: formula: a \ne 0,-1,-2,\cdots
-        item-506 at level 4: text: , a rearrangement of Eq. (A.5) w ... ssion for the normalization constants 
-        item-507 at level 4: formula: N_{nl}
-        item-508 at level 4: text: , as presented in Eq. (48) of the text.
+    item-493 at level 2: inline: group group
+      item-494 at level 3: text: under the conditions 
+      item-495 at level 3: formula: {\rm Re}a_1\gt 0
+      item-496 at level 3: text:  and 
+      item-497 at level 3: formula: {\rm Re}a_2\gt 0
+      item-498 at level 3: text: . The two shape parameters of this function, in our case, are 
+      item-499 at level 3: formula: a_1=k+k^{\prime }+2\lambda
+      item-500 at level 3: text:  and 
+      item-501 at level 3: formula: a_2=2\upsilon +1
+      item-502 at level 3: text: . Thus, considering that the Pochhammer number is given by 
+      item-503 at level 3: formula: (a)_k=\Gamma (a+k)/\Gamma (a)
+      item-504 at level 3: text: , where 
+      item-505 at level 3: formula: a \ne 0,-1,-2,\cdots
+      item-506 at level 3: text: , a rearrangement of Eq. (A.5) w ... ssion for the normalization constants 
+      item-507 at level 3: formula: N_{nl}
+      item-508 at level 3: text: , as presented in Eq. (48) of the text.
     item-509 at level 2: section_header: References
       item-510 at level 3: list: group list
         item-511 at level 4: list_item: H.-T. Ding, O. Kaczmarek, A.-L.  ... (2019).10.1016/j.nuclphysa.2018.09.075

@@ -57,6 +57,13 @@ _ITEM_TEXT_LABELS = frozenset(
 )
 
 
+# A {...} group, allowing one level of nested braces.
+_BRACED_GROUP = r"\{(?:[^{}]|\{[^{}]*\})*\}"
+# A [...] optional argument whose braced values may contain brackets,
+# as in [caption={A [b] c}].
+_OPTIONAL_ARGUMENT = rf"\[(?:[^\[\]{{}}]|{_BRACED_GROUP})*\]"
+
+
 def iter_child_nodelists(node: Any) -> Iterator[list]:
     """Yield the node lists of ``node`` and of its group arguments."""
     if isinstance(node, (LatexGroupNode, LatexEnvironmentNode, LatexMathNode)):
@@ -87,7 +94,7 @@ class TextHelperMixin:
         def _href_link_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
         def _expand_custom_macro_invocation(
-            self, node: Any, following_nodes: Any
+            self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
 
@@ -437,7 +444,8 @@ class TextHelperMixin:
                         text_label,
                         text_buffer,
                         flush_fn,
-                        nodes[index + 1 :],
+                        nodes,
+                        index + 1,
                     )
             index += 1 + consumed
 
@@ -456,7 +464,13 @@ class TextHelperMixin:
         return None
 
     def _extract_verbatim_content(self, latex_str: str, env_name: str) -> str:
-        pattern = rf"\\begin\{{{re.escape(env_name)}\}}(?:\[.*?\])?(.*?)\\end\{{{re.escape(env_name)}\}}"
+        name = re.escape(env_name)
+        # minted takes the code's language as a mandatory {argument}.
+        language = _BRACED_GROUP if env_name == "minted" else ""
+        pattern = (
+            rf"\\begin\{{{name}\}}(?:{_OPTIONAL_ARGUMENT})?{language}"
+            rf"(.*?)\\end\{{{name}\}}"
+        )
         match = re.search(pattern, latex_str, re.DOTALL)
         if match:
             return re.sub(r"\A(?:[ \t]*\r?\n)+", "", match.group(1)).rstrip()
@@ -470,8 +484,14 @@ class TextHelperMixin:
                 return self._nodes_to_text(arg.nodelist).strip()
         return ""
 
-    def _macro_node_to_text(self, node: LatexMacroNode, following_nodes) -> tuple:
-        """Return ``(text, consumed_following)`` for a single macro node."""
+    def _macro_node_to_text(
+        self, node: LatexMacroNode, siblings: list, next_index: int
+    ) -> tuple:
+        """Return ``(text, consumed_following)`` for a single macro node.
+
+        ``siblings[next_index:]`` are the nodes after ``node``. A custom macro reads
+        its arguments from them without a copy of the list.
+        """
         consumed = 0
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
@@ -500,7 +520,7 @@ class TextHelperMixin:
             return (node.macroname, consumed)
         if node.macroname in self._custom_macros:
             expansion, consumed = self._expand_custom_macro_invocation(
-                node, following_nodes
+                node, siblings, next_index
             )
             if self._custom_macro_num_args.get(node.macroname, 0) > 0:
                 return (self._parse_latex_fragment_to_text(expansion), consumed)
@@ -516,7 +536,13 @@ class TextHelperMixin:
                         if text:
                             arg_parts.append(text)
                     else:
-                        text = arg.latex_verbatim().strip("{} ")
+                        # A characters argument (\verb's content) is kept as is: its own
+                        # braces and spaces are part of the text.
+                        text = (
+                            arg.chars
+                            if isinstance(arg, LatexCharsNode)
+                            else arg.latex_verbatim().strip("{} ")
+                        )
                         if text:
                             arg_parts.append(text)
         return (" ".join(arg_parts), consumed)
@@ -534,7 +560,7 @@ class TextHelperMixin:
                 text_parts.append(self._nodes_to_text(node.nodelist))
             elif isinstance(node, LatexMacroNode):
                 text, consumed_following = self._macro_node_to_text(
-                    node, nodes[idx + 1 :]
+                    node, nodes, idx + 1
                 )
                 if text:
                     text_parts.append(text)

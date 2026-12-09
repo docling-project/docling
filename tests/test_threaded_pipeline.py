@@ -3,6 +3,7 @@
 
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from matplotlib.figure import Figure
 
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
+    ThreadedDoclingParsePageBackend,
 )
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.backend_options import (
@@ -18,11 +20,13 @@ from docling.datamodel.backend_options import (
     ThreadedDoclingParseBackendOptions,
 )
 from docling.datamodel.base_models import ConversionStatus, InputFormat, Page
+from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import (
     ThreadedPdfPipelineOptions,
 )
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.pipeline.standard_pdf_pipeline import (
+    RunContext,
     StandardPdfPipeline,
     ThreadedItem,
     ThreadedPipelineStage,
@@ -193,6 +197,198 @@ def test_threaded_pipeline_drops_page_backends_when_kept_for_enrichment():
     assert result.status == ConversionStatus.SUCCESS
     assert len(result.pages) == 2
     assert all(page._backend is None for page in result.pages)
+
+
+def test_threaded_pipeline_cancels_backend_before_joining_producer() -> None:
+    producing = threading.Event()
+    cancelled = threading.Event()
+    producer_exited = threading.Event()
+
+    class BlockingBackend(ThreadedDoclingParseDocumentBackend):
+        def iter_pages(self) -> Iterator[ThreadedDoclingParsePageBackend]:
+            producing.set()
+            assert cancelled.wait(timeout=5)
+            producer_exited.set()
+            yield from ()
+
+        def cancel(self) -> None:
+            assert producing.wait(timeout=5)
+            super().cancel()
+            cancelled.set()
+
+    class PipelineWithoutModels(StandardPdfPipeline):
+        def _init_models(self) -> None:
+            pass
+
+        def _create_run_ctx(self) -> RunContext:
+            stage = ThreadedPipelineStage(
+                name="passthrough",
+                model=lambda _result, pages: pages,
+                batch_size=1,
+                batch_timeout=0.05,
+                queue_max_size=1,
+            )
+            output = ThreadedQueue(1)
+            stage.add_output_queue(output)
+            return RunContext(stages=[stage], first_stage=stage, output_queue=output)
+
+    in_doc = InputDocument(
+        path_or_stream=Path(_SINGLE_FILE),
+        format=InputFormat.PDF,
+        backend=BlockingBackend,
+    )
+    backend = in_doc._backend
+    assert isinstance(backend, BlockingBackend)
+    pipeline = PipelineWithoutModels(
+        ThreadedPdfPipelineOptions(
+            document_timeout=0.0, stage_shutdown_timeout_seconds=1.0
+        )
+    )
+    try:
+        result = pipeline._build_document(ConversionResult(input=in_doc))
+        assert result.has_timeout_errors()
+        assert producer_exited.is_set()
+    finally:
+        cancelled.set()
+        backend.unload()
+
+
+def test_threaded_pipeline_bounds_pages_in_flight():
+    """No more than `max_pages_in_flight` pages are between preprocessing and
+    release at once, and every page still comes out."""
+    in_flight = 0
+    peak = 0
+    lock = threading.Lock()
+
+    class CountingPipeline(StandardPdfPipeline):
+        def _init_models(self) -> None:
+            super()._init_models()
+            preprocess = self.preprocessing_model
+
+            def counted_preprocess(conv_res, pages):
+                nonlocal in_flight, peak
+                pages = list(pages)
+                with lock:
+                    in_flight += len(pages)
+                    peak = max(peak, in_flight)
+                return preprocess(conv_res, pages)
+
+            self.preprocessing_model = counted_preprocess
+
+        def _release_page_resources(self, item: ThreadedItem) -> None:
+            nonlocal in_flight
+            with lock:
+                in_flight -= 1
+            super()._release_page_resources(item)
+
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=CountingPipeline,
+                backend=ThreadedDoclingParseDocumentBackend,
+                pipeline_options=ThreadedPdfPipelineOptions(
+                    do_table_structure=False,
+                    do_ocr=False,
+                    max_pages_in_flight=2,
+                ),
+            )
+        }
+    )
+
+    result = converter.convert(_SINGLE_FILE, raises_on_error=True)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert [p.page_no for p in result.pages] == list(range(1, 10))
+    assert 1 <= peak <= 2
+
+
+def test_threaded_pipeline_timeout_while_waiting_for_a_page_slot():
+    """A producer blocked on a full in-flight limit stops when the document times out."""
+    release = threading.Event()
+
+    class HangingLayoutPipeline(StandardPdfPipeline):
+        def _init_models(self) -> None:
+            super()._init_models()
+            layout = self.layout_model
+
+            def hang_then_layout(conv_res, pages):
+                release.wait()
+                return layout(conv_res, pages)
+
+            self.layout_model = hang_then_layout
+
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=HangingLayoutPipeline,
+                backend=ThreadedDoclingParseDocumentBackend,
+                pipeline_options=ThreadedPdfPipelineOptions(
+                    do_table_structure=False,
+                    do_ocr=False,
+                    max_pages_in_flight=1,
+                    document_timeout=3.0,
+                    stage_shutdown_timeout_seconds=1.0,
+                ),
+            )
+        }
+    )
+    try:
+        result = converter.convert(
+            _SINGLE_FILE, raises_on_error=False, page_range=(1, 3)
+        )
+        assert result.status != ConversionStatus.SUCCESS
+        assert not any(
+            t.name.startswith("PageProducer") and t.is_alive()
+            for t in threading.enumerate()
+        )
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize(("batch_size", "expected"), [(1, 8), (4, 8), (64, 128)])
+def test_default_max_pages_in_flight(batch_size: int, expected: int):
+    pipeline = StandardPdfPipeline.__new__(StandardPdfPipeline)
+    pipeline.pipeline_options = ThreadedPdfPipelineOptions(
+        ocr_batch_size=batch_size,
+        layout_batch_size=batch_size,
+        table_batch_size=batch_size,
+    )
+
+    assert pipeline._max_pages_in_flight() == expected
+
+
+def test_threaded_pipeline_failed_pages_free_their_page_slot():
+    """Failed pages release their in-flight slot, so the next pages still run."""
+
+    class FailingLayoutPipeline(StandardPdfPipeline):
+        def _init_models(self) -> None:
+            super()._init_models()
+
+            def fail_layout(conv_res, pages):
+                raise RuntimeError("layout failed")
+
+            self.layout_model = fail_layout
+
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=FailingLayoutPipeline,
+                backend=ThreadedDoclingParseDocumentBackend,
+                pipeline_options=ThreadedPdfPipelineOptions(
+                    do_table_structure=False,
+                    do_ocr=False,
+                    max_pages_in_flight=1,
+                    document_timeout=20.0,
+                    stage_shutdown_timeout_seconds=1.0,
+                ),
+            )
+        }
+    )
+
+    result = converter.convert(_SINGLE_FILE, raises_on_error=False, page_range=(1, 3))
+
+    assert result.status == ConversionStatus.FAILURE
+    assert not result.has_timeout_errors()
 
 
 def test_threaded_pipeline_stage_shutdown_timeout():
