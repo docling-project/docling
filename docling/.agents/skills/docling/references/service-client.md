@@ -183,6 +183,16 @@ source whose job fails yields one `FAILURE` result with the error and does not
 stop the iterator.
 `AsyncDoclingServiceClient` exposes the same `extract` / `extract_all`.
 
+`extract` / `extract_all` select the result target as `convert` does. The client
+first sends `PresignedUrlTarget()` and downloads the `<stem>.extraction.json`
+file of each document. When the server rejects the presigned target (no artifact
+storage, or the target is not permitted), the client sends `InBodyTarget()`. A
+deployment that permits only one of the two targets thus works without a
+`target` argument. A result file that cannot be downloaded or parsed gives a
+`FAILURE` document with the cause in `errors`. The download uses the client
+settings `artifact_download_timeout`, `max_artifact_download_bytes`, and
+`artifact_url_allowlist`; the async client has the same settings.
+
 For storage destinations, callbacks, or a job handle, use `submit_extract`. It
 mirrors the wire request (`ExtractSourcesRequest`): the contract is `spec=` and
 `target=` is the destination, as in `submit`. It returns
@@ -205,6 +215,16 @@ job = client.submit_extract(
 )
 result = job.result()  # PresignedUrlConvertResponse
 ```
+
+`target=None` selects the target automatically, as in `submit`: presigned
+first, then in-body. `job.result()` then has the type of the target that the
+server accepted, and `submit_extract` does not download the files. Pass
+`target=InBodyTarget()` or `target=PresignedUrlTarget()` when the code needs one
+result type.
+
+When the server rejects a request (422), `ServiceError.detail` has the server
+message. For a request validation error it has one `field: message` entry for
+each error, for example `body.target.kind: Input should be 'presigned_url'`.
 
 `job.result()` is typed like `submit`: in-body gives `ExtractDocumentResponse`,
 `PresignedUrlTarget` gives `PresignedUrlConvertResponse` (artifact URLs), and

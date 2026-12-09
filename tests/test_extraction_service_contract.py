@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 from copy import deepcopy
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -34,14 +35,22 @@ from docling.datamodel.service import ExtractionDocumentResult, ExtractionTaskRe
 from docling.datamodel.service.options import ExtractDocumentsOptions
 from docling.datamodel.service.requests import ExtractSourcesRequest, S3SourceRequest
 from docling.datamodel.service.responses import (
+    ArtifactRef,
     DoclingTaskResult,
+    DocumentArtifactItem,
     ExtractDocumentResponse,
     PresignedUrlConvertDocumentResponse,
     PresignedUrlConvertResponse,
 )
+from docling.datamodel.service.targets import InBodyTarget
 from docling.models.extraction.prompt_utils import prepare_target
 from docling.service_client import AsyncDoclingServiceClient, DoclingServiceClient
+from docling.service_client.client import (
+    MAX_ERROR_DETAIL_CHARS,
+    _BaseDoclingServiceClient,
+)
 from docling.service_client.exceptions import (
+    ArtifactDownloadError,
     ExtractionError,
     ResponseSchemaMismatchError,
     ServiceError,
@@ -449,12 +458,90 @@ def _doc(status=ConversionStatus.SUCCESS, source_index=0, filename="report.pdf")
     )
 
 
-def _result_transport(documents):
+# Rejections as docling-serve sends them (the extract route validates the
+# target with a closed model, so the detail is the list form).
+INBODY_ONLY = {
+    "detail": [
+        {
+            "type": "literal_error",
+            "loc": ["body", "target", "kind"],
+            "msg": "Input should be 'inbody'",
+        }
+    ]
+}
+PRESIGNED_ONLY = {
+    "detail": [
+        {
+            "type": "literal_error",
+            "loc": ["body", "target", "kind"],
+            "msg": "Input should be 'presigned_url'",
+        }
+    ]
+}
+NO_ARTIFACT_STORAGE = {
+    "detail": (
+        "Presigned URL target requires artifact storage to be configured "
+        "and enabled on the server."
+    )
+}
+ARTIFACT_URL = "https://storage.example/{index}.extraction.json"
+
+
+def _counts(documents):
+    return {
+        "num_converted": len(documents),
+        "num_succeeded": sum(
+            d.status in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS)
+            for d in documents
+        ),
+        "num_failed": sum(d.status == ConversionStatus.FAILURE for d in documents),
+        "processing_time": 0.1,
+    }
+
+
+def _presigned_payload(documents, *, without_file=()):
+    """The presigned result of the server: one result file for each document."""
+    return PresignedUrlConvertResponse(
+        **_counts(documents),
+        documents=[
+            DocumentArtifactItem(
+                source_index=d.source_index,
+                source_uri=d.source_uri,
+                filename=d.filename,
+                status=d.status,
+                errors=d.errors,
+                artifacts=[]
+                if index in without_file
+                else [
+                    ArtifactRef(
+                        artifact_type="extraction",
+                        mime_type="application/json",
+                        uri=ARTIFACT_URL.format(index=index),
+                    )
+                ],
+            )
+            for index, d in enumerate(documents)
+        ],
+    ).model_dump(mode="json")
+
+
+def _result_handler(documents, *, rejections=None, without_file=()):
+    """A fake server that obeys the target of the request.
+
+    ``rejections`` maps a target kind to the 422 body for it. The result has
+    the form of the target that the server accepted.
+    """
+    rejections = INBODY_REJECTS_PRESIGNED if rejections is None else rejections
     calls = []
+    accepted = []
 
     def handle(req):
         calls.append(req)
         if req.method == "POST":
+            kind = json.loads(req.content)["target"]["kind"]
+            if kind in rejections:
+                return httpx.Response(422, json=rejections[kind])
+            accepted.append(kind)
             return httpx.Response(
                 200,
                 json={
@@ -463,27 +550,70 @@ def _result_transport(documents):
                     "task_status": "success",
                 },
             )
-        payload = ExtractDocumentResponse(
-            num_converted=len(documents),
-            num_succeeded=sum(
-                d.status in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS)
-                for d in documents
-            ),
-            num_failed=sum(d.status == ConversionStatus.FAILURE for d in documents),
-            processing_time=0.1,
-            documents=documents,
-        )
+        if accepted[-1] == "presigned_url":
+            return httpx.Response(
+                200, json=_presigned_payload(documents, without_file=without_file)
+            )
+        payload = ExtractDocumentResponse(**_counts(documents), documents=documents)
         return httpx.Response(200, json=payload.model_dump(mode="json"))
 
+    return handle, calls
+
+
+INBODY_REJECTS_PRESIGNED = {"presigned_url": INBODY_ONLY}
+
+
+def _result_transport(documents, **kwargs):
+    handle, calls = _result_handler(documents, **kwargs)
     return httpx.MockTransport(handle), calls
 
 
-def _extract_client(documents):
-    tr, calls = _result_transport(documents)
+def _extract_client(documents, **kwargs):
+    tr, calls = _result_transport(documents, **kwargs)
     client = DoclingServiceClient(url="https://service.example")
     client._http_client.close()
     client._http_client = httpx.Client(transport=tr)
     return client, calls
+
+
+def _target_kinds(calls):
+    return [
+        json.loads(c.content)["target"]["kind"] for c in calls if c.method == "POST"
+    ]
+
+
+@pytest.fixture
+def result_files(monkeypatch):
+    """Serve result files by URL in place of the storage of the deployment."""
+    files: dict[str, bytes | Exception] = {}
+    downloaded: list[str] = []
+
+    def read(uri):
+        downloaded.append(uri)
+        content = files[uri]
+        if isinstance(content, Exception):
+            raise content
+        return content
+
+    async def read_async(self, uri):
+        return read(uri)
+
+    monkeypatch.setattr(
+        _BaseDoclingServiceClient,
+        "_download_artifact_bytes",
+        lambda self, uri: read(uri),
+    )
+    monkeypatch.setattr(
+        _BaseDoclingServiceClient, "_download_artifact_bytes_async", read_async
+    )
+
+    def store(documents):
+        for index, document in enumerate(documents):
+            files[ARTIFACT_URL.format(index=index)] = (
+                document.model_dump_json().encode()
+            )
+
+    return SimpleNamespace(files=files, downloaded=downloaded, store=store)
 
 
 SPEC = ExtractionSpec(native_template={"invoice": "verbatim-string"})
@@ -504,7 +634,8 @@ def test_extract_returns_single_document_and_uploads_file_inline(tmp_path):
     source = json.loads(calls[0].content)["sources"][0]
     assert source["kind"] == "file"
     assert base64.b64decode(source["base64_string"]) == b"%PDF-1.4 fake"
-    assert json.loads(calls[0].content)["target"]["kind"] == "inbody"
+    # This server permits only the in-body target, so the client fell back.
+    assert _target_kinds(calls) == ["presigned_url", "inbody"]
 
 
 def test_extract_raises_when_source_expands_server_side():
@@ -604,7 +735,7 @@ def test_extract_exception_includes_item_errors():
         client.extract("https://example.com/report.pdf", SPEC)
 
 
-def test_extract_all_runs_one_job_per_source(monkeypatch):
+def test_extract_all_runs_one_job_per_source(monkeypatch, result_files):
     # Serve rejects more than 3 sources per request by default; one source is
     # rejected on its own to check that a failed job does not end the iterator.
     calls = []
@@ -624,14 +755,11 @@ def test_extract_all_runs_one_job_per_source(monkeypatch):
                 },
             )
         name = req.url.path.rsplit("/", 1)[-1]
-        payload = ExtractDocumentResponse(
-            num_converted=1,
-            num_succeeded=1,
-            num_failed=0,
-            processing_time=0.1,
-            documents=[_doc(filename=name)],
-        )
-        return httpx.Response(200, json=payload.model_dump(mode="json"))
+        payload = _presigned_payload([_doc(filename=name)])
+        uri = f"https://storage.example/{name}.extraction.json"
+        payload["documents"][0]["artifacts"][0]["uri"] = uri
+        result_files.files[uri] = _doc(filename=name).model_dump_json().encode()
+        return httpx.Response(200, json=payload)
 
     real_async_client = httpx.AsyncClient
     monkeypatch.setattr(
@@ -651,7 +779,9 @@ def test_extract_all_runs_one_job_per_source(monkeypatch):
             )
         )
 
-    assert len([c for c in calls if c.method == "POST"]) == 5
+    # The presigned target is accepted: one request for each source, no fallback.
+    assert _target_kinds(calls) == ["presigned_url"] * 5
+    assert len(result_files.downloaded) == 4
     by_name = {d.input.file.name: d for d in results}
     assert sorted(by_name) == sorted(names)
     assert by_name["bad.pdf"].status == ConversionStatus.FAILURE
@@ -695,6 +825,221 @@ async def test_oversized_local_file_is_skipped_before_upload(tmp_path):
         "b.pdf": ConversionStatus.SUCCESS,
     }
     # Only the URL source was submitted; the big file was never uploaded.
-    assert [
+    assert {
         json.loads(c.content)["sources"][0]["kind"] for c in calls if c.method == "POST"
-    ] == ["http"]
+    } == {"http"}
+
+
+def _invoice_doc(**kwargs):
+    document = _doc(**kwargs)
+    document.items = [
+        ExtractionItem(scope=PageScope(page_no=1), extracted_data={"total": 12.5})
+    ]
+    return document
+
+
+def test_extract_reads_the_result_file_when_server_accepts_presigned(result_files):
+    """A deployment without the in-body target must work with extract()."""
+    documents = [_invoice_doc()]
+    result_files.store(documents)
+    client, calls = _extract_client(documents, rejections={"inbody": PRESIGNED_ONLY})
+    with client:
+        document = client.extract("https://example.com/report.pdf", SPEC)
+
+    assert _target_kinds(calls) == ["presigned_url"]
+    assert result_files.downloaded == [ARTIFACT_URL.format(index=0)]
+    assert isinstance(document, DocumentExtractionResult)
+    assert document.status == ConversionStatus.SUCCESS
+    assert document.items[0].extracted_data == {"total": 12.5}
+
+
+@pytest.mark.parametrize(
+    "rejection",
+    [
+        INBODY_ONLY,
+        {
+            "detail": "target kind 'presigned_url' is not allowed. Allowed values: ['inbody']."
+        },
+        NO_ARTIFACT_STORAGE,
+    ],
+    ids=["closed-model", "policy-message", "no-artifact-storage"],
+)
+def test_extract_falls_back_to_inbody_for_each_presigned_rejection(rejection):
+    client, calls = _extract_client(
+        [_invoice_doc()], rejections={"presigned_url": rejection}
+    )
+    with client:
+        document = client.extract("https://example.com/report.pdf", SPEC)
+
+    assert _target_kinds(calls) == ["presigned_url", "inbody"]
+    assert document.items[0].extracted_data == {"total": 12.5}
+
+
+def test_submit_extract_without_target_uses_the_target_the_server_accepts(
+    result_files,
+):
+    client, calls = _extract_client([_doc()], rejections={})
+    with client:
+        result = client.submit_extract("https://example.com/report.pdf", SPEC).result()
+    assert _target_kinds(calls) == ["presigned_url"]
+    assert isinstance(result, PresignedUrlConvertResponse)
+    # submit_extract() returns the URLs. Only extract() downloads the files.
+    assert result_files.downloaded == []
+
+    client, calls = _extract_client([_doc()])
+    with client:
+        result = client.submit_extract("https://example.com/report.pdf", SPEC).result()
+    assert _target_kinds(calls) == ["presigned_url", "inbody"]
+    assert isinstance(result, ExtractDocumentResponse)
+
+
+def test_explicit_target_is_not_replaced_and_the_error_has_the_server_text():
+    client, calls = _extract_client([_doc()], rejections={"inbody": PRESIGNED_ONLY})
+    with client, pytest.raises(ServiceError) as exc_info:
+        client.submit_extract(
+            "https://example.com/report.pdf", SPEC, target=InBodyTarget()
+        )
+
+    assert _target_kinds(calls) == ["inbody"]
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == "body.target.kind: Input should be 'presigned_url'"
+    assert "Input should be 'presigned_url'" in str(exc_info.value)
+
+
+def test_unrelated_validation_error_is_reported_without_a_second_request():
+    rejection = {
+        "detail": [
+            {
+                "type": "missing",
+                "loc": ["body", "extraction_spec", "json_schema", "properties"],
+                "msg": "Field required",
+            },
+            {"type": "value_error", "loc": ["body", "options"], "msg": "Bad option"},
+        ]
+    }
+    client, calls = _extract_client(
+        [_doc()], rejections={"presigned_url": rejection, "inbody": rejection}
+    )
+    with client, pytest.raises(ServiceError) as exc_info:
+        client.extract("https://example.com/report.pdf", SPEC)
+
+    assert _target_kinds(calls) == ["presigned_url"]
+    assert exc_info.value.detail == (
+        "body.extraction_spec.json_schema.properties: Field required; "
+        "body.options: Bad option"
+    )
+
+
+def test_error_reports_both_rejections_when_no_target_is_permitted():
+    client, calls = _extract_client(
+        [_doc()],
+        rejections={"presigned_url": NO_ARTIFACT_STORAGE, "inbody": PRESIGNED_ONLY},
+    )
+    with client, pytest.raises(ServiceError) as exc_info:
+        client.extract("https://example.com/report.pdf", SPEC)
+
+    assert _target_kinds(calls) == ["presigned_url", "inbody"]
+    assert "Input should be 'presigned_url'" in exc_info.value.detail
+    assert "requires artifact storage" in exc_info.value.detail
+
+
+@pytest.mark.parametrize(
+    "detail, expected",
+    [
+        (
+            [{"loc": ["body", "x" * 5000], "msg": "m" * 5000}] * 5000,
+            ("body." + "x" * 5000)[:MAX_ERROR_DETAIL_CHARS],
+        ),
+        (
+            [{"loc": [{"a": 1}, None, "body"], "msg": "kept"}, "text", None, 7],
+            "body: kept",
+        ),
+        ([{"loc": "body", "msg": 5}, {"msg": None}], None),
+        ({"msg": "not a list"}, None),
+        (7, None),
+    ],
+    ids=["very-large", "mixed-entries", "no-text", "object", "number"],
+)
+def test_hostile_validation_detail_is_limited_and_does_not_break_the_error(
+    detail, expected
+):
+    client, _ = _extract_client([_doc()], rejections={"inbody": {"detail": detail}})
+    with client, pytest.raises(ServiceError) as exc_info:
+        client.submit_extract(
+            "https://example.com/report.pdf", SPEC, target=InBodyTarget()
+        )
+
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == expected
+
+
+@pytest.mark.parametrize(
+    "case, message",
+    [
+        ("no-file", "has no 'extraction' artifact"),
+        ("download-error", "Artifact exceeds max_artifact_download_bytes"),
+        ("not-json", "not a valid extraction result"),
+        ("other-model", "not a valid extraction result"),
+    ],
+)
+def test_unreadable_result_file_gives_a_failed_document(result_files, case, message):
+    documents = [_invoice_doc()]
+    result_files.store(documents)
+    uri = ARTIFACT_URL.format(index=0)
+    if case == "download-error":
+        result_files.files[uri] = ArtifactDownloadError(
+            "Artifact exceeds max_artifact_download_bytes (10 bytes)."
+        )
+    elif case == "not-json":
+        result_files.files[uri] = b"<html>expired</html>"
+    elif case == "other-model":
+        result_files.files[uri] = b'{"items": "nothing"}'
+    client, _ = _extract_client(
+        documents, rejections={}, without_file=(0,) if case == "no-file" else ()
+    )
+    with client:
+        document = client.extract(
+            "https://example.com/report.pdf", SPEC, raises_on_error=False
+        )
+
+    assert document.status == ConversionStatus.FAILURE
+    assert document.items == []
+    assert message in document.errors[-1].error_message
+
+
+def test_failed_document_without_result_file_keeps_the_server_errors(result_files):
+    failed = _doc(status=ConversionStatus.FAILURE)
+    failed.errors = [_item_error("The source could not be fetched")]
+    client, _ = _extract_client([failed], rejections={}, without_file=(0,))
+    with client:
+        document = client.extract(
+            "https://example.com/report.pdf", SPEC, raises_on_error=False
+        )
+
+    assert document.status == ConversionStatus.FAILURE
+    assert [e.error_message for e in document.errors] == [
+        "The source could not be fetched"
+    ]
+    assert result_files.downloaded == []
+
+
+@pytest.mark.anyio
+async def test_async_extract_reads_the_result_file_and_falls_back(result_files):
+    documents = [_invoice_doc(filename="b.pdf")]
+    result_files.store(documents)
+    for rejections, kinds in (
+        ({"inbody": PRESIGNED_ONLY}, ["presigned_url"]),
+        ({"presigned_url": INBODY_ONLY}, ["presigned_url", "inbody"]),
+    ):
+        tr, calls = _result_transport(documents, rejections=rejections)
+        async with AsyncDoclingServiceClient(url="https://service.example") as client:
+            await client._async_client.aclose()
+            client._async_client = httpx.AsyncClient(transport=tr)
+            document = await client.extract("https://example.com/b.pdf", SPEC)
+            results = [
+                d async for d in client.extract_all(["https://example.com/b.pdf"], SPEC)
+            ]
+        assert _target_kinds(calls) == kinds * 2
+        assert document.items[0].extracted_data == {"total": 12.5}
+        assert results[0].items[0].extracted_data == {"total": 12.5}
+    assert result_files.downloaded == [ARTIFACT_URL.format(index=0)] * 2

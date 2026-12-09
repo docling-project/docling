@@ -174,6 +174,9 @@ HTTP_RETRY_BACKOFF_BASE_SECONDS = 1.0
 TRANSPORT_RETRYABLE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES = 512 * 1024 * 1024
+# Limits for the text of a request validation error from the server.
+MAX_ERROR_DETAIL_ENTRIES = 10
+MAX_ERROR_DETAIL_CHARS = 2000
 MAX_ARTIFACT_DOWNLOAD_REDIRECTS = 5
 
 _STORAGE_TARGET_TYPES = (
@@ -369,6 +372,11 @@ class _BaseDoclingServiceClient:
         http_retries: int = 3,
         http_connect_timeout: float = 10.0,
         http_read_timeout: float = 60.0,
+        artifact_download_timeout: float = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS,
+        max_artifact_download_bytes: int = DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES,
+        artifact_url_allowlist: Iterable[str] | None = None,
+        # Internal: skip the artifact SSRF guard for every host.
+        _allow_private_artifact_urls: bool = False,
     ) -> None:
         self._base_url = self._normalize_base_url(url)
         self._api_key = api_key
@@ -391,6 +399,15 @@ class _BaseDoclingServiceClient:
         self._http_retries = http_retries
         self._http_connect_timeout = http_connect_timeout
         self._http_read_timeout = http_read_timeout
+        self._artifact_download_timeout = artifact_download_timeout
+        self._max_artifact_download_bytes = max_artifact_download_bytes
+        # Kept as given, so that the sync client can configure its async client.
+        self._artifact_url_allowlist_entries = tuple(artifact_url_allowlist or ())
+        # Origins whose artifacts may be downloaded from private addresses.
+        self._artifact_url_allowlist = _parse_artifact_url_allowlist(
+            self._artifact_url_allowlist_entries
+        )
+        self._allow_private_artifact_urls = _allow_private_artifact_urls
 
     def _parse_result_model_response(
         self,
@@ -471,7 +488,8 @@ class _BaseDoclingServiceClient:
             extraction_spec=spec,
             sources=self._coerce_extract_sources(source),
             options=options if options is not None else ExtractDocumentsOptions(),
-            target=InBodyTarget() if target is None else target,
+            # No target: try the presigned target first, as convert() does.
+            target=PresignedUrlTarget() if target is None else target,
             callbacks=callbacks or [],
         )
 
@@ -1113,10 +1131,44 @@ class _BaseDoclingServiceClient:
 
     def _http_error_detail(self, response: httpx.Response) -> str | None:
         try:
-            detail = response.json().get("detail")
-        except Exception:
+            body = response.json()
+        except ValueError:
             return None
-        return detail if isinstance(detail, str) else None
+        detail = body.get("detail") if isinstance(body, dict) else None
+        if isinstance(detail, str):
+            return detail
+        if isinstance(detail, list):
+            return self._validation_error_detail(detail)
+        return None
+
+    @staticmethod
+    def _validation_error_detail(entries: list[Any]) -> str | None:
+        """Render the list form of a request validation error as text.
+
+        FastAPI sends ``[{"loc": ["body", "target", "kind"], "msg": "..."}]``.
+        The response is not trusted: the number of entries and the length of
+        the text are limited.
+        """
+        lines: list[str] = []
+        for entry in entries[:MAX_ERROR_DETAIL_ENTRIES]:
+            if not isinstance(entry, dict):
+                continue
+            message = entry.get("msg")
+            if not isinstance(message, str):
+                continue
+            location = entry.get("loc")
+            path = (
+                ".".join(str(part) for part in location if isinstance(part, str | int))
+                if isinstance(location, list)
+                else ""
+            )
+            lines.append(f"{path}: {message}" if path else message)
+        if not lines:
+            return None
+        omitted = len(entries) - MAX_ERROR_DETAIL_ENTRIES
+        if omitted > 0:
+            lines.append(f"({omitted} more errors)")
+        return "; ".join(lines)[:MAX_ERROR_DETAIL_CHARS]
 
     def _should_fallback_from_presigned_target(self, exc: ServiceError) -> bool:
         if exc.status_code not in {400, 422} or exc.detail is None:
@@ -1125,11 +1177,19 @@ class _BaseDoclingServiceClient:
         detail = exc.detail.lower()
         if "artifact storage to be configured" in detail:
             return True
-        if "presigned_url" not in detail and "presigned url" not in detail:
+        # A request validation error names the field (``body.target.kind``),
+        # not the rejected value.
+        names_target = (
+            "presigned_url" in detail
+            or "presigned url" in detail
+            or "target.kind" in detail
+        )
+        if not names_target:
             return False
         return any(
             phrase in detail
             for phrase in (
+                "is not allowed",
                 "input should be",
                 "unexpected value",
                 "validation error",
@@ -1149,7 +1209,6 @@ class _BaseDoclingServiceClient:
         """
         if fallback_exc.status_code not in {400, 422}:
             return None
-        # A FastAPI validation error has a list detail, which the client maps to None.
         prefix = f"{fallback_exc.detail} " if fallback_exc.detail else ""
         return ServiceError(
             fallback_exc.message,
@@ -1195,6 +1254,266 @@ class _BaseDoclingServiceClient:
                 extension_to_format.setdefault(extension.lower(), input_format)
         return extension_to_format
 
+    def _download_artifact_bytes(self, uri: str) -> bytes:
+        """Download an external presigned artifact safely (sync).
+
+        Uses a dedicated client so the service ``X-Api-Key`` header is never sent
+        to the (external) artifact storage endpoint, validates every hop against
+        the SSRF guard, and enforces a streamed size cap. Redirects are followed
+        manually so each target can be re-validated.
+        """
+        try:
+            url = uri
+            for _ in range(MAX_ARTIFACT_DOWNLOAD_REDIRECTS + 1):
+                with self._open_artifact(url) as response:
+                    if response.is_redirect:
+                        url = self._next_redirect_url(url, response)
+                        continue
+                    if response.status_code != 200:
+                        raise ArtifactDownloadError(
+                            "Artifact download failed with HTTP "
+                            f"{response.status_code}."
+                        )
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in response.iter_bytes():
+                        total += len(chunk)
+                        self._check_artifact_size(total)
+                        chunks.append(chunk)
+                    return b"".join(chunks)
+            raise ArtifactDownloadError(
+                "Too many redirects while downloading artifact."
+            )
+        except httpx.HTTPError as exc:
+            raise ArtifactDownloadError(f"Artifact download failed: {exc}") from exc
+
+    async def _download_artifact_bytes_async(self, uri: str) -> bytes:
+        try:
+            url = uri
+            for _ in range(MAX_ARTIFACT_DOWNLOAD_REDIRECTS + 1):
+                async with self._open_artifact_async(url) as response:
+                    if response.is_redirect:
+                        url = self._next_redirect_url(url, response)
+                        continue
+                    if response.status_code != 200:
+                        raise ArtifactDownloadError(
+                            "Artifact download failed with HTTP "
+                            f"{response.status_code}."
+                        )
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        self._check_artifact_size(total)
+                        chunks.append(chunk)
+                    return b"".join(chunks)
+            raise ArtifactDownloadError(
+                "Too many redirects while downloading artifact."
+            )
+        except httpx.HTTPError as exc:
+            raise ArtifactDownloadError(f"Artifact download failed: {exc}") from exc
+
+    def _artifact_client_options(self, route: _ArtifactRoute) -> dict[str, Any]:
+        # ``trust_env=False`` stops httpx from choosing its own proxy, so the
+        # proxy in ``route`` is the only one used. The CA settings from the
+        # environment (``SSL_CERT_FILE``, ``SSL_CERT_DIR``) still apply.
+        return {
+            "timeout": httpx.Timeout(self._artifact_download_timeout),
+            "follow_redirects": False,
+            "trust_env": False,
+            "verify": httpx.create_ssl_context(),
+            "proxy": route.proxy,
+        }
+
+    @contextlib.contextmanager
+    def _open_artifact(self, url: str) -> Iterator[httpx.Response]:
+        """Open a streamed GET for one hop, trying each validated address in turn.
+
+        Each hop uses a dedicated client, so the service ``X-Api-Key`` header is
+        never sent to the artifact storage, and the proxy matches the hop's URL.
+        """
+        route = _artifact_route(
+            url,
+            check_public=not self._allow_private_artifact_urls,
+            trusted_origins=self._artifact_url_allowlist,
+        )
+        with httpx.Client(**self._artifact_client_options(route)) as client:
+            *fallbacks, last = [
+                client.build_request(
+                    "GET", u, headers=route.headers, extensions=route.extensions
+                )
+                for u in route.urls
+            ]
+            for request in fallbacks:
+                with contextlib.suppress(httpx.ConnectError, httpx.ConnectTimeout):
+                    response = client.send(request, stream=True)
+                    break
+            else:
+                response = client.send(last, stream=True)
+            try:
+                yield response
+            finally:
+                response.close()
+
+    @contextlib.asynccontextmanager
+    async def _open_artifact_async(self, url: str) -> AsyncIterator[httpx.Response]:
+        route = _artifact_route(
+            url,
+            check_public=not self._allow_private_artifact_urls,
+            trusted_origins=self._artifact_url_allowlist,
+        )
+        async with httpx.AsyncClient(**self._artifact_client_options(route)) as client:
+            *fallbacks, last = [
+                client.build_request(
+                    "GET", u, headers=route.headers, extensions=route.extensions
+                )
+                for u in route.urls
+            ]
+            for request in fallbacks:
+                with contextlib.suppress(httpx.ConnectError, httpx.ConnectTimeout):
+                    response = await client.send(request, stream=True)
+                    break
+            else:
+                response = await client.send(last, stream=True)
+            try:
+                yield response
+            finally:
+                await response.aclose()
+
+    @staticmethod
+    def _next_redirect_url(current_url: str, response: httpx.Response) -> str:
+        location = response.headers.get("location")
+        if not location:
+            raise ArtifactDownloadError(
+                "Artifact download redirect is missing a Location header."
+            )
+        return str(httpx.URL(current_url).join(location))
+
+    def _check_artifact_size(self, total: int) -> None:
+        if total > self._max_artifact_download_bytes:
+            raise ArtifactDownloadError(
+                "Artifact exceeds max_artifact_download_bytes "
+                f"({self._max_artifact_download_bytes} bytes)."
+            )
+
+    @staticmethod
+    def _extraction_artifact(item: DocumentArtifactItem) -> ArtifactRef | None:
+        return next(
+            (
+                artifact
+                for artifact in item.artifacts
+                if artifact.artifact_type == "extraction"
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _extraction_document_from_item(
+        item: DocumentArtifactItem, error_message: str | None = None
+    ) -> ExtractionDocumentResult:
+        """Build the result of a document that has no readable result file.
+
+        Without ``error_message`` the status and the errors of the server are
+        kept. With it, the document is a FAILURE: the server has a result, but
+        the client cannot get it.
+        """
+        errors = list(item.errors)
+        status = item.status
+        if error_message is not None:
+            status = ConversionStatus.FAILURE
+            errors.append(
+                ErrorItem(
+                    component_type=DoclingComponentType.USER_INPUT,
+                    module_name="docling.service_client",
+                    error_message=error_message,
+                    category=FailureCategory.UNKNOWN,
+                )
+            )
+        return ExtractionDocumentResult(
+            source_index=item.source_index,
+            source_uri=item.source_uri,
+            filename=item.filename,
+            status=status,
+            errors=errors,
+            items=[],
+        )
+
+    def _extraction_document_without_file(
+        self, item: DocumentArtifactItem
+    ) -> ExtractionDocumentResult:
+        # The server writes a result file also for a failed extraction. No file
+        # for a successful document is thus an incomplete result.
+        if item.status in SUCCESS_CONVERSION_STATUSES:
+            return self._extraction_document_from_item(
+                item, "Presigned result item has no 'extraction' artifact."
+            )
+        return self._extraction_document_from_item(item)
+
+    def _extraction_document_from_file(
+        self, item: DocumentArtifactItem, content: bytes
+    ) -> ExtractionDocumentResult:
+        try:
+            return ExtractionDocumentResult.model_validate_json(content)
+        except ValidationError as exc:
+            return self._extraction_document_from_item(
+                item,
+                "The extraction result file is not a valid extraction result "
+                f"({exc.error_count()} validation errors).",
+            )
+
+    @staticmethod
+    def _extract_response_from_presigned(
+        response: PresignedUrlConvertResponse,
+        documents: list[ExtractionDocumentResult],
+    ) -> ExtractDocumentResponse:
+        return ExtractDocumentResponse(
+            documents=documents,
+            processing_time=response.processing_time,
+            num_converted=response.num_converted,
+            num_succeeded=response.num_succeeded,
+            num_partially_succeeded=response.num_partially_succeeded,
+            num_failed=response.num_failed,
+        )
+
+    def _materialize_presigned_extraction(
+        self, response: PresignedUrlConvertResponse
+    ) -> ExtractDocumentResponse:
+        """Download the result files and rebuild the in-body response.
+
+        A file that cannot be downloaded or parsed gives a FAILURE document, so
+        that the other documents of the task stay available.
+        """
+        documents: list[ExtractionDocumentResult] = []
+        for item in response.documents:
+            artifact = self._extraction_artifact(item)
+            if artifact is None:
+                documents.append(self._extraction_document_without_file(item))
+                continue
+            try:
+                content = self._download_artifact_bytes(str(artifact.uri))
+            except ArtifactDownloadError as exc:
+                documents.append(self._extraction_document_from_item(item, str(exc)))
+                continue
+            documents.append(self._extraction_document_from_file(item, content))
+        return self._extract_response_from_presigned(response, documents)
+
+    async def _materialize_presigned_extraction_async(
+        self, response: PresignedUrlConvertResponse
+    ) -> ExtractDocumentResponse:
+        documents: list[ExtractionDocumentResult] = []
+        for item in response.documents:
+            artifact = self._extraction_artifact(item)
+            if artifact is None:
+                documents.append(self._extraction_document_without_file(item))
+                continue
+            try:
+                content = await self._download_artifact_bytes_async(str(artifact.uri))
+            except ArtifactDownloadError as exc:
+                documents.append(self._extraction_document_from_item(item, str(exc)))
+                continue
+            documents.append(self._extraction_document_from_file(item, content))
+        return self._extract_response_from_presigned(response, documents)
+
 
 class DoclingServiceClient(_BaseDoclingServiceClient):
     """Client for docling-serve compatibility and task APIs."""
@@ -1232,14 +1551,11 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             http_retries=http_retries,
             http_connect_timeout=http_connect_timeout,
             http_read_timeout=http_read_timeout,
+            artifact_download_timeout=artifact_download_timeout,
+            max_artifact_download_bytes=max_artifact_download_bytes,
+            artifact_url_allowlist=artifact_url_allowlist,
+            _allow_private_artifact_urls=_allow_private_artifact_urls,
         )
-        self._artifact_download_timeout = artifact_download_timeout
-        self._max_artifact_download_bytes = max_artifact_download_bytes
-        # Origins whose artifacts may be downloaded from private addresses.
-        self._artifact_url_allowlist = _parse_artifact_url_allowlist(
-            artifact_url_allowlist
-        )
-        self._allow_private_artifact_urls = _allow_private_artifact_urls
 
         timeout = httpx.Timeout(
             connect=http_connect_timeout,
@@ -1522,7 +1838,11 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         max_file_size: int | None = None,
         raises_on_error: bool = True,
     ) -> DocumentExtractionResult:
-        """Extract structured data from a single source, in-body.
+        """Extract structured data from a single source.
+
+        The client selects the result target, as ``convert`` does: it tries
+        ``PresignedUrlTarget`` first and downloads the result file, and it uses
+        ``InBodyTarget`` when the server rejects the presigned target.
 
         ``spec`` is the contract (``json_schema`` and/or ``native_template``),
         as in ``DocumentExtractor.extract``; ``options`` is operational (model preset,
@@ -1538,12 +1858,14 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             source, max_file_size, options.page_range
         )
         if document is None:
-            job = self.submit_extract(
+            job = self._submit_extract_job(
                 source=source,
                 spec=spec,
                 options=options,
-                target=InBodyTarget(),
+                target=None,
                 headers=headers,
+                callbacks=None,
+                materialize_presigned=True,
             )
             response = job.result(timeout=self._job_timeout)
             document = self._from_wire_extraction(
@@ -1563,7 +1885,9 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         max_file_size: int | None = None,
         max_concurrency: int | None = None,
     ) -> Iterator[DocumentExtractionResult]:
-        """Extract from many sources, in-body, one job per source.
+        """Extract from many sources, one job per source.
+
+        The client selects the result target for each job, as ``extract`` does.
 
         Runs at most ``max_concurrency`` jobs at a time and yields each job's
         documents as the job completes (completion order, not input order), as
@@ -1606,12 +1930,66 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         Mirrors ``submit``/``submit_batch``: friendly unpacked arguments rather
         than a prebuilt request. ``source`` accepts one item or an iterable of
         files, URLs, streams, or prebuilt connector source items. ``spec`` is
-        the extraction contract. ``target`` is the output destination and
-        defaults to ``InBodyTarget`` (``ExtractDocumentResponse``);
+        the extraction contract. ``target`` is the output destination:
+        ``InBodyTarget`` yields ``ExtractDocumentResponse``,
         ``PresignedUrlTarget`` yields ``PresignedUrlConvertResponse`` and
         storage targets yield ``PresignedUrlConvertDocumentResponse``.
+
+        ``target=None`` uses the same auto-target behavior as ``submit()``: the
+        client first tries ``PresignedUrlTarget()`` and falls back to
+        ``InBodyTarget()`` when the server rejects the presigned target. The
+        result type then depends on the target that the server accepted.
         """
+        return self._submit_extract_job(
+            source=source,
+            spec=spec,
+            options=options,
+            target=target,
+            headers=headers,
+            callbacks=callbacks,
+            materialize_presigned=False,
+        )
+
+    def _submit_extract_job(
+        self,
+        source: SourceType
+        | ExtractSourceRequestInput
+        | Iterable[SourceType | ExtractSourceRequestInput],
+        spec: ExtractionSpec,
+        options: ExtractDocumentsOptions | None,
+        target: ExtractTargetRequest | None,
+        headers: dict[str, str] | None,
+        callbacks: list[CallbackSpec] | None,
+        materialize_presigned: bool,
+    ) -> ConversionJob[ExtractJobResult]:
+        # Local files are read and encoded one time, also when the client falls back.
         request = self._build_extract_request(source, spec, options, target, callbacks)
+        try:
+            return self._post_extract_request(request, headers, materialize_presigned)
+        except ServiceError as exc:
+            if target is not None or not self._should_fallback_from_presigned_target(
+                exc
+            ):
+                raise
+            presigned_exc = exc
+        try:
+            return self._post_extract_request(
+                request.model_copy(update={"target": InBodyTarget()}),
+                headers,
+                materialize_presigned,
+            )
+        except ServiceError as fallback_exc:
+            combined = self._inbody_fallback_error(presigned_exc, fallback_exc)
+            if combined is None:
+                raise
+            raise combined from fallback_exc
+
+    def _post_extract_request(
+        self,
+        request: ExtractSourcesRequest,
+        headers: dict[str, str] | None,
+        materialize_presigned: bool,
+    ) -> ConversionJob[ExtractJobResult]:
         response = self._request_with_retry(
             method="POST",
             path="/v1/extract/source/async",
@@ -1626,7 +2004,9 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
                 poll=self._poll_task_status,
                 watch=self._watch_task_updates,
                 wait=self._wait_for_terminal_status,
-                fetch_result=self._make_extract_fetch_result_handler(request.target),
+                fetch_result=self._make_extract_fetch_result_handler(
+                    request.target, materialize_presigned
+                ),
             ),
             initial_status=initial_status,
         )
@@ -1972,8 +2352,20 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             limits=limits,
         )
 
-    def _make_extract_fetch_result_handler(self, target: ExtractTargetRequest) -> Any:
+    def _make_extract_fetch_result_handler(
+        self, target: ExtractTargetRequest, materialize_presigned: bool = False
+    ) -> Any:
         if isinstance(target, PresignedUrlTarget):
+            if materialize_presigned:
+                # High-level extract(): download the result files and return
+                # the in-body form instead of the raw URLs.
+                return lambda task_id, last_status: (
+                    self._materialize_presigned_extraction(
+                        self._fetch_presigned_result(
+                            task_id=task_id, last_status=last_status
+                        )
+                    )
+                )
             return self._fetch_presigned_result
         if _is_storage_target(target):
             return self._fetch_presigned_document_result
@@ -2434,148 +2826,6 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             document=document,
         )
 
-    def _download_artifact_bytes(self, uri: str) -> bytes:
-        """Download an external presigned artifact safely (sync).
-
-        Uses a dedicated client so the service ``X-Api-Key`` header is never sent
-        to the (external) artifact storage endpoint, validates every hop against
-        the SSRF guard, and enforces a streamed size cap. Redirects are followed
-        manually so each target can be re-validated.
-        """
-        try:
-            url = uri
-            for _ in range(MAX_ARTIFACT_DOWNLOAD_REDIRECTS + 1):
-                with self._open_artifact(url) as response:
-                    if response.is_redirect:
-                        url = self._next_redirect_url(url, response)
-                        continue
-                    if response.status_code != 200:
-                        raise ArtifactDownloadError(
-                            "Artifact download failed with HTTP "
-                            f"{response.status_code}."
-                        )
-                    chunks: list[bytes] = []
-                    total = 0
-                    for chunk in response.iter_bytes():
-                        total += len(chunk)
-                        self._check_artifact_size(total)
-                        chunks.append(chunk)
-                    return b"".join(chunks)
-            raise ArtifactDownloadError(
-                "Too many redirects while downloading artifact."
-            )
-        except httpx.HTTPError as exc:
-            raise ArtifactDownloadError(f"Artifact download failed: {exc}") from exc
-
-    async def _download_artifact_bytes_async(self, uri: str) -> bytes:
-        try:
-            url = uri
-            for _ in range(MAX_ARTIFACT_DOWNLOAD_REDIRECTS + 1):
-                async with self._open_artifact_async(url) as response:
-                    if response.is_redirect:
-                        url = self._next_redirect_url(url, response)
-                        continue
-                    if response.status_code != 200:
-                        raise ArtifactDownloadError(
-                            "Artifact download failed with HTTP "
-                            f"{response.status_code}."
-                        )
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in response.aiter_bytes():
-                        total += len(chunk)
-                        self._check_artifact_size(total)
-                        chunks.append(chunk)
-                    return b"".join(chunks)
-            raise ArtifactDownloadError(
-                "Too many redirects while downloading artifact."
-            )
-        except httpx.HTTPError as exc:
-            raise ArtifactDownloadError(f"Artifact download failed: {exc}") from exc
-
-    def _artifact_client_options(self, route: _ArtifactRoute) -> dict[str, Any]:
-        # ``trust_env=False`` stops httpx from choosing its own proxy, so the
-        # proxy in ``route`` is the only one used. The CA settings from the
-        # environment (``SSL_CERT_FILE``, ``SSL_CERT_DIR``) still apply.
-        return {
-            "timeout": httpx.Timeout(self._artifact_download_timeout),
-            "follow_redirects": False,
-            "trust_env": False,
-            "verify": httpx.create_ssl_context(),
-            "proxy": route.proxy,
-        }
-
-    @contextlib.contextmanager
-    def _open_artifact(self, url: str) -> Iterator[httpx.Response]:
-        """Open a streamed GET for one hop, trying each validated address in turn.
-
-        Each hop uses a dedicated client, so the service ``X-Api-Key`` header is
-        never sent to the artifact storage, and the proxy matches the hop's URL.
-        """
-        route = _artifact_route(
-            url,
-            check_public=not self._allow_private_artifact_urls,
-            trusted_origins=self._artifact_url_allowlist,
-        )
-        with httpx.Client(**self._artifact_client_options(route)) as client:
-            *fallbacks, last = [
-                client.build_request(
-                    "GET", u, headers=route.headers, extensions=route.extensions
-                )
-                for u in route.urls
-            ]
-            for request in fallbacks:
-                with contextlib.suppress(httpx.ConnectError, httpx.ConnectTimeout):
-                    response = client.send(request, stream=True)
-                    break
-            else:
-                response = client.send(last, stream=True)
-            try:
-                yield response
-            finally:
-                response.close()
-
-    @contextlib.asynccontextmanager
-    async def _open_artifact_async(self, url: str) -> AsyncIterator[httpx.Response]:
-        route = _artifact_route(
-            url,
-            check_public=not self._allow_private_artifact_urls,
-            trusted_origins=self._artifact_url_allowlist,
-        )
-        async with httpx.AsyncClient(**self._artifact_client_options(route)) as client:
-            *fallbacks, last = [
-                client.build_request(
-                    "GET", u, headers=route.headers, extensions=route.extensions
-                )
-                for u in route.urls
-            ]
-            for request in fallbacks:
-                with contextlib.suppress(httpx.ConnectError, httpx.ConnectTimeout):
-                    response = await client.send(request, stream=True)
-                    break
-            else:
-                response = await client.send(last, stream=True)
-            try:
-                yield response
-            finally:
-                await response.aclose()
-
-    @staticmethod
-    def _next_redirect_url(current_url: str, response: httpx.Response) -> str:
-        location = response.headers.get("location")
-        if not location:
-            raise ArtifactDownloadError(
-                "Artifact download redirect is missing a Location header."
-            )
-        return str(httpx.URL(current_url).join(location))
-
-    def _check_artifact_size(self, total: int) -> None:
-        if total > self._max_artifact_download_bytes:
-            raise ArtifactDownloadError(
-                "Artifact exceeds max_artifact_download_bytes "
-                f"({self._max_artifact_download_bytes} bytes)."
-            )
-
     def _source_to_upload_files(
         self,
         source: Path | DocumentStream,
@@ -2733,6 +2983,10 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             http_retries=self._http_retries,
             http_connect_timeout=self._http_connect_timeout,
             http_read_timeout=self._http_read_timeout,
+            artifact_download_timeout=self._artifact_download_timeout,
+            max_artifact_download_bytes=self._max_artifact_download_bytes,
+            artifact_url_allowlist=self._artifact_url_allowlist_entries,
+            _allow_private_artifact_urls=self._allow_private_artifact_urls,
         )
 
     async def _convert_all_async(

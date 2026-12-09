@@ -163,7 +163,8 @@ policy blocks (for example `native_template` when
 `allow_extraction_native_template` is off, or `instructions` over the length
 limit).
 
-Sync and async clients expose `extract` / `extract_all` (in-body convenience,
+Sync and async clients expose `extract` / `extract_all` (the client selects the
+result target as `convert` does: presigned first, then in-body;
 same `spec=` argument and `DocumentExtractionResult` as the local
 `DocumentExtractor`) and `submit_extract` (job handle, storage targets,
 callbacks), which mirrors the wire request: `source, spec, options=...,
