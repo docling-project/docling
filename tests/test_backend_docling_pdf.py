@@ -5,6 +5,7 @@ import copy
 import pickle
 from pathlib import Path
 
+import numpy as np
 import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import SegmentedPdfPage, TextCellUnit
@@ -12,9 +13,16 @@ from docling_core.types.doc.page import SegmentedPdfPage, TextCellUnit
 from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import (
+    NativePdfPipelineOptions,
+    PdfPipelineOptions,
+)
 from docling.datamodel.settings import DEFAULT_PAGE_RANGE, DocumentLimits, PageRange
-from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.document_converter import (
+    DocumentConverter,
+    NativePdfFormatOption,
+    PdfFormatOption,
+)
 
 dpdf_backend = pytest.importorskip("docling.backend.docling_pdf_backend")
 DoclingPdfDocumentBackend = dpdf_backend.DoclingPdfDocumentBackend
@@ -153,3 +161,50 @@ def test_conversion_matches_docling_parse(pdf_doc):
     ours = convert(DoclingPdfDocumentBackend)
     theirs = convert(ThreadedDoclingParseDocumentBackend)
     assert ours.export_to_markdown() == theirs.export_to_markdown()
+
+
+# PDFs with pictures, and whether their pixels equal docling-parse's. They do
+# for DeviceRGB images. In 2206.01062.pdf they do not: docling-parse decodes the
+# CMYK JPEG on page 1 dark, gives no image for the Indexed Flate images and
+# ignores the ICC profiles of the other JPEGs.
+_PICTURE_PDFS = [
+    (Path("./tests/data/pdf/sources/picture_classification.pdf"), True),
+    (Path("./tests/data/pdf/sources/newspaper-00.pdf"), True),
+    (Path("./tests/data/pdf/sources/2206.01062.pdf"), False),
+]
+
+
+@pytest.mark.parametrize(
+    ("pdf_doc", "same_pixels"), _PICTURE_PDFS, ids=lambda p: getattr(p, "name", "")
+)
+def test_native_pipeline_pictures_match_docling_parse(pdf_doc, same_pixels):
+    def convert(backend):
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: NativePdfFormatOption(
+                    backend=backend,
+                    # Without page images docling-parse skips the shapes and,
+                    # with them, the visible (clipped) image boxes.
+                    pipeline_options=NativePdfPipelineOptions(
+                        generate_picture_images=True, generate_page_images=True
+                    ),
+                )
+            }
+        )
+        return converter.convert(pdf_doc).document.pictures
+
+    ours = convert(DoclingPdfDocumentBackend)
+    theirs = convert(ThreadedDoclingParseDocumentBackend)
+    assert len(ours) == len(theirs) > 0
+    for our, their in zip(ours, theirs):
+        assert our.prov == their.prov
+        assert our.image is not None
+        if their.image is None:
+            assert not same_pixels
+            continue
+        assert our.image.size == their.image.size
+        assert our.image.dpi == their.image.dpi
+        if same_pixels:
+            assert np.array_equal(
+                np.asarray(our.image.pil_image), np.asarray(their.image.pil_image)
+            )

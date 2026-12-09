@@ -2309,6 +2309,33 @@ def test_cli_native_pipeline_converts_pdf(tmp_path: Path) -> None:
     )
 
 
+def test_cli_native_pipeline_with_docling_pdf_backend(tmp_path: Path) -> None:
+    pytest.importorskip("docling_pdf")
+    output = tmp_path / "out"
+
+    result = runner.invoke(
+        app,
+        [
+            "./tests/data/pdf/sources/picture_classification.pdf",
+            "--output",
+            str(output),
+            "--pipeline",
+            "native",
+            "--pdf-backend",
+            PdfBackend.DOCLING_PDF.value,
+            "--to",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    pictures = json.loads((output / "picture_classification.json").read_text())[
+        "pictures"
+    ]
+    assert len(pictures) == 2
+    assert all(picture["image"] for picture in pictures)
+
+
 def test_cli_native_pipeline_defaults_to_pdf_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

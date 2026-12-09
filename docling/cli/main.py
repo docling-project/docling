@@ -2109,9 +2109,14 @@ def convert(  # noqa: C901
 
         elif pipeline == ProcessingPipeline.NATIVE:
             normalized_pdf_backend = normalize_pdf_backend(pdf_backend)
-            if normalized_pdf_backend not in (PdfBackend.THREADED_DOCLING_PARSE,):
+            if normalized_pdf_backend not in (
+                PdfBackend.THREADED_DOCLING_PARSE,
+                PdfBackend.DOCLING_PDF,
+            ):
                 err_console.print(
-                    f"[red]Error: --pipeline native requires a docling-parse PDF backend, "
+                    "[red]Error: --pipeline native requires the "
+                    f"'{PdfBackend.THREADED_DOCLING_PARSE.value}' or "
+                    f"'{PdfBackend.DOCLING_PDF.value}' PDF backend, "
                     f"got '{normalized_pdf_backend.value}'.[/red]"
                 )
                 raise typer.Abort()
@@ -2136,10 +2141,17 @@ def convert(  # noqa: C901
                 native_pipeline_options.generate_page_images = False
             pipeline_options = native_pipeline_options
 
+            native_backend, _ = _resolve_pdf_backend()
+            native_options_cls = (
+                DoclingPdfBackendOptions
+                if normalized_pdf_backend == PdfBackend.DOCLING_PDF
+                else ThreadedDoclingParseBackendOptions
+            )
             format_options = {
                 InputFormat.PDF: NativePdfFormatOption(
                     pipeline_options=native_pipeline_options,
-                    backend_options=ThreadedDoclingParseBackendOptions(
+                    backend=native_backend,
+                    backend_options=native_options_cls(
                         password=pdf_password,
                         parser_threads=native_pipeline_options.parser_threads,
                         release_native_memory_every_n_pages=(

@@ -19,7 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import numpy as np
-from docling_core.types.doc import BoundingBox, CoordOrigin, Size
+from docling_core.types.doc import (
+    BoundingBox,
+    CoordOrigin,
+    ImageRef,
+    ImageRefMode,
+    Size,
+)
 from docling_core.types.doc.page import (
     BitmapResource,
     BoundingRectangle,
@@ -177,10 +183,40 @@ def _bbox(r: dp.Rect) -> BoundingBox:
     )
 
 
+def _bitmap_resource(
+    page: dp.Page, index: int, row: int, box: tuple[float, ...], width_px: int
+) -> BitmapResource:
+    """A bitmap resource with its decoded image, as docling-parse fills it."""
+    try:
+        pil = cast(Image.Image, page.decoded_image(row).to_pil())
+        if pil.mode != "RGBA":
+            pil = pil.convert("RGBA")
+        bbox_width = abs(box[2] - box[0])
+        dpi = (
+            round(width_px * 72.0 / bbox_width)
+            if bbox_width > 0 and width_px > 0
+            else 72
+        )
+        return BitmapResource(
+            index=index,
+            rect=_quad(*box),
+            image=ImageRef.from_pil(pil, dpi=dpi),
+            mode=ImageRefMode.EMBEDDED,
+        )
+    except Exception:
+        _log.debug(
+            "Failed to extract image data for bitmap, falling back to placeholder"
+        )
+        return BitmapResource(index=index, rect=_quad(*box))
+
+
 def _build_segmented_page(
-    page: dp.Page, keep_char_cells: bool
+    page: dp.Page, keep_char_cells: bool, keep_image_bytes: bool
 ) -> tuple[SegmentedPdfPage, list[int]]:
-    """Build the page model and the IMAGES row of each bitmap resource."""
+    """Build the page model and the IMAGES row of each bitmap resource.
+
+    With `keep_image_bytes`, each bitmap resource also carries its decoded image.
+    """
     g = page.geometry
     crop = g.crop
     dimension = PdfPageGeometry(
@@ -200,12 +236,16 @@ def _build_segmented_page(
     visible = zip(im.visible_x0, im.visible_y0, im.visible_x1, im.visible_y1)
     bitmaps: list[BitmapResource] = []
     rows: list[int] = []
-    for row, (is_vis, has_vis, fb, vb) in enumerate(
-        zip(im.is_visible, im.has_visible_bbox, full, visible)
+    for row, (is_vis, has_vis, fb, vb, width_px) in enumerate(
+        zip(im.is_visible, im.has_visible_bbox, full, visible, im.image_width)
     ):
         if is_vis:
             box = vb if has_vis else fb
-            bitmaps.append(BitmapResource(index=len(bitmaps), rect=_quad(*box)))
+            bitmaps.append(
+                _bitmap_resource(page, len(bitmaps), row, box, width_px)
+                if keep_image_bytes
+                else BitmapResource(index=len(bitmaps), rect=_quad(*box))
+            )
             rows.append(row)
 
     w = page.widgets()
@@ -303,7 +343,7 @@ class DoclingPdfPageBackend(PdfPageBackend):
             return None
         if self._seg_page is None:
             self._seg_page, self._bitmap_rows = _build_segmented_page(
-                self._page, self._keep_char_cells
+                self._page, self._keep_char_cells, self._keep_image_bytes
             )
         return self._seg_page
 
@@ -481,9 +521,10 @@ class DoclingPdfDocumentBackend(PdfDocumentBackend):
     like the docling-parse backend: `parser_threads`, `max_concurrent_results`,
     `render_pages`, `render_scale`, `release_native_memory_every_n_pages`,
     `password`, `do_char_normalization` and `include_bitmap_images`.
-    `enforce_same_font` has no docling-pdf equivalent and is ignored. The bitmap
-    resources of a page carry no image data: `get_embedded_image` decodes on
-    request.
+    `enforce_same_font` is accepted and has no effect, as was already the case
+    with docling-parse. With `include_bitmap_images`, the bitmap resources of a
+    page carry their decoded images, as with docling-parse; `get_embedded_image`
+    decodes on request either way.
     """
 
     supports_random_page_access = False
@@ -506,11 +547,6 @@ class DoclingPdfDocumentBackend(PdfDocumentBackend):
             if isinstance(self.options, ThreadedDoclingParseBackendOptions)
             else ThreadedDoclingParseBackendOptions()
         )
-        if not self.options.enforce_same_font:
-            _log.warning(
-                "enforce_same_font=False is not supported by the docling-pdf "
-                "backend and is ignored."
-            )
         self._render_pages = threaded_options.render_pages
         self._keep_char_cells = self.options._materialize_char_cells
         self._keep_image_bytes = self.options.include_bitmap_images
