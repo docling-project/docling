@@ -20,6 +20,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Annotated, Any, Callable, Final, NamedTuple, cast
+from urllib.parse import urlparse
 from zipfile import ZipFile
 
 from docling_core.types.doc import (
@@ -50,7 +51,7 @@ from docling_core.types.doc import (
 )
 from lxml import etree
 from PIL import Image as PILImage, UnidentifiedImageError
-from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt
+from pydantic import AnyUrl, BaseModel, Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 from typing_extensions import override
 
@@ -1244,6 +1245,35 @@ def _value_cells_in(
             yield row, col
 
 
+def _cell_hyperlink(cell: Cell) -> AnyUrl | Path | None:
+    """Return the address a cell links to, or `None`.
+
+    A link to a place in the same workbook (``Sheet2!A1``) has no address and
+    gives `None`. An address without a URL scheme is a (relative) path to a file,
+    as in the PowerPoint and DOCX backends. `urlparse` raises ValueError for a
+    bracketed host that is not IPv6, before Pydantic gets a chance to reject the
+    address; such an address is dropped with a warning.
+
+    Args:
+        cell: The worksheet cell.
+
+    Returns:
+        An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+        address, or `None` when the cell has no usable link.
+    """
+    link = cell.hyperlink
+    address = link.target if link is not None else None
+    if not address:
+        return None
+    try:
+        if not urlparse(address).scheme:
+            return Path(address)
+        return AnyUrl(address)
+    except ValueError:
+        _log.warning("Skipping malformed hyperlink address: %r", address)
+        return None
+
+
 class ExcelCell(BaseModel):
     """Represents an Excel cell.
 
@@ -1254,6 +1284,7 @@ class ExcelCell(BaseModel):
         row_span: The number of rows the cell spans.
         col_span: The number of columns the cell spans.
         image: The image placed in the cell, if any.
+        hyperlink: The address the cell links to, if any.
     """
 
     row: int
@@ -1262,6 +1293,7 @@ class ExcelCell(BaseModel):
     row_span: int
     col_span: int
     image: ExcelCellImage | None = None
+    hyperlink: AnyUrl | Path | None = None
 
 
 class ExcelTable(BaseModel):
@@ -1797,6 +1829,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                             parent=self.parent,
                             prov=table_prov,
                             content_layer=content_layer,
+                            hyperlink=single_cell.hyperlink,
                         )
                 else:
                     table_item = doc.add_table(
@@ -1836,6 +1869,24 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                             )
                             cell = RichTableCell(
                                 **cell.model_dump(), ref=picture.get_ref()
+                            )
+                        elif excel_cell.hyperlink is not None:
+                            link_item = doc.add_text(
+                                text=excel_cell.text,
+                                label=DocItemLabel.TEXT,
+                                parent=table_item,
+                                prov=self._cell_prov(
+                                    page_no,
+                                    origin_col + excel_cell.col,
+                                    origin_row + excel_cell.row,
+                                    excel_cell.col_span,
+                                    excel_cell.row_span,
+                                ),
+                                content_layer=content_layer,
+                                hyperlink=excel_cell.hyperlink,
+                            )
+                            cell = RichTableCell(
+                                **cell.model_dump(), ref=link_item.get_ref()
                             )
                         doc.add_table_cell(table_item=table_item, cell=cell)
 
@@ -2222,6 +2273,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                         row_span=clamp_span(row_span, rect.max_row + 1 - ri),
                         col_span=clamp_span(col_span, rect.max_col + 1 - rj),
                         image=image,
+                        hyperlink=(
+                            _cell_hyperlink(cell)
+                            if cell is not None and cell_text
+                            else None
+                        ),
                     )
                 )
 
