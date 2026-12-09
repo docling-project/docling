@@ -47,13 +47,21 @@ def _page(index: int, dense: bool) -> Image.Image:
     return Image.new("RGB", (8, 8), (index, 255 if dense else 0, 0))
 
 
+# How the fine path reaches the model. In Transformers 5.23 to 5.26, the
+# processor returns tile_fine_mask. From 5.27.0 (transformers#51383), the
+# processor returns only the fine prompt, and generate() takes fine_route.
+_TILE_FINE_MASK = "tile_fine_mask"
+_FINE_ROUTE_ARG = "fine_route"
+
+
 class _RoutingProcessor:
     """Processor and tokenizer in one; records the fine_route of each call."""
 
     pad_token = "_"
     pad_token_id = 0
 
-    def __init__(self) -> None:
+    def __init__(self, api: str = _TILE_FINE_MASK) -> None:
+        self.api = api
         self.calls: list[dict[str, Any]] = []
 
     def __call__(self, text, images, **kwargs):
@@ -61,12 +69,14 @@ class _RoutingProcessor:
         pixels = torch.tensor(
             [[float(v) for v in image.getpixel((0, 0))[:2]] for image in images]
         )
+        fine = bool(kwargs.get("fine_route"))
         inputs = {
-            "input_ids": torch.ones((len(images), 1), dtype=torch.long),
+            # The fine prompt has 4 image tokens for each coarse image token.
+            "input_ids": torch.ones((len(images), 4 if fine else 1), dtype=torch.long),
             "pixel_values": pixels,
             "pixel_attention_mask": torch.ones((len(images), 1), dtype=torch.bool),
         }
-        if kwargs.get("fine_route"):
+        if fine and self.api == _TILE_FINE_MASK:
             inputs["tile_fine_mask"] = torch.ones(len(images), dtype=torch.bool)
         return inputs
 
@@ -81,8 +91,9 @@ class _RoutingProcessor:
 class _RoutingModel:
     """A model whose router sends the dense (green) pages to the fine path."""
 
-    def __init__(self, *, has_router: bool = True) -> None:
+    def __init__(self, *, has_router: bool = True, api: str = _TILE_FINE_MASK) -> None:
         self.has_router = has_router
+        self.api = api
         self.router_calls = 0
 
     def predict_fine_route(self, pixel_values, pixel_attention_mask):
@@ -95,11 +106,19 @@ class _RoutingModel:
         pixel_values,
         pixel_attention_mask,
         generation_config,
-        tile_fine_mask=None,
         **kwargs,
     ):
-        base = 100 if tile_fine_mask is None else 200
-        reply = (pixel_values[:, 0].long() + base)[:, None]
+        if self.api == _TILE_FINE_MASK:
+            # Before 5.27, the model has no fine_route argument, and generate()
+            # rejects model kwargs that the model does not use.
+            assert "fine_route" not in kwargs
+            fine = kwargs.get("tile_fine_mask") is not None
+        else:
+            assert "tile_fine_mask" not in kwargs
+            fine = kwargs.get("fine_route", False)
+        if fine != (input_ids.shape[1] == 4):
+            raise ValueError("Image features and image tokens do not match")
+        reply = (pixel_values[:, 0].long() + (200 if fine else 100))[:, None]
         return torch.cat([input_ids, reply], dim=-1)
 
 
@@ -111,7 +130,7 @@ def _transformers_engine(model: _RoutingModel) -> TransformersVlmEngine:
     )
     engine._initialized = True
     engine.device = "cpu"
-    engine.processor = _RoutingProcessor()
+    engine.processor = _RoutingProcessor(model.api)
     engine.vlm_model = model  # type: ignore[assignment]
     # The engine finds the router at load time; the fake has the same method.
     engine.density_router_model = model if model.has_router else None  # type: ignore[assignment]
@@ -213,6 +232,26 @@ def test_transformers_fixed_fine_route_does_not_ask_the_router(
     assert len(engine.processor.calls) == 1
     assert engine.processor.calls[0].get("fine_route") == fine_route
     assert ("fine_route" in outputs[0].metadata) == (fine_route is not None)
+
+
+@pytest.mark.parametrize("api", [_TILE_FINE_MASK, _FINE_ROUTE_ARG])
+@pytest.mark.parametrize(
+    ("fine_route", "expected"),
+    [
+        (True, ["fine0", "fine1"]),
+        ("auto", ["fine0", "coarse1"]),
+        (False, ["coarse0", "coarse1"]),
+    ],
+)
+def test_transformers_fine_path_reaches_the_model(
+    api: str, fine_route: bool | str, expected: list[str]
+) -> None:
+    """The model gets the fine path in the form of its Transformers version."""
+    engine = _transformers_engine(_RoutingModel(api=api))
+
+    outputs = engine.predict_batch(_inputs([True, False], fine_route=fine_route))
+
+    assert [output.text for output in outputs] == expected
 
 
 _TENSORS = {"return_tensors": "pt", "padding": True}
