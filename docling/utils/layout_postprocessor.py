@@ -159,9 +159,9 @@ class LayoutPostprocessor:
         DocItemLabel.DOCUMENT_INDEX: 0.45,
     }
 
-    # A dropped full-page picture must contain at least this many marker cells
-    # before they count as plot markers. A plot has many markers; a page can have
-    # a few geometric shapes that are text, such as ■ as a bullet.
+    # A picture must contain at least this many marker cells before they count
+    # as plot markers. A plot has many markers; a page can have a few geometric
+    # shapes that are text, such as ■ as a bullet.
     MIN_PLOT_MARKER_CELLS = 10
 
     LABEL_REMAPPING = {
@@ -301,12 +301,19 @@ class LayoutPostprocessor:
             if c.confidence >= self.CONFIDENCE_THRESHOLDS[c.label]
         ]
 
+        # Calculate page area from known page size
         assert self.page_size is not None
-        special_clusters = [
-            cluster
-            for cluster in special_clusters
-            if not self._is_full_page_picture(cluster)
-        ]
+        page_area = self.page_size.width * self.page_size.height
+        if page_area > 0:
+            # Filter out full-page pictures
+            special_clusters = [
+                cluster
+                for cluster in special_clusters
+                if not (
+                    cluster.label == DocItemLabel.PICTURE
+                    and cluster.bbox.area() / page_area > 0.90
+                )
+            ]
 
         picture_clusters = [
             c for c in special_clusters if c.label == DocItemLabel.PICTURE
@@ -407,31 +414,20 @@ class LayoutPostprocessor:
 
         return picture_clusters + table_clusters + container_clusters
 
-    def _is_full_page_picture(self, cluster: Cluster) -> bool:
-        """Whether the cluster is a picture that covers more than 90% of the page.
-
-        `_process_special_clusters` drops these pictures.
-        """
-        assert self.page_size is not None
-        page_area = self.page_size.width * self.page_size.height
-        return (
-            cluster.label == DocItemLabel.PICTURE
-            and page_area > 0
-            and cluster.bbox.area() / page_area > 0.90
-        )
-
     def _without_plot_markers(self, cells: list[TextCell]) -> list[TextCell]:
-        """Remove the plot markers of dropped full-page pictures from orphan cells.
+        """Remove the plot markers of pictures from orphan cells.
 
-        A cell is removed when its text has only geometric shapes, a full-page
-        picture that passes its confidence threshold contains it (containment >
-        0.8), and that picture contains at least MIN_PLOT_MARKER_CELLS such
-        cells. All other cells stay.
+        A cell is removed when its text has only geometric shapes, a picture
+        that passes its confidence threshold contains it (containment > 0.8),
+        and that picture contains at least MIN_PLOT_MARKER_CELLS such cells. All
+        other cells stay. The pictures are taken before `_process_special_clusters`
+        filters them, so a full-page picture that it drops also counts: without a
+        picture to hold them, its markers would become text clusters in the body.
         """
         pictures = [
             ordered_bounding_box(cluster.bbox)
             for cluster in self.special_clusters
-            if self._is_full_page_picture(cluster)
+            if cluster.label == DocItemLabel.PICTURE
             and cluster.confidence >= self.CONFIDENCE_THRESHOLDS[cluster.label]
         ]
         markers: set[int] = set()

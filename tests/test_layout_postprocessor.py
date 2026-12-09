@@ -42,6 +42,7 @@ class _PageStub:
     def __init__(self, cells: list[TextCell]) -> None:
         self.cells = cells
         self.size = Size(width=400, height=400)
+        self.parsed_page = None
 
 
 def _reference_assignments(
@@ -522,23 +523,38 @@ def _markers(count: int, first_index: int = 0, top: float = 20) -> list[TextCell
     ]
 
 
-def test_dropped_full_page_picture_keeps_plot_markers_out_of_text() -> None:
-    # The full-page filter drops the picture of a plot grid, so its glyph
-    # markers would each become a text cluster. The labels stay text.
-    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
-    labels = [
+# Pictures on the 400 x 400 page of `_orphan_texts` that hold the cells of
+# `_markers` and the label cells below. `_process_special_clusters` drops the
+# full-page picture and keeps the other one.
+_PICTURE_BOXES = {
+    "dropped-full-page": _bbox(0, 0, 400, 400),
+    "kept": _bbox(10, 10, 390, 360),
+}
+
+
+def _labels() -> list[TextCell]:
+    return [
         _text_cell(100, _bbox(20, 300, 120, 310), text="Proportions of cured"),
         _text_cell(101, _bbox(20, 320, 120, 330), text="0.2 0.4 0.6 0.8 1.0"),
         _text_cell(102, _bbox(20, 340, 60, 350), text="+ DHA"),
     ]
 
-    texts = _orphan_texts(picture, _markers(30) + labels)
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_keeps_plot_markers_out_of_text(box: BoundingBox) -> None:
+    # Glyph markers would each become a text cluster: in the body when the
+    # full-page filter drops the picture, and as children of a kept picture.
+    # The labels stay text.
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
+
+    texts = _orphan_texts(picture, _markers(30) + _labels())
 
     assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
 
 
-def test_dropped_full_page_picture_keeps_a_few_marker_cells_as_text() -> None:
-    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_keeps_a_few_marker_cells_as_text(box: BoundingBox) -> None:
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
     cells = _markers(LayoutPostprocessor.MIN_PLOT_MARKER_CELLS - 1)
 
     texts = _orphan_texts(picture, cells)
@@ -546,8 +562,9 @@ def test_dropped_full_page_picture_keeps_a_few_marker_cells_as_text() -> None:
     assert texts == [cell.text for cell in cells]
 
 
-def test_marker_cells_outside_dropped_full_page_picture_stay_text() -> None:
-    picture = _cluster(1, _bbox(0, 0, 400, 370), DocItemLabel.PICTURE, 0.95)
+@pytest.mark.parametrize("bottom", [370, 300], ids=["dropped-full-page", "kept"])
+def test_marker_cells_outside_picture_stay_text(bottom: float) -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, bottom), DocItemLabel.PICTURE, 0.95)
     inside = _markers(12)
     outside = _markers(12, first_index=50, top=380)
 
@@ -556,8 +573,9 @@ def test_marker_cells_outside_dropped_full_page_picture_stay_text() -> None:
     assert texts == [cell.text for cell in outside]
 
 
-def test_full_page_picture_below_threshold_keeps_marker_cells_as_text() -> None:
-    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.3)
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_below_threshold_keeps_marker_cells_as_text(box: BoundingBox) -> None:
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.3)
     cells = _markers(30)
 
     texts = _orphan_texts(picture, cells)
@@ -565,11 +583,12 @@ def test_full_page_picture_below_threshold_keeps_marker_cells_as_text() -> None:
     assert texts == [cell.text for cell in cells]
 
 
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
 @pytest.mark.parametrize("text", ["•", "☐", "✓", "+", "\u2212", "★"])
-def test_dropped_full_page_picture_keeps_other_symbol_cells_as_text(text: str) -> None:
+def test_picture_keeps_other_symbol_cells_as_text(text: str, box: BoundingBox) -> None:
     # Bullets, check boxes, check marks, signs and stars can carry content, so
     # only geometric shapes count as plot markers.
-    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, 0.95)
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
     cells = [
         _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text=text)
         for i in range(12)
@@ -578,3 +597,21 @@ def test_dropped_full_page_picture_keeps_other_symbol_cells_as_text(text: str) -
     texts = _orphan_texts(picture, cells)
 
     assert texts == [text] * 12
+
+
+def test_kept_picture_children_are_its_labels_without_its_markers() -> None:
+    # The children of a kept picture are what a Markdown export with
+    # traverse_pictures=True writes as the picture's text.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    postprocessor = LayoutPostprocessor(
+        _PageStub(_markers(30) + _labels()), [picture], LayoutPostprocessorOptions()
+    )
+
+    result = postprocessor.postprocess()
+
+    assert [cluster.id for cluster in result] == [1]
+    assert [cell.text for child in result[0].children for cell in child.cells] == [
+        "Proportions of cured",
+        "0.2 0.4 0.6 0.8 1.0",
+        "+ DHA",
+    ]
