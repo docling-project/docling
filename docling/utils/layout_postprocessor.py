@@ -160,9 +160,12 @@ class LayoutPostprocessor:
     }
 
     # A picture must contain at least this many marker cells before they count
-    # as plot markers. A plot has many markers; a page can have a few geometric
-    # shapes that are text, such as ■ as a bullet.
-    MIN_PLOT_MARKER_CELLS = 10
+    # as plot markers. The smallest of the real and generated plots measured for
+    # this rule held 34. Below this count the cells stay text, so a figure keeps
+    # up to 29 cells that are only geometric shapes, such as the answer marks of
+    # a check-box grid or ■ as bullets. A plot with fewer markers keeps them as
+    # text too.
+    MIN_PLOT_MARKER_CELLS = 30
 
     LABEL_REMAPPING = {
         # DocItemLabel.DOCUMENT_INDEX: DocItemLabel.TABLE,
@@ -429,7 +432,8 @@ class LayoutPostprocessor:
 
         The rule cannot tell plot markers from other cells of only geometric
         shapes. In a confident picture, MIN_PLOT_MARKER_CELLS or more such cells
-        lose their text, for example the answer marks of a check-box grid.
+        lose their text, for example the answer marks of a large check-box grid,
+        and a plot with fewer markers keeps them as text.
         """
         pictures = [
             ordered_bounding_box(cluster.bbox)

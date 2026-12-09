@@ -586,18 +586,18 @@ def test_picture_keeps_legend_cells_with_a_shape_and_text() -> None:
 
 
 @pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
-def test_picture_removes_the_minimum_count_of_marker_cells(box: BoundingBox) -> None:
+def test_picture_removes_30_marker_cells(box: BoundingBox) -> None:
     picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
 
-    texts = _orphan_texts(picture, _markers(LayoutPostprocessor.MIN_PLOT_MARKER_CELLS))
+    texts = _orphan_texts(picture, _markers(30))
 
     assert texts == []
 
 
 @pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
-def test_picture_keeps_a_few_marker_cells_as_text(box: BoundingBox) -> None:
+def test_picture_keeps_29_marker_cells_as_text(box: BoundingBox) -> None:
     picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
-    cells = _markers(LayoutPostprocessor.MIN_PLOT_MARKER_CELLS - 1)
+    cells = _markers(29)
 
     texts = _orphan_texts(picture, cells)
 
@@ -607,8 +607,8 @@ def test_picture_keeps_a_few_marker_cells_as_text(box: BoundingBox) -> None:
 @pytest.mark.parametrize("bottom", [370, 300], ids=["dropped-full-page", "kept"])
 def test_marker_cells_outside_picture_stay_text(bottom: float) -> None:
     picture = _cluster(1, _bbox(0, 0, 400, bottom), DocItemLabel.PICTURE, 0.95)
-    inside = _markers(12)
-    outside = _markers(12, first_index=50, top=380)
+    inside = _markers(30)
+    outside = _markers(30, first_index=50, top=380)
 
     texts = _orphan_texts(picture, inside + outside)
 
@@ -616,22 +616,22 @@ def test_marker_cells_outside_picture_stay_text(bottom: float) -> None:
 
 
 def test_marker_cell_in_two_pictures_is_removed_when_either_has_enough() -> None:
-    # The large picture holds all 12 markers. The small one overlaps it and
+    # The large picture holds all 30 markers. The small one overlaps it and
     # holds only the first 6, fewer than the minimum.
     large = _cluster(1, _bbox(10, 10, 390, 200), DocItemLabel.PICTURE, 0.95)
     small = _cluster(2, _bbox(10, 10, 60, 40), DocItemLabel.PICTURE, 0.9)
 
-    texts = _orphan_texts_of([large, small], _markers(12) + _labels())
+    texts = _orphan_texts_of([large, small], _markers(30) + _labels())
 
     assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
 
 
 def test_marker_cells_split_over_pictures_below_the_minimum_stay_text() -> None:
-    # Each picture holds one cell fewer than the minimum; together they hold more.
-    count = LayoutPostprocessor.MIN_PLOT_MARKER_CELLS - 1
-    upper = _cluster(1, _bbox(10, 10, 200, 100), DocItemLabel.PICTURE, 0.95)
-    lower = _cluster(2, _bbox(10, 150, 200, 250), DocItemLabel.PICTURE, 0.95)
-    cells = _markers(count) + _markers(count, first_index=50, top=170)
+    # Each picture holds 29 cells, one fewer than the minimum; together they
+    # hold more.
+    upper = _cluster(1, _bbox(10, 10, 390, 100), DocItemLabel.PICTURE, 0.95)
+    lower = _cluster(2, _bbox(10, 150, 390, 250), DocItemLabel.PICTURE, 0.95)
+    cells = _markers(29) + _markers(29, first_index=50, top=170)
 
     texts = _orphan_texts_of([upper, lower], cells)
 
@@ -654,32 +654,48 @@ def test_marker_cells_stay_text_without_a_picture(clusters: list[Cluster]) -> No
     assert texts == [cell.text for cell in cells]
 
 
-def test_picture_removes_glyph_only_answer_cells_too() -> None:
-    # A known limit: the rule cannot tell plot markers from other cells of only
-    # geometric shapes. In a confident picture, the answer marks of a check-box
-    # grid lose their text. The question labels stay.
-    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+def _answer_grid(rows: int) -> tuple[list[TextCell], list[TextCell]]:
+    """Question labels and the three answer marks of each row of a check-box
+    grid, one filled and two hollow circles."""
     questions = [
-        _text_cell(100 + i, _bbox(20, 100 + 15 * i, 150, 110 + 15 * i), text=f"Q{i}")
-        for i in range(4)
+        _text_cell(
+            100 + row, _bbox(20, 30 + 15 * row, 150, 40 + 15 * row), text=f"Q{row}"
+        )
+        for row in range(rows)
     ]
     answers = [
         _text_cell(
-            i,
-            _bbox(
-                200 + 20 * (i % 3),
-                100 + 15 * (i // 3),
-                205 + 20 * (i % 3),
-                105 + 15 * (i // 3),
-            ),
-            text="●" if i % 3 == 0 else "○",
+            3 * row + col,
+            _bbox(200 + 20 * col, 30 + 15 * row, 205 + 20 * col, 35 + 15 * row),
+            text="●" if col == 0 else "○",
         )
-        for i in range(12)
+        for row in range(rows)
+        for col in range(3)
     ]
+    return questions, answers
+
+
+def test_picture_keeps_a_small_grid_of_glyph_only_cells_as_text() -> None:
+    # The minimum count protects a figure with up to 29 cells that are only
+    # geometric shapes, here the 12 answer marks of a four-row grid.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    questions, answers = _answer_grid(4)
 
     texts = _orphan_texts(picture, questions + answers)
 
-    assert texts == ["Q0", "Q1", "Q2", "Q3"]
+    assert texts == [cell.text for cell in questions + answers]
+
+
+def test_picture_removes_a_large_grid_of_glyph_only_cells() -> None:
+    # A known limit: the rule cannot tell plot markers from other cells of only
+    # geometric shapes. The 30 answer marks of a ten-row grid in a confident
+    # picture lose their text. The question labels stay.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    questions, answers = _answer_grid(10)
+
+    texts = _orphan_texts(picture, questions + answers)
+
+    assert texts == [f"Q{row}" for row in range(10)]
 
 
 @pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
@@ -700,12 +716,12 @@ def test_picture_keeps_other_symbol_cells_as_text(text: str, box: BoundingBox) -
     picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
     cells = [
         _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text=text)
-        for i in range(12)
+        for i in range(30)
     ]
 
     texts = _orphan_texts(picture, cells)
 
-    assert texts == [text] * 12
+    assert texts == [text] * 30
 
 
 def test_kept_picture_children_are_its_labels_without_its_markers() -> None:
