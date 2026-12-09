@@ -183,12 +183,33 @@ def _bbox(r: dp.Rect) -> BoundingBox:
     )
 
 
+def _decoded_image(page: dp.Page, row: int) -> Optional[Image.Image]:
+    """IMAGES row `row` decoded, or None where docling-parse gives no image.
+
+    docling-parse opens each bitmap with Pillow, which refuses one above twice
+    `Image.MAX_IMAGE_PIXELS`; the same limit is checked here before decoding.
+    """
+    placement = page.images()[row]
+    limit = Image.MAX_IMAGE_PIXELS
+    pixels = max(1, placement.image_width) * max(1, placement.image_height)
+    if limit is not None and pixels > 2 * limit:
+        _log.debug("Bitmap of %d pixels is over the limit, not decoded", pixels)
+        return None
+    try:
+        return cast(Image.Image, page.decoded_image(row).to_pil())
+    except (dp.DamagedError, dp.UnsupportedError) as e:
+        _log.debug("Failed to decode bitmap: %s", e)
+        return None
+
+
 def _bitmap_resource(
     page: dp.Page, index: int, row: int, box: tuple[float, ...], width_px: int
 ) -> BitmapResource:
     """A bitmap resource with its decoded image, as docling-parse fills it."""
     try:
-        pil = cast(Image.Image, page.decoded_image(row).to_pil())
+        pil = _decoded_image(page, row)
+        if pil is None:
+            return BitmapResource(index=index, rect=_quad(*box))
         if pil.mode != "RGBA":
             pil = pil.convert("RGBA")
         bbox_width = abs(box[2] - box[0])
@@ -425,8 +446,7 @@ class DoclingPdfPageBackend(PdfPageBackend):
             ):
                 return None
 
-        decoded = self._page.decoded_image(self._bitmap_rows[i])
-        return cast(Image.Image, decoded.to_pil())
+        return _decoded_image(self._page, self._bitmap_rows[i])
 
     def _rect(self, bbox: BoundingBox) -> dp.Rect:
         """`bbox` in docling-pdf's page frame (bottom-left origin)."""
