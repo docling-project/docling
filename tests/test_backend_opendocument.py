@@ -1092,6 +1092,41 @@ def test_odt_list_header_keeps_its_text(tmp_path: Path):
     assert items[5].parent == document.body.get_ref()
 
 
+def test_odt_list_header_under_item_without_text(tmp_path: Path):
+    """The nested list of a first item without a paragraph gets the outer list
+    group as parent. A list group only holds list items, so the header goes into
+    an empty one."""
+    path = tmp_path / "list_header_under_empty_item.odt"
+    doc = OdfDocument("text")
+    body = doc.body
+    body.clear()
+
+    nested = OdfList()
+    nested.append(_odf_list_header("Note"))
+    nested.append(ListItem("Inner"))
+    first = ListItem()
+    first.append(nested)
+    outer = OdfList()
+    outer.append(first)
+    outer.append(ListItem("Two"))
+    body.append(outer)
+    doc.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+    items = _text_items(document)
+
+    assert [(item.label, item.text) for item in items] == [
+        (DocItemLabel.LIST_ITEM, ""),
+        (DocItemLabel.TEXT, "Note"),
+        (DocItemLabel.LIST_ITEM, "Inner"),
+        (DocItemLabel.LIST_ITEM, "Two"),
+    ]
+    assert items[1].parent == items[0].get_ref()
+    assert items[0].parent == items[3].parent
+
+
 def test_odt_list_header_in_table_cell_keeps_its_text(tmp_path: Path):
     path = tmp_path / "list_header_in_cell.odt"
     doc = OdfDocument("text")

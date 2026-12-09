@@ -40,6 +40,7 @@ from docling_core.types.doc import (
     Formatting,
     GroupLabel,
     ImageRef,
+    ListGroup,
     NodeItem,
     PictureClassificationLabel,
     PictureClassificationMetaField,
@@ -1666,11 +1667,20 @@ def _add_odf_list(
     # A list header has no number or bullet, so its paragraphs go in front of
     # the list as ordinary blocks. In a nested list the parent is the item the
     # list belongs to.
-    for header in _odf_list_headers(odf_list):
+    headers = _odf_list_headers(odf_list)
+    header_parent = parent
+    if isinstance(parent, ListGroup) and any(map(_odf_element_text_lines, headers)):
+        # A nested list of an item without text gets the outer list as parent,
+        # and a list group may only hold list items: wrap the header in an
+        # empty item, as docling-core does for other children of a list.
+        header_parent = doc.add_list_item(
+            text="", parent=parent, content_layer=content_layer
+        )
+    for header in headers:
         _add_odf_children(
             doc,
             header.children,
-            parent=parent,
+            parent=header_parent,
             content_layer=content_layer,
             odf_obj=odf_obj,
             comments=comments,
