@@ -429,7 +429,7 @@ members = ["packages/docling", "packages/docling-client"]
 docling = { workspace = true }
 # Provisional: unreleased docling-core (TextCellSequence) and docling-pdf. Replace both
 # with released versions before merge.
-docling-core = { git = "https://github.com/docling-project/docling-core.git", rev = "0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" }
+docling-core = { git = "https://github.com/docling-project/docling-core.git", rev = "0dcc0520447924251d36ab37f9e549245797cbee" }
 docling-pdf = { git = "https://github.com/cau-git/docling-parse.git", rev = "14b2b8bd787d295c6a2f0c2f5a120843351833a6" }
 # docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", branch = "main" }
 

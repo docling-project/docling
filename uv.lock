@@ -2055,7 +2055,7 @@ requires-dist = [{ name = "docling-slim", extras = ["service-client"], editable 
 [[package]]
 name = "docling-core"
 version = "2.110.0"
-source = { git = "https://github.com/docling-project/docling-core.git?rev=0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11#0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" }
+source = { git = "https://github.com/docling-project/docling-core.git?rev=0dcc0520447924251d36ab37f9e549245797cbee#0dcc0520447924251d36ab37f9e549245797cbee" }
 dependencies = [
     { name = "defusedxml" },
     { name = "doclang" },
@@ -2621,8 +2621,8 @@ requires-dist = [
     { name = "defusedxml", marker = "extra == 'format-iwork'", specifier = ">=0.7.1,<0.8.0" },
     { name = "defusedxml", marker = "extra == 'format-xml-uspto'", specifier = ">=0.7.1,<0.8.0" },
     { name = "defusedxml", marker = "extra == 'models-local'", specifier = ">=0.7.1,<0.8.0" },
-    { name = "docling-core", git = "https://github.com/docling-project/docling-core.git?rev=0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" },
-    { name = "docling-core", extras = ["chunking"], marker = "extra == 'feat-chunking'", git = "https://github.com/docling-project/docling-core.git?rev=0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" },
+    { name = "docling-core", git = "https://github.com/docling-project/docling-core.git?rev=0dcc0520447924251d36ab37f9e549245797cbee" },
+    { name = "docling-core", extras = ["chunking"], marker = "extra == 'feat-chunking'", git = "https://github.com/docling-project/docling-core.git?rev=0dcc0520447924251d36ab37f9e549245797cbee" },
     { name = "docling-ibm-models", marker = "extra == 'models-local'", specifier = ">=4.0.2,<5" },
     { name = "docling-parse", marker = "extra == 'format-pdf-docling'", specifier = ">=7.28.0,<8.0.0" },
     { name = "docling-pdf", marker = "python_full_version >= '3.11' and extra == 'format-pdf-docling-pdf'", git = "https://github.com/cau-git/docling-parse.git?rev=14b2b8bd787d295c6a2f0c2f5a120843351833a6" },
@@ -2768,7 +2768,7 @@ examples = [
 ]
 pr-fast-checks = [
     { name = "boto3-stubs", specifier = "~=1.37" },
-    { name = "docling-core", extras = ["chunking"], git = "https://github.com/docling-project/docling-core.git?rev=0626a9adf53c1cbc4ecff288bcd56a6a0cb45a11" },
+    { name = "docling-core", extras = ["chunking"], git = "https://github.com/docling-project/docling-core.git?rev=0dcc0520447924251d36ab37f9e549245797cbee" },
     { name = "pandas-stubs", specifier = ">=2.1,<4" },
     { name = "pydantic", specifier = ">=2.0.0,<3.0.0" },
     { name = "pydantic-settings", specifier = ">=2.3.0,<3.0.0" },
