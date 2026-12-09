@@ -21,6 +21,9 @@ data = doc.export_to_dict()  # structured / lossless
 `result.status` reports success/failure; `result.document` is always a
 `DoclingDocument`.
 
+Use `converter.convert("export.xml.gz")` for an export or `converter.convert_string(text, format=InputFormat.MEDIAWIKI)` for wikitext in memory.
+See [MediaWiki supported formats](https://docling-project.github.io/docling/usage/supported_formats/#mediawiki) for limits and formatting options.
+
 ## Configuring the pipeline with PipelineOptions
 
 `DocumentConverter(format_options=...)` maps an **`InputFormat`** to a
@@ -62,6 +65,7 @@ Useful `PdfPipelineOptions` / base fields:
 | `do_ocr` | Run OCR (default engine EasyOCR) |
 | `do_table_structure` | Detect table structure |
 | `extract_form_fields` | Convert docling-parse PDF widgets (AcroForm) into fillable fields with keys from printed text |
+| `form_field_keying` | Choose field keys with a tree classifier over geometric and word candidates (default) or the geometric integer program |
 | `do_code_enrichment` / `do_formula_enrichment` | Enrich code / formulas |
 | `code_formula_options` | Code/formula model, crop margin (`expansion_factor`), and stopping repeated output (`stop_on_repetition`, on by default) |
 | `ocr_options` | Choose/parametrize the OCR engine (see below) |
@@ -88,6 +92,13 @@ the `DoclingDocument`. Use `generate_parsed_pages=True` to retain raw widgets
 on parsed pages when needed. Backends without page-local widgets produce no
 fields; table cells need `do_table_structure=True`. Not available in the
 service client, and not supported by the DocTags export.
+
+`form_field_keying="classifier"` (the default) chooses the keys of widgets
+outside detected tables with a tree classifier on the CPU. Its model is
+downloaded from Hugging Face (or read from `artifacts_path`). It also
+proposes parts of text lines, stacked lines, row captions and column headers as
+keys. `form_field_keying="geometric"` uses the integer program alone, with no
+model. Pages without word cells use the geometric keying.
 
 ### Keeping the original characters (docling-parse)
 
@@ -124,6 +135,10 @@ opts = PdfPipelineOptions(do_ocr=True, ocr_options=OcrMacOptions())  # macOS onl
 ```
 
 Each engine is an optional dependency — see [slim-packaging.md](slim-packaging.md).
+
+If the render DPI hint causes missing or misread text with the Tesseract CLI
+engine, use `TesseractCliOcrOptions(lang=["eng"], embed_render_dpi=False)`
+to let Tesseract determine the resolution.
 
 When a PDF looks right but its text copies out as garbage (a font whose glyphs
 were not mapped to real characters), let OCR replace the text of just those pages.
@@ -249,6 +264,20 @@ converter = DocumentConverter(
     }
 )
 result = converter.convert("report.pdf")
+```
+
+To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
+model returns only those elements; without `DocLangTask.LAYOUT` they have no
+bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
+
+```python
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.datamodel.vlm_prompts import DocLangTask
+
+vlm_options = VlmConvertOptions.from_preset(
+    "granite_docling_v2_2b",
+    doclang=DocLangOptions(tasks=[DocLangTask.TABLE, DocLangTask.LAYOUT]),
+)  # prompt: "<doclang> [<table>, <layout>]"
 ```
 
 For Nemotron 3.5 Parse, use the stage preset API. It defaults to single-pass:
@@ -527,6 +556,11 @@ result = converter.convert("interview.wav")
 print(result.document.export_to_markdown())  # timestamped transcript
 ```
 
+To select a model by its preset ID, use
+`InlineAsrOptions.from_preset("whisper_turbo")` from
+`docling.datamodel.pipeline_options_asr_model`. The preset selects the backend for
+the machine. `InlineAsrOptions.list_preset_ids()` lists the IDs, one per model.
+
 For a Transformers-format Whisper checkpoint, install
 `docling-slim[feat-asr-transformers]` and select an explicit preset such as
 `asr_model_specs.WHISPER_TINY_TRANSFORMERS`. The presets cover tiny, base,
@@ -679,6 +713,25 @@ converter = DocumentConverter(
             backend_options=MsWordBackendOptions(max_file_bytes=512 * 1024 * 1024)
         ),
     }
+)
+```
+
+## Generic ZIP input limits
+
+Docling expands a ZIP archive that is not a known ZIP-based format into one
+document per member (use `convert_all()`). Defaults: 256 MiB per member, 1 GiB
+in total, 10,000 members. Set them with the `max_zip_member_size`,
+`max_zip_expanded_size` and `max_zip_member_count` keyword arguments of
+`convert()`, `convert_all()`, `DocumentExtractor.extract()` or `extract_all()`.
+A member over a size limit fails with a policy rejection and the other members
+still convert. An archive with too many members fails as a whole. A lower
+`max_file_size` replaces the two size limits.
+
+```python
+results = converter.convert_all(
+    ["documents.zip"],
+    max_zip_member_size=512 * 1024 * 1024,
+    max_zip_member_count=50_000,
 )
 ```
 

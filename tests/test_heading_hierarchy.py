@@ -792,6 +792,95 @@ def test_font_names_without_styling_rank_by_size_only():
     assert levels == [1, 2, 2]
 
 
+def _numbered_and_styled_levels(rows) -> list[int]:
+    """Level of each heading from ``(text, height)`` rows, with numbering and style both on."""
+    doc = DoclingDocument(name="t")
+    cells = []
+    for i, (text, height) in enumerate(rows):
+        top = 40 * i
+        doc.add_heading(
+            text=text,
+            prov=ProvenanceItem(
+                page_no=1,
+                charspan=(0, len(text)),
+                bbox=_bbox(100, top, 500, top + height),
+            ),
+        )
+        cells.append(_cell(text, 100, top, 500, top + height))
+
+    HeadingHierarchyModel(
+        options=HeadingHierarchyOptions(enabled=True)
+    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+    return [heading.level for heading in doc.texts]
+
+
+def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_one():
+    # The example of #5790: the title of a sub-document whose numbering restarts. Style alone
+    # ranks it 3rd, the same value as the numbering level of the Arabic sections, so it used to
+    # become their sibling instead of their parent.
+    levels = _numbered_and_styled_levels(
+        [
+            ("PART 2", 24),
+            ("II. General Terms", 18),
+            ("12. Governing Law", 12),
+            ("Supplementary Terms for Product X", 15),
+            ("1. Scope", 12),
+            ("2. Exclusions", 12),
+            ("3. Claims", 12),
+        ]
+    )
+
+    assert levels == [1, 2, 3, 2, 3, 3, 3]
+
+
+def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
+    # "References" has the style of the numbered sections, so it is their peer and not a child
+    # of "2. Results". The title is more prominent than every numbered heading and takes the
+    # top level, so the numbered headings keep their levels.
+    levels = _numbered_and_styled_levels(
+        [
+            ("A Study of Heading Levels", 24),
+            ("1. Introduction", 16),
+            ("1.1 Background", 12),
+            ("2. Results", 16),
+            ("References", 16),
+            ("Notation", 10),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1, 1, 3]
+
+
+def test_unnumbered_heading_with_the_style_of_the_top_level_does_not_shift_numbering():
+    # With uniform styling the unnumbered heading is a peer of the top numbering level. Placing
+    # it above would make every numbered section a child of "Recitals".
+    levels = _numbered_and_styled_levels(
+        [
+            ("Recitals", 12),
+            ("1. Definitions", 12),
+            ("1.1 Scope", 12),
+            ("2. Term", 12),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1]
+
+
+def test_one_numbered_heading_does_not_set_the_scale_for_the_unnumbered_ones():
+    # "U.S." reads as the alpha marker "U.". If that one heading anchored the scale, every more
+    # prominent heading would collapse onto its level and the style hierarchy would be lost.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Who Must File", 20),
+            ("Filing Requirements", 16),
+            ("U.S. Citizens Living Abroad", 12),
+            ("Deceased Persons", 12),
+        ]
+    )
+
+    assert [levels[0], levels[1], levels[3]] == [1, 2, 3]
+
+
 def _finished_page(cells, clusters) -> Page:
     page = Page(page_no=1, parsed_page=_segmented_page(cells))
     page.predictions.layout = LayoutPrediction(
