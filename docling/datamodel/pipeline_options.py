@@ -1429,6 +1429,8 @@ class PdfBackend(str, Enum):
         THREADED_DOCLING_PARSE: Threaded Docling Parse backend optimized for
             concurrent page parsing in the standard PDF pipeline. This is the
             default and recommended backend for most use cases.
+        DOCLING_PDF: Backend on docling-pdf, the parser of docling-parse 8.
+            Needs the `format-pdf-docling-pdf` extra.
         DLPARSE_V1: Deprecated. Maps to `THREADED_DOCLING_PARSE`.
         DLPARSE_V2: Deprecated. Maps to `THREADED_DOCLING_PARSE`.
         DLPARSE_V4: Deprecated. Maps to `THREADED_DOCLING_PARSE`.
@@ -1436,6 +1438,7 @@ class PdfBackend(str, Enum):
 
     PYPDFIUM2 = "pypdfium2"
     THREADED_DOCLING_PARSE = "docling_parse"  # we use `docling_parse` as a short hand for the `threaded_docling_parse` (pointing to DoclingThreadedPdfParser). We do not support the single threaded DoclingPdfParser (the original `docling_parse`) from docling-parse!
+    DOCLING_PDF = "docling_pdf"
 
     # Deprecated - these map to THREADED_DOCLING_PARSE
     DOCLING_PARSE = "_docling_parse"  # deprecated (added _ to name to signal this)

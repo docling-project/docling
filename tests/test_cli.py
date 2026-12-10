@@ -58,7 +58,7 @@ def test_convert_help_only_advertises_supported_pdf_backends() -> None:
         for parameter in convert_command.params
         if parameter.name == "pdf_backend"
     )
-    assert pdf_backend_option.metavar == "[pypdfium2|docling_parse]"
+    assert pdf_backend_option.metavar == "[pypdfium2|docling_parse|docling_pdf]"
     assert "threaded_docling_parse" not in result.stdout
     assert "dlparse_v1" not in result.stdout
 
@@ -2307,6 +2307,33 @@ def test_cli_native_pipeline_converts_pdf(tmp_path: Path) -> None:
     assert (
         "Optimized Table Tokenization" in (output / "2305.03393v1-pg9.md").read_text()
     )
+
+
+def test_cli_native_pipeline_with_docling_pdf_backend(tmp_path: Path) -> None:
+    pytest.importorskip("docling_pdf")
+    output = tmp_path / "out"
+
+    result = runner.invoke(
+        app,
+        [
+            "./tests/data/pdf/sources/picture_classification.pdf",
+            "--output",
+            str(output),
+            "--pipeline",
+            "native",
+            "--pdf-backend",
+            PdfBackend.DOCLING_PDF.value,
+            "--to",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    pictures = json.loads((output / "picture_classification.json").read_text())[
+        "pictures"
+    ]
+    assert len(pictures) == 2
+    assert all(picture["image"] for picture in pictures)
 
 
 def test_cli_native_pipeline_defaults_to_pdf_only(

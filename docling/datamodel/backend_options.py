@@ -438,6 +438,16 @@ class ThreadedDoclingParseBackendOptions(PdfBackendOptions):
     )
 
 
+class DoclingPdfBackendOptions(ThreadedDoclingParseBackendOptions):
+    """Options for the docling-pdf backend (`DoclingPdfDocumentBackend`).
+
+    The threaded docling-parse options map one to one. `enforce_same_font` is
+    accepted and has no effect, as was already the case with docling-parse.
+    """
+
+    kind: Literal["docling-pdf"] = Field("docling-pdf", exclude=True, repr=False)
+
+
 class MetsGbsBackendOptions(PdfBackendOptions):
     """Options specific to the METS-GBS document backend."""
 
@@ -1084,6 +1094,7 @@ BackendOptions = Annotated[
         MediaWikiBackendOptions,
         PdfBackendOptions,
         ThreadedDoclingParseBackendOptions,
+        DoclingPdfBackendOptions,
         MetsGbsBackendOptions,
         IWorkBackendOptions,
         MsExcelBackendOptions,
