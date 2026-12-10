@@ -13,6 +13,7 @@ import pytest
 from docling_core.types.doc import (
     DoclingDocument,
     DocumentOrigin,
+    GroupItem,
     ListGroup,
     ListItem,
 )
@@ -1011,3 +1012,83 @@ def test_table_right_after_a_list_closes_the_list(tmp_path, nested):
 
     markdown = doc.export_to_markdown()
     assert "\n\n| cell 00" in markdown
+
+
+def test_nested_list_in_a_rich_table_cell_keeps_its_nesting(tmp_path):
+    """A sub-list inside a table cell stays under its parent list.
+
+    The cell walk returns the nested list group as well as the outer list. The
+    cell grouping used to re-parent every returned ref, so each sub-list was
+    lifted out of its parent list and hung on the cell's rich-cell group.
+    """
+    document = Document()
+    numbering = document.part.numbering_part.element
+
+    abstract_num = OxmlElement("w:abstractNum")
+    abstract_num.set(qn("w:abstractNumId"), "500")
+    for level_idx in range(2):
+        level = OxmlElement("w:lvl")
+        level.set(qn("w:ilvl"), str(level_idx))
+        start = OxmlElement("w:start")
+        start.set(qn("w:val"), "1")
+        level.append(start)
+        num_fmt = OxmlElement("w:numFmt")
+        num_fmt.set(qn("w:val"), "bullet")
+        level.append(num_fmt)
+        lvl_text = OxmlElement("w:lvlText")
+        lvl_text.set(qn("w:val"), "•")
+        level.append(lvl_text)
+        abstract_num.append(level)
+    numbering.append(abstract_num)
+
+    num = OxmlElement("w:num")
+    num.set(qn("w:numId"), "501")
+    abstract_ref = OxmlElement("w:abstractNumId")
+    abstract_ref.set(qn("w:val"), "500")
+    num.append(abstract_ref)
+    numbering.append(num)
+
+    def add_item(container, text: str, ilvl: int) -> None:
+        paragraph = container.add_paragraph(text, style="List Paragraph")
+        num_pr = OxmlElement("w:numPr")
+        level = OxmlElement("w:ilvl")
+        level.set(qn("w:val"), str(ilvl))
+        num_pr.append(level)
+        num_id = OxmlElement("w:numId")
+        num_id.set(qn("w:val"), "501")
+        num_pr.append(num_id)
+        paragraph._element.get_or_add_pPr().append(num_pr)
+
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "row0col0"
+    table.cell(0, 1).text = "row0col1"
+    table.cell(1, 0).text = "row1col0"
+    cell = table.cell(1, 1)
+    for paragraph in list(cell.paragraphs):
+        paragraph._element.getparent().remove(paragraph._element)
+    add_item(cell, "MANAGEMENT", 0)
+    add_item(cell, "KPIs", 1)
+    add_item(cell, "Reports", 1)
+    add_item(cell, "LEADERSHIP", 0)
+    add_item(cell, "Vision", 1)
+
+    doc = _convert_docx(document, tmp_path)
+    items = _list_items_by_text(doc)
+
+    [rich_cell_group] = [
+        group
+        for group in doc.groups
+        if isinstance(group, GroupItem)
+        and group.name is not None
+        and group.name.startswith("rich_cell_group")
+    ]
+    cell_list_groups = [
+        child.resolve(doc)
+        for child in rich_cell_group.children
+        if isinstance(child.resolve(doc), ListGroup)
+    ]
+    assert len(cell_list_groups) == 1
+
+    assert items["KPIs"].parent.resolve(doc).parent == items["MANAGEMENT"].get_ref()
+    assert items["Reports"].parent.resolve(doc).parent == items["MANAGEMENT"].get_ref()
+    assert items["Vision"].parent.resolve(doc).parent == items["LEADERSHIP"].get_ref()
