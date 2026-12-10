@@ -51,6 +51,7 @@ from docling.datamodel.document import (
 )
 from docling.document_converter import DocumentConverter, WordFormatOption
 
+from .test_backend_pptx_charts import _save_category_levels
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
 
@@ -2735,6 +2736,40 @@ def test_list_returning_to_starting_level_zero_still_works(documents):
     assert group_of_d.get_ref() == group_of_b.get_ref()
 
 
+def test_nested_list_items_separated_by_empty_paragraphs_keep_hierarchy(documents):
+    """Sub-items separated by empty paragraphs must remain nested under their parent.
+
+    Regression for #4947: intervening empty spacer paragraphs used to reset or flatten
+    subsequent sub-items into root list siblings.
+    """
+    doc = next(item[1] for item in documents if item[0].name == "docx_lists.docx")
+
+    list_items = _list_items_in_section(
+        doc, "Test 13: Nested list items separated by empty paragraphs"
+    )
+    assert [item.text for item in list_items] == [
+        "Prepare the site",
+        "Clear debris",
+        "Level the ground",
+        "Install the inverter",
+        "Mount the bracket",
+    ]
+
+    # Sub-items 1.1 and 1.2 nest under "Prepare the site"
+    sub_group_1 = list_items[1].parent.resolve(doc)
+    assert list_items[2].parent == sub_group_1.get_ref()
+    assert sub_group_1.parent == list_items[0].get_ref()
+
+    # Sub-item 2.1 nests under "Install the inverter"
+    sub_group_2 = list_items[4].parent.resolve(doc)
+    assert sub_group_2.parent == list_items[3].get_ref()
+
+    # Root items share the top-level list group
+    assert list_items[0].parent == list_items[3].parent
+    assert sub_group_1.get_ref() != list_items[0].parent
+    assert sub_group_2.get_ref() != list_items[3].parent
+
+
 def _docx_with_fragment_only_rel():
     """Build a minimal DOCX whose ``word/_rels/document.xml.rels`` contains a
     fragment-only ``Target`` (``#bookmark``).
@@ -3366,6 +3401,25 @@ def test_equation_next_to_symbol_font_text_is_kept(tmp_path):
     assert cell_texts == ["\N{GREEK SMALL LETTER ALPHA}$x=1$", "b"]
 
 
+def test_inline_unicode_equation_uses_math_mode(tmp_path: Path) -> None:
+    omath = (
+        '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:r><m:t>x→0</m:t></m:r></m:oMath>"
+    )
+    docx_path = tmp_path / "inline_unicode_equation.docx"
+    document = Document()
+    paragraph = document.add_paragraph("As ")
+    paragraph._p.append(parse_xml(omath))
+    paragraph.add_run(", the limit exists.")
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formulas == [r"x \rightarrow 0"]
+    assert r"As $x \rightarrow 0$, the limit exists." in doc.export_to_markdown()
+
+
 @pytest.mark.parametrize(
     ("filename", "image_path"),
     [
@@ -3681,3 +3735,110 @@ def test_xml_comments_in_charts_are_removed(monkeypatch):
     assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == (
         EXPECTED_CHART_GRID
     )
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    """Word charts keep every level of the same native DrawingML chart."""
+    path = tmp_path / "category_levels.pptx"
+    _save_category_levels(path, depth)
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("ppt/charts/chart1.xml").decode("utf-8")
+    stream = DocumentStream(
+        name="category_levels.docx", stream=_docx_with_chart_xml(lambda _: xml)
+    )
+    doc = _chart_converter(render_chart_images=False).convert(stream).document
+    expected = (
+        [["", "Sales"], ["North", "10"], ["South", "20"]]
+        if depth == 1
+        else [
+            ["", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ]
+    )
+    chart = _single_chart_picture(doc)
+    assert _grid_from_table_data(chart.meta.tabular_chart.chart_data) == expected
+
+
+_DOCX_MAIN_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+)
+_ALT_MAIN_CONTENT_TYPES = [
+    ("docm", "application/vnd.ms-word.document.macroEnabled.main+xml"),
+    (
+        "dotx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+    ),
+    ("dotm", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"),
+]
+
+
+def _retag_main_part(source: Path, content_type: str) -> BytesIO:
+    """Return the package at *source* with its main-part content type rewritten."""
+    buffer = BytesIO()
+    with (
+        zipfile.ZipFile(source) as zin,
+        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "[Content_Types].xml":
+                text = data.decode("utf-8")
+                assert _DOCX_MAIN_CONTENT_TYPE in text
+                data = text.replace(_DOCX_MAIN_CONTENT_TYPE, content_type).encode(
+                    "utf-8"
+                )
+            zout.writestr(info, data)
+    buffer.seek(0)
+    return buffer
+
+
+@pytest.mark.parametrize(("suffix", "content_type"), _ALT_MAIN_CONTENT_TYPES)
+def test_macro_and_template_packages_load(tmp_path, suffix, content_type):
+    """A .docm/.dotx/.dotm is a valid Word package under another content type.
+
+    python-docx only accepts the plain document part, so the backend has to
+    rewrite the declaration before handing the package over.
+    """
+    source = Path("./tests/data/docx/sources/Transitional.docx")
+    target = tmp_path / f"retagged.{suffix}"
+    target.write_bytes(_retag_main_part(source, content_type).getvalue())
+
+    # The raw loader keeps refusing it: the fix belongs to the backend, not to
+    # python-docx, and this asserts the failure mode is the one being handled.
+    with pytest.raises(ValueError, match="is not a Word file"):
+        Document(str(target))
+
+    loaded = MsWordDocumentBackend.load_msword_file(target, "hash")
+    assert loaded is not None
+    assert [p.text for p in loaded.paragraphs if p.text] or loaded.tables
+
+    stream = BytesIO(target.read_bytes())
+    assert MsWordDocumentBackend.load_msword_file(stream, "hash") is not None
+
+
+def test_alt_main_part_detection_leaves_plain_docx_alone():
+    """A plain .docx must not take the rewrite path."""
+    import zipfile
+
+    source = Path("./tests/data/docx/sources/Transitional.docx")
+    with zipfile.ZipFile(source) as archive:
+        assert (
+            msword_backend_module._has_alt_main_part(
+                archive, msword_backend_module._DEFAULT_ARCHIVE_LIMITS
+            )
+            is False
+        )
+
+    with zipfile.ZipFile(
+        _retag_main_part(source, _ALT_MAIN_CONTENT_TYPES[0][1])
+    ) as archive:
+        assert (
+            msword_backend_module._has_alt_main_part(
+                archive, msword_backend_module._DEFAULT_ARCHIVE_LIMITS
+            )
+            is True
+        )

@@ -470,7 +470,8 @@ class VlmPipeline(PaginatedPipeline):
 
         Extends the base implementation to detect partial failures from VLM
         inference: a failed inference call (INFERENCE_ERROR), truncated output
-        (LENGTH) or filtered content (CONTENT_FILTERED).
+        (LENGTH), filtered content (CONTENT_FILTERED) or a generation stopped by
+        repetition detection (REPETITION).
         """
         status = conv_res.status
         if status in {ConversionStatus.PENDING, ConversionStatus.STARTED}:
@@ -506,6 +507,7 @@ class VlmPipeline(PaginatedPipeline):
             elif vlm_response.stop_reason in (
                 VlmStopReason.LENGTH,
                 VlmStopReason.CONTENT_FILTERED,
+                VlmStopReason.REPETITION,
             ):
                 conv_res.errors.append(
                     ErrorItem(
@@ -518,11 +520,7 @@ class VlmPipeline(PaginatedPipeline):
                     )
                 )
                 status = ConversionStatus.PARTIAL_SUCCESS
-            if (
-                vlm_response is not None
-                and vlm_response.stop_reason != VlmStopReason.INFERENCE_ERROR
-                and vlm_response.error_message
-            ):
+            elif vlm_response.error_message:
                 # Part of the page failed (e.g. one MinerU2 region), but the
                 # rest was recognized and is kept.
                 conv_res.errors.append(

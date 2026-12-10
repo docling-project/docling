@@ -23,9 +23,11 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
 
 from docling_core.types.doc import BoundingBox, DocItemLabel
-from docling_core.types.doc.page import PdfWidget
+from docling_core.types.doc.page import PdfTextCell, PdfWidget
 
 from docling.datamodel.base_models import (
     Cluster,
@@ -36,6 +38,12 @@ from docling.datamodel.base_models import (
     TableFieldPrediction,
 )
 from docling.datamodel.document import ConversionResult
+from docling.datamodel.form_field_model_specs import (
+    FORM_FIELD_CLASSIFIER_FILE,
+    FORM_FIELD_CLASSIFIER_FOLDER,
+    FORM_FIELD_CLASSIFIER_REPO_ID,
+    FORM_FIELD_CLASSIFIER_REVISION,
+)
 from docling.models.base_layout_model import PAGE_HEADER_LABELS, TEXT_ELEM_LABELS
 from docling.models.base_model import BasePageModel
 from docling.models.stages.form_field.keying import (
@@ -47,7 +55,14 @@ from docling.models.stages.form_field.keying import (
     is_skipped,
     regions,
 )
+from docling.models.stages.form_field.keying.classifier import (
+    FEATURE_NAMES,
+    STATUS as CLASSIFIED,
+    classify,
+)
 from docling.models.stages.form_field.keying.rules import THIN
+from docling.models.stages.form_field.keying.trees import TreeEnsemble
+from docling.models.utils.hf_model_download import HuggingFaceModelDownloadMixin
 from docling.utils.form_fields import without_whitespace
 from docling.utils.profiling import TimeRecorder
 
@@ -98,8 +113,13 @@ def _printable(cluster: Cluster) -> set[int]:
     return {cell.index for cell in cluster.cells if cell.text.strip()}
 
 
-def _assign(page: Page) -> Assignment:
-    """Key the page's widgets from its layout, table structure and printed rules."""
+def _assign(page: Page, trees: TreeEnsemble | None = None) -> Assignment:
+    """Key the page's widgets from its layout, table structure and printed rules.
+
+    With ``trees``, the classifier chooses the keys of values outside detected
+    tables, reading also the page's words; a page without word cells (no
+    text layer), or one where the classifier fails, uses the geometric keying.
+    """
     assert page.size is not None and page.parsed_page is not None
     assert page.predictions.layout is not None
     structure = page.predictions.tablestructure
@@ -122,6 +142,41 @@ def _assign(page: Page) -> Assignment:
             *(page._backend.get_shape_lines() or []),
             *(page._backend.get_thin_shape_boxes(max_thickness=THIN) or []),
         ]
+    if trees is not None and page.parsed_page.word_cells:
+        height = page.size.height
+        words = []
+        for cell in page.parsed_page.word_cells:
+            box = cell.rect.to_bounding_box().to_top_left_origin(height)
+            # A widget's own appearance (a filled value, a check mark) is no key.
+            painted = isinstance(cell, PdfTextCell) and cell.widget
+            words.append((cell.text, box.as_tuple(), painted))
+        lines = [
+            cell.rect.to_bounding_box().to_top_left_origin(height).as_tuple()
+            for cell in page.parsed_page.textline_cells
+        ]
+        try:
+            return classify(
+                page.parsed_page.widgets,
+                page.predictions.layout.clusters,
+                table_cells,
+                (page.size.width, height),
+                rules,
+                words,
+                lines,
+                trees,
+            )
+        except Exception:
+            _log.warning(
+                "Form field classifier failed on page %d; its form fields are "
+                "keyed geometrically",
+                page.page_no,
+                exc_info=True,
+            )
+    elif trees is not None:
+        _log.debug(
+            "Page %d has no word cells; its form fields are keyed geometrically",
+            page.page_no,
+        )
     return assign(
         page.parsed_page.widgets,
         page.predictions.layout.clusters,
@@ -354,14 +409,46 @@ def _consumed_clusters(
     return dropped, trimmed
 
 
-class PdfFormFieldModel(BasePageModel):
+class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
     # A rendered-text cluster counts as a widget's duplicate only when this much
     # of it sits inside the widget rect. Guards against deleting ordinary printed
     # text that merely equals a field value by coincidence.
     _DUPLICATE_CONTAINMENT_THRESHOLD = 0.6
 
-    def __init__(self, *, enabled: bool) -> None:
+    def __init__(
+        self,
+        *,
+        enabled: bool,
+        keying: Literal["geometric", "classifier"] = "geometric",
+        artifacts_path: Path | None = None,
+    ) -> None:
         self.enabled = enabled
+        self._trees: TreeEnsemble | None = None
+        if not enabled:
+            return
+        if keying == "classifier":
+            path = self._published_model(artifacts_path)
+            # Checks the file once, so a bad model fails here and not per page.
+            self._trees = TreeEnsemble.load(path, names=FEATURE_NAMES)
+
+    @classmethod
+    def _published_model(cls, artifacts_path: Path | None) -> Path:
+        """The published model file: under ``artifacts_path``, else downloaded."""
+        if artifacts_path is None:
+            folder = cls.download_models(
+                repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
+                revision=FORM_FIELD_CLASSIFIER_REVISION,
+            )
+            return folder / FORM_FIELD_CLASSIFIER_FILE
+        path = (
+            artifacts_path / FORM_FIELD_CLASSIFIER_FOLDER / FORM_FIELD_CLASSIFIER_FILE
+        )
+        if not path.exists():
+            raise FileNotFoundError(
+                f"{path} not found: download it with "
+                "'docling-tools models download form_field_classifier'"
+            )
+        return path
 
     @classmethod
     def _cluster_text(cls, cluster: Cluster) -> str:
@@ -463,8 +550,8 @@ class PdfFormFieldModel(BasePageModel):
         """Compute the page's field items and edits without touching the page."""
         assert page.size is not None and page.parsed_page is not None
         assert page.predictions.layout is not None
-        assignment = _assign(page)
-        if assignment.solver_status != "optimal":
+        assignment = _assign(page, self._trees)
+        if assignment.solver_status not in ("optimal", CLASSIFIED):
             _log.warning(
                 "Form field keying abstained on page %d (%s); free-form values are "
                 "kept without keys",
