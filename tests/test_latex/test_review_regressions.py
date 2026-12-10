@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import logging
 import re
 from io import BytesIO
 from unittest.mock import patch
@@ -24,6 +25,65 @@ def _convert(source: str):
         filename="review.tex",
     )
     return LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+
+def test_split_environment_definitions_parse_without_recovery(
+    caplog: pytest.LogCaptureFixture,
+):
+    source = r"""\documentclass{article}
+\renewenvironment{quotation}{\begin{quote}}{\end{quote}}
+\newcommand{\starteq}{\begin{equation}}
+\newcommand{\endeq}{\end{equation}}
+\begin{document}
+\begin{quotation}Quoted text.\end{quotation}
+\starteq x = y \endeq
+After the equation.
+\end{document}
+"""
+    with caplog.at_level(logging.INFO, logger="pylatexenc.latexwalker"):
+        doc = _convert(source)
+    assert not [
+        record for record in caplog.records if record.name == "pylatexenc.latexwalker"
+    ]
+    assert [
+        item.text for item in doc.texts if item.content_layer == ContentLayer.BODY
+    ] == [
+        "Quoted text.",
+        r"\begin{equation} x = y \end{equation}",
+        "After the equation.",
+    ]
+
+
+def test_percent_encoded_url_keeps_bibliography_and_following_text(
+    caplog: pytest.LogCaptureFixture,
+):
+    source = r"""\documentclass{article}
+\begin{document}
+\begin{thebibliography}{1}
+\bibitem{key}
+\href[pdfnewwindow=true]{https://example.org/a%20b#page}{\emph{Reference}}
+\end{thebibliography}
+See \url{https://example.org/c\%20d\_e\#page} and
+\nolinkurl{https://example.org/e%20f#page}.
+\end{document}
+"""
+    with caplog.at_level(logging.INFO, logger="pylatexenc.latexwalker"):
+        doc = _convert(source)
+    assert not [
+        record for record in caplog.records if record.name == "pylatexenc.latexwalker"
+    ]
+    assert [
+        (item.label, item.text)
+        for item in doc.texts
+        if item.content_layer == ContentLayer.BODY
+    ] == [
+        (DocItemLabel.SECTION_HEADER, "References"),
+        (DocItemLabel.LIST_ITEM, "[key] [Reference](https://example.org/a%20b#page)"),
+        (
+            DocItemLabel.TEXT,
+            "See https://example.org/c%20d_e#page and https://example.org/e%20f#page.",
+        ),
+    ]
 
 
 def test_commented_definition_does_not_hide_body():

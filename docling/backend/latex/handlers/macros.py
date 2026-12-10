@@ -28,15 +28,21 @@ from docling.backend.latex.constants import (
     MACROS_LEGACY_FORMATTING,
     MACROS_METADATA,
     MACROS_NEWCOMMAND,
+    MACROS_NEWENVIRONMENT,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    MACROS_URL,
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    latex_group_end,
+    skip_latex_space,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
@@ -77,37 +83,6 @@ _PYPDFIUM2_INSTALL_HINT = (
 )
 
 
-def _skip_latex_space(text: str, cursor: int) -> int:
-    while cursor < len(text) and text[cursor].isspace():
-        cursor += 1
-    return cursor
-
-
-def _latex_group_end(text: str, start: int, opening: str, closing: str) -> int:
-    depth = 0
-    index = start
-    while index < len(text):
-        if (
-            text[index] == "\\"
-            and index + 1 < len(text)
-            and text[index + 1] in "\\{}[]%"
-        ):
-            index += 2
-            continue
-        if text[index] == "%":
-            newline = text.find("\n", index)
-            index = len(text) if newline < 0 else newline + 1
-            continue
-        if text[index] == opening:
-            depth += 1
-        elif text[index] == closing:
-            depth -= 1
-            if depth == 0:
-                return index + 1
-        index += 1
-    return len(text)
-
-
 def _strip_latex_comments(text: str) -> str:
     command_letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@"
     parts: list[str] = []
@@ -142,7 +117,7 @@ def _strip_latex_comments(text: str) -> str:
 
 
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
-    cursor = _skip_latex_space(text, cursor)
+    cursor = skip_latex_space(text, cursor)
     if command == "newif":
         if cursor >= len(text) or text[cursor] != "\\":
             return None
@@ -153,14 +128,17 @@ def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
 
     group_count = 9 if command == "newtheoremstyle" else 1
     for _ in range(group_count):
-        cursor = _skip_latex_space(text, cursor)
+        cursor = skip_latex_space(text, cursor)
         if cursor >= len(text) or text[cursor] != "{":
             return None
-        cursor = _latex_group_end(text, cursor, "{", "}")
+        end = latex_group_end(text, cursor, "{", "}")
+        if end is None:
+            return len(text)
+        cursor = end
     if command == "newcounter":
-        optional = _skip_latex_space(text, cursor)
+        optional = skip_latex_space(text, cursor)
         if optional < len(text) and text[optional] == "[":
-            cursor = _latex_group_end(text, optional, "[", "]")
+            cursor = latex_group_end(text, optional, "[", "]") or len(text)
     return cursor
 
 
@@ -301,7 +279,8 @@ class MacroHandlerMixin:
         """Find balanced definitions that may contain legacy shortcut names."""
         pattern = re.compile(
             r"\\(?P<command>newcommand|renewcommand|providecommand|"
-            r"newenvironment|newtheoremstyle|newtheorem|newlength|newcounter|"
+            r"newenvironment|renewenvironment|provideenvironment|"
+            r"newtheoremstyle|newtheorem|newlength|newcounter|"
             r"newif|def|edef|gdef|xdef)\b"
         )
 
@@ -335,36 +314,36 @@ class MacroHandlerMixin:
                     spans.append((match.start(), end))
                 index = end if end is not None else match.end()
                 continue
-            if command in MACROS_NEWCOMMAND | {"newenvironment", "newtheorem"}:
-                cursor = _skip_latex_space(text, cursor)
+            if command in MACROS_NEWCOMMAND | MACROS_NEWENVIRONMENT | {"newtheorem"}:
+                cursor = skip_latex_space(text, cursor)
                 if cursor < len(text) and text[cursor] == "*":
                     cursor += 1
-                cursor = _skip_latex_space(text, cursor)
+                cursor = skip_latex_space(text, cursor)
                 if cursor < len(text) and text[cursor] == "{":
-                    cursor = _latex_group_end(text, cursor, "{", "}")
+                    cursor = latex_group_end(text, cursor, "{", "}") or len(text)
                 elif cursor < len(text) and text[cursor] == "\\":
                     cursor += 1
                     while cursor < len(text) and text[cursor].isalpha():
                         cursor += 1
                 option_count = 2 if command != "newtheorem" else 1
                 for _ in range(option_count):
-                    cursor = _skip_latex_space(text, cursor)
+                    cursor = skip_latex_space(text, cursor)
                     if cursor < len(text) and text[cursor] == "[":
-                        cursor = _latex_group_end(text, cursor, "[", "]")
+                        cursor = latex_group_end(text, cursor, "[", "]") or len(text)
             else:
                 while cursor < len(text) and text[cursor] != "{":
                     cursor += 1
-            cursor = _skip_latex_space(text, cursor)
+            cursor = skip_latex_space(text, cursor)
             if cursor < len(text) and text[cursor] == "{":
-                end = _latex_group_end(text, cursor, "{", "}")
-                if command == "newenvironment":
-                    second = _skip_latex_space(text, end)
+                end = latex_group_end(text, cursor, "{", "}") or len(text)
+                if command in MACROS_NEWENVIRONMENT:
+                    second = skip_latex_space(text, end)
                     if second < len(text) and text[second] == "{":
-                        end = _latex_group_end(text, second, "{", "}")
+                        end = latex_group_end(text, second, "{", "}") or len(text)
                 elif command == "newtheorem":
-                    second = _skip_latex_space(text, end)
+                    second = skip_latex_space(text, end)
                     if second < len(text) and text[second] == "[":
-                        end = _latex_group_end(text, second, "[", "]")
+                        end = latex_group_end(text, second, "[", "]") or len(text)
                 spans.append((match.start(), end))
                 index = end
             else:
@@ -532,11 +511,11 @@ class MacroHandlerMixin:
             ref_arg = self._extract_macro_arg(node)
             if ref_arg:
                 text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname in ("url", "href"):
+        elif node.macroname == "href" or node.macroname in MACROS_URL:
             link_text = (
                 self._href_link_text(node)
                 if node.macroname == "href"
-                else self._extract_macro_arg(node)
+                else self._url_text(node)
             )
             if link_text:
                 text_buffer.append(link_text)
@@ -623,8 +602,8 @@ class MacroHandlerMixin:
                 ref_text = f"[{ref_arg}]"
                 doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=ref_text)
 
-        elif node.macroname == "url":
-            url_text = self._extract_macro_arg(node)
+        elif node.macroname in MACROS_URL:
+            url_text = self._url_text(node)
             if url_text:
                 doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=url_text)
 
@@ -822,6 +801,10 @@ class MacroHandlerMixin:
         if url and text:
             return f"[{text}]({url})"
         return url or text
+
+    def _url_text(self, node: LatexMacroNode) -> str:
+        # Keep the treatment of escaped special characters from ordinary URL arguments.
+        return re.sub(r"\\([&%$#_{}])", r"\1", self._extract_macro_arg(node))
 
     def _extract_macro_arg_nodes(self, node: LatexMacroNode, index: int) -> list:
         if node.nodeargd and node.nodeargd.argnlist:

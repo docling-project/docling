@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: MIT
 
 MACROS_NEWCOMMAND = frozenset(["newcommand", "renewcommand", "providecommand"])
+MACROS_NEWENVIRONMENT = frozenset(
+    ["newenvironment", "renewenvironment", "provideenvironment"]
+)
+MACROS_URL = frozenset(["url", "nolinkurl"])
 
 MACROS_METADATA = frozenset(
     [
@@ -106,6 +110,7 @@ MACROS_IGNORED = frozenset(
         "xdef",
         "newenvironment",
         "renewenvironment",
+        "provideenvironment",
         "DeclareMathOperator",
         "DeclareMathSymbol",
         "setlength",

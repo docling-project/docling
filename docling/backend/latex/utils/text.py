@@ -26,6 +26,7 @@ from docling.backend.latex.constants import (
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    MACROS_URL,
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
@@ -92,6 +93,7 @@ class TextHelperMixin:
         ) -> None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _href_link_text(self, node: Any) -> str: ...
+        def _url_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
         def _expand_custom_macro_invocation(
             self, node: Any, siblings: list, next_index: int
@@ -509,6 +511,8 @@ class TextHelperMixin:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
             return (self._href_link_text(node), consumed)
+        if node.macroname in MACROS_URL:
+            return (self._url_text(node), consumed)
         if node.macroname == "\\":
             return ("\n", consumed)
         if node.macroname in ["~"]:
