@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import tempfile
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -178,23 +179,25 @@ def test_dclx_without_page_images_uses_text(tmp_path: Path) -> None:
     assert "no restored image" in result.pages[0].errors[0]
 
 
-def test_pipeline_unloads_streamed_dclx_backend(dclx_two_pages: Path) -> None:
+def test_streamed_dclx_extraction_leaves_no_files(
+    dclx_two_pages: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
     in_doc = InputDocument(
         path_or_stream=BytesIO(dclx_two_pages.read_bytes()),
         format=InputFormat.DCLX,
         backend=DocLangArchiveBackend,
         filename="fixture.dclx",
     )
-    backend = in_doc._backend
-    assert isinstance(backend, DocLangArchiveBackend)
-    assert backend._temp_dir is not None
 
     pipeline = _pipeline_shell(ChannelSelection.IMAGE)
     pipeline.vlm_model = cast(BaseVlmModel, _StubModel())
     result = pipeline.execute(in_doc, raises_on_error=False, template="{}")
 
     assert result.status == ConversionStatus.SUCCESS
-    assert backend._temp_dir is None
+    assert list(temp_root.iterdir()) == []
 
 
 @pytest.mark.parametrize("max_size", [None, 16])
