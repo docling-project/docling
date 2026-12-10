@@ -42,8 +42,8 @@ _log = logging.getLogger(__name__)
 
 def _rpc_status(exc: Exception) -> str:
     # Only the status code: details() and str(exc) name the peer address.
-    code = getattr(exc, "code", None)
-    return code().name if callable(code) else "UNKNOWN"
+    # Raised RpcErrors also implement grpc.Call, which defines code().
+    return exc.code().name if isinstance(exc, grpc.Call) else "UNKNOWN"
 
 
 def _invalid_grpc_url(original: str) -> ValueError:

@@ -406,7 +406,7 @@ class DocumentExtractor:
                 error_message=error_message,
                 category=FailureCategory.POLICY,
             )
-            self._unload_unexecuted_input(in_doc)
+            in_doc.release()
             return DocumentExtractionResult(
                 input=in_doc, status=ConversionStatus.SKIPPED, errors=[error_item]
             )
@@ -418,7 +418,7 @@ class DocumentExtractor:
         target: ExtractionSpec | str,
     ) -> DocumentExtractionResult:
         if not in_doc.valid:
-            self._unload_unexecuted_input(in_doc)
+            in_doc.release()
             return DocumentExtractionResult(
                 input=in_doc,
                 status=ConversionStatus.FAILURE,
@@ -428,10 +428,10 @@ class DocumentExtractor:
         try:
             pipeline = self._get_pipeline(in_doc.format)
         except Exception:
-            self._unload_unexecuted_input(in_doc)
+            in_doc.release()
             raise
         if pipeline is None:
-            self._unload_unexecuted_input(in_doc)
+            in_doc.release()
             if raises_on_error:
                 raise ConversionError(
                     f"No extraction pipeline could be initialized for {in_doc.file}."
@@ -442,15 +442,6 @@ class DocumentExtractor:
                 )
 
         return pipeline._execute(in_doc, raises_on_error=raises_on_error, target=target)
-
-    @staticmethod
-    def _unload_unexecuted_input(in_doc: InputDocument) -> None:
-        # Input rejection before backend construction leaves _backend unset.
-        try:
-            backend = in_doc._backend
-        except AttributeError:
-            return
-        backend.unload()
 
     def _get_pipeline(
         self, doc_format: InputFormat

@@ -107,11 +107,10 @@ The decoder constraint always comes from `json_schema`, also when a
 It rejects unsupported decoder assertions before HTTP and never retries without
 constraints after rejection. Original-schema validation runs in either mode.
 
-NuExtract3 and Lift have offline contract coverage; their local/vLLM live
-verification remains unrun. Installed NuExtract3 LM Studio is incompatible with
-caller-template delivery; its preset rejects named LM Studio/Ollama/OpenAI
-engines. Lift's weight license needs operator review. Presets do not certify
-quality, capacity, or deployment eligibility. Qwen3.5/Gemma integrations are deferred.
+The `nuextract_3` and `lift` presets support Transformers and the generic
+vLLM-compatible API engine only; they reject the named LM Studio, Ollama, and
+OpenAI engines. Lift weights use a modified OpenRAIL-M license; review it before
+use.
 
 ## Formats and channels
 

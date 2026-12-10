@@ -371,7 +371,7 @@ def test_main_inline_constructor_and_image_wrapper(style):
     else:
         assert [target.prompt for target in targets] == ["final one", "final two"]
         assert targets[0].processor_kwargs == {"do_pad": True, "size": 12}
-    # main's default (no style) resolves to the NuExtract preparation.
+    # The legacy default (no style) resolves to the NuExtract preparation.
     assert (
         TransformersExtractionModel(
             False, None, AcceleratorOptions(), inline

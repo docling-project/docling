@@ -52,7 +52,7 @@ class BaseExtractionPipeline(ABC):
         spec: ExtractionSpec | None = None,
     ) -> ExtractionResult | DocumentExtractionResult:
         try:
-            # Main also permits pipeline execution with its default prompt.
+            # Legacy callers may run the pipeline with neither, using its default prompt.
             owned = (
                 normalize_extraction_call(template, spec)
                 if template is not None or spec is not None

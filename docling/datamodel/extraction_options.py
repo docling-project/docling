@@ -375,7 +375,7 @@ LIFT_SPEC = ExtractionVlmModelSpec(
         )
     },
     temperature=0.0,
-    max_new_tokens=12384,  # Official setting, not measured deployment capacity.
+    max_new_tokens=12384,  # MAX_OUTPUT_TOKENS in lift-pdf's lift/settings.py.
     max_input_tokens=249760,  # Config context (262144) minus output budget; unmeasured.
 )
 
@@ -404,8 +404,8 @@ ExtractionVlmOptions.register_preset(
         preset_id="lift",
         name="Lift",
         description=(
-            "Opt-in JSON Schema and example-template extraction (Transformers or vLLM API); "
-            "live deployment unverified; modified OpenRAIL-M weights license."
+            "Lift JSON Schema and example-template extraction (Transformers or vLLM API). "
+            "Weights use a modified OpenRAIL-M license; review before use."
         ),
         model_spec=LIFT_SPEC,
         default_engine_type=VlmEngineType.TRANSFORMERS,
@@ -418,8 +418,7 @@ ExtractionVlmOptions.register_preset(
         preset_id="nuextract_3",
         name="NuExtract3",
         description=(
-            "Opt-in native-template extraction (Transformers or vLLM API); "
-            "contract tested, live deployment unverified."
+            "NuExtract3 native-template extraction (Transformers or vLLM API)."
         ),
         model_spec=NUEXTRACT_3_SPEC,
         default_engine_type=VlmEngineType.TRANSFORMERS,

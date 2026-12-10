@@ -2132,8 +2132,8 @@ class VlmExtractionPipelineOptions(PipelineOptions):
     ``NU_EXTRACT_API``.
 
     Deprecated: passing a plain ``InlineVlmOptions`` as ``vlm_options`` together
-    with the pipeline-level ``extraction_prompt_style`` field (the released
-    ``main`` shape) still works but warns and will be unsupported in a future
+    with the pipeline-level ``extraction_prompt_style`` field (the previous
+    release's shape) still works but warns and will be unsupported in a future
     release.
     """
 
