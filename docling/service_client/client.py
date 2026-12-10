@@ -560,15 +560,18 @@ class _BaseDoclingServiceClient:
     def _source_to_extract_item(
         self, source: SourceType | ExtractSourceRequestInput
     ) -> ExtractSourceRequestInput:
+        # Skip HttpSourceRequest: its ZIP error names the convert endpoint.
+        if isinstance(source, str) and source.lower().startswith(
+            ("http://", "https://")
+        ):
+            return AnyHttpSourceRequest(url=source, headers={})
         if isinstance(source, (str, Path, DocumentStream, HttpSourceRequest)):
             normalized = self._normalize_source(source)
             if isinstance(normalized, HttpSourceRequest):
                 return AnyHttpSourceRequest(
                     url=str(normalized.url), headers=normalized.headers
                 )
-            # ponytail: whole-file base64 into memory — the extract endpoint is
-            # source/JSON only, no multipart streaming exists server-side. Fine
-            # for typical docs; revisit if large-file extraction becomes a case.
+            # Whole file base64-encoded in memory: extract accepts JSON sources only.
             if isinstance(normalized, Path):
                 data = normalized.read_bytes()
                 filename = normalized.name

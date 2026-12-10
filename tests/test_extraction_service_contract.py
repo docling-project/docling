@@ -691,10 +691,10 @@ def test_zip_sources_are_rejected_before_submission(tmp_path):
     client, calls = _extract_client([_doc()])
     with client:
         for source in ("https://example.com/bundle.zip", archive):
-            with pytest.raises(ValidationError, match="ZIP archives"):
+            with pytest.raises(ValidationError, match="extraction sources"):
                 client.submit_extract(source, SPEC)
-        # convert() shares the URL path; it used to fail as a missing local file.
-        with pytest.raises(ValidationError, match="ZIP archives"):
+        # convert() keeps its own message; it used to fail as a missing local file.
+        with pytest.raises(ValidationError, match="ZIP URLs are not accepted"):
             client.convert("https://example.com/bundle.zip")
     assert calls == []
 

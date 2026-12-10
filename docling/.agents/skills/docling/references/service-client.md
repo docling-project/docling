@@ -118,8 +118,8 @@ response = client.chunk(source="report.pdf", chunker=ChunkerKind.HYBRID)
 Batch sources and targets (S3, presigned URLs, plugin sources) are exposed as
 `BatchSourceRequestInput` / `BatchTargetRequestInput`, `S3Target`,
 `PresignedUrlTarget`, etc. from `docling.service_client`.
-ZIP archives (`.zip` URLs or file names) are rejected as input sources on every
-endpoint; nothing unpacks them.
+The single-source convert endpoint rejects `.zip` URLs; batch convert accepts
+them. Extraction rejects `.zip` URLs and file names.
 
 ## Source extraction
 

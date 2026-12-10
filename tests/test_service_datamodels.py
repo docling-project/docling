@@ -118,24 +118,15 @@ def test_s3_coordinates_credential_schema_is_optional_string(
 
 
 @pytest.mark.parametrize(
-    "build",
+    "url",
     [
-        lambda: HttpSourceRequest(url="https://example.com/report.ZIP?sig=1"),
-        lambda: HttpSourceRequest(url="https://example.com/report.zip#download"),
-        lambda: AnyHttpSourceRequest(url="https://example.com/report.zip"),
-        lambda: FileSourceRequest(filename="report.zip", base64_string=""),
-        lambda: BatchConvertSourcesRequest.model_validate(
-            {
-                "sources": [{"kind": "http", "url": "https://example.com/r.zip"}],
-                "target": {"kind": "presigned_url"},
-            }
-        ),
+        "https://example.com/report.zip",
+        "https://example.com/report.zip#download",
     ],
 )
-def test_source_requests_reject_zip_archives(build) -> None:
-    # Nothing unpacks ZIP input; docling would skip it with no format.
-    with pytest.raises(ValidationError, match="ZIP archives are not accepted"):
-        build()
+def test_http_source_request_rejects_zip_urls(url: str) -> None:
+    with pytest.raises(ValidationError, match="ZIP URLs are not accepted"):
+        HttpSourceRequest(url=url)
 
 
 def test_http_source_request_allows_zip_suffix_in_fragment() -> None:
@@ -144,9 +135,57 @@ def test_http_source_request_allows_zip_suffix_in_fragment() -> None:
     assert str(request.url) == "https://example.com/report.pdf#a.zip"
 
 
+def test_any_http_source_request_allows_zip_urls() -> None:
+    request = AnyHttpSourceRequest(url="https://example.com/report.zip")
+
+    assert str(request.url) == "https://example.com/report.zip"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"kind": "file", "base64_string": "", "filename": "bundle.zip"},
+        {"kind": "file", "base64_string": "", "filename": "BUNDLE.ZIP"},
+        {"kind": "http", "url": "https://example.com/bundle.zip"},
+        {"kind": "http", "url": "https://example.com/bundle.ZIP?sig=1"},
+    ],
+)
+def test_extract_request_rejects_zip_sources(source: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="not accepted as extraction sources"):
+        ExtractSourcesRequest.model_validate(
+            {
+                "extraction_spec": {"native_template": {"a": "string"}},
+                "sources": [source],
+            }
+        )
+
+
+def test_extract_request_checks_zip_suffix_in_url_path_only() -> None:
+    request = ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "http", "url": "https://example.com/report.pdf#a.zip"},
+                {"kind": "http", "url": "https://example.com/report.pdf?f=a.zip"},
+            ],
+        }
+    )
+
+    assert len(request.sources) == 2
+
+
 def test_source_requests_accept_office_zip_containers() -> None:
     assert FileSourceRequest(filename="report.docx", base64_string="").filename
     assert AnyHttpSourceRequest(url="https://example.com/report.xlsx").url
+    assert ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "file", "base64_string": "", "filename": "report.docx"},
+                {"kind": "http", "url": "https://example.com/report.xlsx"},
+            ],
+        }
+    ).sources
 
 
 def test_convert_sources_request_rejects_s3_sources() -> None:
@@ -164,6 +203,17 @@ def test_convert_sources_request_rejects_s3_sources() -> None:
                 ]
             }
         )
+
+
+def test_batch_convert_sources_request_allows_zip_http_urls() -> None:
+    request = BatchConvertSourcesRequest.model_validate(
+        {
+            "sources": [{"kind": "http", "url": "https://example.com/report.zip"}],
+            "target": {"kind": "presigned_url"},
+        }
+    )
+
+    assert str(request.sources[0].url) == "https://example.com/report.zip"
 
 
 def test_batch_convert_sources_request_preserves_generic_source() -> None:

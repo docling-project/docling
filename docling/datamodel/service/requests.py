@@ -46,36 +46,24 @@ from docling.datamodel.service.targets import (
 ## Sources
 
 
-# Nothing unpacks ZIP archives as input, so reject them at submission instead of
-# failing format detection in the worker. Checked by name only: office formats
-# (docx, xlsx, ...) are ZIP containers too.
-_ZIP_REJECTED = "ZIP archives are not accepted as input sources"
-
-
 class FileSourceRequest(FileSource):
     kind: Literal["file"] = "file"
-
-    @field_validator("filename")
-    @classmethod
-    def reject_zip_filename(cls, value: str) -> str:
-        if value.lower().endswith(".zip"):
-            raise ValueError(_ZIP_REJECTED)
-        return value
 
 
 class AnyHttpSourceRequest(HttpSource):
     kind: Literal["http"] = "http"
 
+
+class HttpSourceRequest(AnyHttpSourceRequest):
+    """HTTP source for convert endpoints — rejects ZIP URLs."""
+
     @field_validator("url")
     @classmethod
     def reject_zip_url(cls, value: AnyHttpUrl) -> AnyHttpUrl:
-        if (value.path or "").lower().endswith(".zip"):
-            raise ValueError(_ZIP_REJECTED)
+        path = (value.path or "").lower()
+        if path.endswith(".zip"):
+            raise ValueError("ZIP URLs are not accepted on the convert endpoint")
         return value
-
-
-class HttpSourceRequest(AnyHttpSourceRequest):
-    """HTTP source for convert endpoints."""
 
 
 class S3SourceRequest(S3Coordinates):
@@ -284,6 +272,21 @@ class ExtractSourcesRequest(BaseModel):
     options: ExtractDocumentsOptions = ExtractDocumentsOptions()
     target: ExtractTargetRequest = InBodyTarget()
     callbacks: list[CallbackSpec] = []
+
+    @model_validator(mode="after")
+    def _reject_zip_sources(self) -> Self:
+        # ZIP input stays convert-only; reject it here at submission. Checked by
+        # name only: office formats (docx, xlsx, ...) are ZIP containers too.
+        for source in self.sources:
+            if isinstance(source, FileSourceRequest):
+                name = source.filename
+            elif isinstance(source, AnyHttpSourceRequest):
+                name = source.url.path or ""
+            else:
+                continue
+            if name.lower().endswith(".zip"):
+                raise ValueError("ZIP archives are not accepted as extraction sources")
+        return self
 
     @model_validator(mode="after")
     def _schema_constrained_needs_schema(self) -> Self:
