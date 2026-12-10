@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Stage 1 target preparation and durable-result contract gates (no weights)."""
+"""Target preparation and durable-result contract gates (no weights)."""
 
 import json
 import re
@@ -36,7 +36,16 @@ from docling.datamodel.extraction_options import (
     GRANITE_VISION_4_1_SPEC,
     NUEXTRACT_2B_SPEC,
 )
-from docling.models.extraction.prompt_utils import prepare_legacy_target, prepare_target
+from docling.models.extraction.prompt_utils import (
+    prepare_legacy_target,
+    prepare_output_target,
+    prepare_target,
+)
+from docling.models.extraction.template_utils import (
+    _schema_to_nuextract,
+    _vllm_constraint_schema,
+)
+from docling.models.inference_engines.vlm.base import VlmEngineType
 
 _FIXTURES = json.loads(
     (Path(__file__).parent / "data/extraction/template_conversion.json").read_text()
@@ -581,3 +590,126 @@ def test_nullable_branch_annotations_keep_native_type_and_validation() -> None:
     assert prepared.chat_template_kwargs["instructions"] == ""
     assert prepared.validator.is_valid({"value": None})
     assert not prepared.validator.is_valid({"value": 2})
+
+
+def _doubling_refs(depth: int) -> dict:
+    """Each definition uses the previous one twice: inlined size doubles per level."""
+    defs: dict = {"a0": {"type": "string"}}
+    for i in range(1, depth + 1):
+        ref = {"$ref": f"#/$defs/a{i - 1}"}
+        defs[f"a{i}"] = {
+            "type": "object",
+            "properties": {"x": dict(ref), "y": dict(ref)},
+        }
+    return {
+        "type": "object",
+        "$defs": defs,
+        "properties": {"r": {"$ref": f"#/$defs/a{depth}"}},
+    }
+
+
+def test_shared_reference_inlining_is_bounded() -> None:
+    # Depth 14 inlines to over 1 MB yet unguarded still finishes in ~0.2 s.
+    schema = _doubling_refs(14)
+    target = ExtractionSpec(json_schema=schema)
+    for spec in (NUEXTRACT_2B_SPEC, GRANITE_VISION_4_1_SPEC):
+        with pytest.raises(ValueError, match="expands too far"):
+            prepare_target(target, spec)
+    # A native template does not bypass it: json_schema still validates the output.
+    explicit = target.model_copy(update={"native_template": {"r": "string"}})
+    with pytest.raises(ValueError, match="expands too far"):
+        prepare_target(explicit, NUEXTRACT_2B_SPEC)
+    for convert in (_schema_to_nuextract, _vllm_constraint_schema):
+        with pytest.raises(ValueError, match="expands too far"):
+            convert(schema)
+    # Few nodes, but one 20 KB property name is repeated 64 times when inlined.
+    wide = _doubling_refs(6)
+    wide["$defs"]["a0"] = {
+        "type": "object",
+        "properties": {"n" * 20_000: {"type": "string"}},
+    }
+    with pytest.raises(ValueError, match="expands too far"):
+        prepare_target(ExtractionSpec(json_schema=wide), NUEXTRACT_2B_SPEC)
+    # Shallow shared references still inline completely.
+    small = ExtractionSpec(json_schema=_doubling_refs(2))
+    template = json.loads(
+        prepare_target(small, NUEXTRACT_2B_SPEC).chat_template_kwargs["template"]
+    )
+    assert template == {
+        "r": {"x": {"x": "string", "y": "string"}, "y": {"x": "string", "y": "string"}}
+    }
+    constraint = prepare_output_target(
+        prepare_target(small, GRANITE_VISION_4_1_SPEC),
+        "schema_constrained",
+        VlmEngineType.API,
+    ).constraint_schema
+    assert "$ref" not in json.dumps(constraint)
+
+
+@pytest.mark.parametrize(
+    ("depth", "leaf"),
+    [
+        # 2**60 reference paths: the unguarded preflight never finishes.
+        (60, {"type": "object"}),
+        # Unguarded, this prepares quickly, but validating {} walks 2**16 branches
+        # (~2.4 s, doubling per level), which a model output could trigger.
+        (16, {"type": "object", "required": ["z"]}),
+    ],
+)
+def test_shared_reference_fan_out_is_rejected_before_validation(
+    depth: int, leaf: dict
+) -> None:
+    defs: dict = {"a0": leaf}
+    for i in range(1, depth + 1):
+        ref = {"$ref": f"#/$defs/a{i - 1}"}
+        defs[f"a{i}"] = {"anyOf": [dict(ref), dict(ref)]}
+    schema = {"$defs": defs, "allOf": [{"$ref": f"#/$defs/a{depth}"}]}
+    with pytest.raises(ValueError, match="expands too far"):
+        prepare_target(ExtractionSpec(json_schema=schema), GRANITE_VISION_4_1_SPEC)
+
+
+def test_definitions_reused_a_few_times_prepare_for_every_path() -> None:
+    address = {
+        "type": "object",
+        "properties": {
+            "street": {"type": "string", "description": "Street and number"},
+            "city": {"type": "string"},
+        },
+        "required": ["city"],
+    }
+    person = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "home": {"$ref": "#/$defs/Address"},
+            "work": {"$ref": "#/$defs/Address"},
+        },
+    }
+    schema = {
+        "type": "object",
+        "$defs": {"Address": address, "Person": person},
+        "properties": {
+            "buyer": {"$ref": "#/$defs/Person"},
+            "seller": {"$ref": "#/$defs/Person"},
+            "parties": {"type": "array", "items": {"$ref": "#/$defs/Person"}},
+        },
+    }
+    target = ExtractionSpec(json_schema=schema)
+    place = {"street": "string", "city": "string"}
+    party = {"name": "string", "home": place, "work": place}
+    prepared = prepare_target(target, NUEXTRACT_2B_SPEC)
+    assert json.loads(prepared.chat_template_kwargs["template"]) == {
+        "buyer": party,
+        "seller": party,
+        "parties": [party],
+    }
+    assert prepared.validator.is_valid({"buyer": {"home": {"city": "Paris"}}})
+    assert not prepared.validator.is_valid({"buyer": {"home": {}}})
+    constraint = prepare_output_target(
+        prepare_target(target, GRANITE_VISION_4_1_SPEC),
+        "schema_constrained",
+        VlmEngineType.API,
+    ).constraint_schema
+    assert constraint["properties"]["parties"]["items"]["properties"]["work"] == (
+        address
+    )

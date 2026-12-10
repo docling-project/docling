@@ -157,7 +157,7 @@ def normalize_extraction_call(
 def prepare_legacy_target(
     template: ExtractionTemplateType, model_spec: ExtractionVlmModelSpec
 ) -> _PreparedTarget:
-    """Keep main's sample serialization and prompts separate from explicit targets."""
+    """Prepare the deprecated template= path: legacy sample serialization and prompts."""
     if model_spec.requires_output_schema:
         raise ValueError(f"{model_spec.name} requires spec= with a json_schema")
     prompt = model_spec.build_extraction_prompt(template)
@@ -258,7 +258,7 @@ def build_content_messages(
 def prepared_image_prompt(
     prompt: str, model_spec: ExtractionVlmModelSpec
 ) -> _PreparedTarget:
-    """Main's image wrapper receives final prompts; never render the schema wrapper twice."""
+    """Wrap a final image-API prompt as is; never render the schema wrapper twice."""
     if model_spec.requires_output_schema:
         raise ValueError(f"{model_spec.name} requires spec= with a json_schema")
     chat = _merge_chat_options(model_spec.extra_chat_template_kwargs)
@@ -323,55 +323,16 @@ def build_content_inputs(
     return {key: value.to(device) for key, value in inputs.items()}
 
 
-def _process_all_vision_info(messages: list, examples: list | None = None) -> Any:
+def _process_all_vision_info(messages: list) -> Any:
     """Process vision info from messages using qwen-vl-utils.
 
     Adapted from NuExtract source code.
     """
-    from qwen_vl_utils import fetch_image, process_vision_info
-
-    def extract_example_images(example_item: Any) -> list:
-        if not example_item:
-            return []
-        examples_to_process = (
-            example_item if isinstance(example_item, list) else [example_item]
-        )
-        images = []
-        for example in examples_to_process:
-            if (
-                isinstance(example.get("input"), dict)
-                and example["input"].get("type") == "image"
-            ):
-                images.append(fetch_image(example["input"]))
-        return images
+    from qwen_vl_utils import process_vision_info
 
     is_batch = messages and isinstance(messages[0], list)
     messages_batch = messages if is_batch else [messages]
-    is_batch_examples = (
-        examples
-        and isinstance(examples, list)
-        and (isinstance(examples[0], list) or examples[0] is None)
-    )
-    examples_batch = (
-        examples
-        if is_batch_examples
-        else ([examples] if examples is not None else None)
-    )
-
-    if examples and examples_batch is not None:
-        if len(examples_batch) != len(messages_batch):
-            if not is_batch and len(examples_batch) == 1:
-                pass
-            else:
-                raise ValueError(
-                    "Examples batch length must match messages batch length"
-                )
-
     all_images = []
-    for i, message_group in enumerate(messages_batch):
-        if examples and examples_batch is not None and i < len(examples_batch):
-            all_images.extend(extract_example_images(examples_batch[i]))
-        input_message_images = process_vision_info(message_group)[0] or []
-        all_images.extend(input_message_images)
-
+    for message_group in messages_batch:
+        all_images.extend(process_vision_info(message_group)[0] or [])
     return all_images if all_images else None

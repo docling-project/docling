@@ -3,6 +3,7 @@
 
 """Call-local schema preflight and bounded NuExtract template conversion."""
 
+import json
 from collections.abc import Iterator
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -157,21 +158,46 @@ def _schema_children(
             yield value, (*path, key)
 
 
-def _object_contract(node: Any, root: dict[str, Any]) -> bool:
-    if not isinstance(node, dict):
-        return False
-    if "type" in node:
-        return node["type"] == "object" or node["type"] == ["object"]
-    if "$ref" in node and _object_contract(
-        _resolve_ref(root, node["$ref"], ("$ref",)), root
-    ):
-        return True
-    if any(_object_contract(child, root) for child in node.get("allOf", [])):
-        return True
-    return any(
-        key in node and all(_object_contract(child, root) for child in node[key])
-        for key in ("anyOf", "oneOf")
-    )
+# Bounds the schema with every local reference inlined: the work of validation and
+# of the converters that inline references. Real schemas stay far below it.
+_MAX_EXPANDED_SIZE = 1_000_000
+
+
+def _own_size(node: dict[str, Any]) -> int:
+    """Serialized size of a schema node without its child schemas (names stay)."""
+    own = {
+        key: list(value) if key in _SCHEMA_MAPS else value
+        for key, value in node.items()
+        if key not in _SCHEMA_LISTS and key not in _SCHEMA_VALUES
+    }
+    return len(json.dumps(own))
+
+
+def _object_contract(root: dict[str, Any]) -> bool:
+    # Shared references would otherwise be re-evaluated once per path (exponential).
+    # The caller has already rejected recursive references.
+    memo: dict[int, bool] = {}
+
+    def check(node: Any) -> bool:
+        if not isinstance(node, dict):
+            return False
+        if id(node) not in memo:
+            memo[id(node)] = contract(node)
+        return memo[id(node)]
+
+    def contract(node: dict[str, Any]) -> bool:
+        if "type" in node:
+            return node["type"] == "object" or node["type"] == ["object"]
+        if "$ref" in node and check(_resolve_ref(root, node["$ref"], ("$ref",))):
+            return True
+        if any(check(child) for child in node.get("allOf", [])):
+            return True
+        return any(
+            key in node and all(check(child) for child in node[key])
+            for key in ("anyOf", "oneOf")
+        )
+
+    return check(root)
 
 
 def schema_validator(schema: dict[str, Any]) -> "Validator":
@@ -231,7 +257,32 @@ def schema_validator(schema: dict[str, Any]) -> "Validator":
         visited.add(id(node))
 
     visit(schema, (), set())
-    if not _object_contract(schema, schema):
+    # Memoized per node, so linear; visit() has already rejected recursion.
+    sizes: dict[int, int] = {}
+
+    def expanded(node: Any, path: tuple[str | int, ...]) -> int:
+        if not isinstance(node, dict):
+            return 1
+        if id(node) not in sizes:
+            total = _own_size(node)
+            if "$ref" in node:
+                ref_path = (*path, "$ref")
+                total += expanded(
+                    _resolve_ref(schema, node["$ref"], ref_path), ref_path
+                )
+            for child, child_path in _schema_children(node, path):
+                total += expanded(child, child_path)
+            if total > _MAX_EXPANDED_SIZE:
+                _fail(
+                    path,
+                    "the schema expands too far through shared references "
+                    f"(over {_MAX_EXPANDED_SIZE} characters with references inlined)",
+                )
+            sizes[id(node)] = total
+        return sizes[id(node)]
+
+    expanded(schema, ())
+    if not _object_contract(schema):
         _fail((), "the json_schema must require a top-level object")
     # An empty registry fails closed even if a future schema keyword uses retrieval.
     return Draft202012Validator(schema, registry=Registry())
@@ -324,6 +375,7 @@ def _schema_to_nuextract(schema: dict[str, Any]) -> dict[str, Any]:
     A structure with no equivalent raises ``ValueError``. The message tells the
     caller to add a ``native_template``.
     """
+    schema_validator(schema)  # Bounds the inlined template before conversion.
     try:
         return _convert_to_nuextract(schema)
     except ValueError as exc:
