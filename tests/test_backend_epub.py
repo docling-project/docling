@@ -209,7 +209,8 @@ class _UnflaggedNameInfo(zipfile.ZipInfo):
             )
 
     def _encodeFilenameFlags(self) -> tuple[bytes, int]:
-        return self.filename.encode(self.encoding), self.flag_bits
+        # Python 3.13.14+ sets the UTF-8 flag before it calls this method.
+        return self.filename.encode(self.encoding), self.flag_bits & ~0x800
 
 
 def _build_epub_with_hrefs(
