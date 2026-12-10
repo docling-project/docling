@@ -952,6 +952,20 @@ class ConvertDocumentsOptions(BaseModel):
         ),
     ] = None
 
+    # ASR Configuration (audio and video inputs)
+    asr_preset: Annotated[
+        Optional[str],
+        Field(
+            default=None,
+            description=(
+                "Preset ID for automatic speech recognition (ASR) of audio and video inputs. "
+                'Use "default" for the admin-controlled default, or a specific preset '
+                'such as "whisper_tiny" or "whisper_turbo".'
+            ),
+            examples=["default", "whisper_tiny", "whisper_turbo"],
+        ),
+    ] = None
+
     @field_validator(
         "ocr_custom_config",
         "table_structure_custom_config",

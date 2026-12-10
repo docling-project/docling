@@ -121,6 +121,7 @@ def test_s3_coordinates_credential_schema_is_optional_string(
     "build",
     [
         lambda: HttpSourceRequest(url="https://example.com/report.ZIP?sig=1"),
+        lambda: HttpSourceRequest(url="https://example.com/report.zip#download"),
         lambda: AnyHttpSourceRequest(url="https://example.com/report.zip"),
         lambda: FileSourceRequest(filename="report.zip", base64_string=""),
         lambda: BatchConvertSourcesRequest.model_validate(
@@ -135,6 +136,12 @@ def test_source_requests_reject_zip_archives(build) -> None:
     # Nothing unpacks ZIP input; docling would skip it with no format.
     with pytest.raises(ValidationError, match="ZIP archives are not accepted"):
         build()
+
+
+def test_http_source_request_allows_zip_suffix_in_fragment() -> None:
+    request = HttpSourceRequest(url="https://example.com/report.pdf#a.zip")
+
+    assert str(request.url) == "https://example.com/report.pdf#a.zip"
 
 
 def test_source_requests_accept_office_zip_containers() -> None:
