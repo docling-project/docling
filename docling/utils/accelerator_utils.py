@@ -2,16 +2,158 @@
 # SPDX-License-Identifier: MIT
 
 import logging
-from typing import List, Optional
+from typing import List, Optional, Set, Union
 
-from docling.datamodel.accelerator_options import AcceleratorDevice
+from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
 from docling.exceptions import AcceleratorDeviceNotAvailableError
 
 _log = logging.getLogger(__name__)
 
+_HIP_SDPA_KERNEL_ERROR_MARKERS = (
+    "hiperrorinvalidimage",
+    "device kernel image is invalid",
+)
+
+_probed_rocm_devices: Set[str] = set()
+_math_sdpa_forced: bool = False
+
+
+def _reset_sdpa_probe_cache() -> None:
+    """Reset the per-process ROCm SDPA probe cache (used in unit tests)."""
+    global _math_sdpa_forced
+    _probed_rocm_devices.clear()
+    _math_sdpa_forced = False
+
+
+def _is_hip_sdpa_kernel_error(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _HIP_SDPA_KERNEL_ERROR_MARKERS)
+
+
+def _enable_math_sdpa(torch_mod: object) -> None:
+    global _math_sdpa_forced
+    backends = getattr(torch_mod, "backends", None)
+    cuda_backends = getattr(backends, "cuda", None)
+    if cuda_backends is not None:
+        cuda_backends.enable_flash_sdp(False)
+        cuda_backends.enable_mem_efficient_sdp(False)
+        cuda_backends.enable_math_sdp(True)
+        _math_sdpa_forced = True
+
+
+def _configure_cuda_sdpa(
+    device: str, accelerator_options: Optional[AcceleratorOptions] = None
+) -> None:
+    """Configure PyTorch SDPA backends safely for a resolved CUDA/ROCm device.
+
+    On AMD ROCm architectures lacking precompiled FlashAttention / Composable-Kernel
+    fatbin kernels (such as Strix Halo ``gfx1151``), automatically fall back to
+    PyTorch's Math SDPA backend when ``scaled_dot_product_attention`` raises
+    ``hipErrorInvalidImage``.
+
+    On NVIDIA CUDA, this is a no-op unless explicitly overridden via
+    ``AcceleratorOptions.cuda_use_sdpa_math_fallback``.
+    """
+    try:
+        import torch
+
+        opts = (
+            accelerator_options
+            if accelerator_options is not None
+            else AcceleratorOptions()
+        )
+
+        # 1. Explicit user override
+        if opts.cuda_use_sdpa_math_fallback is True:
+            _enable_math_sdpa(torch)
+            _log.info(
+                "SDPA: Math backend forced via AcceleratorOptions on '%s' "
+                "(flash=False, mem_efficient=False, math=True)",
+                device,
+            )
+            return
+
+        if opts.cuda_use_sdpa_math_fallback is False:
+            _log.debug(
+                "SDPA: Auto-probe disabled via AcceleratorOptions on '%s'", device
+            )
+            return
+
+        # 2. Respect explicit FlashAttention-2 selection
+        if opts.cuda_use_flash_attention2:
+            return
+
+        # 3. Platform guard: only probe AMD ROCm/HIP builds
+        is_rocm = (
+            hasattr(torch, "version")
+            and getattr(torch.version, "hip", None) is not None
+        )
+        if not is_rocm:
+            return
+
+        # 4. Per-device cache guard
+        if _math_sdpa_forced or device in _probed_rocm_devices:
+            return
+
+        parts = device.split(":")
+        device_index = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
+        arch_name = "unknown"
+        try:
+            arch_name = getattr(
+                torch.cuda.get_device_properties(device_index),
+                "gcnArchName",
+                "unknown",
+            )
+        except Exception:
+            pass
+
+        probe_dtypes = tuple(
+            dt
+            for dt in (
+                getattr(torch, "float16", None),
+                getattr(torch, "bfloat16", None),
+                getattr(torch, "float32", None),
+            )
+            if dt is not None
+        )
+        try:
+            for dtype in probe_dtypes:
+                q = torch.zeros((1, 1, 1, 64), device=device, dtype=dtype)
+                torch.nn.functional.scaled_dot_product_attention(q, q, q)
+            _probed_rocm_devices.add(device)
+            _log.debug(
+                "ROCm SDPA: Flash/Mem-Efficient kernels verified on %s (%s)",
+                device,
+                arch_name,
+            )
+        except Exception as exc:
+            if _is_hip_sdpa_kernel_error(exc):
+                _enable_math_sdpa(torch)
+                _probed_rocm_devices.add(device)
+                first_line = (
+                    str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+                )
+                _log.warning(
+                    "ROCm SDPA: Device %s (%s) lacks precompiled FlashAttention/Mem-Efficient "
+                    "kernels (%s). Falling back to Math SDPA backend.",
+                    device,
+                    arch_name,
+                    first_line,
+                )
+            else:
+                _log.debug(
+                    "ROCm SDPA probe on %s returned non-kernel error: %s",
+                    device,
+                    exc,
+                )
+    except Exception as exc:
+        _log.debug("SDPA configuration skipped on %s: %s", device, exc)
+
 
 def decide_device(
-    accelerator_device: str, supported_devices: Optional[List[AcceleratorDevice]] = None
+    accelerator_device: Union[str, AcceleratorDevice],
+    supported_devices: Optional[List[AcceleratorDevice]] = None,
+    accelerator_options: Optional[AcceleratorOptions] = None,
 ) -> str:
     r"""
     Resolve the device based on the acceleration options and the available devices in the system.
@@ -132,6 +274,9 @@ def decide_device(
             f"Unknown device option '{accelerator_device}'. "
             f"Valid options are: auto, cpu, cuda, mps, xpu, or cuda:N"
         )
+
+    if device.startswith("cuda"):
+        _configure_cuda_sdpa(device, accelerator_options=accelerator_options)
 
     _log.info("Accelerator device: '%s'", device)
     return device

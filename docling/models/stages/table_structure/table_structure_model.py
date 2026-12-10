@@ -129,7 +129,10 @@ class TableStructureModel(BaseTableStructureModel):
                 TFPredictor,
             )
 
-            device = decide_device(accelerator_options.device)
+            device = decide_device(
+                accelerator_options.device,
+                accelerator_options=accelerator_options,
+            )
 
             # Disable MPS here, until we know why it makes things slower.
             if device == AcceleratorDevice.MPS.value:

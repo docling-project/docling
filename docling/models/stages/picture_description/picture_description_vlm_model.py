@@ -55,7 +55,10 @@ class PictureDescriptionVlmModel(
             else:
                 artifacts_path = Path(artifacts_path) / self.options.repo_cache_folder
 
-            self.device = decide_device(accelerator_options.device)
+            self.device = decide_device(
+                accelerator_options.device,
+                accelerator_options=accelerator_options,
+            )
 
             try:
                 import torch
