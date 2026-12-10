@@ -175,6 +175,10 @@ class TestAppendTextFragment:
             == "經濟 분야의 성장률(成長率)은"
         )
 
+    def test_hanja_next_to_hangul_keeps_the_word_space(self):
+        assert self._join("대한민국의 經濟", "성장률") == "대한민국의 經濟 성장률"
+        assert self._join("성장률은", "經濟 지표") == "성장률은 經濟 지표"
+
     def test_han_inside_the_fragment_does_not_remove_the_join_space(self):
         assert (
             self._join("Results are shown in", "Table 3 (表3) below.")
@@ -183,6 +187,7 @@ class TestAppendTextFragment:
 
     def test_latin_next_to_han_still_joins_without_space(self):
         assert self._join("first part", "第二部分") == "first part第二部分"
+        assert self._join("这是", "English words") == "这是English words"
 
     def test_no_double_space(self):
         assert self._join("ends with space ", "next") == "ends with space next"
