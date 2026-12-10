@@ -19,10 +19,10 @@ case "$PR_NUMBER" in
     ''|0*|*[!0-9]*) usage ;;
 esac
 git check-ref-format "refs/heads/$PR_BRANCH" || usage
-FORK_URL="git@github.com:$FORK_OWNER/docling-parse.git"
+FORK_URL="git@github.com:$FORK_OWNER/docling.git"
 
 git fetch origin main
 git fetch "$FORK_URL" "refs/heads/$PR_BRANCH"
 git switch -c "pr-$PR_NUMBER-regression" FETCH_HEAD
 git merge --signoff --no-edit origin/main
-uv sync --frozen --all-extras --reinstall-package docling-parse
+uv sync --frozen --all-extras --reinstall-package docling
