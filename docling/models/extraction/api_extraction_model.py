@@ -64,9 +64,11 @@ class ApiExtractionVlmModel(BaseVlmModel):
         requests: Iterable[list[ContentItem]],
         target: _PreparedTarget,
     ) -> Iterable[VlmPrediction]:
-        target = prepare_output_target(
-            target, self.output_mode, self.engine_options.engine_type
-        )
+        # The pipeline prepares the constraint once per document; direct callers may not.
+        if self.output_mode != "schema_constrained" or target.constraint_schema is None:
+            target = prepare_output_target(
+                target, self.output_mode, self.engine_options.engine_type
+            )
         params, chat = self._request_options(target)
         request_list = [list(req) for req in requests]
         if not request_list:
@@ -104,8 +106,6 @@ class ApiExtractionVlmModel(BaseVlmModel):
             headers=self.engine_options.headers,
             **deepcopy(params),
         )
-        if not resp.text.strip():
-            raise RuntimeError("Extraction API returned no content")
         return VlmPrediction(
             text=resp.text,
             num_tokens=resp.num_tokens,

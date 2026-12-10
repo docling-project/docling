@@ -457,6 +457,21 @@ class ExtractionVlmPipeline(BaseExtractionPipeline):
         if inference_error is not None:
             item.errors.append(self._item_error(scope, inference_error))
             return item
+        if prediction.stop_reason == VlmStopReason.CONTENT_FILTERED:
+            item.errors.append(
+                self._item_error(scope, "Model output was filtered by the API provider")
+            )
+            return item
+        if not prediction.text.strip():
+            reason = (
+                " (stop reason: length, the output token limit was reached)"
+                if prediction.stop_reason == VlmStopReason.LENGTH
+                else ""
+            )
+            item.errors.append(
+                self._item_error(scope, f"Model returned no content{reason}")
+            )
+            return item
         try:
             data = json.loads(
                 prediction.text, parse_constant=self._reject_json_constant
@@ -467,11 +482,6 @@ class ExtractionVlmPipeline(BaseExtractionPipeline):
         except ValueError as exc:
             item.errors.append(
                 self._item_error(scope, f"Model returned invalid JSON: {exc}")
-            )
-            return item
-        if prediction.stop_reason == VlmStopReason.CONTENT_FILTERED:
-            item.errors.append(
-                self._item_error(scope, "Model output was filtered by the API provider")
             )
             return item
         if target.validator is not None:

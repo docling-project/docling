@@ -570,29 +570,148 @@ def test_named_api_prompt_only_omits_vllm_options(extraction_http, engine_type):
 
 
 @pytest.mark.parametrize(
-    "text,reason", [("", "stop"), ("", "content_filter"), ("{}", "content_filter")]
+    "text,reason,stop",
+    [
+        ("", "stop", "end_of_sequence"),
+        ("", "content_filter", "content_filter"),
+        ("{}", "content_filter", "content_filter"),
+    ],
 )
-def test_extraction_retains_empty_and_filtered_remote_behavior(
-    extraction_http, text, reason
+def test_api_model_returns_empty_and_filtered_predictions(
+    extraction_http, text, reason, stop
 ):
     from docling.datamodel.extraction import TextContentItem
     from docling.models.extraction.prompt_utils import prepare_legacy_target
 
     post, response = extraction_http
+    _answer(response, text, reason)
+    model = _api_model()
+    [prediction] = model.process(
+        [[TextContentItem(text="text")]], prepare_legacy_target("{}", model.model_spec)
+    )
+    assert prediction.text == text and prediction.stop_reason.value == stop
+    assert prediction.usage["total_tokens"] == 7
+    assert post.call_count == 1
+
+
+def _answer(response, text: str, reason: str) -> None:
     payload = json.loads(response.text)
     payload["choices"][0]["message"]["content"] = text
     payload["choices"][0]["finish_reason"] = reason
     response.text = json.dumps(payload)
-    model = _api_model()
-    predictions = model.process(
-        [[TextContentItem(text="text")]], prepare_legacy_target("{}", model.model_spec)
+
+
+def _extract_pages(tmp_path, options=GRANITE_VISION_4_1_API, **kwargs):
+    """Extract a three-page DoclingDocument archive with a fake HTTP service."""
+    from docling_core.types.doc import (
+        BoundingBox,
+        DocItemLabel,
+        DoclingDocument,
+        ImageRef,
+        PageItem,
+        ProvenanceItem,
+        Size,
     )
-    if not text:
-        with pytest.raises(RuntimeError, match="returned no content"):
-            list(predictions)
-    else:
-        assert next(iter(predictions)).stop_reason.value == "content_filter"
-    assert post.call_count == 1
+    from PIL import Image
+
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.extraction import ExtractionSpec
+    from docling.document_extractor import DocumentExtractor, ExtractionFormatOption
+
+    doc = DoclingDocument(name="source")
+    for n in (1, 2, 3):
+        doc.pages[n] = PageItem(
+            page_no=n,
+            size=Size(width=32, height=24),
+            image=ImageRef.from_pil(Image.new("RGB", (32, 24)), dpi=72),
+        )
+        text = f"Page {n} total {n * 10}"
+        doc.add_text(
+            label=DocItemLabel.TEXT,
+            text=text,
+            prov=ProvenanceItem(
+                page_no=n,
+                bbox=BoundingBox(l=0, t=0, r=32, b=24),
+                charspan=(0, len(text)),
+            ),
+        )
+    source = tmp_path / "source.dclx"
+    doc.save_as_doclang_archive(source)
+    extractor = DocumentExtractor(
+        extraction_format_options={
+            InputFormat.DCLX: ExtractionFormatOption(
+                pipeline_cls=ExtractionVlmPipeline,
+                pipeline_options=VlmExtractionPipelineOptions(
+                    vlm_options=options, enable_remote_services=True
+                ),
+            )
+        }
+    )
+    spec = ExtractionSpec(
+        json_schema={"type": "object", "properties": {"total": {"type": "number"}}}
+    )
+    return extractor.extract(source, spec=spec, raises_on_error=False, **kwargs)
+
+
+def test_billed_empty_answer_keeps_usage_and_length_stop(tmp_path, extraction_http):
+    """A billed call without content still counts as a failed prediction."""
+    from docling.datamodel.base_models import ConversionStatus, VlmStopReason
+    from docling.datamodel.extraction import PageScope
+
+    post, response = extraction_http
+    _answer(response, "", "length")
+    result = _extract_pages(tmp_path, page_range=(2, 2))
+    [item] = result.items
+    assert post.call_count == 1 and result.status == ConversionStatus.FAILURE
+    assert item.scope == PageScope(page_no=2) and item.extracted_data is None
+    metadata = item.inference_metadata
+    assert metadata is not None and metadata.stop_reason == VlmStopReason.LENGTH
+    assert (metadata.input_tokens, metadata.output_tokens) == (3, 4)
+    [error] = item.errors
+    assert error.page_no == 2
+    assert "no content" in error.error_message and "length" in error.error_message
+
+
+@pytest.mark.parametrize("text", ["", "not json", '{"total": 42}'])
+def test_filtered_answer_reports_filter_before_parsing(tmp_path, extraction_http, text):
+    from docling.datamodel.base_models import VlmStopReason
+
+    _, response = extraction_http
+    _answer(response, text, "content_filter")
+    [item] = _extract_pages(tmp_path, page_range=(2, 2)).items
+    assert item.inference_metadata.stop_reason == VlmStopReason.CONTENT_FILTERED
+    assert item.extracted_data is None
+    assert [error.error_message for error in item.errors] == [
+        "Model output was filtered by the API provider"
+    ]
+
+
+def test_constraint_schema_is_built_once_per_document(
+    tmp_path, monkeypatch, extraction_http
+):
+    from docling.models.extraction import prompt_utils
+
+    post, response = extraction_http
+    _answer(response, '{"total": 42}', "stop")
+    built = []
+    build = prompt_utils._vllm_constraint_schema
+
+    def counting_build(schema):
+        built.append(schema)
+        return build(schema)
+
+    monkeypatch.setattr(prompt_utils, "_vllm_constraint_schema", counting_build)
+    options = ExtractionVlmOptions.from_preset(
+        "lift", engine_options=ApiVlmEngineOptions(), output_mode="schema_constrained"
+    )
+    result = _extract_pages(tmp_path, options=options)
+    assert [item.extracted_data for item in result.items] == [{"total": 42}] * 3
+    assert post.call_count == 3 and len(built) == 1
+    assert all(
+        call.kwargs["json"]["response_format"]["json_schema"]["schema"]
+        == {"type": "object", "properties": {"total": {"type": "number"}}}
+        for call in post.call_args_list
+    )
 
 
 @pytest.mark.parametrize("output_mode", ["prompt_only", "schema_constrained"])
