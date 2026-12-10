@@ -6,6 +6,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from typing import Any
 
 from docling_core.types.doc import DocItem, DoclingDocument
 from PIL.Image import Image
@@ -58,6 +59,35 @@ from docling.pipeline.base_extraction_pipeline import BaseExtractionPipeline
 class ExtractionChunk:
     scope: ExtractionScope
     content: list[ContentItem]
+
+
+def _drop_unpermitted_nulls(data: dict[str, Any], errors: list[Any]) -> bool:
+    """Remove each null that the schema does not permit at its location.
+
+    A null stands for "no value found". Where the schema expects an array, the
+    null becomes an empty array. In an array, the null element is removed. In
+    an object, the property is removed, thus a required property still fails
+    the validation. Returns True when ``data`` changed.
+    """
+    paths = {
+        tuple(error.absolute_path): error
+        for error in errors
+        if error.instance is None and error.absolute_path
+    }
+    # Children and higher array indexes go first, so the other paths stay valid.
+    for path in sorted(paths, reverse=True):
+        error = paths[path]
+        parent: Any = data
+        for key in path[:-1]:
+            parent = parent[key]
+        expected = error.validator_value if error.validator == "type" else ()
+        if isinstance(expected, str):
+            expected = (expected,)
+        if "array" in expected:
+            parent[path[-1]] = []
+        else:
+            del parent[path[-1]]
+    return bool(paths)
 
 
 class ExtractionVlmPipeline(BaseExtractionPipeline):
@@ -492,6 +522,21 @@ class ExtractionVlmPipeline(BaseExtractionPipeline):
                     self._item_error(scope, f"Schema validation could not run: {exc}")
                 )
                 return item
+            if errors and _drop_unpermitted_nulls(data, errors):
+                # A model writes null for a value that the input does not have.
+                # Check the answer again without these placeholders.
+                # When the answer still fails, report the errors of the answer
+                # as the model wrote it.
+                try:
+                    if not any(target.validator.iter_errors(data)):
+                        errors = []
+                except Exception as exc:
+                    item.errors.append(
+                        self._item_error(
+                            scope, f"Schema validation could not run: {exc}"
+                        )
+                    )
+                    return item
             item.validation_status = "failed" if errors else "passed"
             item.errors.extend(
                 self._item_error(

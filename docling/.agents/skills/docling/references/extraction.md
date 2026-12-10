@@ -62,8 +62,10 @@ An `ExtractionSpec` has two fields with one role each:
 `ExtractionSpec.from_pydantic(Model, native_template=..., instructions=...)`
 transfers `model_json_schema()`, without Python validators or generated sample
 values. Docling does not check that the template and the schema agree; if they
-do not, items get `validation_status="failed"`. Missing values are neither
-repaired nor coerced. Validation is `not_requested` without a schema, `not_run`
+do not, items get `validation_status="failed"`. A `null` that the schema does not
+permit is read as "no value": it becomes `[]` for an array property, and it is
+removed from arrays and from other properties (a required property then fails).
+Other values are neither repaired nor coerced. Validation is `not_requested` without a schema, `not_run`
 after inference/parse failure, or `passed`/`failed`. Schema failure cannot report
 success.
 

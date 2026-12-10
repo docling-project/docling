@@ -145,7 +145,15 @@ Each `ExtractionItem` has these fields:
 
 A paginated input (PDF, image) gives one item for each selected page, with a page scope. `page_no` is the page number in the source, and it starts at 1. An input with no pages (DOCX, HTML, Markdown) gives one item with a document scope.
 
-Docling does not repair or change a value that fails the validation. The item keeps the model output and gets `validation_status="failed"`.
+A model frequently writes `null` for a value that the input does not have. Docling accepts such a `null` where the schema does not permit it:
+
+- For a property that expects an array, `null` becomes an empty array.
+- In an array, a `null` element is removed.
+- For other properties, the property is removed. If the schema lists the property in `required`, the item fails the validation.
+
+A `null` that the schema permits stays in `extracted_data`. `raw_text` always has the model output without changes.
+
+Docling does not repair or change other values that fail the validation. The item gets `validation_status="failed"`, and `extracted_data` is `None`.
 
 ## Models and engines
 

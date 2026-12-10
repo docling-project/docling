@@ -971,3 +971,67 @@ def test_converted_document_page_limit_is_enforced(tmp_path, monkeypatch):
     assert result.status == ConversionStatus.FAILURE
     assert "max_num_pages" in result.errors[0].error_message
     assert calls == []
+
+
+_PAPER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "authors": {"type": "array", "items": {"type": "string"}},
+        "venue": {"type": ["string", "null"]},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ('{"title": null, "authors": [null]}', {"authors": []}),
+        (
+            '{"title": "References", "authors": null}',
+            {"title": "References", "authors": []},
+        ),
+        (
+            '{"title": "T", "authors": ["A", null, "B", null], "venue": null}',
+            {"title": "T", "authors": ["A", "B"], "venue": None},
+        ),
+    ],
+)
+def test_null_placeholders_do_not_fail_the_validation(
+    tmp_path, monkeypatch, answer, expected
+):
+    _responses(monkeypatch, [answer])
+    result = _extractor().extract(
+        _archive(tmp_path),
+        spec=ExtractionSpec(json_schema=_PAPER_SCHEMA),
+        page_range=(2, 2),
+    )
+    item = result.items[0]
+    assert result.status == ConversionStatus.SUCCESS
+    assert item.validation_status == "passed" and not item.errors
+    assert item.extracted_data == expected
+    assert item.raw_text == answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        ('{"title": null, "authors": []}', "$.title: None is not of type 'string'"),
+        ('{"title": 3, "authors": [null]}', "$.title: 3 is not of type 'string'"),
+    ],
+)
+def test_null_placeholders_do_not_hide_other_schema_failures(
+    tmp_path, monkeypatch, answer, error
+):
+    _responses(monkeypatch, [answer])
+    result = _extractor().extract(
+        _archive(tmp_path),
+        spec=ExtractionSpec(json_schema={**_PAPER_SCHEMA, "required": ["title"]}),
+        page_range=(2, 2),
+        raises_on_error=False,
+    )
+    item = result.items[0]
+    assert result.status == ConversionStatus.FAILURE
+    assert item.validation_status == "failed" and item.extracted_data is None
+    assert error in item.errors[0].error_message
+    assert item.raw_text == answer
