@@ -425,7 +425,7 @@ def test_guess_format_stream_name_with_leading_dot(name):
 
 
 _GENERIC_XML_DECLARATION_TXT = (
-    b"<?xml version='1.0' encoding='UTF-8'?>\nThis file is plain text.\n"
+    b"<?xml version='1.0' encoding='UTF-8'?>\n<root><item>Hello</item></root>\n"
 )
 
 _JATS_WITH_DOCTYPE = (
@@ -465,6 +465,18 @@ def test_guess_format_txt_with_generic_xml_declaration(
     assert dci._guess_format(doc_path) is expected
     stream = DocumentStream(name=name, stream=BytesIO(content))
     assert dci._guess_format(stream) is expected
+
+
+def test_convert_txt_with_generic_xml_declaration():
+    result = DocumentConverter().convert(
+        DocumentStream(
+            name="sample.txt",
+            stream=BytesIO(_GENERIC_XML_DECLARATION_TXT),
+        )
+    )
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert "Hello" in result.document.export_to_markdown()
 
 
 _HTML_PAST_SNIFF_WINDOW = (
