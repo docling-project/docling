@@ -10,6 +10,7 @@ import importlib
 
 import pytest
 
+from docling.experimental.models.layout_crop_vlm_model import LayoutCropVlmModel
 from docling.models.stages.chart_extraction.granite_vision import (
     ChartExtractionVlmEngineModel,
 )
@@ -26,6 +27,7 @@ MODEL_CLASSES = [
     PictureDescriptionVlmEngineModel,
     ChartExtractionVlmEngineModel,
     CodeFormulaVlmModel,
+    LayoutCropVlmModel,
 ]
 
 
