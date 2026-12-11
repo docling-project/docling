@@ -160,6 +160,7 @@ MACROS_IGNORED = frozenset(
         "bottomrule",
         "specialrule",
         "rule",
+        "index",
     ]
 )
 
