@@ -18,6 +18,8 @@ from docling_core.types.doc import (
     GroupLabel,
     ImageRefMode,
     ListItem,
+    Script,
+    TextItem,
 )
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
@@ -967,6 +969,51 @@ No marks here.
         "***both*** and snake\\_case\\_name and 2*3*4.\n\n"
         "No marks here."
     )
+
+
+def test_superscript_and_subscript_in_paragraphs() -> None:
+    # "^" and "~" marks used to stay in the text. As in Asciidoctor, they apply
+    # inside a word too, but the marked text cannot contain a space, so
+    # "x^2 + y^2" stays plain. A math macro is not formatted inside.
+    source = b"""Water is H~2~O and E=mc^2^, with **bold^sup^** and ^*x*^.
+
+The formula x^2 + y^2 stays plain.
+
+The macro stem:[sum_(i=1)^n i^3=((n(n+1))/2)^2] stays as written.
+
+So does latexmath:[x_[i\\]^2^].
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(source),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="scripts.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    def style(item: TextItem) -> tuple[str, Script, bool]:
+        formatting = item.formatting or Formatting()
+        return item.text, formatting.script, formatting.bold
+
+    assert [style(item) for item in doc.texts] == [
+        ("Water is H", Script.BASELINE, False),
+        ("2", Script.SUB, False),
+        ("O and E=mc", Script.BASELINE, False),
+        ("2", Script.SUPER, False),
+        (", with ", Script.BASELINE, False),
+        ("bold", Script.BASELINE, True),
+        ("sup", Script.SUPER, True),
+        (" and ", Script.BASELINE, False),
+        ("x", Script.SUPER, True),
+        (".", Script.BASELINE, False),
+        ("The formula x^2 + y^2 stays plain.", Script.BASELINE, False),
+        (
+            "The macro stem:[sum_(i=1)^n i^3=((n(n+1))/2)^2] stays as written.",
+            Script.BASELINE,
+            False,
+        ),
+        ("So does latexmath:[x_[i\\]^2^].", Script.BASELINE, False),
+    ]
 
 
 def test_inline_formatting_marks_and_spans() -> None:
