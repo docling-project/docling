@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 from io import BytesIO
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -136,6 +136,53 @@ def test_macos_archive_metadata_is_skipped() -> None:
     assert [result.input.file.as_posix() for result in results] == [
         "mixed.zip/docs/notes.md"
     ]
+    assert results[0].status == ConversionStatus.SUCCESS
+
+
+class _UnflaggedNameInfo(ZipInfo):
+    """A ZIP entry whose name is stored in ``encoding`` without the UTF-8 flag.
+
+    The macOS Archive Utility and Info-ZIP ``zip`` store UTF-8 names this way,
+    while ``zipfile`` sets the flag for every non-ASCII name it writes.
+    """
+
+    def __init__(self, filename: str, encoding: str) -> None:
+        super().__init__(filename)
+        self.encoding = encoding
+
+    def _encodeFilenameFlags(self) -> tuple[bytes, int]:
+        return self.filename.encode(self.encoding), self.flag_bits
+
+
+@pytest.mark.parametrize(
+    ("name", "encoding"),
+    [
+        pytest.param("报告/季度.md", "utf-8", id="utf-8"),
+        pytest.param("café.md", "cp437", id="cp437"),
+        pytest.param("报告/季度.md", None, id="utf-8-flag"),
+    ],
+)
+def test_member_name_without_utf8_flag_is_read(name: str, encoding: str | None) -> None:
+    """A member name stored as UTF-8 without the UTF-8 flag keeps its characters.
+
+    ``zipfile`` decodes such a name as CP437, so the document name and the
+    output file names derived from it were garbled. A name stored in CP437
+    must still be read as CP437, and a name with the flag as it is.
+    """
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        entry = name if encoding is None else _UnflaggedNameInfo(name, encoding)
+        archive.writestr(entry, b"# Notes")
+    with ZipFile(BytesIO(buffer.getvalue())) as archive:
+        assert [bool(info.flag_bits & 0x800) for info in archive.infolist()] == [
+            encoding is None
+        ]
+    source = DocumentStream(name="mixed.zip", stream=BytesIO(buffer.getvalue()))
+    converter = DocumentConverter(allowed_formats=[InputFormat.MD])
+
+    results = list(converter.convert_all([source]))
+
+    assert [result.input.file.as_posix() for result in results] == [f"mixed.zip/{name}"]
     assert results[0].status == ConversionStatus.SUCCESS
 
 
