@@ -594,10 +594,22 @@ class LayoutPostprocessor:
             group_clusters = [valid_clusters[cid] for cid in group]
             best = self._select_best_cluster_from_group(group_clusters, params)
 
-            # Simple cell merging - no special cases
+            # Merge cells from overlapping clusters; for formulas, also union
+            # merged formula predictions so multi-line displays keep full bounds.
             for cluster in group_clusters:
                 if cluster != best:
                     best.cells.extend(cluster.cells)
+                    if (
+                        best.label == DocItemLabel.FORMULA
+                        and cluster.label == DocItemLabel.FORMULA
+                    ):
+                        best.bbox = BoundingBox(
+                            l=min(best.bbox.l, cluster.bbox.l),
+                            t=min(best.bbox.t, cluster.bbox.t),
+                            r=max(best.bbox.r, cluster.bbox.r),
+                            b=max(best.bbox.b, cluster.bbox.b),
+                            coord_origin=best.bbox.coord_origin,
+                        )
 
             best.cells = self._deduplicate_cells(best.cells)
             best.cells = self._sort_cells(best.cells)
@@ -700,7 +712,10 @@ class LayoutPostprocessor:
     def _adjust_cluster_bboxes(self, clusters: list[Cluster]) -> list[Cluster]:
         """Adjust cluster bounding boxes to contain their cells."""
         for cluster in clusters:
-            if not cluster.cells:
+            if not cluster.cells or cluster.label == DocItemLabel.FORMULA:
+                # Formula clusters keep the layout model's predicted box: drawn
+                # glyphs (brackets, fraction bars, radicals, integrals) have no
+                # text cells, and overlapping prose cells should not expand it.
                 continue
 
             cells_bbox = BoundingBox(
