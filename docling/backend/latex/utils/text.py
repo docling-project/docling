@@ -81,6 +81,7 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
         def _process_nodes(
@@ -98,6 +99,9 @@ class TextHelperMixin:
             self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
+        def _parse_custom_macro_expansion(
+            self, macro_name: str, expansion: str
+        ) -> str: ...
         def _glossary_macro_to_text(self, node: Any) -> str | None: ...
 
     def _add_text(
@@ -526,9 +530,10 @@ class TextHelperMixin:
             expansion, consumed = self._expand_custom_macro_invocation(
                 node, siblings, next_index
             )
-            if self._custom_macro_num_args.get(node.macroname, 0) > 0:
-                return (self._parse_latex_fragment_to_text(expansion), consumed)
-            return (expansion, consumed)
+            return (
+                self._parse_custom_macro_expansion(node.macroname, expansion),
+                consumed,
+            )
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []
