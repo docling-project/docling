@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import math
 import os
 import warnings
 import zipfile
@@ -34,6 +35,19 @@ from docling.utils.profiling import TimeRecorder
 from docling.utils.utils import download_url_with_progress
 
 _log = logging.getLogger(__name__)
+
+# Mirrors easyocr.Reader.readtext's default canvas_size=2560 (mag_ratio=1.0).
+_EASYOCR_DEFAULT_CANVAS_SIZE = 2560
+
+
+def _is_valid_easyocr_crop_size(width_px: float, height_px: float) -> bool:
+    """Return True if a crop is large enough for EasyOCR's resize_aspect_ratio."""
+    if width_px < 2 or height_px < 2:
+        return False
+    short_side = min(width_px, height_px)
+    long_side = max(width_px, height_px)
+    ratio = min(1.0, _EASYOCR_DEFAULT_CANVAS_SIZE / long_side)
+    return int(short_side * ratio) >= 1
 
 
 # Canonical tag -> EasyOCR code, where EasyOCR deviates from ISO 639-1.
@@ -322,13 +336,42 @@ class EasyOcrModel(BaseOcrModel):
 
                     all_ocr_cells = []
                     for ocr_rect in ocr_rects:
-                        # Skip zero area boxes
-                        if ocr_rect.area() == 0:
+                        # Skip non-finite, zero/negative area, sub-pixel, or extreme-aspect boxes
+                        if not all(
+                            math.isfinite(v)
+                            for v in (ocr_rect.l, ocr_rect.t, ocr_rect.r, ocr_rect.b)
+                        ):
+                            _log.debug(
+                                "Skipping OCR rect with non-finite coordinates on page %s: %s",
+                                page.page_no,
+                                ocr_rect,
+                            )
+                            continue
+                        if ocr_rect.area() <= 0 or not _is_valid_easyocr_crop_size(
+                            ocr_rect.width * self.scale, ocr_rect.height * self.scale
+                        ):
+                            _log.debug(
+                                "Skipping degenerate OCR rect on page %s: %s (scale=%s)",
+                                page.page_no,
+                                ocr_rect,
+                                self.scale,
+                            )
                             continue
                         high_res_image = page._backend.get_page_image(
                             scale=self.scale, cropbox=ocr_rect
                         )
                         im = numpy.asarray(high_res_image)
+                        if im.ndim < 2 or not _is_valid_easyocr_crop_size(
+                            im.shape[1], im.shape[0]
+                        ):
+                            _log.debug(
+                                "Skipping degenerate rasterized OCR crop on page %s: shape=%s",
+                                page.page_no,
+                                im.shape,
+                            )
+                            del high_res_image
+                            del im
+                            continue
 
                         with warnings.catch_warnings():
                             if self.options.suppress_mps_warnings:
