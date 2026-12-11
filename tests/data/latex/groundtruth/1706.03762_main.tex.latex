@@ -326,21 +326,21 @@ In Table[tab:variations] rows (B), we observe that reducing the attention key si
 
 \begin{table}[h]
 \caption{The Transformer generalizes well to English constituency parsing (Results are on Section 23 of WSJ)}
-\begin{tabular}{|l|l|l|l|}
+\begin{tabular}{|l|l|l|}
 \hline
-Parser & Training & WSJ 23 F1 &  \\ \hline
-Vinyals & Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & WSJ only, discriminative & 88.3 \\ \hline
-Petrov et al. (2006) \textbackslash{}cite\{petrov-EtAl:2006:ACL\} & WSJ only, discriminative & 90.4 &  \\ \hline
-Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & WSJ only, discriminative & 90.4 &  \\ \hline
-Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & WSJ only, discriminative & 91.7 &  \\ \hline
-1pt-1pt0pt Transformer (4 layers) & WSJ only, discriminative & 91.3 &  \\ \hline
-1pt-1pt0pt Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & semi-supervised & 91.3 &  \\ \hline
-Huang & Harper (2009) \textbackslash{}cite\{huang-harper:2009:EMNLP\} & semi-supervised & 91.3 \\ \hline
-McClosky et al. (2006) \textbackslash{}cite\{mcclosky-etAl:2006:NAACL\} & semi-supervised & 92.1 &  \\ \hline
-Vinyals & Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & semi-supervised & 92.1 \\ \hline
-1pt-1pt0pt Transformer (4 layers) & semi-supervised & 92.7 &  \\ \hline
-1pt-1pt0pt Luong et al. (2015) \textbackslash{}cite\{multiseq2seq\} & multi-task & 93.0 &  \\ \hline
-Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & generative & 93.3 &  \\ \hline
+Parser & Training & WSJ 23 F1 \\ \hline
+Vinyals \& Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & WSJ only, discriminative & 88.3 \\ \hline
+Petrov et al. (2006) \textbackslash{}cite\{petrov-EtAl:2006:ACL\} & WSJ only, discriminative & 90.4 \\ \hline
+Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & WSJ only, discriminative & 90.4 \\ \hline
+Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & WSJ only, discriminative & 91.7 \\ \hline
+1pt-1pt0pt Transformer (4 layers) & WSJ only, discriminative & 91.3 \\ \hline
+1pt-1pt0pt Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & semi-supervised & 91.3 \\ \hline
+Huang \& Harper (2009) \textbackslash{}cite\{huang-harper:2009:EMNLP\} & semi-supervised & 91.3 \\ \hline
+McClosky et al. (2006) \textbackslash{}cite\{mcclosky-etAl:2006:NAACL\} & semi-supervised & 92.1 \\ \hline
+Vinyals \& Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & semi-supervised & 92.1 \\ \hline
+1pt-1pt0pt Transformer (4 layers) & semi-supervised & 92.7 \\ \hline
+1pt-1pt0pt Luong et al. (2015) \textbackslash{}cite\{multiseq2seq\} & multi-task & 93.0 \\ \hline
+Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & generative & 93.3 \\ \hline
 \end{tabular}
 \end{table}
 

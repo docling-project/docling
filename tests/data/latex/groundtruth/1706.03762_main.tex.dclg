@@ -893,12 +893,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     Training
     <fcel/>
     WSJ 23 F1
-    <ecel/>
     <nl/>
     <fcel/>
-    Vinyals
-    <fcel/>
-    Kaiser el al. (2014) \cite{KVparse15}
+    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
     <fcel/>
     WSJ only, discriminative
     <fcel/>
@@ -910,7 +907,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     90.4
-    <ecel/>
     <nl/>
     <fcel/>
     Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
@@ -918,7 +914,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     90.4
-    <ecel/>
     <nl/>
     <fcel/>
     Dyer et al. (2016) \cite{dyer-rnng:16}
@@ -926,7 +921,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     91.7
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Transformer (4 layers)
@@ -934,7 +928,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     91.3
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
@@ -942,12 +935,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     91.3
-    <ecel/>
     <nl/>
     <fcel/>
-    Huang
-    <fcel/>
-    Harper (2009) \cite{huang-harper:2009:EMNLP}
+    <![CDATA[Huang & Harper (2009) \cite{huang-harper:2009:EMNLP}]]>
     <fcel/>
     semi-supervised
     <fcel/>
@@ -959,12 +949,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     92.1
-    <ecel/>
     <nl/>
     <fcel/>
-    Vinyals
-    <fcel/>
-    Kaiser el al. (2014) \cite{KVparse15}
+    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
     <fcel/>
     semi-supervised
     <fcel/>
@@ -976,7 +963,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     92.7
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Luong et al. (2015) \cite{multiseq2seq}
@@ -984,7 +970,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     multi-task
     <fcel/>
     93.0
-    <ecel/>
     <nl/>
     <fcel/>
     Dyer et al. (2016) \cite{dyer-rnng:16}
@@ -992,7 +977,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     generative
     <fcel/>
     93.3
-    <ecel/>
     <nl/>
   </table>
   <text>To evaluate if the Transformer can generalize to other tasks we performed experiments on English constituency parsing. This task presents specific challenges: the output is subject to strong structural constraints and is significantly longer than the input. Furthermore, RNN sequence-to-sequence models have not been able to attain state-of-the-art results in small-data regimes [KVparse15].</text>
