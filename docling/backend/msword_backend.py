@@ -11,7 +11,7 @@ import zipfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Final, NamedTuple
@@ -302,6 +302,60 @@ _SDT_CONTENT_RUNS_XPATH: Final = etree.XPath(
     ".//w:sdtContent//w:r", namespaces=_OOXML_NAMESPACES
 )
 """Runs inside an inline content control."""
+
+_FIELD_INSTRUCTION_TOKEN_RE: Final = re.compile(r'"([^"]*)"|(\S+)')
+"""A quoted argument or a bare word of a field instruction."""
+
+_HYPERLINK_SWITCHES_WITH_ARGUMENT: Final = frozenset({"\\l", "\\o", "\\t"})
+"""Switches of a ``HYPERLINK`` field that take the next token as argument."""
+
+
+def _hyperlink_field_address(instruction: str) -> str | None:
+    """Return the address of a ``HYPERLINK`` field instruction, or None.
+
+    The instruction reads ``HYPERLINK "address" [\\l "anchor"] [\\o "tip"]``.
+    The anchor becomes the fragment of the address. A field that links only to
+    a bookmark returns None, as a ``w:hyperlink`` without an address does.
+
+    Args:
+        instruction: The field instruction text.
+
+    Returns:
+        The address, with ``#anchor`` when the field has one, or None when the
+        instruction is not a ``HYPERLINK`` field or has no address.
+    """
+    # (text, quoted) per token; only a bare token can be a switch.
+    tokens: list[tuple[str, bool]] = [
+        (str(match[1]), True) if match[1] is not None else (str(match[2]), False)
+        for match in _FIELD_INSTRUCTION_TOKEN_RE.finditer(instruction)
+    ]
+    if not tokens or tokens[0][1] or tokens[0][0].upper() != "HYPERLINK":
+        return None
+    address = anchor = ""
+    rest = iter(tokens[1:])
+    for token, quoted in rest:
+        if not quoted and token.lower() in _HYPERLINK_SWITCHES_WITH_ARGUMENT:
+            argument = next(rest, ("", True))[0]
+            if token.lower() == "\\l":
+                anchor = argument
+        elif (quoted or not token.startswith("\\")) and address == "":
+            # Field syntax doubles a backslash inside a quoted argument.
+            address = token.replace("\\\\", "\\")
+    if address == "":
+        return None
+    return f"{address}#{anchor}" if anchor != "" else address
+
+
+@dataclass
+class _OpenField:
+    """A complex field (``w:fldChar`` begin to end) whose end is not read yet."""
+
+    link: _OpenField | None
+    """The innermost open field that is a link: this one, or an enclosing one."""
+    instruction: list[str] = field(default_factory=list)
+    address: str | None = None
+    in_result: bool = False
+
 
 _TEXTBOX_XPATH: Final = etree.XPath(
     ".//w:txbxContent|.//v:textbox//w:p", namespaces=_OOXML_NAMESPACES
@@ -2830,6 +2884,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             return None
         if address and hyperlink.fragment:
             address = f"{address}#{hyperlink.fragment}"
+        return self._address_to_link_target(address)
+
+    @staticmethod
+    def _address_to_link_target(address: str) -> AnyUrl | Path | None:
+        """Turn a link address into a URL, a local path, or None.
+
+        See ``_get_hyperlink_target`` for the rules. Field hyperlinks use the
+        same rules.
+        """
         if address:
             if not urlparse(address).scheme:
                 return Path(address)
@@ -2906,18 +2969,68 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 run, paragraph, self._get_style_chain(paragraph.style)
             )
 
-        def _get_children_recursive(node):
+        def _get_children_with_links(
+            node, link: tuple[object, str] | None
+        ) -> Iterator[tuple[Any, tuple[object, str] | None]]:
+            # Each child comes with the simple HYPERLINK field (w:fldSimple) it
+            # sits in, as (field element, address), or None.
             for child in node:
                 tag_name = etree.QName(child).localname
-                if tag_name in {"smartTag", "customXml", "ins", "fldSimple"}:
-                    yield from _get_children_recursive(child)
+                if tag_name == "fldSimple":
+                    address = _hyperlink_field_address(
+                        child.get(f"{_W_NS_CLARK}instr", "")
+                    )
+                    yield from _get_children_with_links(
+                        child, (child, address) if address is not None else link
+                    )
+                elif tag_name in {"smartTag", "customXml", "ins"}:
+                    yield from _get_children_with_links(child, link)
                 else:
-                    yield child
+                    yield child, link
 
-        for child in _get_children_recursive(paragraph._p):
+        def _get_children_recursive(node):
+            for child, _link in _get_children_with_links(node, None):
+                yield child
+
+        # A complex field spreads over sibling runs: w:fldChar begin, the
+        # w:instrText runs, w:fldChar separate, the result runs, w:fldChar end.
+        open_fields: list[_OpenField] = []
+        # The field whose result the last item shows, so that the next run of
+        # the same link joins that item, as the runs of a w:hyperlink do.
+        last_link: object | None = None
+
+        for child, simple_link in _get_children_with_links(paragraph._p, None):
             tag_name = etree.QName(child).localname
 
+            if tag_name == "r":
+                fld_char = child.find(f"{_W_NS_CLARK}fldChar")
+                if fld_char is not None:
+                    kind = fld_char.get(f"{_W_NS_CLARK}fldCharType")
+                    if kind == "begin":
+                        open_fields.append(
+                            _OpenField(
+                                link=open_fields[-1].link if open_fields else None
+                            )
+                        )
+                    elif kind == "separate" and open_fields:
+                        current = open_fields[-1]
+                        current.in_result = True
+                        current.address = _hyperlink_field_address(
+                            "".join(current.instruction)
+                        )
+                        if current.address is not None:
+                            current.link = current
+                    elif kind == "end" and open_fields:
+                        open_fields.pop()
+                    continue
+                if open_fields and not open_fields[-1].in_result:
+                    open_fields[-1].instruction.extend(
+                        child.xpath("./w:instrText/text()")
+                    )
+                    continue
+
             if tag_name == "sdt":
+                last_link = None
                 runs = [
                     run
                     for run in (
@@ -2960,14 +3073,29 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         self._get_hyperlink_target(item) if with_format else None,
                     )
                 )
+                last_link = None
             elif _is_shown(item):
+                field_link = open_fields[-1].link if open_fields else None
+                link_key: object | None = None
+                address: str | None = None
+                if field_link is not None:
+                    link_key, address = field_link, field_link.address
+                elif simple_link is not None:
+                    link_key, address = simple_link
+                if with_format and link_key is not None and link_key is last_link:
+                    text, formatting, target = content[-1]
+                    content[-1] = (text + _get_run_text(item), formatting, target)
+                    continue
                 content.append(
                     (
                         _get_run_text(item),
                         _get_format(item),
-                        None,
+                        self._address_to_link_target(address)
+                        if with_format and address is not None
+                        else None,
                     )
                 )
+                last_link = link_key if with_format else None
 
         return content
 
