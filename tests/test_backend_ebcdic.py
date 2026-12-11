@@ -262,6 +262,24 @@ def test_truncated_record_is_reported(employee_layout):
         _backend(truncated, EbcdicBackendOptions(layout=employee_layout)).convert()
 
 
+@pytest.mark.parametrize("raw", ["40404040", "00123450"])
+def test_packed_decimal_without_a_sign_nibble_is_reported(raw: str):
+    layout = EbcdicLayout(
+        records=[
+            EbcdicRecordLayout(
+                fields=[
+                    EbcdicField(
+                        name="amount", size=4, type=EbcdicFieldType.PACKED_DECIMAL
+                    )
+                ]
+            )
+        ]
+    )
+
+    with pytest.raises(EbcdicDecodeError, match="field 'amount'"):
+        _backend(bytes.fromhex(raw), EbcdicBackendOptions(layout=layout)).convert()
+
+
 def test_record_length_shorter_than_layout_is_reported():
     layout = EbcdicLayout(
         record_length_field=EbcdicField(
