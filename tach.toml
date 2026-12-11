@@ -195,6 +195,11 @@ layer = "core"
 depends_on = ["docling.backend", "docling.utils"]
 
 [[modules]]
+path = "docling.utils.text_style"
+layer = "core"
+depends_on = ["docling.utils", "docling.utils.pdf_char_geometry"]
+
+[[modules]]
 path = "docling.utils"
 layer = "core"
 depends_on = [
@@ -396,6 +401,16 @@ depends_on = [
   "docling.datamodel",
   "docling.utils",
   "docling.utils.pdf_char_geometry",
+]
+
+[[modules]]
+path = "docling.models.stages.text_style"
+layer = "models"
+depends_on = [
+  "docling.datamodel",
+  "docling.utils",
+  "docling.utils.pdf_char_geometry",
+  "docling.utils.text_style",
 ]
 
 [[modules]]
@@ -609,6 +624,7 @@ depends_on = [
   "docling.models.stages.page_preprocessing",
   "docling.models.stages.reading_order",
   "docling.models.stages.script_position",
+  "docling.models.stages.text_style",
   "docling.pipeline.base_pipeline",
   "docling.utils",
 ]
