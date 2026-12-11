@@ -1198,7 +1198,8 @@ class MacroHandlerMixin:
         result = "".join(text_parts)
         result = re.sub(r" +", " ", result)
         result = re.sub(r"\n\n+", "\n\n", result)
-        return result.strip()
+        # Keep edge whitespace when the expansion is inserted into surrounding text.
+        return result
 
     def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str:
         # Past the budget, the fragment is kept as written: parsing it again

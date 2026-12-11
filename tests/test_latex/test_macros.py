@@ -470,6 +470,42 @@ Third claim. \wrapped
         assert command not in md
 
 
+@pytest.mark.parametrize(
+    ("definitions", "body", "expected"),
+    [
+        (rb"\newcommand{\sep}{ and }", rb"A\sep B", "A and B"),
+        (rb"\def\leadword{ and}", rb"A\leadword{} B", "A and B"),
+        (rb"\def\trailword{and }", rb"A \trailword B", "A and B"),
+        (
+            rb"\newcommand{\sep}{ and }" rb"\newcommand{\wrapped}{{\sep}}",
+            rb"A\wrapped B",
+            "A and B",
+        ),
+        (rb"\newcommand{\joiner}{-}", rb"A\joiner B", "A-B"),
+    ],
+)
+def test_latex_zero_argument_macro_preserves_body_spacing(
+    definitions: bytes, body: bytes, expected: str
+) -> None:
+    latex_content = (
+        b"\\documentclass{article}\n"
+        + definitions
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
+    )
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert doc.export_to_markdown() == expected
+
+
 def test_latex_long_run_of_sibling_macros():
     """A long run of sibling macros keeps every custom macro argument and text."""
     count = 3000
