@@ -2092,7 +2092,7 @@ chunking = [
 [[package]]
 name = "docling-ibm-models"
 version = "4.0.5"
-source = { git = "https://github.com/docling-project/docling-ibm-models?rev=deb5d9da7e29541f56ff2345f83a40529ff20189#deb5d9da7e29541f56ff2345f83a40529ff20189" }
+source = { git = "https://github.com/docling-project/docling-ibm-models?rev=60570f63f4c425d597d0b65dc81b7be60b8b2feb#60570f63f4c425d597d0b65dc81b7be60b8b2feb" }
 dependencies = [
     { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "huggingface-hub", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -2611,7 +2611,7 @@ requires-dist = [
     { name = "defusedxml", marker = "extra == 'models-local'", specifier = ">=0.7.1,<0.8.0" },
     { name = "docling-core", specifier = ">=2.109.0,<3.0.0" },
     { name = "docling-core", extras = ["chunking"], marker = "extra == 'feat-chunking'", specifier = ">=2.109.0,<3.0.0" },
-    { name = "docling-ibm-models", marker = "extra == 'models-local'", git = "https://github.com/docling-project/docling-ibm-models?rev=deb5d9da7e29541f56ff2345f83a40529ff20189" },
+    { name = "docling-ibm-models", marker = "extra == 'models-local'", git = "https://github.com/docling-project/docling-ibm-models?rev=60570f63f4c425d597d0b65dc81b7be60b8b2feb" },
     { name = "docling-parse", marker = "extra == 'format-pdf-docling'", specifier = ">=7.28.0,<8.0.0" },
     { name = "docling-slim", extras = ["convert-core"], marker = "extra == 'extract-core'" },
     { name = "docling-slim", extras = ["format-audio"], marker = "extra == 'feat-asr-transformers'" },
