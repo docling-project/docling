@@ -520,45 +520,45 @@ Following our previous work[dsvi,dsvii], we adopt perplexity-based evaluation fo
 
 \begin{table}[h]
 \caption{Comparison among DeepSeek-V3-Base and other representative open-source base models. All models are evaluated in our internal framework and share the same evaluation setting. Scores with a gap not exceeding 0.3 are considered to be at the same level. DeepSeek-V3-Base achieves the best performance on most benchmarks, especially on math and code tasks.}
-\begin{tabular}{|l|l|l|l|l|l|l|l|l|}
+\begin{tabular}{|l|l|l|l|l|l|l|}
 \hline
- & Qwen2.5 & 2*Benchmark (Metric) & 72B Base & 2*\# Shots & DeepSeek-V2 & Qwen2.5 & LLaMA-3.1 & DeepSeek-V3 \\ \hline
- &  &  & Base & 72B Base & 405B Base & Base &  &  \\ \hline
- & Architecture & - & MoE & Dense & Dense & MoE &  &  \\ \hline
- & \# Activated Params & - & 21B & 72B & 405B & 37B &  &  \\ \hline
- & \# Total Params & - & 236B & 72B & 405B & 671B &  &  \\ \hline
-(EM) & 16*English & Pile-test (BPB) & - & 0.606 & 0.638 & 0.542 & 0.548 &  \\ \hline
- & BBH (EM) & 3-shot & 78.8 & 79.8 & 82.9 & 87.5 &  &  \\ \hline
- & MMLU (EM) & 5-shot & 78.4 & 85.0 & 84.4 & 87.1 &  &  \\ \hline
- & MMLU-Redux (EM) & 5-shot & 75.6 & 83.2 & 81.3 & 86.2 &  &  \\ \hline
- & MMLU-Pro (EM) & 5-shot & 51.4 & 58.3 & 52.8 & 64.4 &  &  \\ \hline
- & DROP (F1) & 3-shot & 80.4 & 80.6 & 86.0 & 89.0 &  &  \\ \hline
- & ARC-Easy (EM) & 25-shot & 97.6 & 98.4 & 98.4 & 98.9 &  &  \\ \hline
- & ARC-Challenge (EM) & 25-shot & 92.2 & 94.5 & 95.3 & 95.3 &  &  \\ \hline
- & HellaSwag (EM) & 10-shot & 87.1 & 84.8 & 89.2 & 88.9 &  &  \\ \hline
- & PIQA (EM) & 0-shot & 83.9 & 82.6 & 85.9 & 84.7 &  &  \\ \hline
- & WinoGrande (EM) & 5-shot & 86.3 & 82.3 & 85.2 & 84.9 &  &  \\ \hline
- & RACE-Middle (EM) & 5-shot & 73.1 & 68.1 & 74.2 & 67.1 &  &  \\ \hline
- & RACE-High (EM) & 5-shot & 52.6 & 50.3 & 56.8 & 51.3 &  &  \\ \hline
- & TriviaQA (EM) & 5-shot & 80.0 & 71.9 & 82.7 & 82.9 &  &  \\ \hline
- & NaturalQuestions (EM) & 5-shot & 38.6 & 33.2 & 41.5 & 40.0 &  &  \\ \hline
- & AGIEval (EM) & 0-shot & 57.5 & 75.8 & 60.6 & 79.6 &  &  \\ \hline
-75.4 & 4*Code & HumanEval (Pass@1) & 0-shot & 43.3 & 53.0 & 54.9 & 65.2 &  \\ \hline
- & MBPP (Pass@1) & 3-shot & 65.0 & 72.6 & 68.4 & 75.4 &  &  \\ \hline
- & LiveCodeBench-Base (Pass@1) & 3-shot & 11.6 & 12.9 & 15.5 & 19.4 &  &  \\ \hline
- & CRUXEval-I (EM) & 2-shot & 52.5 & 59.1 & 58.5 & 67.3 &  &  \\ \hline
- & CRUXEval-O (EM) & 2-shot & 49.8 & 59.9 & 59.9 & 69.8 &  &  \\ \hline
-(EM) & 3*Math & GSM8K (EM) & 8-shot & 81.6 & 88.3 & 83.5 & 89.3 &  \\ \hline
- & MATH (EM) & 4-shot & 43.4 & 54.4 & 49.0 & 61.6 &  &  \\ \hline
- & MGSM (EM) & 8-shot & 63.6 & 76.2 & 69.9 & 79.8 &  &  \\ \hline
- & CMath (EM) & 3-shot & 78.7 & 84.5 & 77.3 & 90.7 &  &  \\ \hline
-90.1 & 7*Chinese & CLUEWSC (EM) & 5-shot & 82.0 & 82.5 & 83.0 & 82.7 &  \\ \hline
- & C-Eval (EM) & 5-shot & 81.4 & 89.2 & 72.5 & 90.1 &  &  \\ \hline
- & CMMLU (EM) & 5-shot & 84.0 & 89.5 & 73.7 & 88.8 &  &  \\ \hline
- & CMRC (EM) & 1-shot & 77.4 & 75.8 & 76.0 & 76.3 &  &  \\ \hline
- & C3 (EM) & 0-shot & 77.4 & 76.7 & 79.7 & 78.6 &  &  \\ \hline
- & CCPM (EM) & 0-shot & 93.0 & 88.5 & 78.6 & 92.0 &  &  \\ \hline
-1*Multilingual & MMMLU-non-English (EM) & 5-shot & 64.0 & 74.8 & 73.8 & 79.4 &  &  \\ \hline
+ & Benchmark (Metric) & \# Shots & DeepSeek-V2 & Qwen2.5 & LLaMA-3.1 & DeepSeek-V3 \\ \hline
+ & Benchmark (Metric) & \# Shots & Base & 72B Base & 405B Base & Base \\ \hline
+ & Architecture & - & MoE & Dense & Dense & MoE \\ \hline
+ & \# Activated Params & - & 21B & 72B & 405B & 37B \\ \hline
+ & \# Total Params & - & 236B & 72B & 405B & 671B \\ \hline
+English & Pile-test (BPB) & - & 0.606 & 0.638 & 0.542 & 0.548 \\ \hline
+English & BBH (EM) & 3-shot & 78.8 & 79.8 & 82.9 & 87.5 \\ \hline
+English & MMLU (EM) & 5-shot & 78.4 & 85.0 & 84.4 & 87.1 \\ \hline
+English & MMLU-Redux (EM) & 5-shot & 75.6 & 83.2 & 81.3 & 86.2 \\ \hline
+English & MMLU-Pro (EM) & 5-shot & 51.4 & 58.3 & 52.8 & 64.4 \\ \hline
+English & DROP (F1) & 3-shot & 80.4 & 80.6 & 86.0 & 89.0 \\ \hline
+English & ARC-Easy (EM) & 25-shot & 97.6 & 98.4 & 98.4 & 98.9 \\ \hline
+English & ARC-Challenge (EM) & 25-shot & 92.2 & 94.5 & 95.3 & 95.3 \\ \hline
+English & HellaSwag (EM) & 10-shot & 87.1 & 84.8 & 89.2 & 88.9 \\ \hline
+English & PIQA (EM) & 0-shot & 83.9 & 82.6 & 85.9 & 84.7 \\ \hline
+English & WinoGrande (EM) & 5-shot & 86.3 & 82.3 & 85.2 & 84.9 \\ \hline
+English & RACE-Middle (EM) & 5-shot & 73.1 & 68.1 & 74.2 & 67.1 \\ \hline
+English & RACE-High (EM) & 5-shot & 52.6 & 50.3 & 56.8 & 51.3 \\ \hline
+English & TriviaQA (EM) & 5-shot & 80.0 & 71.9 & 82.7 & 82.9 \\ \hline
+English & NaturalQuestions (EM) & 5-shot & 38.6 & 33.2 & 41.5 & 40.0 \\ \hline
+English & AGIEval (EM) & 0-shot & 57.5 & 75.8 & 60.6 & 79.6 \\ \hline
+Code & HumanEval (Pass@1) & 0-shot & 43.3 & 53.0 & 54.9 & 65.2 \\ \hline
+Code & MBPP (Pass@1) & 3-shot & 65.0 & 72.6 & 68.4 & 75.4 \\ \hline
+Code & LiveCodeBench-Base (Pass@1) & 3-shot & 11.6 & 12.9 & 15.5 & 19.4 \\ \hline
+Code & CRUXEval-I (EM) & 2-shot & 52.5 & 59.1 & 58.5 & 67.3 \\ \hline
+ & CRUXEval-O (EM) & 2-shot & 49.8 & 59.9 & 59.9 & 69.8 \\ \hline
+Math & GSM8K (EM) & 8-shot & 81.6 & 88.3 & 83.5 & 89.3 \\ \hline
+Math & MATH (EM) & 4-shot & 43.4 & 54.4 & 49.0 & 61.6 \\ \hline
+Math & MGSM (EM) & 8-shot & 63.6 & 76.2 & 69.9 & 79.8 \\ \hline
+ & CMath (EM) & 3-shot & 78.7 & 84.5 & 77.3 & 90.7 \\ \hline
+Chinese & CLUEWSC (EM) & 5-shot & 82.0 & 82.5 & 83.0 & 82.7 \\ \hline
+Chinese & C-Eval (EM) & 5-shot & 81.4 & 89.2 & 72.5 & 90.1 \\ \hline
+Chinese & CMMLU (EM) & 5-shot & 84.0 & 89.5 & 73.7 & 88.8 \\ \hline
+Chinese & CMRC (EM) & 1-shot & 77.4 & 75.8 & 76.0 & 76.3 \\ \hline
+Chinese & C3 (EM) & 0-shot & 77.4 & 76.7 & 79.7 & 78.6 \\ \hline
+Chinese & CCPM (EM) & 0-shot & 93.0 & 88.5 & 78.6 & 92.0 \\ \hline
+Multilingual & MMMLU-non-English (EM) & 5-shot & 64.0 & 74.8 & 73.8 & 79.4 \\ \hline
 \end{tabular}
 \end{table}
 
@@ -574,8 +574,8 @@ Due to our efficient architectures and comprehensive engineering optimizations, 
 \caption{Ablation results for the MTP strategy. The MTP strategy consistently enhances the model performance on most of the evaluation benchmarks.}
 \begin{tabular}{|l|l|l|l|l|l|}
 \hline
-2*Benchmark (Metric) & 2*\# Shots & Small MoE & Small MoE & Large MoE & Large MoE \\ \hline
- &  & Baseline & w/ MTP & Baseline & w/ MTP \\ \hline
+Benchmark (Metric) & \# Shots & Small MoE & Small MoE & Large MoE & Large MoE \\ \hline
+Benchmark (Metric) & \# Shots & Baseline & w/ MTP & Baseline & w/ MTP \\ \hline
 \# Activated Params (Inference) & - & 2.4B & 2.4B & 20.9B & 20.9B \\ \hline
 \# Total Params (Inference) & - & 15.7B & 15.7B & 228.7B & 228.7B \\ \hline
 \# Training Tokens & - & 1.33T & 1.33T & 540B & 540B \\ \hline
@@ -606,8 +606,8 @@ In Table[tab:ablation\_noaux\_tc], we show the ablation results for the auxiliar
 \caption{Ablation results for the auxiliary-loss-free balancing strategy. Compared with the purely auxiliary-loss-based method, the auxiliary-loss-free strategy consistently achieves better model performance on most of the evaluation benchmarks.}
 \begin{tabular}{|l|l|l|l|l|l|}
 \hline
-2*Benchmark (Metric) & 2*\# Shots & Small MoE & Small MoE & Large MoE & Large MoE \\ \hline
- &  & Aux-Loss-Based & Aux-Loss-Free & Aux-Loss-Based & Aux-Loss-Free \\ \hline
+Benchmark (Metric) & \# Shots & Small MoE & Small MoE & Large MoE & Large MoE \\ \hline
+Benchmark (Metric) & \# Shots & Aux-Loss-Based & Aux-Loss-Free & Aux-Loss-Based & Aux-Loss-Free \\ \hline
 \# Activated Params & - & 2.4B & 2.4B & 20.9B & 20.9B \\ \hline
 \# Total Params & - & 15.7B & 15.7B & 228.7B & 228.7B \\ \hline
 \# Training Tokens & - & 1.33T & 1.33T & 578B & 578B \\ \hline
@@ -717,35 +717,35 @@ https://github.com/openai/simple-evals
 
 \begin{table}[h]
 \caption{Comparison between DeepSeek-V3 and other representative chat models. All models are evaluated in a configuration that limits the output length to 8K. Benchmarks containing fewer than 1000 samples are tested multiple times using varying temperature settings to derive robust final results. DeepSeek-V3 stands as the best-performing open-source model, and also exhibits competitive performance against frontier closed-source models.}
-\begin{tabular}{|l|l|l|l|l|l|l|l|l|l|}
+\begin{tabular}{|l|l|l|l|l|l|l|l|l|}
 \hline
- & LLaMA-3.1 & 2*Benchmark (Metric) & DeepSeek & DeepSeek & Qwen2.5 & LLaMA-3.1 & Claude-3.5- & GPT-4o & DeepSeek \\ \hline
- &  & V2-0506 & V2.5-0905 & 72B-Inst. & 405B-Inst. & Sonnet-1022 & 0513 & V3 &  \\ \hline
- & Architecture & MoE & MoE & Dense & Dense & - & - & MoE &  \\ \hline
- & \# Activated Params & 21B & 21B & 72B & 405B & - & - & 37B &  \\ \hline
- & \# Total Params & 236B & 236B & 72B & 405B & - & - & 671B &  \\ \hline
-(EM) & 8*English & MMLU (EM) & 78.2 & 80.6 & 85.3 & 88.6 & 88.3 & 87.2 & 88.5 \\ \hline
- & MMLU-Redux (EM) & 77.9 & 80.3 & 85.6 & 86.2 & 88.9 & 88.0 & 89.1 &  \\ \hline
- & MMLU-Pro (EM) & 58.5 & 66.2 & 71.6 & 73.3 & 78.0 & 72.6 & 75.9 &  \\ \hline
- & DROP (3-shot F1) & 83.0 & 87.8 & 76.7 & 88.7 & 88.3 & 83.7 & 91.6 &  \\ \hline
- & IF-Eval (Prompt Strict) & 57.7 & 80.6 & 84.1 & 86.0 & 86.5 & 84.3 & 86.1 &  \\ \hline
- & GPQA-Diamond (Pass@1) & 35.3 & 41.3 & 49.0 & 51.1 & 65.0 & 49.9 & 59.1 &  \\ \hline
- & SimpleQA (Correct) & 9.0 & 10.2 & 9.1 & 17.1 & 28.4 & 38.2 & 24.9 &  \\ \hline
- & FRAMES (Acc.) & 66.9 & 65.4 & 69.8 & 70.0 & 72.5 & 80.5 & 73.3 &  \\ \hline
- & LongBench v2 (Acc.) & 31.6 & 35.4 & 39.4 & 36.1 & 41.0 & 48.1 & 48.7 &  \\ \hline
-40.5 & 5*Code & HumanEval-Mul (Pass@1) & 69.3 & 77.4 & 77.3 & 77.2 & 81.7 & 80.5 & 82.6 \\ \hline
- & LiveCodeBench (Pass@1-COT) & 18.8 & 29.2 & 31.1 & 28.4 & 36.3 & 33.4 & 40.5 &  \\ \hline
- & LiveCodeBench (Pass@1) & 20.3 & 28.4 & 28.7 & 30.1 & 32.8 & 34.2 & 37.6 &  \\ \hline
- & Codeforces (Percentile) & 17.5 & 35.6 & 24.8 & 25.3 & 20.3 & 23.6 & 51.6 &  \\ \hline
- & SWE Verified (Resolved) & - & 22.6 & 23.8 & 24.5 & 50.8 & 38.8 & 42.0 &  \\ \hline
- & Aider-Edit (Acc.) & 60.3 & 71.6 & 65.4 & 63.9 & 84.2 & 72.9 & 79.7 &  \\ \hline
- & Aider-Polyglot (Acc.) & - & 18.2 & 7.6 & 5.8 & 45.3 & 16.0 & 49.6 &  \\ \hline
-90.2 & 3*Math & AIME 2024 (Pass@1) & 4.6 & 16.7 & 23.3 & 23.3 & 16.0 & 9.3 & 39.2 \\ \hline
- & MATH-500 (EM) & 56.3 & 74.7 & 80.0 & 73.8 & 78.3 & 74.6 & 90.2 &  \\ \hline
- & CNMO 2024 (Pass@1) & 2.8 & 10.8 & 15.9 & 6.8 & 13.1 & 10.8 & 43.2 &  \\ \hline
-(Correct) & 3*Chinese & CLUEWSC (EM) & 89.9 & 90.4 & 91.4 & 84.7 & 85.4 & 87.9 & 90.9 \\ \hline
- & C-Eval (EM) & 78.6 & 79.5 & 86.1 & 61.5 & 76.7 & 76.0 & 86.5 &  \\ \hline
- & C-SimpleQA (Correct) & 48.5 & 54.1 & 48.4 & 50.4 & 51.3 & 59.3 & 64.8 &  \\ \hline
+ & Benchmark (Metric) & DeepSeek & DeepSeek & Qwen2.5 & LLaMA-3.1 & Claude-3.5- & GPT-4o & DeepSeek \\ \hline
+ & Benchmark (Metric) & V2-0506 & V2.5-0905 & 72B-Inst. & 405B-Inst. & Sonnet-1022 & 0513 & V3 \\ \hline
+ & Architecture & MoE & MoE & Dense & Dense & - & - & MoE \\ \hline
+ & \# Activated Params & 21B & 21B & 72B & 405B & - & - & 37B \\ \hline
+ & \# Total Params & 236B & 236B & 72B & 405B & - & - & 671B \\ \hline
+English & MMLU (EM) & 78.2 & 80.6 & 85.3 & 88.6 & 88.3 & 87.2 & 88.5 \\ \hline
+English & MMLU-Redux (EM) & 77.9 & 80.3 & 85.6 & 86.2 & 88.9 & 88.0 & 89.1 \\ \hline
+English & MMLU-Pro (EM) & 58.5 & 66.2 & 71.6 & 73.3 & 78.0 & 72.6 & 75.9 \\ \hline
+English & DROP (3-shot F1) & 83.0 & 87.8 & 76.7 & 88.7 & 88.3 & 83.7 & 91.6 \\ \hline
+English & IF-Eval (Prompt Strict) & 57.7 & 80.6 & 84.1 & 86.0 & 86.5 & 84.3 & 86.1 \\ \hline
+English & GPQA-Diamond (Pass@1) & 35.3 & 41.3 & 49.0 & 51.1 & 65.0 & 49.9 & 59.1 \\ \hline
+English & SimpleQA (Correct) & 9.0 & 10.2 & 9.1 & 17.1 & 28.4 & 38.2 & 24.9 \\ \hline
+English & FRAMES (Acc.) & 66.9 & 65.4 & 69.8 & 70.0 & 72.5 & 80.5 & 73.3 \\ \hline
+ & LongBench v2 (Acc.) & 31.6 & 35.4 & 39.4 & 36.1 & 41.0 & 48.1 & 48.7 \\ \hline
+Code & HumanEval-Mul (Pass@1) & 69.3 & 77.4 & 77.3 & 77.2 & 81.7 & 80.5 & 82.6 \\ \hline
+Code & LiveCodeBench (Pass@1-COT) & 18.8 & 29.2 & 31.1 & 28.4 & 36.3 & 33.4 & 40.5 \\ \hline
+Code & LiveCodeBench (Pass@1) & 20.3 & 28.4 & 28.7 & 30.1 & 32.8 & 34.2 & 37.6 \\ \hline
+Code & Codeforces (Percentile) & 17.5 & 35.6 & 24.8 & 25.3 & 20.3 & 23.6 & 51.6 \\ \hline
+Code & SWE Verified (Resolved) & - & 22.6 & 23.8 & 24.5 & 50.8 & 38.8 & 42.0 \\ \hline
+ & Aider-Edit (Acc.) & 60.3 & 71.6 & 65.4 & 63.9 & 84.2 & 72.9 & 79.7 \\ \hline
+ & Aider-Polyglot (Acc.) & - & 18.2 & 7.6 & 5.8 & 45.3 & 16.0 & 49.6 \\ \hline
+Math & AIME 2024 (Pass@1) & 4.6 & 16.7 & 23.3 & 23.3 & 16.0 & 9.3 & 39.2 \\ \hline
+Math & MATH-500 (EM) & 56.3 & 74.7 & 80.0 & 73.8 & 78.3 & 74.6 & 90.2 \\ \hline
+Math & CNMO 2024 (Pass@1) & 2.8 & 10.8 & 15.9 & 6.8 & 13.1 & 10.8 & 43.2 \\ \hline
+Chinese & CLUEWSC (EM) & 89.9 & 90.4 & 91.4 & 84.7 & 85.4 & 87.9 & 90.9 \\ \hline
+Chinese & C-Eval (EM) & 78.6 & 79.5 & 86.1 & 61.5 & 76.7 & 76.0 & 86.5 \\ \hline
+Chinese & C-SimpleQA (Correct) & 48.5 & 54.1 & 48.4 & 50.4 & 51.3 & 59.3 & 64.8 \\ \hline
 \end{tabular}
 \end{table}
 
@@ -818,8 +818,8 @@ Our research suggests that knowledge distillation from reasoning models presents
 \caption{The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table[tab:chat].}
 \begin{tabular}{|l|l|l|l|l|}
 \hline
-2*Model & 2cLiveCodeBench-CoT & 2cMATH-500 &  &  \\ \hline
- & Pass@1 & Length & Pass@1 & Length \\ \hline
+Model & LiveCodeBench-CoT & LiveCodeBench-CoT & MATH-500 & MATH-500 \\ \hline
+Model & Pass@1 & Length & Pass@1 & Length \\ \hline
 DeepSeek-V2.5 Baseline & 31.1 & 718 & 74.6 & 769 \\ \hline
 DeepSeek-V2.5 +R1 Distill & 37.4 & 783 & 83.2 & 1510 \\ \hline
 \end{tabular}

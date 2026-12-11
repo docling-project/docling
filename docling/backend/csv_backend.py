@@ -103,7 +103,16 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
         # Only trust the first-line dialect if it also parses a complete record.
         next(csv.reader([head], dialect=dialect, doublequote=True, strict=True))
     except csv.Error:
-        return csv.Sniffer().sniff(read_sample(), _DELIMITERS)
+        sample = read_sample()
+        dialect = csv.Sniffer().sniff(sample, _DELIMITERS)
+        # URLs and times make `:` look consistent in a single-column file, so
+        # only accept it if it also splits the header record. That record can
+        # span several lines, so checking the first line is not enough.
+        if dialect.delimiter == ":":
+            header = next(csv.reader(StringIO(sample), dialect, doublequote=True))
+            if len(header) < 2:
+                raise csv.Error("the sniffed ':' does not split the header")
+        return dialect
 
     # A line holding more than one candidate delimiter is ambiguous on its own:
     # the sniffer then picks the first one in its preference order, e.g. `,`
