@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
+import sys
 import threading
 import time
 import warnings
@@ -106,6 +108,23 @@ _MODEL_STAGE_NAMES = ("ocr", "layout", "layout_postprocess", "table", "assemble"
 # can serve any pipeline.
 _IDLE_MODEL_THREADS: list[dict[str, ThreadPoolExecutor]] = []
 _MODEL_THREADS_LOCK = threading.Lock()
+
+
+def _reset_model_threads_after_fork() -> None:
+    """Drop the inherited pool in a forked child.
+
+    Only the forking thread survives a fork, so the idle executors a child
+    inherits have no worker threads: a run that borrowed one would submit its
+    stages and wait forever. The lock may also have been held by another
+    thread at fork time.
+    """
+    global _MODEL_THREADS_LOCK
+    _IDLE_MODEL_THREADS.clear()
+    _MODEL_THREADS_LOCK = threading.Lock()
+
+
+if sys.platform != "win32":  # Windows has no fork
+    os.register_at_fork(after_in_child=_reset_model_threads_after_fork)
 
 STAGE_FAILURE_CATEGORY = {
     "ocr": FailureCategory.INFERENCE_FAILURE,
