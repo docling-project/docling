@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -23,7 +22,6 @@ class DocLangArchiveBackend(DeclarativeDocumentBackend):
         self, in_doc: InputDocument, path_or_stream: Union[BytesIO, Path]
     ) -> None:
         super().__init__(in_doc, path_or_stream)
-        self._temp_dir: Path | None = None
         self._doc_or_err = self._get_doc_or_err()
 
     @override
@@ -45,14 +43,12 @@ class DocLangArchiveBackend(DeclarativeDocumentBackend):
             if isinstance(self.path_or_stream, Path):
                 doc = DoclingDocument.load_from_doclang_archive(self.path_or_stream)
             elif isinstance(self.path_or_stream, BytesIO):
-                self._temp_dir = Path(tempfile.mkdtemp(prefix="docling_dclx_"))
-                archive_path = self._temp_dir / (self.file.name or "document.dclx")
-                archive_path.write_bytes(self.path_or_stream.getvalue())
-                artifacts_dir = self._temp_dir / "artifacts"
-                doc = DoclingDocument.load_from_doclang_archive(
-                    archive_path,
-                    artifacts_dir=artifacts_dir,
-                )
+                # Load without artifacts_dir, as for a path: images and media are
+                # then held in the document, so the copy can be removed at once.
+                with tempfile.TemporaryDirectory(prefix="docling_dclx_") as temp_dir:
+                    archive_path = Path(temp_dir) / (self.file.name or "document.dclx")
+                    archive_path.write_bytes(self.path_or_stream.getvalue())
+                    doc = DoclingDocument.load_from_doclang_archive(archive_path)
             else:
                 raise RuntimeError(f"Unexpected: {type(self.path_or_stream)=}")
 
@@ -71,10 +67,3 @@ class DocLangArchiveBackend(DeclarativeDocumentBackend):
             return self._doc_or_err
 
         raise self._doc_or_err
-
-    @override
-    def unload(self) -> None:
-        if self._temp_dir is not None and self._temp_dir.exists():
-            shutil.rmtree(self._temp_dir)
-            self._temp_dir = None
-        super().unload()
