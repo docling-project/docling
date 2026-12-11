@@ -9,6 +9,7 @@ gets a target to the item that holds the bookmark, with the range of the link
 text. Such a link does not split the text into runs.
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -778,3 +779,48 @@ def test_bookmark_in_rich_table_cell_points_at_the_text_of_the_cell(tmp_path: Pa
     assert isinstance(table_item.data.table_cells[3], RichTableCell)
     assert texts["42"].formatting == Formatting(bold=True)
     assert _linked(texts["See the total"]) == [("the total", texts["42"].self_ref)]
+
+
+# Cost of the scans on a crafted part
+
+
+def test_link_scans_are_linear_in_a_crafted_part(tmp_path: Path):
+    """Many bookmarks outside a paragraph, and many fields that do not end, must
+    not take quadratic time: a DOCX file can come from an unknown source.
+    """
+    document = Document()
+    _add_scope_heading(document)
+    path = tmp_path / "scan.docx"
+    document.save(str(path))
+    in_doc = InputDocument(
+        path_or_stream=path, format=InputFormat.DOCX, backend=MsWordDocumentBackend
+    )
+    backend = in_doc._backend
+    backend._scan_internal_links(backend.docx_obj)
+    count = 20_000
+
+    # No paragraph follows the bookmarks, so each search would go to the end.
+    loose_bookmarks = parse_xml(
+        f"<w:body {_W}>"
+        + "".join(
+            f'<w:bookmarkStart w:id="{index}" w:name="loose{index}"/>'
+            for index in range(count)
+        )
+        + "".join(f'<w:bookmarkEnd w:id="{index}"/>' for index in range(count))
+        + "</w:body>"
+    )
+    start = time.perf_counter()
+    backend._scan_bookmarks(loose_bookmarks)
+    assert time.perf_counter() - start < 2.0
+    assert set(backend._bookmark_paragraphs) == {"_Ref1"}
+
+    open_fields = parse_xml(
+        f"<w:p {_W}>"
+        + '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' * count
+        + _text_run("x") * count
+        + "</w:p>"
+    )
+    start = time.perf_counter()
+    backend._scan_field_links(open_fields)
+    assert time.perf_counter() - start < 2.0
+    assert backend._field_links == {}

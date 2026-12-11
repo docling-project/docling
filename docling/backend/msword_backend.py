@@ -298,11 +298,6 @@ _TABLE_CELL_ANCESTOR_XPATH: Final = etree.XPath(
 )
 """Table cells that hold an element."""
 
-_NEXT_PARAGRAPH_XPATH: Final = etree.XPath(
-    "following::w:p[1]", namespaces=_OOXML_NAMESPACES
-)
-"""The first paragraph that starts after an element, in document order."""
-
 _SDT_CONTENT_RUNS_XPATH: Final = etree.XPath(
     ".//w:sdtContent//w:r", namespaces=_OOXML_NAMESPACES
 )
@@ -1023,9 +1018,10 @@ class _OpenField:
 
     ``link`` is set when the result part starts and the instruction points at
     a bookmark. ``runs`` are the runs that get this link when the field ends.
+    The instruction can be in many ``w:instrText`` pieces. They are joined once.
     """
 
-    instruction: str = ""
+    instruction_parts: list[str] = field(default_factory=list)
     in_result: bool = False
     link: _BookmarkLink | None = None
     runs: list[BaseOxmlElement] = field(default_factory=list)
@@ -3045,20 +3041,32 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         A bookmark inside a paragraph belongs to it. A bookmark between
         paragraphs, in the body or in a table cell, belongs to the next
-        paragraph in document order.
+        paragraph in document order. The part is read once, in that order, so
+        the cost does not grow with the number of bookmarks.
         """
-        for bookmark in root.iter(f"{_W_NS_CLARK}bookmarkStart"):
-            name = bookmark.get(f"{_W_NS_CLARK}name")
+        paragraph_tag = f"{_W_NS_CLARK}p"
+        # Names of bookmarks that wait for the next paragraph
+        waiting: set[str] = set()
+        for node in root.iter(paragraph_tag, f"{_W_NS_CLARK}bookmarkStart"):
+            if node.tag == paragraph_tag:
+                for name in waiting:
+                    self._bookmark_paragraphs[name] = node
+                if waiting:
+                    self._bookmarked_paragraph_items[node] = None
+                    waiting = set()
+                continue
+            name = node.get(f"{_W_NS_CLARK}name")
             if (
                 not name
                 or name in _IGNORED_BOOKMARKS
                 or name in self._bookmark_paragraphs
+                or name in waiting
             ):
                 continue
-            paragraph = next(bookmark.iterancestors(f"{_W_NS_CLARK}p"), None)
+            paragraph = next(node.iterancestors(paragraph_tag), None)
             if paragraph is None:
-                paragraph = next(iter(_NEXT_PARAGRAPH_XPATH(bookmark)), None)
-            if paragraph is not None:
+                waiting.add(name)
+            else:
                 self._bookmark_paragraphs[name] = paragraph
                 self._bookmarked_paragraph_items[paragraph] = None
 
@@ -3079,8 +3087,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if next(root.iter(simple_tag, char_tag), None) is None:
             return
         open_fields: list[_OpenField] = []
+        # The outermost open field that links to a bookmark. It is kept here, so
+        # a part with many open fields is not searched again for each node.
+        outer: _OpenField | None = None
         for node in root.iter(run_tag, simple_tag, char_tag, instruction_tag):
-            outer = next((fld for fld in open_fields if fld.link is not None), None)
             if node.tag == run_tag:
                 if outer is not None and node not in self._field_links:
                     outer.runs.append(node)
@@ -3093,19 +3103,26 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         self._field_links.setdefault(run, link)
             elif node.tag == instruction_tag:
                 if open_fields and not open_fields[-1].in_result:
-                    open_fields[-1].instruction += node.text or ""
+                    open_fields[-1].instruction_parts.append(node.text or "")
             elif node.get(f"{_W_NS_CLARK}fldCharType") == "begin":
                 open_fields.append(_OpenField())
             elif not open_fields:
                 continue
             elif node.get(f"{_W_NS_CLARK}fldCharType") == "separate":
                 current = open_fields[-1]
+                if current.in_result:
+                    continue
                 current.in_result = True
                 current.link = self._get_bookmark_link(
-                    _get_field_bookmark(current.instruction)
+                    _get_field_bookmark("".join(current.instruction_parts))
                 )
+                current.instruction_parts = []
+                if outer is None and current.link is not None:
+                    outer = current
             elif node.get(f"{_W_NS_CLARK}fldCharType") == "end":
                 closed = open_fields.pop()
+                if closed is outer:
+                    outer = None
                 if closed.link is not None:
                     self._field_links.update(dict.fromkeys(closed.runs, closed.link))
 
@@ -3420,9 +3437,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         paragraph_elements: list[_GroupedRun] = []
         group_text = ""
-        group_spans: list[_BookmarkSpan] = []
-        last_bookmark_link: _BookmarkLink | None = None
+        # The links to bookmarks in the group: [start, end, link]. The link text
+        # is cut from the group text once, when the group is complete.
+        group_links: list[tuple[int, int, _BookmarkLink]] = []
         previous_format = None
+
+        def _get_group_spans() -> tuple[_BookmarkSpan, ...] | None:
+            spans = tuple(
+                _BookmarkSpan(start, group_text[start:end], link.bookmark)
+                for start, end, link in group_links
+            )
+            return spans or None
 
         # Group the runs by format and concatenate them as they are: in DOCX the boundary
         # space very often lives inside a formatted run, and it is the run's own text (see
@@ -3435,10 +3460,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 # If the style changes for a non empty text, add the previous group
                 if group_text:
                     paragraph_elements.append(
-                        (group_text, previous_format, tuple(group_spans) or None)
+                        (group_text, previous_format, _get_group_spans())
                     )
                 group_text = ""
-                group_spans = []
+                group_links = []
 
                 # If there is a hyperlink, add it immediately
                 if hyperlink is not None:
@@ -3449,25 +3474,22 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
             if isinstance(link, _BookmarkLink):
                 start = len(group_text)
-                last_span = group_spans[-1] if group_spans else None
+                end = start + len(text)
                 if (
-                    last_span is not None
-                    and last_bookmark_link is link
-                    and last_span.end == start
+                    group_links
+                    and group_links[-1][2] is link
+                    and group_links[-1][1] == start
                 ):
                     # The next run of the same field result
-                    group_spans[-1] = last_span._replace(text=last_span.text + text)
+                    group_links[-1] = (group_links[-1][0], end, link)
                 else:
-                    group_spans.append(_BookmarkSpan(start, text, link.bookmark))
-                last_bookmark_link = link
+                    group_links.append((start, end, link))
 
             group_text += text
 
         # Format the last group
         if group_text:
-            paragraph_elements.append(
-                (group_text, previous_format, tuple(group_spans) or None)
-            )
+            paragraph_elements.append((group_text, previous_format, _get_group_spans()))
 
         return _trim_run_edges(paragraph_elements)
 
