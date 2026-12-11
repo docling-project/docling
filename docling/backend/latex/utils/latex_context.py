@@ -32,6 +32,19 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
+    # Register the label argument and consume the optional no-link star
+    # before the label on hyperref and cleveref references.
+    db.add_context_category(
+        "docling-references",
+        macros=[
+            MacroSpec("pageref", "*{"),
+            MacroSpec("autoref", "*{"),
+            MacroSpec("cref", "*{"),
+            MacroSpec("Cref", "*{"),
+            MacroSpec("vref", "*{"),
+        ],
+        prepend=True,
+    )
     db.add_context_category(
         "docling-metadata-and-bibliography",
         macros=[

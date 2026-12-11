@@ -9,6 +9,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
+from docling.document_converter import DocumentConverter
 
 
 def test_latex_subparagraph_heading():
@@ -143,6 +144,67 @@ def test_latex_citations():
     assert "[jones2021]" in md
     assert "[fig:1]" in md
     assert "[eq:main]" in md
+
+
+def test_latex_reference_macros_use_brackets(tmp_path):
+    """Reference and citation variants mark the key like \\ref and \\cite."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    See \ref{sec:m}, \pageref{sec:m}, \autoref{sec:m}, \cref{sec:m},
+    \Cref{sec:m} and \vref{sec:m}.
+    As \cite{knuth84}, \citealt{knuth84}, \citeauthor{knuth84} and
+    \citeyear{knuth84} show.
+    \end{document}
+    """
+    latex_path = tmp_path / "refs.tex"
+    latex_path.write_bytes(latex_content)
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    md = doc.export_to_markdown()
+    assert md == (
+        "See [sec:m], [sec:m], [sec:m], [sec:m], [sec:m] and [sec:m]. "
+        "As [knuth84], [knuth84], [knuth84] and [knuth84] show."
+    )
+
+
+def test_latex_starred_reference_macros_use_labels(tmp_path):
+    latex_path = tmp_path / "starred-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \pageref*{p:1}, \autoref*{eq:2}, \cref*{sec:a,sec:b}, \Cref*{sec:c}, "
+        rb"\vref*{tab:t} and \vref{tab:u}."
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert doc.export_to_markdown() == (
+        "See [p:1], [eq:2], [sec:a,sec:b], [sec:c], [tab:t] and [tab:u]."
+    )
+
+
+def test_latex_reference_variants_in_table_and_nested_text(tmp_path):
+    latex_path = tmp_path / "nested-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \textbf{\textit{\autoref*{eq:nested}}}."
+        rb"\begin{tabular}{ll} \cref{sec:cell} & \citeauthor{author} \\ \end{tabular}"
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert "[eq:nested]" in doc.export_to_markdown()
+    assert len(doc.tables) == 1
+    assert [cell.text.strip() for cell in doc.tables[0].data.table_cells] == [
+        "[sec:cell]",
+        "[author]",
+    ]
 
 
 def test_latex_citet_macro():
