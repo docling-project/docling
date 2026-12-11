@@ -142,6 +142,10 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-tables",
         environments=[EnvironmentSpec("longtable", "[{")],
+        macros=[
+            MacroSpec("multicolumn", "{{{"),
+            MacroSpec("multirow", "[{[{[{"),
+        ],
         prepend=True,
     )
     db.add_context_category(

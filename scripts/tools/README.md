@@ -1,20 +1,35 @@
 # Maintainer tools
 
-Tools that give maintainers an overview of the open GitHub issues and PRs, and
-act on them with their own `gh` login.
+Tools for maintainers who work with GitHub issues and PRs.
 
-Requirements:
+Requirements for `sync_prs.py`:
 
 - The [GitHub CLI](https://cli.github.com/), logged in with `gh auth login`.
 - Write access to the repository for the actions (comments, CI approval).
 
-Run the tools from the repository root.
+Run the tools from the repository root. Pass `-h` or `--help` to
+`checkout_pr.sh` or `push_pr.sh` to display usage.
 
 | File | Purpose |
 | --- | --- |
+| `checkout_pr.sh` | Check out a PR branch from a Docling fork, with an optional merge of `origin/main`. |
+| `push_pr.sh` | Push the current commit to a branch on a Docling fork. |
 | `sync_prs.py` | Read the open PRs from GitHub, rank them, find whose turn it is, act on them, and save the data to `.cache/prs/`. |
 | `pr_turn.py` | Module: whose turn it is on a PR (maintainers or author). |
 | `gh_helpers.py` | Module: `gh` calls, batched GraphQL reads, progress output, and Chrome tabs. |
+
+## `checkout_pr.sh`
+
+Use GitHub SSH access to fetch the branch from the specified Docling fork.
+
+```sh
+sh scripts/tools/checkout_pr.sh owner:branch 5862
+sh scripts/tools/checkout_pr.sh --merge-with-main owner:branch 5862
+```
+
+By default, the script creates a local `pr-<number>-regression` branch at the PR
+head. With `--merge-with-main`, it also fetches and merges `origin/main`.
+The script runs `uv sync` after a successful checkout and any requested merge.
 
 ## `sync_prs.py`
 
