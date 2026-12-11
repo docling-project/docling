@@ -241,6 +241,75 @@ def get_libreoffice_cmd(raise_if_unavailable: bool = False) -> Optional[str]:
     return libreoffice_cmd
 
 
+def _get_snap_name(libreoffice_cmd: str) -> str | None:
+    """Return the name of the snap that provides a command, or None.
+
+    snapd installs each command of a snap as a symbolic link to its ``snap``
+    launcher, for example ``/snap/bin/libreoffice -> /usr/bin/snap``. The name
+    of the link is ``<snap>`` or ``<snap>.<app>``. Only that one link is read:
+    the launcher can itself be a link to another program.
+    """
+    resolved_cmd = shutil.which(libreoffice_cmd)
+    if resolved_cmd is None:
+        return None
+    cmd_path = Path(resolved_cmd)
+    if not cmd_path.is_symlink() or cmd_path.readlink().name != "snap":
+        return None
+    return cmd_path.name.partition(".")[0]
+
+
+def _get_libreoffice_temp_root() -> Path | None:
+    """Return the directory for the files that LibreOffice works on.
+
+    None stands for the default temporary directory.
+
+    A LibreOffice from a snap is confined. It has a private ``/tmp``, and in
+    the home directory it reads only the files outside hidden directories. A
+    file in the default temporary directory is thus not visible to it: the
+    source does not load, the output goes to a place that Docling cannot read,
+    and the throwaway profile is not found. The data directory of the snap,
+    ``~/snap/<snap>/common``, is always open to it.
+    """
+    libreoffice_cmd = get_libreoffice_cmd()
+    if libreoffice_cmd is None:
+        return None
+    snap_name = _get_snap_name(libreoffice_cmd)
+    if snap_name is None:
+        return None
+
+    temp_root = Path.home() / "snap" / snap_name / "common"
+    try:
+        temp_root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        _log.warning(
+            "LibreOffice is a snap and cannot read the default temporary "
+            "directory, but its data directory %s is not available (%s). "
+            "Conversions with LibreOffice will probably fail. Set TMPDIR to a "
+            "directory in your home directory that is not hidden, or set "
+            "DOCLING_LIBREOFFICE_CMD to a LibreOffice that is not a snap.",
+            temp_root,
+            exc,
+        )
+        return None
+    return temp_root
+
+
+def make_libreoffice_temp_dir(prefix: str = "docling_lo_") -> Path:
+    """Create a temporary directory that LibreOffice can read and write.
+
+    Use it for each file that goes to LibreOffice or comes from it. The caller
+    removes the directory.
+
+    Args:
+        prefix: The start of the directory name.
+
+    Returns:
+        The new directory. It is in the default temporary directory, or in the
+        data directory of the snap when LibreOffice is a snap.
+    """
+    return Path(mkdtemp(prefix=prefix, dir=_get_libreoffice_temp_root()))
+
+
 @contextmanager
 def _isolated_libreoffice_profile() -> Iterator[str]:
     """Yield a ``-env:UserInstallation`` argument backed by a throwaway profile.
@@ -260,7 +329,7 @@ def _isolated_libreoffice_profile() -> Iterator[str]:
         ``registrymodifications.xcu``. The directory is removed again
         once the ``with`` block exits.
     """
-    profile_dir = Path(mkdtemp(prefix="docling_lo_profile_"))
+    profile_dir = make_libreoffice_temp_dir(prefix="docling_lo_profile_")
     try:
         user_dir = profile_dir / "user"
         user_dir.mkdir(parents=True, exist_ok=True)
@@ -284,7 +353,9 @@ def convert_to_modern_format(
     supplied the bytes are written to a temporary file (named with
     ``source_suffix`` so LibreOffice can detect the format) before invoking the
     CLI; the temporary file is removed together with the rest of the temp
-    directory once the conversion finishes.
+    directory once the conversion finishes. When LibreOffice is a snap, a file
+    path is copied to that temp directory too, because the snap possibly cannot
+    read the directory of the source.
 
     Args:
         source: Path to the source file, or a ``BytesIO`` with its contents.
@@ -310,12 +381,18 @@ def convert_to_modern_format(
             f".{target_suffix}. Install LibreOffice and make sure it is on PATH."
         )
 
-    tmp_dir = Path(mkdtemp())
+    temp_root = _get_libreoffice_temp_root()
+    tmp_dir = Path(mkdtemp(prefix="docling_lo_", dir=temp_root))
     try:
         if isinstance(source, BytesIO):
             source.seek(0)
             input_path = tmp_dir / f"input.{source_suffix}"
             input_path.write_bytes(source.read())
+        elif temp_root is not None:
+            # A confined LibreOffice possibly cannot read the directory of the
+            # source, so it gets a copy in a directory that it can read.
+            input_path = tmp_dir / f"input{source.suffix}"
+            shutil.copyfile(source, input_path)
         else:
             input_path = source
 
@@ -473,7 +550,7 @@ def get_pil_from_dml_docx(
     if converter is None:
         return None
 
-    temp_dir = Path(mkdtemp())
+    temp_dir = make_libreoffice_temp_dir()
     try:
         temp_docx = Path(temp_dir / "drawing_only.docx")
         temp_pdf = Path(temp_dir / "drawing_only.pdf")
