@@ -482,6 +482,39 @@ def test_headings_before_lists_and_empty_descendants() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "paragraph"),
+    [
+        ("[[File:Flag.svg|20px]] France", "France"),
+        ("Capital [[Image:Seal.png|20px]] city", "city"),
+        (
+            "{{Infobox person|name=Ada}} '''Ada''' was a writer.",
+            "<b>Ada</b> was a writer.",
+        ),
+        ("<div>Note</div> More text", "More text"),
+    ],
+    ids=["file", "image", "infobox", "div"],
+)
+def test_text_after_a_block_on_the_same_line_is_not_preformatted(
+    source: str, paragraph: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(source)
+    assert "<pre>" not in html
+    assert f"<p>{paragraph}</p>" in html
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert not [item for item in doc.texts if isinstance(item, CodeItem)]
+
+
+def test_indented_line_after_a_block_is_still_preformatted() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext("[[File:Flag.svg|20px]] \n code") == (
+        '<figure><img alt="Flag.svg"></figure><pre>code</pre>'
+    )
+
+
+@pytest.mark.parametrize(
     ("preserve_bold", "preserve_italic", "expected"),
     [
         (True, True, "**onetwo three** and *four five* and ***six seven***"),

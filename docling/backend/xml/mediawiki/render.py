@@ -282,7 +282,16 @@ def _is_block(node: Syntax) -> bool:
 
 def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
     line: list[Node] = []
+    # Text after a block on the same source line, as in `[[File:a.png]] text`,
+    # does not start a source line, so its leading space is not the indent that
+    # marks preformatted text.
+    after_block = False
     for node in nodes:
+        if isinstance(node, tokens.Text) and after_block and not line:
+            first, newline, rest = node["text"].partition("\n")
+            node = tokens.Text(text=first.lstrip(" \t") + newline + rest)
+            if not node["text"]:
+                continue
         if (
             isinstance(node, Syntax)
             and _is_block(node)
@@ -296,6 +305,7 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
                 yield line
                 line = []
             yield node
+            after_block = True
         elif isinstance(node, tokens.Text) and "\n" in node["text"]:
             first, *rest = node["text"].split("\n")
             if first:
@@ -303,6 +313,7 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
             for text in rest:
                 yield line
                 line = [tokens.Text(text=text)] if text else []
+            after_block = False
         else:
             line.append(node)
     if line:
