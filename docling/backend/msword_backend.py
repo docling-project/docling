@@ -4684,6 +4684,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         - The cell has only one paragraph
         - The paragraph consists solely of runs with no run properties
           (no need of Docling formatting).
+        - The paragraph has no hyperlink with a target and shown text (the
+          target needs a text item, a TableCell has no place for it).
         - No other block-level elements are present inside the cell element.
 
         Args:
@@ -4717,6 +4719,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     fm = MsWordDocumentBackend._get_format_from_run(item)
                     if fm != Formatting():
                         return True
+
+        # A hyperlink with a target needs a text item, which holds the target.
+        # The paragraph content is read only when it has a hyperlink element.
+        for para in paragraphs:
+            if para.find(f".//{_W_NS_CLARK}hyperlink") is None:
+                continue
+            content = self._iter_paragraph_content(Paragraph(para, self.docx_obj))
+            if any(text.strip() and link is not None for text, _, link in content):
+                return True
 
         # Walk a non-empty code-styled cell as rich content so it can emit a
         # CodeItem; the font fallback never fires inside cells.

@@ -23,6 +23,7 @@ from docling_core.types.doc import (
     ListItem,
     PictureClassificationLabel,
     PictureItem,
+    RichTableCell,
     TableData,
     TableItem,
 )
@@ -2090,6 +2091,65 @@ def test_hyperlink_keeps_runs_nested_in_a_wrapper(tmp_path, wrapper):
         if isinstance(item, TextItem) and item.hyperlink is not None
     ]
     assert links == [("the docs", "https://example.com/")]
+
+
+@pytest.mark.parametrize(
+    ("lead", "markdown_cell"),
+    [
+        ("See ", "| See [the site](https://example.com/x) "),
+        ("", "| [the site](https://example.com/x) "),
+    ],
+)
+def test_table_cell_with_plain_text_keeps_its_hyperlink(tmp_path, lead, markdown_cell):
+    """A link in a cell without a formatted run made a plain cell, and a plain
+    cell has only text, so the target of the link was lost.
+    """
+
+    doc = Document()
+    table = doc.add_table(rows=1, cols=2)
+    para = table.cell(0, 0).paragraphs[0]
+    if lead:
+        para.add_run(lead)
+    r_id = doc.part.relate_to("https://example.com/x", RT.HYPERLINK, is_external=True)
+    hyperlink = etree.SubElement(para._p, qn("w:hyperlink"))
+    hyperlink.set(qn("r:id"), r_id)
+    run = etree.SubElement(hyperlink, qn("w:r"))
+    etree.SubElement(run, qn("w:t")).text = "the site"
+    table.cell(0, 1).text = "plain"
+
+    result = _convert_built(doc, tmp_path)
+
+    cells = result.tables[0].data.table_cells
+    assert [isinstance(cell, RichTableCell) for cell in cells] == [True, False]
+    links = [
+        (item.text, str(item.hyperlink))
+        for item, _ in result.iterate_items()
+        if isinstance(item, TextItem) and item.hyperlink is not None
+    ]
+    assert links == [("the site", "https://example.com/x")]
+    assert markdown_cell in result.export_to_markdown()
+
+
+def test_table_cell_with_a_link_without_target_stays_plain(tmp_path):
+    """A hyperlink element that gives no target (here it names only a bookmark)
+    is no reason to walk the cell as rich content.
+    """
+
+    doc = Document()
+    table = doc.add_table(rows=1, cols=2)
+    para = table.cell(0, 0).paragraphs[0]
+    para.add_run("See ")
+    hyperlink = etree.SubElement(para._p, qn("w:hyperlink"))
+    hyperlink.set(qn("w:anchor"), "Scope")
+    run = etree.SubElement(hyperlink, qn("w:r"))
+    etree.SubElement(run, qn("w:t")).text = "the scope"
+    table.cell(0, 1).text = "plain"
+
+    result = _convert_built(doc, tmp_path)
+
+    cells = result.tables[0].data.table_cells
+    assert [isinstance(cell, RichTableCell) for cell in cells] == [False, False]
+    assert cells[0].text == "See the scope"
 
 
 def test_trailing_whitespace_run_keeps_paragraph_formatting(tmp_path):
