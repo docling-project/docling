@@ -5,14 +5,16 @@ from __future__ import annotations
 
 import bisect
 import collections
+import functools
 import logging
 import posixpath
 import re
 import shutil
+import unicodedata
 import warnings
 from collections.abc import Iterator
 from copy import deepcopy
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
@@ -60,15 +62,19 @@ from docling.backend.docx.drawingml.utils import (
     convert_to_modern_format,
     crop_whitespace,
     get_docx_to_pdf_converter,
+    render_pdf_page_as_pil,
 )
 from docling.backend.utils.archive_limits import (
     ArchiveLimitError,
     ArchiveLimits,
     check_archive_limits,
+    check_referenced_total,
     read_member,
 )
 from docling.backend.utils.charts import (
     MAX_CHART_TABLE_CELLS,
+    build_category_levels,
+    build_chart_grid,
     build_chart_table,
     datetime_to_iso,
 )
@@ -86,16 +92,6 @@ from docling.utils.image_utils import (
 )
 
 _log = logging.getLogger(__name__)
-
-# pypdfium2 ships with the PDF extras, not with format-xlsx, and is only reached
-# through the LibreOffice converter below. `get_docx_to_pdf_converter` returns
-# None when it is missing, so the rendering paths already degrade to "no image";
-# this guard only keeps the module itself importable.
-# See https://github.com/docling-project/docling/issues/3613.
-try:  # pragma: no cover - import-time guard
-    import pypdfium2
-except ImportError:  # pragma: no cover - import-time guard
-    pass
 
 _OPENPYXL_AVAILABLE: bool = False
 _OPENPYXL_IMPORT_ERROR: ImportError | None = None
@@ -157,6 +153,68 @@ _EXCEL_DATE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
     r'"[^"]*"|\\.|am/pm|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|[ :/.,-]',
     re.IGNORECASE,
 )
+# An elapsed-time format such as ``[h]:mm:ss``: a bracketed total, then the
+# remaining minutes and seconds, with separators and quoted or escaped literals.
+_EXCEL_ELAPSED_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
+    r'"[^"]*"|\\.|\[(?:h+|m+|s+)\]|mm?|ss?|[ :/.,-]',
+    re.IGNORECASE,
+)
+_ELAPSED_UNIT_ORDER: Final[str] = "hms"
+_ELAPSED_UNIT_SECONDS: Final[dict[str, int]] = {"h": 3600, "m": 60, "s": 1}
+
+
+# A ``[$<symbol>-<locale id>]`` currency tag, e.g. ``[$€-407]`` or ``[$₹-4009]``.
+_LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
+    r"\[\$(?P<symbol>[^\]\-]+)(?:-[0-9a-fA-F]+)?\]"
+)
+# Quoted and escaped literals pass through; ``_x`` (width of x) is dropped; a
+# ``*x`` fill becomes one space; a ``?`` digit placeholder is kept for the
+# section parser to reject unless the section is literal-only.
+_SECTION_LAYOUT_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|_.|\*.')
+_LITERAL_ONLY_SECTION_RE: Final[re.Pattern[str]] = re.compile(r'(?:"[^"]*"|\\.|[ ?])*')
+
+
+# openpyxl's table of built-in formats lost the section separators of id 44
+# (Excel's "Accounting" format), so every cell using it reports this string.
+_OPENPYXL_FORMAT_FIXES: Final[dict[str, str]] = {
+    '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)': (
+        '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)'
+    ),
+}
+
+
+@functools.cache
+def _currency_symbols() -> str:
+    """Every Unicode currency sign ($, €, £, ¥, ₹, ...), built on first use.
+
+    Scanning all code points takes a noticeable fraction of a second, so it is
+    not done at import time, where every ``DocumentConverter`` user would pay
+    for it.
+    """
+    return "".join(
+        char for char in map(chr, range(0x110000)) if unicodedata.category(char) == "Sc"
+    )
+
+
+def _strip_section_layout(section: str) -> str:
+    """Drop Excel layout codes that only pad the cell, keeping literals."""
+
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.startswith("_"):
+            return ""
+        if token.startswith("*"):
+            return " "
+        return token
+
+    return _SECTION_LAYOUT_TOKEN_RE.sub(replace, section).strip()
+
+
+def _literal_section_text(section: str) -> str:
+    """Text of a section made only of quoted/escaped literals, e.g. ``"$" "-"``."""
+    # Keep quoted and escaped literals; drop bare "?" digit placeholders.
+    text = re.sub(r'"([^"]*)"|\\(.)|\?', r"\1\2", section)
+    return " ".join(text.split())
 
 
 def _displayed_cell_text(cell: Cell | MergedCell) -> str:
@@ -181,6 +239,8 @@ def _format_excel_value(value: Any, number_format: str) -> str:
 
     if number_format.lower() in _GENERAL_NUMBER_FORMATS:
         return str(value)
+    if isinstance(value, timedelta):
+        return _format_excel_elapsed(value, number_format)
     if isinstance(value, (datetime, date, time)):
         return _format_excel_date(value, number_format)
     if isinstance(value, (int, float)):
@@ -194,6 +254,7 @@ def _format_excel_value(value: Any, number_format: str) -> str:
 
 def _format_excel_number(value: int | float, fmt: str) -> str:
     """Apply simple currency/percent sections, with Excel's rounding rule."""
+    fmt = _OPENPYXL_FORMAT_FIXES.get(fmt, fmt)
     # Conditions, unsupported locale markers, optional decimals and scaling
     # must not be silently removed and mistaken for a supported number format.
     without_colors = re.sub(
@@ -202,7 +263,9 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         fmt,
         flags=re.IGNORECASE,
     )
-    currency_format = re.sub(r"\[\$\$-[0-9a-fA-F]+\]", '"$"', without_colors)
+    currency_format = _LOCALE_CURRENCY_TAG_RE.sub(
+        lambda tag: '"' + tag.group("symbol") + '"', without_colors
+    )
     if "[" in currency_format or r"\;" in currency_format:
         return str(value)
     sections = re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', currency_format)
@@ -215,24 +278,28 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         if value == 0 and len(sections) > 2
         else 0
     )
-    section = sections[section_index]
+    section = _strip_section_layout(sections[section_index])
     if not section:
         return ""
-    if re.fullmatch(r'"[^"]*"', section):
-        return section[1:-1]
+    if _LITERAL_ONLY_SECTION_RE.fullmatch(section):
+        return _literal_section_text(section)
     if any(
         re.search(r"[0#.,%]", literal) for literal in re.findall(r'"([^"]*)"', section)
     ):
         return str(value)
-    normalized = re.sub(r"_.", "", section).replace('"', "")
-    normalized = re.sub(r"\\([()$ -])", r"\1", normalized)
+    currency_symbols = _currency_symbols()
+    currency_class = re.escape(currency_symbols)
+    normalized = section.replace('"', "")
+    normalized = re.sub(rf"\\([()${currency_class} -])", r"\1", normalized)
     match = re.fullmatch(
-        r"(?P<prefix>[$( -]*)(?P<number>#,##0|0)(?:\.(?P<decimals>0{1,15}))?(?P<suffix>[$% )-]*)",
+        rf"(?P<prefix>[{currency_class}( -]*)(?P<number>#,##0|0)"
+        rf"(?:\.(?P<decimals>0{{1,15}}))?(?P<suffix>[{currency_class}% )-]*)",
         normalized,
     )
-    if match is None or normalized.count("%") > 1 or normalized.count("$") > 1:
+    currency_signs = sum(normalized.count(sign) for sign in currency_symbols)
+    if match is None or normalized.count("%") > 1 or currency_signs > 1:
         return str(value)
-    if "$" not in normalized and "%" not in normalized:
+    if not currency_signs and "%" not in normalized:
         return str(value)
     amount = Decimal(str(abs(value)))
     if not amount.is_finite():
@@ -324,6 +391,48 @@ def _format_excel_date(value: Any, fmt: str) -> str:
                     "dddd": "%A",
                 }[token]
                 rendered.append(dt.strftime(directive))
+    return "".join(rendered)
+
+
+def _format_excel_elapsed(value: timedelta, fmt: str) -> str:
+    """Render an elapsed-time format such as ``[h]:mm:ss`` as Excel displays it.
+
+    openpyxl loads a cell with an elapsed-time format as a ``timedelta``, whose
+    ``str()`` (``1 day, 2:30:00``) is neither the workbook text nor its value.
+    The bracketed unit shows the whole duration in that unit, so 26.5 hours
+    under ``[h]:mm`` is ``26:30``. Each following ``m`` or ``s`` shows what
+    remains of the larger unit, and the number of letters sets the minimum
+    number of digits. As in Excel without a fractional-second code, the
+    duration is rounded to whole seconds first.
+
+    Negative durations keep ``str(value)``: Excel shows ``#####`` for them in
+    the default 1900 date system. So do formats with any other code, such as
+    fractional seconds, several sections, colors or a unit out of order.
+    """
+    parts = _EXCEL_ELAPSED_TOKEN_RE.findall(fmt)
+    if "".join(parts) != fmt or value < timedelta(0):
+        return str(value)
+    units = [part.lower() for part in parts if part[0] == "[" or part[0].isalpha()]
+    if not units or not units[0].startswith("["):
+        return str(value)
+    smaller_units = _ELAPSED_UNIT_ORDER[_ELAPSED_UNIT_ORDER.index(units[0][1]) + 1 :]
+    following = "".join(unit[0] for unit in units[1:])
+    if following != smaller_units[: len(following)]:
+        return str(value)
+
+    remaining = (value // timedelta(microseconds=1) + 500_000) // 1_000_000
+    rendered: list[str] = []
+    for part in parts:
+        if part.startswith('"'):
+            rendered.append(part[1:-1])
+        elif part.startswith("\\"):
+            rendered.append(part[1:])
+        elif part[0] == "[" or part[0].isalpha():
+            token = part.strip("[]").lower()
+            amount, remaining = divmod(remaining, _ELAPSED_UNIT_SECONDS[token[0]])
+            rendered.append(str(amount).zfill(len(token)))
+        else:
+            rendered.append(part)
     return "".join(rendered)
 
 
@@ -976,19 +1085,48 @@ def _read_worksheets_with_clipped_ranges(
         )
 
 
-def _load_workbook(filename: str | BytesIO) -> ExcelReader:
+def _check_sheet_references(reader: ExcelReader, limits: ArchiveLimits) -> None:
+    """Count each sheet reference of the workbook part against ``max_total_bytes``.
+
+    openpyxl reads a sheet part once for each ``<sheet>`` entry of the workbook
+    part, also when several entries refer to the same part.
+
+    Args:
+        reader: The reader, after it has parsed the workbook part.
+        limits: The limits to apply.
+
+    Raises:
+        ArchiveLimitError: If the archive is larger than ``max_total_bytes``
+            when each sheet part counts once for each reference.
+    """
+    archive = reader.archive
+    references = [
+        info
+        for sheet in reader.parser.sheets
+        if sheet.id is not None
+        and (rel := reader.parser.rels.get(sheet.id)) is not None
+        and (info := archive.NameToInfo.get(rel.target)) is not None
+    ]
+    check_referenced_total(limits, references, archive.infolist())
+
+
+def _load_workbook(filename: str | BytesIO, limits: ArchiveLimits) -> ExcelReader:
     """Load a workbook like ``load_workbook(filename, data_only=True)``.
 
     Merged cell and hyperlink ranges are clipped so that they cover a bounded
-    number of cells.
+    number of cells. Before the worksheets are read, each sheet reference
+    counts against ``max_total_bytes``.
     """
     reader = ExcelReader(filename, data_only=True)
     read_worksheets = reader.read_worksheets
-    # ``reader.wb`` exists once ``read`` has read the workbook part, which openpyxl
-    # does before it reads the worksheets.
-    reader.read_worksheets = lambda: _read_worksheets_with_clipped_ranges(  # type: ignore[method-assign]
-        reader.wb, read_worksheets
-    )
+
+    def read_bounded_worksheets() -> None:
+        _check_sheet_references(reader, limits)
+        _read_worksheets_with_clipped_ranges(reader.wb, read_worksheets)
+
+    # ``reader.wb`` and ``reader.parser`` exist once ``read`` has read the
+    # workbook part, which openpyxl does before it reads the worksheets.
+    reader.read_worksheets = read_bounded_worksheets  # type: ignore[method-assign]
     reader.read()
     return reader
 
@@ -1243,9 +1381,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 )
                 reader: ExcelReader | None = None
                 if isinstance(self.path_or_stream, BytesIO):
-                    reader = _load_workbook(self.path_or_stream)
+                    reader = _load_workbook(self.path_or_stream, self._archive_limits)
                 elif isinstance(self.path_or_stream, Path):
-                    reader = _load_workbook(str(self.path_or_stream))
+                    reader = _load_workbook(
+                        str(self.path_or_stream), self._archive_limits
+                    )
             if reader is not None:
                 self.workbook = reader.wb
                 self._read_rich_value_images(reader)
@@ -2125,8 +2265,8 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         converts the input file to PDF at the given output path.
 
         Returns:
-            A converter callable, or None when LibreOffice or pypdfium2 is not
-            available; `get_docx_to_pdf_converter` checks for both.
+            A converter callable, or None when LibreOffice or docling-parse is
+            not available; `get_docx_to_pdf_converter` checks for both.
         """
         if self.xlsx_to_pdf_converter_init:
             return self.xlsx_to_pdf_converter
@@ -2145,7 +2285,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         LibreOffice can convert standalone ``.emf``/``.wmf`` files to PDF
         directly — no DOCX or XLSX wrapper is needed.  The raw bytes are
         written to a temp file, converted to PDF, and the first page is
-        rendered with pypdfium2.
+        rendered with docling-parse.
 
         Args:
             image_bytes: Raw EMF or WMF image data.
@@ -2168,11 +2308,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             if not output_path.exists():
                 _log.debug("LibreOffice produced no PDF output for %s", input_path.name)
                 return None
-            pdf = pypdfium2.PdfDocument(str(output_path))
-            page = pdf[0]
-            pil_image = crop_whitespace(page.render(scale=2).to_pil())
-            page.close()
-            pdf.close()
+            pil_image = crop_whitespace(render_pdf_page_as_pil(output_path, scale=2))
             return pil_image
         except Exception as exc:
             _log.debug("EMF/WMF conversion via LibreOffice failed: %s", exc)
@@ -2749,9 +2885,22 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             return None
         column_cells = max(1, MAX_CHART_TABLE_CELLS // (1 + len(plot_series)))
 
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         for plot, series in plot_series:
+            if series.cat is not None and series.cat.multiLvlStrRef is not None:
+                cache = series.cat.multiLvlStrRef.multiLvlStrCache
+                if cache is not None:
+                    category_levels = build_category_levels(
+                        [
+                            {point.idx: point.v or "" for point in lvl.pt}
+                            for lvl in cache.lvl
+                        ],
+                        column_cells,
+                    )
+                    corner = self._category_axis_title(plot)
+                    break
             cat_ref = self._ref_formula(series.cat) or self._ref_formula(series.xVal)
             if cat_ref:
                 categories = self._resolve_reference(cat_ref, column_cells)
@@ -2776,6 +2925,14 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 name = ""
             columns.append((name, values))
 
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     @staticmethod
@@ -2799,7 +2956,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         workbook (its data copied onto hidden sheets so the series still
         resolve), convert that to PDF with LibreOffice — the same external tool
         already used for EMF/WMF images — and rasterize the first page with
-        pypdfium2, trimming the surrounding whitespace.
+        docling-parse, trimming the surrounding whitespace.
 
         Args:
             chart: An openpyxl chart object.
@@ -2825,11 +2982,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             if not output_path.exists():
                 _log.debug("LibreOffice produced no PDF output for a chart")
                 return None
-            pdf = pypdfium2.PdfDocument(str(output_path))
-            page = pdf[0]
-            pil_image = crop_whitespace(page.render(scale=2).to_pil())
-            page.close()
-            pdf.close()
+            pil_image = crop_whitespace(render_pdf_page_as_pil(output_path, scale=2))
             return pil_image
         except Exception as exc:
             _log.debug("Chart rendering via LibreOffice failed: %s", exc)

@@ -62,7 +62,7 @@ def ocr_engines():
     }
 ```
 
-where `YourOcrModel` must implement the [`BaseOcrModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_ocr_model.py#L40) and provide an options class derived from [`OcrOptions`](https://github.com/docling-project/docling/blob/main/docling/datamodel/pipeline_options.py#L184).
+where `YourOcrModel` must implement the [`BaseOcrModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_ocr_model.py) and provide an options class derived from [`OcrOptions`](../reference/pipeline_options.md#docling.datamodel.pipeline_options.OcrOptions).
 
 #### OCR languages in an external engine
 
@@ -155,7 +155,7 @@ def layout_engines():
     }
 ```
 
-where `YourLayoutModel` must implement the [`BaseLayoutModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_layout_model.py#L35) and provide an options class derived from [`BaseLayoutOptions`](https://github.com/docling-project/docling/blob/main/docling/datamodel/pipeline_options.py#L1454).
+where `YourLayoutModel` must implement the [`BaseLayoutModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_layout_model.py) and provide an options class derived from [`BaseLayoutOptions`](../reference/pipeline_options.md#docling.datamodel.pipeline_options.BaseLayoutOptions).
 
 ### Table structure engine factory
 
@@ -173,7 +173,7 @@ def table_structure_engines():
     }
 ```
 
-where `YourTableStructureModel` must implement the [`BaseTableStructureModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_table_model.py#L13) and provide an options class derived from [`BaseTableStructureOptions`](https://github.com/docling-project/docling/blob/main/docling/datamodel/pipeline_options.py#L130).
+where `YourTableStructureModel` must implement the [`BaseTableStructureModel`](https://github.com/docling-project/docling/blob/main/docling/models/base_table_model.py) and provide an options class derived from [`BaseTableStructureOptions`](../reference/pipeline_options.md#docling.datamodel.pipeline_options.BaseTableStructureOptions).
 
 If you look for an example, the [default Docling plugins](https://github.com/docling-project/docling/blob/main/docling/models/plugins/defaults.py) is a good starting point.
 
