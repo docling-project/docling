@@ -22,10 +22,10 @@ from docling.datamodel.settings import settings
 from docling.exceptions import OcrLanguageNotSupportedError
 from docling.models.base_ocr_model import BaseOcrModel
 from docling.models.stages.ocr.tesseract_utils import (
+    confident_tesseract_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
-    parse_tesseract_orientation,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -214,8 +214,10 @@ class TesseractOcrModel(BaseOcrModel):
                             if self._auto_script:
                                 continue
                         else:
-                            doc_orientation = parse_tesseract_orientation(
-                                osd["orient_deg"]
+                            doc_orientation = confident_tesseract_orientation(
+                                osd["orient_deg"],
+                                osd["orient_conf"],
+                                self.options.orientation_min_confidence,
                             )
                             if doc_orientation != 0:
                                 high_res_image = high_res_image.rotate(

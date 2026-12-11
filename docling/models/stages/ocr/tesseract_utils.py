@@ -126,3 +126,18 @@ def parse_tesseract_orientation(orientation: str) -> int:
     parsed = -parsed
     parsed %= 360
     return parsed
+
+
+def confident_tesseract_orientation(
+    orientation: str, confidence: float, min_confidence: float
+) -> int:
+    """The page rotation to apply for an OSD result, or 0 when the result is unsure.
+
+    Tesseract's orientation detection also answers for pages with little text,
+    and can then report 180 degrees for an upright page at a confidence near 0.
+    Rotating on such a result turns a readable page upside down, so a result
+    below `min_confidence` keeps the page as it is.
+    """
+    if confidence < min_confidence:
+        return 0
+    return parse_tesseract_orientation(orientation)
