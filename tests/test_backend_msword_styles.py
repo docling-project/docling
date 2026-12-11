@@ -49,3 +49,30 @@ def test_style_lookups_do_not_leak_between_documents(tmp_path):
     assert [t.text for t in plain_texts] == ["plain"]
     assert plain_texts[0].formatting is not None
     assert plain_texts[0].formatting.bold is False
+
+
+def test_run_formatting_from_character_and_paragraph_styles(tmp_path):
+    """Formatting set only by a style applies to the run, like bold already does.
+
+    ``Strong`` and ``Emphasis`` are Word's built-in bold and italic character
+    styles (``w:rStyle``); ``Quote`` is an italic paragraph style.
+    """
+    document = Document()
+    paragraph = document.add_paragraph("plain ")
+    paragraph.add_run("strong", style="Strong")
+    paragraph.add_run(" and ")
+    paragraph.add_run("emphasis", style="Emphasis")
+    document.add_paragraph("A quote", style="Quote")
+
+    converted = _convert_docx(document, tmp_path / "styled_runs.docx")
+    formatting = {t.text: t.formatting for t in converted.texts}
+
+    assert formatting["strong"] is not None
+    assert formatting["strong"].bold is True
+    assert formatting["emphasis"] is not None
+    assert formatting["emphasis"].italic is True
+    assert formatting["A quote"] is not None
+    assert formatting["A quote"].italic is True
+    assert converted.export_to_markdown() == (
+        "plain **strong** and *emphasis*\n\n*A quote*"
+    )
