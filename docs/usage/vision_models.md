@@ -249,6 +249,7 @@ Many remote inference services are provided, the key requirement is to offer an 
 More examples on how to connect with the remote inference services can be found in the following examples:
 
 - [vlm_pipeline_api_model.py](./../examples/vlm_pipeline_api_model.py)
+- [vlm_pipeline_assetfeed_ocr.py](./../examples/vlm_pipeline_assetfeed_ocr.py)
 
 ## Native dots inline formatting
 
