@@ -542,6 +542,70 @@ def test_guess_format_calendar(tmp_path, name, content, expected):
     assert dci._guess_format(stream) is expected
 
 
+_EML = (
+    b"From: Alice <alice@example.com>\r\n"
+    b"To: Bob <bob@example.com>\r\n"
+    b"Subject: Report\r\n"
+    b"Date: Mon, 7 Dec 2026 09:00:00 +0100\r\n"
+    b"\r\n"
+    b"See you at <b>noon</b>.\r\n"
+)
+_EML_XHTML_BODY = (
+    b"MIME-Version: 1.0\n"
+    b"From: News <news@example.com>\n"
+    b'Content-Type: text/html; charset="utf-8"\n'
+    b"\n"
+    b'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "x.dtd">\n'
+    b"<html><body><p>News</p></body></html>\n"
+)
+_RECEIVED = (
+    b"Received: by 2002:a05:7300:1234 with SMTP id abc;\n"
+    b"        Mon, 7 Dec 2026 00:00:00 -0800 (PST)\n"
+)
+_EML_LONG_HEADER = (
+    _RECEIVED * (_CONTENT_SNIFF_BYTES // len(_RECEIVED) + 1)
+    + b"From: a@example.com\n\nHi\n"
+)
+_NOTE_QUOTING_HEADERS = (
+    b"Forwarded message:\n"
+    b"From: Alice <alice@example.com>\n"
+    b"Subject: Report\n"
+    b"\n"
+    b"See below.\n"
+)
+_MBOX = (
+    b"From alice@example.com Mon Dec  7 09:00:00 2026\n"
+    b"From: Alice <alice@example.com>\n"
+    b"Subject: Report\n"
+    b"\n"
+    b"Hi\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        ("message", _EML, InputFormat.EMAIL),
+        ("1702034823.M1P2.host", _EML, InputFormat.EMAIL),
+        ("message", _EML_XHTML_BODY, InputFormat.EMAIL),
+        ("message", _EML_LONG_HEADER, InputFormat.EMAIL),
+        ("message.txt", _EML, InputFormat.MD),
+        ("notes", b"Title: Plan\nAuthor: Alice\n\nText\n", None),
+        ("notes", _NOTE_QUOTING_HEADERS, None),
+        ("inbox", _MBOX, None),
+    ],
+)
+def test_guess_format_email_without_eml_extension(tmp_path, name, content, expected):
+    """An e-mail message is recognized by its header block when the name does not say."""
+    doc_path = tmp_path / name
+    doc_path.write_bytes(content)
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+
+    assert dci._guess_format(doc_path) is expected
+    stream = DocumentStream(name=name, stream=BytesIO(content))
+    assert dci._guess_format(stream) is expected
+
+
 @pytest.mark.parametrize(
     ("suffix", "content", "expected"),
     [

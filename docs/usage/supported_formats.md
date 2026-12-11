@@ -73,6 +73,11 @@ event that the message carries both inline and as an attachment is added once. A
 event description that repeats the body text, as Outlook writes it, is left out. Set
 `EmailBackendOptions.parse_calendar_invitations` to `False` to leave them out.
 
+A MIME email message is also recognized when its name has no known extension, such
+as a file in a Maildir folder, from the header block at its start. A message named
+with a plain-text extension (`.txt`, `.md`) is still read as Markdown, and an
+Outlook message needs its `.msg` extension.
+
 For LaTeX input, front matter such as authors, affiliations, institutes, email
 addresses, and dates is stored as text items. Inline formulas remain formula
 children. The `metadata`, `authors`, and `affiliations` groups record source roles.
