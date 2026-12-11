@@ -89,6 +89,7 @@ class LatexDocumentBackend(
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
         self._active_macro_expansions: set[str] = set()
+        self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
@@ -171,6 +172,7 @@ class LatexDocumentBackend(
 
         try:
             self._extract_custom_macros(nodes)
+            self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
             doc_node = self._find_document_env(nodes)

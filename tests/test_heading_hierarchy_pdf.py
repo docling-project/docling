@@ -54,6 +54,8 @@ def test_pdf_pipeline_assigns_heading_levels_from_existing_fixture(
     assert headings["1. Introduction"] == 1
     assert headings["4.1. Model architecture."] == 2
     assert headings["5.1. Implementation Details"] == 2
+    # Unnumbered, but in the style of the numbered sections, so not a child of the title.
+    assert headings["Abstract"] == 1
 
 
 def test_style_signal_does_not_need_generate_parsed_pages() -> None:

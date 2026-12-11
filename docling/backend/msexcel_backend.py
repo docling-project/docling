@@ -212,11 +212,8 @@ def _strip_section_layout(section: str) -> str:
 
 def _literal_section_text(section: str) -> str:
     """Text of a section made only of quoted/escaped literals, e.g. ``"$" "-"``."""
-    text = re.sub(
-        r'"([^"]*)"|\\(.)',
-        lambda m: m.group(1) if m.group(1) is not None else m.group(2),
-        section.replace("?", ""),
-    )
+    # Keep quoted and escaped literals; drop bare "?" digit placeholders.
+    text = re.sub(r'"([^"]*)"|\\(.)|\?', r"\1\2", section)
     return " ".join(text.split())
 
 
