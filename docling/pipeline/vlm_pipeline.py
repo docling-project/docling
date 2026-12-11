@@ -7,7 +7,7 @@ import time
 import warnings
 from collections.abc import Generator
 from io import BytesIO
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from docling_core.transforms.deserializer.doclang import DocLangDocDeserializer
 from docling_core.types.doc import (
@@ -15,6 +15,7 @@ from docling_core.types.doc import (
     DocItem,
     DoclingDocument,
     ImageRef,
+    NodeItem,
     PictureItem,
     ProvenanceItem,
     TableItem,
@@ -58,6 +59,11 @@ from docling.datamodel.pipeline_options_vlm_model import (
 )
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import settings
+from docling.datamodel.vlm_prompts import DocLangTask, doclang_prompt
+from docling.models.stages.table_structure.granite_table_pictures import (
+    attach_table_pictures,
+    prepare_table_pictures,
+)
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
 # No need to import it separately as it's already imported above
@@ -68,10 +74,47 @@ from docling.utils.deepseekocr_utils import parse_deepseekocr_markdown
 from docling.utils.profiling import TimeRecorder
 from docling.utils.vlm_utils import normalize_section_header_levels
 
+if TYPE_CHECKING:
+    from docling.models.stages.table_structure.table_structure_model_v2 import (
+        TableStructureModelV2,
+    )
+
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
 # Any DocTags tag other than a <loc_N> coordinate.
 _DOCTAGS_ELEMENT_TAG_RE = re.compile(r"</?(?!loc_)[a-z][a-z0-9_]*>")
+# A DocLang element tag that opens or closes, and is not self-closing.
+_DOCLANG_PAIRED_TAG_RE = re.compile(r"<(/?)([a-z_]+)(?:\s[^<>]*)?(?<!/)>")
+
+
+def _close_unclosed_formulas(fragment: str) -> str | None:
+    """Close the ``<formula>`` elements a DocLang answer leaves open.
+
+    Granite sometimes opens an inline formula for an italic run, such as the stereo
+    descriptors of a chemical name, and never closes it; a later formula then opens
+    inside it, and the page fails to parse. A formula holds no other element, so the
+    repair closes an open formula before the next opening ``<formula>`` and before
+    the closing tag of its parent. Returns the repaired fragment, or ``None`` when
+    nothing was open.
+    """
+    pieces: list[str] = []
+    formula_open = False
+    changed = False
+    last = 0
+    for match in _DOCLANG_PAIRED_TAG_RE.finditer(fragment):
+        closing, name = match.group(1) == "/", match.group(2)
+        if formula_open and not (closing and name == "formula"):
+            if name == "formula" or closing:
+                pieces.append(fragment[last : match.start()] + "</formula>")
+                last = match.start()
+                formula_open = False
+                changed = True
+        if name == "formula":
+            formula_open = not closing
+    pieces.append(fragment[last:])
+    return "".join(pieces) if changed else None
+
+
 # Formats whose mappers keep raw heading depths per page; the joined document is normalized.
 _RAW_HEADING_DEPTH_FORMATS = frozenset(
     {
@@ -89,6 +132,10 @@ _RAW_HEADING_DEPTH_FORMATS = frozenset(
 
 
 class VlmPipeline(PaginatedPipeline):
+    _picture_table_model: "TableStructureModelV2 | None" = None
+    _repair_unclosed_formulas: bool = False
+    _locate_inline_runs_enabled: bool = False
+
     def __init__(self, pipeline_options: VlmPipelineOptions):
         super().__init__(pipeline_options)
         self.pipeline_options: VlmPipelineOptions
@@ -167,6 +214,25 @@ class VlmPipeline(PaginatedPipeline):
                 accelerator_options=self.pipeline_options.accelerator_options,
             ),
         ]
+
+        self._repair_unclosed_formulas = (
+            vlm_convert_options.doclang.repair_unclosed_formulas
+        )
+        self._locate_inline_runs_enabled = (
+            vlm_convert_options.doclang.locate_inline_runs
+        )
+        if vlm_convert_options.doclang.recover_table_pictures:
+            from docling.datamodel.pipeline_options import TableStructureV2Options
+            from docling.models.stages.table_structure.table_structure_model_v2 import (
+                TableStructureModelV2,
+            )
+
+            self._picture_table_model = TableStructureModelV2(
+                enabled=True,
+                artifacts_path=self.artifacts_path,
+                options=TableStructureV2Options(),
+                accelerator_options=pipeline_options.accelerator_options,
+            )
 
         _log.info("Using new VlmConvertModel with runtime system")
 
@@ -398,6 +464,8 @@ class VlmPipeline(PaginatedPipeline):
         self, page_documents: list[tuple[int, DoclingDocument]]
     ) -> DoclingDocument:
         document = self._concatenate_page_documents(page_documents)
+        if self._picture_table_model is not None:
+            attach_table_pictures(document)
         if self._response_format() in _RAW_HEADING_DEPTH_FORMATS:
             # Once per document, so a heading depth has one level on all pages.
             normalize_section_header_levels(document)
@@ -578,6 +646,10 @@ class VlmPipeline(PaginatedPipeline):
             document = self._doctags_page_document(predicted_text, image)
         elif response_format == ResponseFormat.DOCLANG:
             document = self._doclang_page_document(conv_res, page, predicted_text)
+            if self._picture_table_model is not None and document.tables:
+                self._recover_table_pictures(
+                    conv_res, page, document, self._picture_table_model
+                )
         elif response_format == ResponseFormat.DEEPSEEKOCR_MARKDOWN:
             document = parse_deepseekocr_markdown(
                 content=predicted_text,
@@ -723,6 +795,52 @@ class VlmPipeline(PaginatedPipeline):
         self._finalize_page_output(document, page)
         return document
 
+    def _recover_table_pictures(
+        self,
+        conv_res: ConversionResult,
+        page: Page,
+        document: DoclingDocument,
+        model: "TableStructureModelV2",
+    ) -> None:
+        stage = cast(VlmConvertModel, self.build_pipe[0])
+        source = page.get_image(
+            scale=stage.options.scale, max_size=stage.options.max_size
+        )
+        if source is None:
+            return
+
+        def layout_document() -> DoclingDocument:
+            prediction = next(
+                iter(
+                    stage.process_images(
+                        [source],
+                        doclang_prompt([DocLangTask.PICTURE, DocLangTask.LAYOUT]),
+                    )
+                )
+            )
+            if prediction.stop_reason in (
+                VlmStopReason.INFERENCE_ERROR,
+                VlmStopReason.LENGTH,
+                VlmStopReason.CONTENT_FILTERED,
+            ):
+                raise RuntimeError(
+                    f"Granite layout pass ended with {prediction.stop_reason.value}"
+                )
+            return self._doclang_page_document(conv_res, page, prediction.text)
+
+        try:
+            prepare_table_pictures(document, source, model, layout_document)
+        except Exception as exc:
+            conv_res.errors.append(
+                ErrorItem(
+                    component_type=DoclingComponentType.PIPELINE,
+                    module_name=self.__class__.__name__,
+                    error_message=f"Table picture recovery failed: {exc}",
+                    category=FailureCategory.INFERENCE_FAILURE,
+                    page_no=page.page_no,
+                )
+            )
+
     def _extract_doclang_fragment(self, text: str) -> str | None:
         """Extract the first <doclang>...</doclang> fragment from text."""
         if not text or not _DOCLANG_OPEN_RE.search(text):
@@ -752,7 +870,9 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
 
         try:
-            document = DocLangDocDeserializer().deserialize_str(fragment)
+            document = self._deserialize_doclang(
+                fragment, page, repair=self._repair_unclosed_formulas
+            )
         except Exception as exc:
             conv_res.errors.append(
                 ErrorItem(
@@ -765,7 +885,52 @@ class VlmPipeline(PaginatedPipeline):
             )
             return DoclingDocument(name=f"page_{page.page_no}")
         self._scale_doclang_to_page(document, page)
+        if self._locate_inline_runs_enabled:
+            self._locate_inline_runs(document)
         return document
+
+    @staticmethod
+    def _locate_inline_runs(document: DoclingDocument) -> None:
+        """Give unlocated descendants the page location of the item above them.
+
+        A paragraph with an inline formula becomes a text item whose runs sit
+        in an inline group without provenance. Readers that select a page's
+        content by provenance would drop the paragraph.
+        """
+
+        def visit(node: NodeItem, located: list[ProvenanceItem]) -> None:
+            for ref in node.children:
+                child = ref.resolve(document)
+                if isinstance(child, DocItem):
+                    if not child.prov and located:
+                        text = child.text if isinstance(child, TextItem) else ""
+                        child.prov = [
+                            prov.model_copy(update={"charspan": (0, len(text))})
+                            for prov in located
+                        ]
+                    visit(child, child.prov or located)
+                else:
+                    visit(child, located)
+
+        visit(document.body, [])
+
+    @staticmethod
+    def _deserialize_doclang(
+        fragment: str, page: Page, *, repair: bool
+    ) -> DoclingDocument:
+        """Parse a page's DocLang; with ``repair``, retry once with open formulas closed."""
+        try:
+            return DocLangDocDeserializer().deserialize_str(fragment)
+        except Exception:
+            repaired = _close_unclosed_formulas(fragment) if repair else None
+            if repaired is None:
+                raise
+            document = DocLangDocDeserializer().deserialize_str(repaired)
+            _log.warning(
+                "Page %s: closed a <formula> the DocLang answer left open.",
+                page.page_no,
+            )
+            return document
 
     @staticmethod
     def _scale_doclang_to_page(document: DoclingDocument, page: Page) -> None:

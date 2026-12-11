@@ -401,9 +401,7 @@ def test_v2_image_prediction_applies_the_same_guard(
     crop = Image.new("RGB", (600, 400), "white")
 
     with caplog.at_level(logging.WARNING, logger="docling"):
-        tbl = model._do_prediction_on_image_to_table(
-            table_image=crop, table_cluster=table, page_no=1
-        )
+        tbl = model.predict_table_crop(table_image=crop, table_cluster=table, page_no=1)
 
     assert (tbl.num_rows, tbl.num_cols) == expected_shape
     assert [cell.text for cell in tbl.table_cells] == expected_text

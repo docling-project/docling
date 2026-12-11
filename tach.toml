@@ -578,6 +578,7 @@ depends_on = [
   "docling.backend",
   "docling.datamodel",
   "docling.datamodel.pipeline_options_vlm_model",
+  "docling.models.stages.table_structure",
   "docling.models.stages.vlm_convert",
   "docling.models.vlm_pipeline_models",
   "docling.pipeline.base_pipeline",
