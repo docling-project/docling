@@ -218,6 +218,41 @@ def test_latex_theorem_environment():
     assert "**Lemma.**" in md
 
 
+def test_latex_theorem_and_proof_headings_use_formatting():
+    """Theorem and proof headings carry formatting instead of Markdown markers."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \begin{theorem}
+    Every even integer greater than 2 is the sum of two primes.
+    \end{theorem}
+    \begin{proof}
+    Left as an exercise.
+    \end{proof}
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    headings = [t for t in doc.texts if t.text in {"Theorem.", "Proof."}]
+    assert [t.text for t in headings] == ["Theorem.", "Proof."]
+    theorem, proof = headings
+    assert theorem.formatting is not None
+    assert theorem.formatting.bold
+    assert proof.formatting is not None
+    assert proof.formatting.italic
+
+    html = doc.export_to_html()
+    assert "**Theorem.**" not in html
+    assert "*Proof.*" not in html
+
+
 def test_latex_quote_environment():
     """Test quote/quotation environments produce text output"""
     latex_content = b"""
