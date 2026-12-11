@@ -1147,9 +1147,21 @@ class MacroHandlerMixin:
         arg_values: list[str] = []
         consumed = 0
         if expected_arg_count > 0:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, expected_arg_count
+            # The parser reads the braced arguments of a macro it knows, such
+            # as \section or \paragraph, into the node. A document that
+            # redefines the macro takes its arguments from there first.
+            parsed_args = [
+                arg
+                for arg in (node.nodeargd.argnlist if node.nodeargd else [])
+                if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "{"
+            ]
+            arg_values, _ = self._extract_custom_macro_invocation_args(
+                parsed_args, 0, expected_arg_count
             )
+            more_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count - len(arg_values)
+            )
+            arg_values += more_values
         if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
             definition = self._custom_macros[node.macroname]
             if not budget.spend(len(definition)):
