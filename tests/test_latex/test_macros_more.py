@@ -247,10 +247,13 @@ def test_latex_nested_formatting_macros():
         assert not leaked, f"[{description}] leaked raw LaTeX commands: {leaked}"
 
 
-def _convert_latex_body(body: bytes):
+def _convert_latex_body(body: bytes, preamble: bytes = b""):
     latex_content = (
         b"\\documentclass{article}\n\\usepackage{makeidx}\n\\makeindex\n"
-        b"\\begin{document}\n" + body + b"\n\\end{document}\n"
+        + preamble
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
     )
     in_doc = InputDocument(
         path_or_stream=BytesIO(latex_content),
@@ -328,3 +331,43 @@ def test_latex_index_entries_are_not_table_cell_text():
 
     cells = [cell.text for cell in doc.tables[0].data.table_cells]
     assert cells == ["Cat", "Dog"]
+
+
+def test_latex_glossary_macros_use_newacronym_entries():
+    doc = _convert_latex_body(
+        b"The \\gls{pdf} file. Later, \\acrshort{pdf} and \\acrlong{pdf}.",
+        preamble=b"\\newacronym{pdf}{PDF}{Portable Document Format}",
+    )
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "The Portable Document Format (PDF) file. "
+        "Later, PDF and Portable Document Format."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"\\gls{cat}", "cat"),
+        (b"\\glspl{cat}", "cats"),
+        (b"\\Gls{cat}", "Cat"),
+        (b"\\GLS{cat}", "CAT"),
+        (b"\\acrlongpl{pdf}", "Portable Document Formats"),
+        (b"\\acrfull{pdf}", "Portable Document Format (PDF)"),
+        (b"\\acrfullpl{pdf}", "Portable Document Formats (PDFs)"),
+        (b"\\glsentrytext{cat}", "cat"),
+        (b"\\glsentrydesc{cat}", "a small animal"),
+    ],
+)
+def test_latex_glossary_macros_use_newglossaryentry_fields(body: bytes, expected: str):
+    preamble = (
+        b"\\newacronym[longplural={Portable Document Formats},"
+        b"shortplural={PDFs}]{pdf}{PDF}{Portable Document Format}\n"
+        b"\\newglossaryentry{cat}{name={cat},description={a small animal},"
+        b"plural={cats}}"
+    )
+    doc = _convert_latex_body(body, preamble=preamble)
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [expected]

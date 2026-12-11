@@ -476,6 +476,22 @@ def test_latex_table_tabularnewline_row_end(row_end: bytes) -> None:
     ]
 
 
+def test_latex_table_escaped_ampersand_stays_in_cell() -> None:
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{cc}"
+        rb"Johnson \& Johnson & Pharma \\"
+        rb"Acme&R\&D \\"
+        rb"\end{tabular}\end{document}"
+    )
+
+    table = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["Johnson & Johnson", "Pharma"],
+        ["Acme", "R&D"],
+    ]
+
+
 @pytest.mark.parametrize(
     "latex_content",
     [

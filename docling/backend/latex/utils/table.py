@@ -162,8 +162,6 @@ class TableHelperMixin:
             pass
         elif n.macroname in TABLE_MACROS_IGNORE:
             pass
-        elif n.macroname == "&":  # Cell break
-            finish_cell_fn()
         elif n.macroname in MACROS_ESCAPED:
             current_cell_nodes.append(n)
         else:
