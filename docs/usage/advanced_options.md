@@ -313,9 +313,20 @@ doc_converter = DocumentConverter(
 The option uses visible vector geometry exposed by the PDF backend. Separator
 geometry affects ordering only and is not added to the resulting document.
 
-The same option is available from the CLI. Use `--no-reading-order-separators`
-to disable it. `--output-file` selects an exact destination when converting one
-input to one output format:
+To limit separator extraction for PDFs with dense vector geometry, set
+`PdfPipelineOptions(reading_order_separator_timeout=5.0)`. This sets a budget
+of five seconds shared across all pages. If you also set `document_timeout`,
+Docling uses the smaller of the separator budget and the remaining document
+budget. The default `None` leaves separator extraction subject only to
+`document_timeout`. A value of `0` exhausts the separator budget immediately.
+
+When the separator budget runs out, affected pages fall back to reading order
+without separators. The conversion result records a `TIMEOUT` error and a
+completed conversion reports `PARTIAL_SUCCESS`.
+
+Use `--no-reading-order-separators` to disable separator extraction from the
+CLI. `--output-file` selects an exact destination when converting one input to
+one output format:
 
 ```bash
 uv run docling convert --from pdf --to dclx \
