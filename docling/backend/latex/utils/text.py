@@ -20,6 +20,7 @@ from docling.backend.latex.constants import (
     MACROS_CITATION,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_IGNORED,
     MACROS_LETTERS,
     MACROS_SPACING,
@@ -97,6 +98,7 @@ class TextHelperMixin:
             self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
+        def _glossary_macro_to_text(self, node: Any) -> str | None: ...
 
     def _add_text(
         self,
@@ -509,6 +511,8 @@ class TextHelperMixin:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
             return (self._href_link_text(node), consumed)
+        if node.macroname in MACROS_GLOSSARY_FIELDS:
+            return (self._glossary_macro_to_text(node) or "", consumed)
         if node.macroname == "\\":
             return ("\n", consumed)
         if node.macroname in ["~"]:

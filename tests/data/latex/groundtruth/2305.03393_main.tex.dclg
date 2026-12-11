@@ -154,37 +154,37 @@
   <table>
     <caption>HPO performed in OTSL and HTML representation on the same transformer-based TableFormer [TableFormer] architecture, trained only on PubTabNet [PubTabNet]. Effects of reducing the # of layers in encoder and decoder stages of the model show that smaller models trained on OTSL perform better, especially in recognizing complex table structures, and maintain a much higher mAP score than the HTML counterpart.</caption>
     <fcel/>
-    2*c]@c@# enc-layers
+    c]@c@# enc-layers
     <fcel/>
-    2*c]@c@# dec-layers
+    c]@c@# dec-layers
     <fcel/>
-    2*Language
+    Language
     <fcel/>
-    3c|TEDs
+    TEDs
+    <lcel/>
+    <lcel/>
     <fcel/>
-    2*mAP (0.75)
+    mAP (0.75)
     <fcel/>
-    2*Inference time (secs)
-    <ecel/>
-    <ecel/>
+    Inference time (secs)
     <nl/>
     <fcel/>
     4-6
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
-    1c|simple
+    simple
     <fcel/>
-    1c|complex
+    complex
     <fcel/>
     all
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <nl/>
     <fcel/>
-    2*6
+    6
     <fcel/>
-    2*6
+    6
     <fcel/>
     OTSL
     <fcel/>
@@ -198,8 +198,8 @@
     <fcel/>
     2.73
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -214,9 +214,9 @@
     5.39
     <nl/>
     <fcel/>
-    2*4
+    4
     <fcel/>
-    2*4
+    4
     <fcel/>
     OTSL
     <fcel/>
@@ -230,8 +230,8 @@
     <fcel/>
     1.97
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -246,9 +246,9 @@
     3.77
     <nl/>
     <fcel/>
-    2*2
+    2
     <fcel/>
-    2*4
+    4
     <fcel/>
     OTSL
     <fcel/>
@@ -262,8 +262,8 @@
     <fcel/>
     1.91
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -278,9 +278,9 @@
     3.81
     <nl/>
     <fcel/>
-    2*4
+    4
     <fcel/>
-    2*2
+    2
     <fcel/>
     OTSL
     <fcel/>
@@ -294,8 +294,8 @@
     <fcel/>
     1.22
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -315,32 +315,32 @@
   <table>
     <caption>TSR and cell detection results compared between OTSL and HTML on the PubTabNet[PubTabNet], FinTabNet[GTE] and PubTables-1M[smock2022pubtables] data sets using TableFormer[TableFormer] (with enc=6, dec=6, heads=8).</caption>
     <fcel/>
-    2*Data set
+    Data set
     <fcel/>
-    2*Language
+    Language
     <fcel/>
-    3c|TEDs
+    TEDs
+    <lcel/>
+    <lcel/>
     <fcel/>
-    2*mAP(0.75)
+    mAP(0.75)
     <fcel/>
-    2*Inference time (secs)
-    <ecel/>
-    <ecel/>
+    Inference time (secs)
     <nl/>
     <fcel/>
     3-5
-    <ecel/>
+    <ucel/>
     <fcel/>
-    1c|simple
+    simple
     <fcel/>
-    1c|complex
+    complex
     <fcel/>
     all
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <nl/>
     <fcel/>
-    2*PubTabNet
+    PubTabNet
     <fcel/>
     OTSL
     <fcel/>
@@ -354,7 +354,7 @@
     <fcel/>
     2.73
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -369,7 +369,7 @@
     5.39
     <nl/>
     <fcel/>
-    2*FinTabNet
+    FinTabNet
     <fcel/>
     OTSL
     <fcel/>
@@ -383,7 +383,7 @@
     <fcel/>
     1.85
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>
@@ -398,7 +398,7 @@
     3.26
     <nl/>
     <fcel/>
-    2*PubTables-1M
+    PubTables-1M
     <fcel/>
     OTSL
     <fcel/>
@@ -412,7 +412,7 @@
     <fcel/>
     1.79
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     HTML
     <fcel/>

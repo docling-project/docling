@@ -310,54 +310,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <table>
     <caption>The Transformer achieves better BLEU scores than previous state-of-the-art models on the English-to-German and English-to-French newstest2014 tests at a fraction of the training cost.</caption>
     <fcel/>
-    19
+    Model
     <fcel/>
-    2*Model
-    <fcel/>
-    JonasFaceNet2017
+    BLEU
     <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <fcel/>
-    2cBLEU
     <ecel/>
     <fcel/>
-    JonasFaceNet2017
+    Training Cost (FLOPs)
     <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <lcel/>
-    <fcel/>
-    2cTraining Cost (FLOPs)
     <nl/>
     <fcel/>
     2-3 5-6
@@ -370,85 +330,11 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     EN-DE
     <fcel/>
     EN-FR
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     ByteNet \citep{NalBytenet2017}
     <fcel/>
     23.75
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -463,43 +349,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <fcel/>
     <text><formula>1.0\cdot10^{20}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     GNMT + RL \citep{wu2016google}
@@ -512,43 +361,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>2.3\cdot10^{19}</formula></text>
     <fcel/>
     <text><formula>1.4\cdot10^{20}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     ConvS2S \citep{JonasFaceNet2017}
@@ -561,43 +373,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>9.6\cdot10^{18}</formula></text>
     <fcel/>
     <text><formula>1.5\cdot10^{20}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     MoE \citep{shazeer2017outrageously}
@@ -610,43 +385,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>2.0\cdot10^{19}</formula></text>
     <fcel/>
     <text><formula>1.2\cdot10^{20}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     0pt2.0exDeep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
@@ -657,43 +395,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <fcel/>
     <text><formula>8.0\cdot10^{20}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     GNMT + RL Ensemble \citep{wu2016google}
@@ -706,43 +407,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.8\cdot10^{20}</formula></text>
     <fcel/>
     <text><formula>1.1\cdot10^{21}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     ConvS2S Ensemble \citep{JonasFaceNet2017}
@@ -755,43 +419,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>7.7\cdot10^{19}</formula></text>
     <fcel/>
     <text><formula>1.2\cdot10^{21}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt 0pt2.2exTransformer (base model)
@@ -801,45 +428,8 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     38.1
     <ecel/>
     <fcel/>
-    <text>2c<formula>3.3\cdot10^{18}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
+    <text><formula>3.3\cdot10^{18}</formula></text>
+    <lcel/>
     <nl/>
     <fcel/>
     Transformer (big)
@@ -849,45 +439,8 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     41.8
     <ecel/>
     <fcel/>
-    <text>2c<formula>2.3\cdot10^{19}</formula></text>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
+    <text><formula>2.3\cdot10^{19}</formula></text>
+    <lcel/>
     <nl/>
   </table>
   <text>On the WMT 2014 English-to-German translation task, the big transformer model (Transformer (big) in Table[tab:wmt-results]) outperforms the best previously reported models (including ensembles) by more than <formula>2.0</formula> BLEU, establishing a new state-of-the-art BLEU score of <formula>28.4</formula><content>.  The configuration of this model is listed in the bottom line of Table[tab:variations].  Training took </content><formula>3.5</formula> days on <formula>8</formula><content> P100 GPUs.  Even our base model surpasses all previously published models and ensembles, at a fraction of the training cost of any of the competitive models.</content></text>
@@ -902,21 +455,21 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     0pt2.0ex
     <fcel/>
-    <text>2*<formula>N</formula></text>
+    <text><formula>N</formula></text>
     <fcel/>
-    <text>2*<formula>d_{\text{model}}</formula></text>
+    <text><formula>d_{\text{model}}</formula></text>
     <fcel/>
-    <text>2*<formula>d_{\text{ff}}</formula></text>
+    <text><formula>d_{\text{ff}}</formula></text>
     <fcel/>
-    <text>2*<formula>h</formula></text>
+    <text><formula>h</formula></text>
     <fcel/>
-    <text>2*<formula>d_k</formula></text>
+    <text><formula>d_k</formula></text>
     <fcel/>
-    <text>2*<formula>d_v</formula></text>
+    <text><formula>d_v</formula></text>
     <fcel/>
-    <text>2*<formula>P_{drop}</formula></text>
+    <text><formula>P_{drop}</formula></text>
     <fcel/>
-    <text>2*<formula>\epsilon_{ls}</formula></text>
+    <text><formula>\epsilon_{ls}</formula></text>
     <fcel/>
     train
     <fcel/>
@@ -927,14 +480,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     params
     <nl/>
     <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     steps
     <fcel/>
@@ -972,7 +525,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     65
     <nl/>
     <fcel/>
-    0pt2.0ex 4*(A)
+    0pt2.0ex (A)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -991,7 +544,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     24.9
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1010,7 +563,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     25.5
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1029,7 +582,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     25.8
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1049,7 +602,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex 2*(B)
+    0pt2.0ex (B)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1067,7 +620,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     58
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1086,7 +639,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     60
     <nl/>
     <fcel/>
-    0pt2.0ex 7*(C)
+    0pt2.0ex (C)
     <fcel/>
     2
     <ecel/>
@@ -1104,7 +657,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     36
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     4
     <ecel/>
@@ -1122,7 +675,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     50
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     8
     <ecel/>
@@ -1140,7 +693,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     80
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <fcel/>
     256
@@ -1160,7 +713,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     28
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <fcel/>
     1024
@@ -1180,7 +733,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     168
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <fcel/>
@@ -1198,7 +751,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     53
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <fcel/>
@@ -1217,7 +770,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     90
     <nl/>
     <fcel/>
-    0pt2.0ex 4*(D)
+    0pt2.0ex (D)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1234,7 +787,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     24.6
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1251,7 +804,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     25.5
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1268,7 +821,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     25.3
     <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <ecel/>
     <ecel/>
     <ecel/>
@@ -1289,18 +842,18 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     0pt2.0ex (E)
     <ecel/>
     <fcel/>
-    7cpositional embedding instead of sinusoids
+    positional embedding instead of sinusoids
+    <lcel/>
+    <lcel/>
+    <lcel/>
+    <lcel/>
+    <lcel/>
+    <lcel/>
     <ecel/>
     <fcel/>
     4.92
     <fcel/>
     25.7
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
-    <ecel/>
     <ecel/>
     <nl/>
     <fcel/>
@@ -1340,12 +893,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     Training
     <fcel/>
     WSJ 23 F1
-    <ecel/>
     <nl/>
     <fcel/>
-    Vinyals
-    <fcel/>
-    Kaiser el al. (2014) \cite{KVparse15}
+    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
     <fcel/>
     WSJ only, discriminative
     <fcel/>
@@ -1357,7 +907,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     90.4
-    <ecel/>
     <nl/>
     <fcel/>
     Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
@@ -1365,7 +914,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     90.4
-    <ecel/>
     <nl/>
     <fcel/>
     Dyer et al. (2016) \cite{dyer-rnng:16}
@@ -1373,7 +921,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     91.7
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Transformer (4 layers)
@@ -1381,7 +928,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ only, discriminative
     <fcel/>
     91.3
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
@@ -1389,12 +935,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     91.3
-    <ecel/>
     <nl/>
     <fcel/>
-    Huang
-    <fcel/>
-    Harper (2009) \cite{huang-harper:2009:EMNLP}
+    <![CDATA[Huang & Harper (2009) \cite{huang-harper:2009:EMNLP}]]>
     <fcel/>
     semi-supervised
     <fcel/>
@@ -1406,12 +949,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     92.1
-    <ecel/>
     <nl/>
     <fcel/>
-    Vinyals
-    <fcel/>
-    Kaiser el al. (2014) \cite{KVparse15}
+    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
     <fcel/>
     semi-supervised
     <fcel/>
@@ -1423,7 +963,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     semi-supervised
     <fcel/>
     92.7
-    <ecel/>
     <nl/>
     <fcel/>
     1pt-1pt0pt Luong et al. (2015) \cite{multiseq2seq}
@@ -1431,7 +970,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     multi-task
     <fcel/>
     93.0
-    <ecel/>
     <nl/>
     <fcel/>
     Dyer et al. (2016) \cite{dyer-rnng:16}
@@ -1439,7 +977,6 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     generative
     <fcel/>
     93.3
-    <ecel/>
     <nl/>
   </table>
   <text>To evaluate if the Transformer can generalize to other tasks we performed experiments on English constituency parsing. This task presents specific challenges: the output is subject to strong structural constraints and is significantly longer than the input. Furthermore, RNN sequence-to-sequence models have not been able to attain state-of-the-art results in small-data regimes [KVparse15].</text>
