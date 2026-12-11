@@ -18,6 +18,7 @@ from docling_core.types.doc.document import (
 from PIL import Image
 
 from docling.backend.latex.constants import (
+    INPUT_MACROS,
     MACROS_CITATION,
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
@@ -29,15 +30,26 @@ from docling.backend.latex.constants import (
     MACROS_LEGACY_FORMATTING,
     MACROS_METADATA,
     MACROS_NEWCOMMAND,
+    MACROS_NEWENVIRONMENT,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    MACROS_URL,
+    SUBFILE_MACROS,
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    SOURCE_TOKEN,
+    add_named_verbatim_specs,
+    latex_group_end,
+    named_verbatim_environments,
+    raw_code_end,
+    skip_latex_space,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
@@ -59,6 +71,19 @@ except ImportError:
 
 _log = logging.getLogger(__name__)
 
+_DEFINITION = re.compile(
+    r"\\(?:def|edef|gdef|xdef)\s*\\([A-Za-z@]+)\s*((?:#[1-9]){0,9})\s*\{(.*)\}",
+    re.DOTALL,
+)
+_ENVIRONMENT_TAG = re.compile(r"\\(?:begin|end)\s*\{[^\s{}\\]+\}")
+_ENVIRONMENT_SHORTCUT = re.compile(
+    r"(?:\\left\s*(?:\\[{}]|\S)\s*)?" + _ENVIRONMENT_TAG.pattern
+)
+_FUZZ_ASSIGNMENT = re.compile(
+    r"\\[vh]fuzz\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
+    r"(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)\b"
+)
+
 # pypdfium2 ships with the PDF extras, not with format-latex. Only \includegraphics
 # of a .pdf file needs it, so guard the import and report it on that path instead
 # of breaking every LaTeX conversion at import time.
@@ -76,37 +101,6 @@ _PYPDFIUM2_INSTALL_HINT = (
     "The 'pypdfium2' package is required to embed PDF images from LaTeX "
     "sources. Install it with `pip install 'docling-slim[format-pdf-pypdfium2]'`."
 )
-
-
-def _skip_latex_space(text: str, cursor: int) -> int:
-    while cursor < len(text) and text[cursor].isspace():
-        cursor += 1
-    return cursor
-
-
-def _latex_group_end(text: str, start: int, opening: str, closing: str) -> int:
-    depth = 0
-    index = start
-    while index < len(text):
-        if (
-            text[index] == "\\"
-            and index + 1 < len(text)
-            and text[index + 1] in "\\{}[]%"
-        ):
-            index += 2
-            continue
-        if text[index] == "%":
-            newline = text.find("\n", index)
-            index = len(text) if newline < 0 else newline + 1
-            continue
-        if text[index] == opening:
-            depth += 1
-        elif text[index] == closing:
-            depth -= 1
-            if depth == 0:
-                return index + 1
-        index += 1
-    return len(text)
 
 
 def _strip_latex_comments(text: str) -> str:
@@ -174,14 +168,14 @@ def _strip_outer_braces(text: str) -> str:
         len(text) >= 2
         and text.startswith("{")
         and text.endswith("}")
-        and _latex_group_end(text, 0, "{", "}") == len(text)
+        and latex_group_end(text, 0, "{", "}") == len(text)
     ):
         text = text[1:-1].strip()
     return text
 
 
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
-    cursor = _skip_latex_space(text, cursor)
+    cursor = skip_latex_space(text, cursor)
     if command == "newif":
         if cursor >= len(text) or text[cursor] != "\\":
             return None
@@ -192,21 +186,26 @@ def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
 
     group_count = 9 if command == "newtheoremstyle" else 1
     for _ in range(group_count):
-        cursor = _skip_latex_space(text, cursor)
+        cursor = skip_latex_space(text, cursor)
         if cursor >= len(text) or text[cursor] != "{":
             return None
-        cursor = _latex_group_end(text, cursor, "{", "}")
+        end = latex_group_end(text, cursor, "{", "}")
+        if end is None:
+            return len(text)
+        cursor = end
     if command == "newcounter":
-        optional = _skip_latex_space(text, cursor)
+        optional = skip_latex_space(text, cursor)
         if optional < len(text) and text[optional] == "[":
-            cursor = _latex_group_end(text, optional, "[", "]")
+            cursor = latex_group_end(text, optional, "[", "]") or len(text)
     return cursor
 
 
 class MacroHandlerMixin:
     if TYPE_CHECKING:
         _source_dir: Path | None
+        _subfile_dir: Path | None
         _input_stack: set[str]
+        _named_verbatim: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
         _glossary_entries: dict[str, dict[str, str]]
@@ -227,6 +226,7 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
+        def _find_document_env(self, nodes: Any) -> LatexEnvironmentNode | None: ...
 
     def _read_input(self, node) -> tuple[str, list] | None:
         """Parse the file of an ``\\input`` or ``\\include`` macro.
@@ -241,7 +241,7 @@ class MacroHandlerMixin:
         if not filepath or self._source_dir is None:
             return None
         base_dir = self._source_dir.resolve()
-        input_path = self._source_dir / filepath
+        input_path = (self._subfile_dir or self._source_dir) / filepath
         if not input_path.suffix:
             input_path = input_path.with_suffix(".tex")
 
@@ -268,10 +268,19 @@ class MacroHandlerMixin:
             return None
         try:
             content = decode_latex_content(input_path)
+            latex_context = LATEX_CONTEXT_DB.filter_context()
+            add_named_verbatim_specs(
+                latex_context,
+                self._named_verbatim | named_verbatim_environments(content),
+            )
             sub_walker = LatexWalker(
-                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
+                content, tolerant_parsing=True, latex_context=latex_context
             )
             sub_nodes, _, _ = sub_walker.get_latex_nodes()
+            if node.macroname in SUBFILE_MACROS:
+                document = self._find_document_env(sub_nodes)
+                if document is not None:
+                    sub_nodes = document.nodelist or []
         except Exception as e:
             _log.debug(f"Failed to load input file {filepath}: {e}")
             return None
@@ -280,72 +289,137 @@ class MacroHandlerMixin:
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
-        self._masked_macro_spans = self._macro_definition_spans(latex_text)
-        shortcuts: dict[str, str] = {}
-        environment_alias = re.compile(r"\\(?:begin|end)\{[^{}]+\}|\$\$")
-        fuzz_assignment = re.compile(
-            r"\\[vh]fuzz\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
-            r"(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)\b"
+        self._masked_macro_spans = self._macro_definition_spans(
+            latex_text, self._named_verbatim
         )
-
-        def replace(segment: str) -> str:
-            if shortcuts:
-                names = "|".join(
-                    re.escape(name) for name in sorted(shortcuts, key=len, reverse=True)
-                )
-                pattern = re.compile(r"\\(?:" + names + r")(?![A-Za-z@])")
-                segment = pattern.sub(
-                    lambda match: shortcuts[match.group()[1:]], segment
-                )
-            return fuzz_assignment.sub("", segment)
-
+        shortcuts: set[str] = set()
         pieces: list[str] = []
         cursor = 0
         for start, end in self._masked_macro_spans:
-            pieces.append(replace(latex_text[cursor:start]))
+            pieces.append(
+                self._replace_latex_shortcuts(latex_text[cursor:start], shortcuts)
+            )
             definition = latex_text[start:end]
+            name = None
+            optional = False
             if definition.startswith(
                 (r"\newcommand", r"\renewcommand", r"\providecommand")
             ):
                 definition_nodes, _, _ = LatexWalker(
                     definition, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
                 ).get_latex_nodes()
-                self._extract_custom_macros(definition_nodes)
-            elif match := re.fullmatch(
-                r"\\(?:def|edef|gdef|xdef)\s*\\([A-Za-z@]+)\s*\{(.*)\}",
-                definition,
-                re.DOTALL,
-            ):
-                # A source definition can replace a built-in accent macro.
-                # Register zero-argument definitions before the main parse so
-                # the parser does not consume a following math delimiter.
-                self._custom_macros[match.group(1)] = _strip_latex_comments(
-                    match.group(2)
-                )
-                self._custom_macro_num_args[match.group(1)] = 0
-            for name, expansion in self._custom_macros.items():
-                body = expansion.strip()
-                if self._custom_macro_num_args.get(
-                    name
-                ) == 0 and environment_alias.fullmatch(body):
-                    shortcuts[name] = body
+                if definition_nodes and isinstance(definition_nodes[0], LatexMacroNode):
+                    registered = self._register_custom_macro(definition_nodes[0])
+                    if registered is not None:
+                        name, optional = registered
+            elif match := _DEFINITION.fullmatch(definition):
+                name, parameters, body = match.groups()
+                count = len(parameters) // 2
+                if parameters == "".join(f"#{i}" for i in range(1, count + 1)):
+                    expansion = _strip_latex_comments(body)
+                    if count == 0 or self._is_environment_shortcut(expansion):
+                        self._custom_macros[name] = expansion
+                        self._custom_macro_num_args[name] = count
+                    else:
+                        shortcuts.discard(name)
+                        name = None
                 else:
-                    shortcuts.pop(name, None)
+                    shortcuts.discard(name)
+                    name = None
+            if name is not None:
+                if (
+                    not optional
+                    and 0 <= self._custom_macro_num_args[name] <= 9
+                    and self._is_environment_shortcut(self._custom_macros[name])
+                ):
+                    shortcuts.add(name)
+                else:
+                    shortcuts.discard(name)
             pieces.append(re.sub(r"[^\n]", " ", definition))
             cursor = end
-        pieces.append(replace(latex_text[cursor:]))
+        pieces.append(self._replace_latex_shortcuts(latex_text[cursor:], shortcuts))
         return "".join(pieces)
 
     @staticmethod
-    def _macro_definition_spans(text: str) -> list[tuple[int, int]]:
+    def _is_environment_shortcut(expansion: str) -> bool:
+        body = expansion.strip()
+        if body == "$$":
+            return True
+        boundary = _ENVIRONMENT_SHORTCUT.match(body)
+        return (
+            boundary is not None
+            and _ENVIRONMENT_TAG.search(body, boundary.end()) is None
+        )
+
+    def _replace_latex_shortcuts(self, source: str, shortcuts: set[str]) -> str:
+        """Expand one layer of environment shortcuts in ordinary LaTeX source."""
+        if not shortcuts and r"\hfuzz" not in source and r"\vfuzz" not in source:
+            return source
+        cursor = 0
+        pieces: list[str] = []
+        for token in SOURCE_TOKEN.finditer(source):
+            start = token.start()
+            if start < cursor:
+                continue
+            raw_end = (
+                token.end()
+                if token[0].startswith("%")
+                else raw_code_end(source, start, self._named_verbatim)
+            )
+            if raw_end is not None:
+                pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:start]))
+                pieces.append(source[start:raw_end])
+                cursor = raw_end
+            elif (
+                token[0][1:] in shortcuts and not self._expansion_budget.is_exhausted()
+            ):
+                expanded = self._expand_environment_shortcut(
+                    source, token.end(), token[0][1:]
+                )
+                if expanded is not None:
+                    expansion, end = expanded
+                    pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:start]))
+                    pieces.append(expansion)
+                    cursor = end
+        pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:]))
+        return "".join(pieces)
+
+    def _expand_environment_shortcut(
+        self, source: str, cursor: int, name: str
+    ) -> tuple[str, int] | None:
+        values: list[str] = []
+        for _ in range(self._custom_macro_num_args[name]):
+            start = skip_latex_space(source, cursor)
+            if source[start : start + 1] != "{":
+                return None
+            end = latex_group_end(source, start, "{", "}")
+            if end is None:
+                return None
+            values.append(source[start + 1 : end - 1])
+            cursor = end
+        budget = self._expansion_budget
+        expansion = self._render_custom_macro_expansion(
+            name, values, budget.remaining_chars()
+        )
+        if expansion is None:
+            budget.exceed()
+            return None
+        if not budget.spend(len(expansion)):
+            return None
+        return expansion.strip(), cursor
+
+    @staticmethod
+    def _macro_definition_spans(
+        text: str, named_verbatim: set[str]
+    ) -> list[tuple[int, int]]:
         """Find balanced definitions that may contain legacy shortcut names."""
         pattern = re.compile(
             r"\\(?P<command>newcommand|renewcommand|providecommand|"
-            r"newenvironment|newtheoremstyle|newtheorem|newlength|newcounter|"
+            r"newenvironment|renewenvironment|provideenvironment|"
+            r"newtheoremstyle|newtheorem|newlength|newcounter|"
             r"newif|def|edef|gdef|xdef)\b"
         )
 
-        verbatim_start = re.compile(r"\\begin\{(verbatim\*?|lstlisting|minted)\}")
         spans: list[tuple[int, int]] = []
         index = 0
         while index < len(text):
@@ -359,9 +433,9 @@ class MacroHandlerMixin:
             if index + 1 < len(text) and text[index + 1] in "\\%":
                 index += 2
                 continue
-            if match := verbatim_start.match(text, index):
-                end = text.find(r"\end{" + match.group(1) + "}", match.end())
-                index = len(text) if end < 0 else end + len(match.group(0))
+            code_end = raw_code_end(text, index, named_verbatim)
+            if code_end is not None:
+                index = code_end
                 continue
             match = pattern.match(text, index)
             if match is None:
@@ -375,36 +449,36 @@ class MacroHandlerMixin:
                     spans.append((match.start(), end))
                 index = end if end is not None else match.end()
                 continue
-            if command in MACROS_NEWCOMMAND | {"newenvironment", "newtheorem"}:
-                cursor = _skip_latex_space(text, cursor)
+            if command in MACROS_NEWCOMMAND | MACROS_NEWENVIRONMENT | {"newtheorem"}:
+                cursor = skip_latex_space(text, cursor)
                 if cursor < len(text) and text[cursor] == "*":
                     cursor += 1
-                cursor = _skip_latex_space(text, cursor)
+                cursor = skip_latex_space(text, cursor)
                 if cursor < len(text) and text[cursor] == "{":
-                    cursor = _latex_group_end(text, cursor, "{", "}")
+                    cursor = latex_group_end(text, cursor, "{", "}") or len(text)
                 elif cursor < len(text) and text[cursor] == "\\":
                     cursor += 1
                     while cursor < len(text) and text[cursor].isalpha():
                         cursor += 1
                 option_count = 2 if command != "newtheorem" else 1
                 for _ in range(option_count):
-                    cursor = _skip_latex_space(text, cursor)
+                    cursor = skip_latex_space(text, cursor)
                     if cursor < len(text) and text[cursor] == "[":
-                        cursor = _latex_group_end(text, cursor, "[", "]")
+                        cursor = latex_group_end(text, cursor, "[", "]") or len(text)
             else:
                 while cursor < len(text) and text[cursor] != "{":
                     cursor += 1
-            cursor = _skip_latex_space(text, cursor)
+            cursor = skip_latex_space(text, cursor)
             if cursor < len(text) and text[cursor] == "{":
-                end = _latex_group_end(text, cursor, "{", "}")
-                if command == "newenvironment":
-                    second = _skip_latex_space(text, end)
+                end = latex_group_end(text, cursor, "{", "}") or len(text)
+                if command in MACROS_NEWENVIRONMENT:
+                    second = skip_latex_space(text, end)
                     if second < len(text) and text[second] == "{":
-                        end = _latex_group_end(text, second, "{", "}")
+                        end = latex_group_end(text, second, "{", "}") or len(text)
                 elif command == "newtheorem":
-                    second = _skip_latex_space(text, end)
+                    second = skip_latex_space(text, end)
                     if second < len(text) and text[second] == "[":
-                        end = _latex_group_end(text, second, "[", "]")
+                        end = latex_group_end(text, second, "[", "]") or len(text)
                 spans.append((match.start(), end))
                 index = end
             else:
@@ -417,45 +491,31 @@ class MacroHandlerMixin:
 
         for node in nodes:
             if isinstance(node, LatexMacroNode) and node.macroname in MACROS_NEWCOMMAND:
-                if node.nodeargd and node.nodeargd.argnlist:
-                    argnlist = node.nodeargd.argnlist
-
-                    name_arg = argnlist[1] if len(argnlist) > 1 else None
-                    num_args_arg = argnlist[2] if len(argnlist) > 2 else None
-
-                    def_arg = None
-                    for arg in reversed(argnlist):
-                        if arg is not None:
-                            def_arg = arg
-                            break
-
-                    if name_arg and def_arg and name_arg is not def_arg:
-                        macro_name_raw = name_arg.latex_verbatim()
-                        macro_name = macro_name_raw.strip("{} \n\t")
-                        if macro_name.startswith("\\"):
-                            macro_name = macro_name[1:]
-
-                        macro_def = ""
-                        if isinstance(def_arg, LatexGroupNode):
-                            macro_def = def_arg.latex_verbatim()
-                            if macro_def.startswith("{") and macro_def.endswith("}"):
-                                macro_def = macro_def[1:-1]
-                        else:
-                            macro_def = def_arg.latex_verbatim().strip("{} ")
-
-                        if macro_name:
-                            self._custom_macros[macro_name] = _strip_latex_comments(
-                                macro_def
-                            )
-                            self._custom_macro_num_args[macro_name] = (
-                                self._parse_custom_macro_num_args(num_args_arg)
-                            )
-                            _log.debug(
-                                f"Registered custom macro: \\{macro_name} -> '{macro_def}'"
-                            )
-
+                self._register_custom_macro(node)
             for child_nodes in iter_child_nodelists(node):
                 self._extract_custom_macros(child_nodes, depth + 1)
+
+    def _register_custom_macro(self, node: LatexMacroNode) -> tuple[str, bool] | None:
+        """Register a command definition and report whether it has a default argument."""
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) != 5:
+            return None
+        _, name_arg, count_arg, default_arg, def_arg = args
+        if name_arg is None or def_arg is None:
+            return None
+        name = name_arg.latex_verbatim()
+        if isinstance(name_arg, LatexGroupNode):
+            name = name[1:-1]
+        name = name.strip().removeprefix("\\")
+        if not name:
+            return None
+        definition = def_arg.latex_verbatim()
+        if isinstance(def_arg, LatexGroupNode):
+            definition = definition[1:-1]
+        self._custom_macros[name] = _strip_latex_comments(definition)
+        self._custom_macro_num_args[name] = self._parse_custom_macro_num_args(count_arg)
+        _log.debug("Registered custom macro: \\%s", name)
+        return name, default_arg is not None
 
     def _extract_glossary_entries(self, nodes, depth: int = 0) -> None:
         """Read glossaries definitions so reference macros can print their text."""
@@ -555,7 +615,7 @@ class MacroHandlerMixin:
         if (
             raw.startswith("[")
             and raw.endswith("]")
-            and _latex_group_end(raw, 0, "[", "]") == len(raw)
+            and latex_group_end(raw, 0, "[", "]") == len(raw)
         ):
             raw = raw[1:-1]
         else:
@@ -591,8 +651,8 @@ class MacroHandlerMixin:
     def _link_or_glossary_text(self, node: LatexMacroNode) -> str:
         if node.macroname == "href":
             return self._href_link_text(node)
-        if node.macroname == "url":
-            return self._extract_macro_arg(node)
+        if node.macroname in MACROS_URL:
+            return self._url_text(node)
         return self._glossary_macro_to_text(node) or ""
 
     def _process_item_macro_inline(
@@ -710,8 +770,10 @@ class MacroHandlerMixin:
             ref_arg = self._extract_macro_arg(node)
             if ref_arg:
                 text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname in ("url", "href") or node.macroname in (
-            MACROS_GLOSSARY_FIELDS
+        elif (
+            node.macroname == "href"
+            or node.macroname in MACROS_URL
+            or node.macroname in MACROS_GLOSSARY_FIELDS
         ):
             link_text = self._link_or_glossary_text(node)
             if link_text:
@@ -799,8 +861,8 @@ class MacroHandlerMixin:
                 ref_text = f"[{ref_arg}]"
                 doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=ref_text)
 
-        elif node.macroname == "url":
-            url_text = self._extract_macro_arg(node)
+        elif node.macroname in MACROS_URL:
+            url_text = self._url_text(node)
             if url_text:
                 doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=url_text)
 
@@ -826,7 +888,9 @@ class MacroHandlerMixin:
                 try:
                     if self._source_dir is not None:
                         base_dir = self._source_dir.resolve()
-                        img_full_path = self._source_dir / img_path
+                        img_full_path = (
+                            self._subfile_dir or self._source_dir
+                        ) / img_path
                         try:
                             if not img_full_path.resolve().is_relative_to(base_dir):
                                 _log.warning(
@@ -886,16 +950,20 @@ class MacroHandlerMixin:
         elif node.macroname in MACROS_IGNORED:
             pass
 
-        elif node.macroname in ["input", "include"]:
+        elif node.macroname in INPUT_MACROS:
             loaded = self._read_input(node)
             if loaded is not None:
                 resolved, sub_nodes = loaded
                 self._input_stack.add(resolved)
+                previous_dir = self._subfile_dir
+                if node.macroname in SUBFILE_MACROS:
+                    self._subfile_dir = Path(resolved).parent
                 try:
                     self._process_nodes(sub_nodes, doc, parent, formatting, text_label)
                 except Exception as e:
                     _log.debug(f"Failed to process input file {resolved}: {e}")
                 finally:
+                    self._subfile_dir = previous_dir
                     self._input_stack.discard(resolved)
 
         elif node.macroname in MACROS_ESCAPED:
@@ -998,6 +1066,10 @@ class MacroHandlerMixin:
         if url and text:
             return f"[{text}]({url})"
         return url or text
+
+    def _url_text(self, node: LatexMacroNode) -> str:
+        # Keep the treatment of escaped special characters from ordinary URL arguments.
+        return re.sub(r"\\([&%$#_{}])", r"\1", self._extract_macro_arg(node))
 
     def _extract_macro_arg_nodes(self, node: LatexMacroNode, index: int) -> list:
         if node.nodeargd and node.nodeargd.argnlist:

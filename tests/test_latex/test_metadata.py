@@ -39,6 +39,7 @@ def _parent_group_name(doc: DoclingDocument, item) -> str | None:
         "metadata",
         "authors",
         "affiliations",
+        "author_notes",
     }:
         return parent.name
     return None
@@ -60,8 +61,8 @@ def test_latex_front_matter_keeps_roles_and_inline_math():
     assert [_parent_group_name(doc, item) for item in tagged] == [
         "authors",
         "authors",
-        "metadata",
-        "metadata",
+        "author_notes",
+        "author_notes",
         "affiliations",
         "affiliations",
         "authors",

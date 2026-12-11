@@ -39,6 +39,7 @@ try:  # pragma: no cover - import-time guard
         LatexEnvironmentNode,
         LatexMacroNode,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -186,6 +187,10 @@ class EnvironmentHandlerMixin:
             code_text = self._extract_verbatim_content(
                 node.latex_verbatim(), node.envname
             )
+            doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
+
+        elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+            code_text = node.nodeargd.verbatim_text.lstrip("\r\n").rstrip()
             doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
 
         elif node.envname == "thebibliography":

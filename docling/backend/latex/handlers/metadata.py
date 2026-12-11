@@ -41,6 +41,7 @@ _ROLE_ALIASES = {"affil": "affiliation"}
 _FOOTNOTE_ROLES = {"thanks", "footnote", "altaffiliation"}
 _SPLIT_ROLES = {"author", "affiliation", "institute", "address"}
 _AFFILIATION_ROLES = {"affiliation", "altaffiliation", "institute", "address"}
+_AUTHOR_NOTE_ROLES = {"email", "thanks"}
 
 
 class LatexMetadataHandler:
@@ -66,6 +67,8 @@ class LatexMetadataHandler:
                 parent=parent, label=GroupLabel.UNSPECIFIED, name="metadata"
             )
         metadata_group = self._metadata_groups[parent_ref]
+        if role in _AUTHOR_NOTE_ROLES:
+            return doc.add_group(parent=metadata_group, name="author_notes")
         group_name = (
             "authors"
             if role == "author"
