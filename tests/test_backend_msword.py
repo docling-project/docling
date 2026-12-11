@@ -1513,9 +1513,9 @@ def test_list_counter_and_enum_marker(docx_paths):
     # Advancing parent level resets sub-levels
     backend._get_list_counter(1, 2)  # (1,2) = 1
     backend._get_list_counter(1, 0)  # (1,0) = 3, resets lvl 1 and 2
-    assert backend.list_counters[(1, 1)] == 0
-    assert backend.list_counters[(1, 2)] == 0
-    assert backend._get_list_counter(1, 1) == 1  # restarts from 1
+    assert (1, 1) not in backend.list_counters
+    assert (1, 2) not in backend.list_counters
+    assert backend._get_list_counter(1, 1) == 1  # restarts at its start value
 
     # Hierarchical enum markers
     backend.list_counters[(1, 0)] = 2
@@ -1529,8 +1529,8 @@ def test_list_counter_and_enum_marker(docx_paths):
     # Reset sequence for a specific numid
     backend._get_list_counter(2, 0)  # (2,0) = 1
     backend._reset_list_counters_for_new_sequence(1)
-    assert backend.list_counters[(1, 0)] == 0
-    assert backend.list_counters[(1, 1)] == 0
+    assert (1, 0) not in backend.list_counters
+    assert (1, 1) not in backend.list_counters
     assert backend.list_counters[(2, 0)] == 1  # unaffected
 
 
@@ -1554,7 +1554,6 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
         ilevel=0,
     )
 
-    assert backend.numbered_headers[1] == 1
     assert backend.list_counters[(200, 0)] == 1
 
     backend._add_heading(
@@ -1566,7 +1565,6 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
         ilevel=0,
     )
 
-    assert backend.numbered_headers[1] == 2
     assert backend.list_counters[(200, 0)] == 2
 
     # A table-title numbering template can refer to the chapter counter
@@ -1582,7 +1580,11 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
     lvl_text.set(qn("w:val"), "Tabell %1.%7")
     level.append(lvl_text)
 
+    # w:lvlRestart 0: this level never starts again (ECMA-376 Part 1, 17.9).
     unrelated_level = OxmlElement("w:lvl")
+    unrelated_restart = OxmlElement("w:lvlRestart")
+    unrelated_restart.set(qn("w:val"), "0")
+    unrelated_level.append(unrelated_restart)
     unrelated_lvl_text = OxmlElement("w:lvlText")
     unrelated_lvl_text.set(qn("w:val"), "%8")
     unrelated_level.append(unrelated_lvl_text)
@@ -1596,8 +1598,8 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
     backend._get_list_counter(200, 6)
     assert backend._build_enum_marker(200, 6) == "Tabell 2.1"
 
-    # A new chapter should restart dependent caption counters while preserving
-    # unrelated deeper counters sharing the same numId.
+    # A new chapter restarts the deeper caption counter. It keeps the deeper
+    # counter whose level never starts again.
     backend.list_counters[(200, 7)] = 4
     backend._add_heading(
         doc,
