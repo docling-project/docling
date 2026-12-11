@@ -27,6 +27,7 @@ from transformers import (
 )
 
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+from docling.datamodel.base_models import VlmStopReason
 from docling.datamodel.pipeline_options_vlm_model import (
     TransformersModelType,
     TransformersPromptStyle,
@@ -35,6 +36,7 @@ from docling.datamodel.vlm_engine_options import TransformersVlmEngineOptions
 from docling.models.inference_engines.vlm._utils import (
     check_min_engine_version,
     extract_generation_stoppers,
+    generation_stopper_stop_reason,
     preprocess_image_batch,
     resolve_model_artifacts_path,
 )
@@ -58,6 +60,10 @@ from docling.utils.granite_vision_utils import (
 from docling.utils.vlm_utils import strip_stop_strings, strip_trailing_token
 
 if TYPE_CHECKING:
+    from transformers.models.granite_docling.modeling_granite_docling import (
+        GraniteDoclingModel,
+    )
+
     from docling.datamodel.stage_model_specs import EngineModelConfig
 
 _log = logging.getLogger(__name__)
@@ -65,6 +71,25 @@ _log = logging.getLogger(__name__)
 _DOTS_REPO_IDS = {"rednote-hilab/dots.ocr", "rednote-hilab/dots.mocr"}
 _DOTS_FLASH_ATTN_REQUIRED_REPO_IDS = {"rednote-hilab/dots.mocr"}
 _EAGER_ATTN_REQUIRED_REPO_IDS = {"nvidia/NVIDIA-Nemotron-Parse-2.0"}
+
+
+def _density_router_model(model: PreTrainedModel) -> "GraniteDoclingModel | None":
+    """Return the Granite Docling base model when it has a density router.
+
+    With fine_route="auto", this router chooses the connector path of each
+    page. For other models, and for Granite Docling checkpoints without a
+    router (the 2B model), the result is None and the pages use the default
+    path.
+    """
+    try:
+        from transformers import GraniteDoclingForConditionalGeneration
+    except ImportError:  # transformers < 5.23.0 has no Granite Docling
+        return None
+    if not isinstance(model, GraniteDoclingForConditionalGeneration):
+        return None
+    if model.model.density_router is None:
+        return None
+    return model.model
 
 
 def _coerce_transformers_model_type(value: Any) -> TransformersModelType:
@@ -82,6 +107,33 @@ def _ensure_dots_flash_attn_import() -> None:
             "engine. Install flash-attn in the transformers-v4 environment "
             "before using this model."
         ) from exc
+
+
+def _stopper_stop_reasons(
+    wrappers: list[HFStoppingCriteriaWrapper], row_lengths: list[int]
+) -> list[str]:
+    """The stop reason of each batch row, as declared by the stopper that ended it.
+
+    A stopper ended a row when it fired at the final length of that row.
+    Transformers keeps calling the stoppers for rows that already finished, so a
+    stopper that fired later did not end the row. If several stoppers ended a
+    row at the same step, a cut output wins over a valid end. A row that no
+    stopper ended stays "unspecified".
+    """
+    stop_reasons: list[str] = []
+    for row, row_length in enumerate(row_lengths):
+        reasons = {
+            generation_stopper_stop_reason(wrapper.stopper)
+            for wrapper in wrappers
+            if wrapper.fired_at.get(row) == row_length
+        }
+        if VlmStopReason.STOP_SEQUENCE in reasons:
+            stop_reasons.append(VlmStopReason.STOP_SEQUENCE.value)
+        elif reasons:
+            stop_reasons.append(VlmStopReason.END_OF_SEQUENCE.value)
+        else:
+            stop_reasons.append(VlmStopReason.UNSPECIFIED.value)
+    return stop_reasons
 
 
 class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
@@ -115,6 +167,7 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         self.device: str | None = None
         self.processor: Any | None = None
         self.vlm_model: PreTrainedModel | None = None
+        self.density_router_model: GraniteDoclingModel | None = None
         self.generation_config: GenerationConfig | None = None
         self.strip_stop_strings = (
             bool(
@@ -313,6 +366,8 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         )
 
         self.vlm_model.eval()
+        # Before torch.compile, which wraps the model in another module.
+        self.density_router_model = _density_router_model(self.vlm_model)
 
         # Optionally compile model for better performance (model must be in eval mode first)
         # Works for Python < 3.14 with any torch 2.x
@@ -413,24 +468,50 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             else:  # NONE
                 formatted_prompt = None
 
+            # Prefill the reply: the model continues from the prefix.
+            if formatted_prompt is not None and input_data.response_prefix:
+                formatted_prompt += input_data.response_prefix
+
             prompts.append(formatted_prompt)
 
         # Process batch
-        if prompt_style == TransformersPromptStyle.NONE:
-            inputs = self.processor(  # type: ignore[misc]
-                images,
-                return_tensors="pt",
-                padding=True,
-                **first_input.extra_generation_config.get("extra_processor_kwargs", {}),
-            )
-        else:
-            inputs = self.processor(  # type: ignore[misc]
+        processor_kwargs = dict(
+            first_input.extra_generation_config.get("extra_processor_kwargs", {})
+        )
+        # fine_route="auto": the model's density router chooses the connector
+        # path of each page. The first processor call uses the default path.
+        auto_fine_route = processor_kwargs.get("fine_route") == "auto"
+        if auto_fine_route:
+            del processor_kwargs["fine_route"]
+
+        def _process(**extra_kwargs: Any) -> Any:
+            if prompt_style == TransformersPromptStyle.NONE:
+                return self.processor(  # type: ignore[misc]
+                    images,
+                    return_tensors="pt",
+                    padding=True,
+                    **processor_kwargs,
+                    **extra_kwargs,
+                )
+            return self.processor(  # type: ignore[misc]
                 text=[prompt for prompt in prompts if prompt is not None],
                 images=images,
                 return_tensors="pt",
                 padding=True,
-                **first_input.extra_generation_config.get("extra_processor_kwargs", {}),
+                **processor_kwargs,
+                **extra_kwargs,
             )
+
+        inputs = _process()
+        fine_route = bool(processor_kwargs.get("fine_route", False))
+        if auto_fine_route:
+            needs_fine = self._predict_fine_routes(inputs)
+            if any(needs_fine) and not all(needs_fine):
+                # A batch takes one connector path: run each path as its own batch.
+                return self._predict_batch_by_fine_route(input_batch, needs_fine)
+            if any(needs_fine):
+                inputs = _process(fine_route=True)
+                fine_route = True
 
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
 
@@ -451,11 +532,13 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         custom_stoppers = extract_generation_stoppers(
             first_input.extra_generation_config
         )
+        stopper_wrappers: list[HFStoppingCriteriaWrapper] = []
         for stopper in custom_stoppers:
             wrapped_criteria = HFStoppingCriteriaWrapper(
                 tokenizer,
                 stopper,
             )
+            stopper_wrappers.append(wrapped_criteria)
             stopping_criteria_list.append(wrapped_criteria)
 
         # Also handle any HF StoppingCriteria directly passed
@@ -495,6 +578,7 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         }
 
         # Generate
+        eos_token_id = getattr(tokenizer, "eos_token_id", None)
         merged_generation_config = build_generation_config(
             self.generation_config,
             overrides=generation_config,
@@ -505,7 +589,7 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
                 first_input.temperature if first_input.temperature > 0 else None
             ),
             pad_token_id=getattr(tokenizer, "pad_token_id", None),
-            eos_token_id=getattr(tokenizer, "eos_token_id", None),
+            eos_token_id=eos_token_id,
         )
         gen_kwargs = {
             **inputs,
@@ -554,6 +638,20 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             generated_token_counts = (
                 (trimmed_sequences != pad_token_id).sum(dim=1).tolist()
             )
+        eos_token_ids = merged_generation_config.eos_token_id
+        if eos_token_ids is None:
+            eos_token_ids = eos_token_id
+        ended_with_eos = [False] * len(input_batch)
+        if eos_token_ids is not None:
+            # Finished batch items may have padding after EOS, including EOS as pad.
+            ended_with_eos = (
+                torch.isin(
+                    trimmed_sequences,
+                    torch.tensor(eos_token_ids, device=trimmed_sequences.device),
+                )
+                .any(dim=1)
+                .tolist()
+            )
         total_generated_tokens = sum(generated_token_counts)
 
         _log.info(
@@ -567,19 +665,39 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         if self.strip_stop_strings and first_input.stop_strings:
             decoded_texts = strip_stop_strings(decoded_texts, first_input.stop_strings)
 
+        stop_reasons = _stopper_stop_reasons(
+            stopper_wrappers,
+            [input_len + count for count in generated_token_counts],
+        )
+
         # Create outputs
         outputs = []
         for i, text in enumerate(decoded_texts):
+            if prompts[i] is not None and input_batch[i].response_prefix:
+                text = input_batch[i].response_prefix + text
+            stop_reason = stop_reasons[i] if i < len(stop_reasons) else "unspecified"
+            if (
+                stop_reason == "unspecified"
+                and not ended_with_eos[i]
+                and merged_generation_config.max_new_tokens is not None
+                and generated_token_counts[i] >= merged_generation_config.max_new_tokens
+            ):
+                stop_reason = "length"
             outputs.append(
                 VlmEngineOutput(
                     text=text,
-                    stop_reason="unspecified",
+                    stop_reason=stop_reason,
                     metadata={
                         "generation_time": generation_time / len(input_batch),
                         "num_tokens": generated_token_counts[i]
                         if i < len(generated_token_counts)
                         else None,
                         "batch_size": len(input_batch),
+                        **(
+                            {"fine_route": fine_route}
+                            if auto_fine_route or "fine_route" in processor_kwargs
+                            else {}
+                        ),
                     },
                 )
             )
@@ -591,8 +709,59 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
 
         return outputs
 
+    def _predict_fine_routes(self, inputs: Any) -> List[bool]:
+        """Ask the model's density router which samples need the fine path.
+
+        Args:
+            inputs: Processor output of the batch, on the default connector path
+
+        Returns:
+            One flag per sample; all False when the model has no density router
+        """
+        num_samples = int(inputs["input_ids"].shape[0])
+        if self.density_router_model is None:
+            return [False] * num_samples
+        with torch.inference_mode():
+            needs_fine = self.density_router_model.predict_fine_route(
+                inputs["pixel_values"].to(self.device),
+                inputs["pixel_attention_mask"].to(self.device),
+            )
+        return [bool(flag) for flag in needs_fine.flatten().tolist()]
+
+    def _predict_batch_by_fine_route(
+        self, input_batch: List[VlmEngineInput], needs_fine: List[bool]
+    ) -> List[VlmEngineOutput]:
+        """Run the fine and the coarse samples of a batch as two batches.
+
+        Args:
+            input_batch: Inputs with fine_route="auto"
+            needs_fine: The router's decision for each input
+
+        Returns:
+            Outputs in the order of input_batch
+        """
+        outputs: List[Optional[VlmEngineOutput]] = [None] * len(input_batch)
+        for fine in (False, True):
+            indices = [i for i, flag in enumerate(needs_fine) if flag == fine]
+            group = []
+            for i in indices:
+                config = dict(input_batch[i].extra_generation_config)
+                config["extra_processor_kwargs"] = {
+                    **config.get("extra_processor_kwargs", {}),
+                    "fine_route": fine,
+                }
+                group.append(
+                    input_batch[i].model_copy(
+                        update={"extra_generation_config": config}
+                    )
+                )
+            for i, output in zip(indices, self.predict_batch(group)):
+                outputs[i] = output
+        return [output for output in outputs if output is not None]
+
     def cleanup(self) -> None:
         """Clean up model resources."""
+        self.density_router_model = None
         if self.vlm_model is not None:
             del self.vlm_model
             self.vlm_model = None

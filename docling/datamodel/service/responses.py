@@ -18,6 +18,7 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
+from docling.datamodel.extraction import EXTRACTION_RESULT_VERSION, ExtractionItem
 from docling.datamodel.service.tasks import TaskProcessingMeta, TaskType
 from docling.utils.profiling import ProfilingItem
 
@@ -119,6 +120,14 @@ class ZipArchiveResult(BaseModel):
 
     kind: Literal["ZipArchiveResult"] = "ZipArchiveResult"
     content: bytes
+    filename: Optional[str] = Field(
+        default=None,
+        description=(
+            "Suggested download name for the archive, e.g. derived from the "
+            "source document when the task had a single input. None when no "
+            "specific name applies."
+        ),
+    )
 
 
 class RemoteTargetResult(BaseModel):
@@ -137,6 +146,8 @@ class ArtifactRef(BaseModel):
         "doclang",
         "dclx",
         "resource_bundle",
+        "chunks",
+        "extraction",
     ]
     mime_type: str
     uri: AnyUrl
@@ -212,6 +223,31 @@ class PresignedArtifactResult(BaseModel):
     documents: list[DocumentArtifactItem]
 
 
+class ExtractionDocumentResult(BaseModel):
+    """JSON-safe extraction envelope owned by one expanded source document.
+
+    ``version`` is the extraction result schema version of this envelope. It is
+    in each document, because a stored result file is read without its request.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    version: str = EXTRACTION_RESULT_VERSION
+    source_index: int = Field(ge=0, strict=True)
+    source_uri: str
+    filename: str
+    status: ConversionStatus
+    errors: list[ErrorItem] = Field(default_factory=list)
+    items: list[ExtractionItem] = Field(default_factory=list)
+
+
+class ExtractionTaskResult(BaseModel):
+    """In-body extraction result envelope; mirrors PresignedArtifactResult."""
+
+    kind: Literal["ExtractionResult"] = "ExtractionResult"
+    documents: list[ExtractionDocumentResult]
+
+
 class ConvertedOutcomeCountsMixin(BaseModel):
     num_converted: int
     num_succeeded: int
@@ -247,7 +283,8 @@ ResultType = Annotated[
     | ZipArchiveResult
     | RemoteTargetResult
     | ChunkedDocumentResult
-    | PresignedArtifactResult,
+    | PresignedArtifactResult
+    | ExtractionTaskResult,
     Field(discriminator="kind"),
 ]
 
@@ -301,6 +338,14 @@ class PresignedUrlConvertDocumentResponse(ConvertedOutcomeCountsMixin):
 
 class PresignedUrlConvertResponse(PresignedUrlConvertDocumentResponse):
     documents: list[DocumentArtifactItem]
+
+
+class ExtractDocumentResponse(ConvertedOutcomeCountsMixin):
+    """In-body extraction response with task-level counts and timing."""
+
+    version: str = EXTRACTION_RESULT_VERSION
+    documents: list[ExtractionDocumentResult]
+    processing_time: float
 
 
 class ConvertDocumentErrorResponse(BaseModel):

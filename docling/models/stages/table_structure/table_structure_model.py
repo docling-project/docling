@@ -12,6 +12,7 @@ import numpy
 from docling_core.types.doc import BoundingBox, DocItemLabel, TableCell
 from docling_core.types.doc.page import (
     BoundingRectangle,
+    TextCell,
     TextCellUnit,
 )
 from PIL import ImageDraw
@@ -24,10 +25,16 @@ from docling.datamodel.pipeline_options import (
     TableStructureOptions,
 )
 from docling.datamodel.settings import settings
-from docling.models.base_table_model import BaseTableStructureModel
+from docling.datamodel.spatial import BoundingBoxSpatialIndex
+from docling.models.base_table_model import (
+    BaseTableStructureModel,
+    degenerate_structure_reason,
+    keep_table_text_as_child,
+)
 from docling.models.utils.hf_model_download import download_hf_model
 from docling.utils.accelerator_utils import decide_device
 from docling.utils.profiling import TimeRecorder
+from docling.utils.text_normalization import normalize_extracted_text
 
 _log = logging.getLogger(__name__)
 
@@ -177,6 +184,48 @@ def _reorder_cells_by_geometry(
         tc.start_col_offset_idx, tc.end_col_offset_idx = col_start, col_end
         tc.start_row_offset_idx, tc.end_row_offset_idx = row_start, row_end
     return table_cells
+
+
+def _uncovered(cells: Sequence[TextCell], covers: Sequence[TextCell]) -> list[TextCell]:
+    """The cells that overlap none of `covers`."""
+    if not cells or not covers:
+        return list(cells)
+
+    idx = BoundingBoxSpatialIndex()
+    for i, cover in enumerate(covers):
+        idx.insert(i, cover.rect.to_bounding_box())
+    return [
+        c
+        for c in cells
+        if not any(True for _ in idx.intersection(c.rect.to_bounding_box()))
+    ]
+
+
+def _words_and_ocr_cells(
+    word_cells: Sequence[TextCell], cluster_cells: Sequence[TextCell]
+) -> list[TextCell]:
+    """Table tokens: the finest cells of the text the OCR merge kept.
+
+    The OCR cells of the table cluster are the OCR lines that survived the
+    merge with the native text. Without them, a table with a few native words
+    (e.g. a scanned form with filled-in fields) loses all its OCR text.
+
+    - A native cell under a surviving OCR line is dropped, as the merge
+      dropped its line.
+    - A native line with no covering native word (e.g. from backends such as
+      PyPdfiumDocumentBackend that only emit textline cells) is kept unless
+      covered by a surviving OCR line.
+    - An OCR engine may also report word cells (e.g. third-party OCR plugins).
+      An OCR word on kept native text is dropped, as the merge rejected its
+      line there. The other OCR words replace the OCR line they sit in.
+    """
+    native_lines = [c for c in cluster_cells if not c.from_ocr]
+    ocr_lines = [c for c in cluster_cells if c.from_ocr]
+    non_empty_words = [w for w in word_cells if w.text.strip()]
+    native_words = _uncovered([w for w in non_empty_words if not w.from_ocr], ocr_lines)
+    native_cells = native_words + _uncovered(native_lines, [*native_words, *ocr_lines])
+    ocr_words = _uncovered([w for w in non_empty_words if w.from_ocr], native_cells)
+    return native_cells + ocr_words + _uncovered(ocr_lines, ocr_words)
 
 
 class TableStructureModel(BaseTableStructureModel):
@@ -376,15 +425,20 @@ class TableStructureModel(BaseTableStructureModel):
 
                 # Resolved once per page: the segmented page is the same for
                 # every table on it, and get_cells_in_bbox already walks all of
-                # its cells per call.
-                sp = page._backend.get_segmented_page()
+                # its cells per call. Use the page's own copy, not the backend's:
+                # in full-page OCR mode the native decode is skipped and the
+                # backend would re-parse and return native words OCR replaced.
+                sp = page.parsed_page
 
                 for table_cluster, tbl_box in in_tables:
                     # Check if word-level cells are available from backend:
                     if sp is not None:
-                        tcells = sp.get_cells_in_bbox(
-                            cell_unit=TextCellUnit.WORD,
-                            bbox=table_cluster.bbox,
+                        tcells = _words_and_ocr_cells(
+                            sp.get_cells_in_bbox(
+                                cell_unit=TextCellUnit.WORD,
+                                bbox=table_cluster.bbox,
+                            ),
+                            table_cluster.cells,
                         )
                         if len(tcells) == 0:
                             # In case word-level cells yield empty
@@ -402,11 +456,27 @@ class TableStructureModel(BaseTableStructureModel):
                             )
                             tokens.append(
                                 {
-                                    "id": new_cell.index,
+                                    # Native word and OCR cell indices can collide,
+                                    # and the cell matcher keys tokens by id.
+                                    "id": len(tokens),
                                     "text": new_cell.text,
                                     "bbox": new_cell.rect.to_bounding_box().model_dump(),
                                 }
                             )
+                    if self.do_cell_matching and not tokens:
+                        # Cell matching makes cells only from tokens. Without
+                        # tokens, the table is empty, thus do not decode it.
+                        keep_table_text_as_child(table_cluster, page)
+                        table_prediction.table_map[table_cluster.id] = Table(
+                            otsl_seq=[],
+                            table_cells=[],
+                            id=table_cluster.id,
+                            page_no=page.page_no,
+                            cluster=table_cluster,
+                            label=table_cluster.label,
+                        )
+                        continue
+
                     page_input["tokens"] = tokens
 
                     tf_output = self.tf_predictor.multi_table_predict(
@@ -425,6 +495,7 @@ class TableStructureModel(BaseTableStructureModel):
                         tc = TableCell.model_validate(element)
                         if tc.bbox is not None:
                             tc.bbox = tc.bbox.scaled(1 / self.scale)
+                        tc.text = normalize_extracted_text(tc.text)
                         table_cells.append(tc)
 
                     assert "predict_details" in table_out
@@ -433,17 +504,33 @@ class TableStructureModel(BaseTableStructureModel):
                     num_rows = table_out["predict_details"].get("num_rows", 0)
                     num_cols = table_out["predict_details"].get("num_cols", 0)
 
-                    # Align the grid offsets with the cell geometry before
-                    # building the table (#3194).
-                    table_cells = _reorder_cells_by_geometry(
-                        table_cells, num_rows, num_cols
-                    )
-
                     otsl_seq = (
                         table_out["predict_details"]
                         .get("prediction", {})
                         .get("rs_seq", [])
                     )
+
+                    reason = degenerate_structure_reason(
+                        otsl_seq, self.tm_config["predict"]["max_steps"]
+                    )
+                    if reason is not None:
+                        _log.warning(
+                            "Discarding the %dx%d structure predicted for table "
+                            "%d on page %d because %s; its text is kept as a "
+                            "single cell.",
+                            num_rows,
+                            num_cols,
+                            table_cluster.id,
+                            page.page_no,
+                            reason,
+                        )
+                        num_rows, num_cols, table_cells = 0, 0, []
+                        keep_table_text_as_child(table_cluster, page)
+                    else:
+                        # Align the grid offsets with the cell geometry (#3194).
+                        table_cells = _reorder_cells_by_geometry(
+                            table_cells, num_rows, num_cols
+                        )
 
                     tbl = Table(
                         otsl_seq=otsl_seq,

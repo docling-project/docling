@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Tests for PowerPoint combination charts: several plots in one chart."""
+"""Tests for PowerPoint chart plots: every plot type and combination charts."""
 
 import datetime
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import pytest
 from docling_core.types.doc import PictureClassificationLabel, PictureItem
@@ -125,6 +125,41 @@ def _save_combo_chart_deck(
     prs.save(path)
 
 
+def _single_plot_deck(plot: str) -> tuple[Any, Any]:
+    """Return a deck whose chart has one ``c:<plot>`` plot, and that plot element.
+
+    The plot has one series "2026" with 10, 20 and 30 over Q1 to Q3. python-pptx
+    writes only the plot types that it has a class for, so the series and axis
+    ids of a clustered column chart move into a new ``c:<plot>`` element.
+    """
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches
+
+    chart_data = CategoryChartData()
+    chart_data.categories = ["Q1", "Q2", "Q3"]
+    chart_data.add_series("2026", (10, 20, 30))
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED,
+        Inches(1),
+        Inches(1),
+        Inches(6),
+        Inches(4),
+        chart_data,
+    ).chart
+    bar_chart = chart.element.chart.plotArea.find(qn("c:barChart"))
+    other_plot = etree.Element(qn(f"c:{plot}"))
+    other_plot.extend(bar_chart.findall(qn("c:ser")) + bar_chart.findall(qn("c:axId")))
+    bar_chart.addnext(other_plot)
+    bar_chart.getparent().remove(bar_chart)
+    return prs, other_plot
+
+
 def _only_chart(path: Path) -> PictureItem:
     doc = get_converter().convert(path).document
     pictures = list(doc.pictures)
@@ -138,6 +173,93 @@ def _grid(picture: PictureItem) -> list[list[str]]:
         [cell.text for cell in row]
         for row in picture.meta.tabular_chart.chart_data.grid
     ]
+
+
+def _save_category_levels(path: Path, depth: int) -> None:
+    """Use python-pptx's category API, including its sparse parent caches."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    data = CategoryChartData()
+    for region in ("North", "South"):
+        parent = data.add_category(region)
+        if depth > 1:
+            for channel in ("Retail", "Online"):
+                child = parent.add_sub_category(channel)
+                if depth > 2:
+                    for product in ("Basic", "Pro"):
+                        child.add_sub_category(product)
+    data.add_series("Sales", tuple(range(10, 10 * (2**depth + 1), 10)))
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED,
+        Inches(1),
+        Inches(1),
+        Inches(6),
+        Inches(4),
+        data,
+    ).chart
+    chart.category_axis.has_title = True
+    chart.category_axis.axis_title.text_frame.text = "Market"
+    prs.save(path)
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_chart_category_levels(tmp_path: Path, depth: int):
+    path = tmp_path / "category_levels.pptx"
+    _save_category_levels(path, depth)
+    expected = {
+        1: [["Market", "Sales"], ["North", "10"], ["South", "20"]],
+        2: [
+            ["Market", "", "Sales"],
+            ["North", "Retail", "10"],
+            ["North", "Online", "20"],
+            ["South", "Retail", "30"],
+            ["South", "Online", "40"],
+        ],
+        3: [
+            ["Market", "", "", "Sales"],
+            ["North", "Retail", "Basic", "10"],
+            ["North", "Retail", "Pro", "20"],
+            ["North", "Online", "Basic", "30"],
+            ["North", "Online", "Pro", "40"],
+            ["South", "Retail", "Basic", "50"],
+            ["South", "Retail", "Pro", "60"],
+            ["South", "Online", "Basic", "70"],
+            ["South", "Online", "Pro", "80"],
+        ],
+    }
+    assert _grid(_only_chart(path)) == expected[depth]
+
+
+def test_category_level_count_is_capped(tmp_path: Path, caplog):
+    """A chart part can declare any number of category levels; the table keeps 16."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+
+    from docling.backend.utils.charts import MAX_CHART_CATEGORY_LEVELS
+
+    path = tmp_path / "many_category_levels.pptx"
+    _save_category_levels(path, 2)
+    prs = Presentation(str(path))
+    chart = next(shape.chart for shape in prs.slides[0].shapes if shape.has_chart)
+    cache = next(chart._chartSpace.iter(qn("c:multiLvlStrCache")))
+    for _ in range(200):
+        level = etree.SubElement(cache, qn("c:lvl"))
+        point = etree.SubElement(level, qn("c:pt"), idx="0")
+        etree.SubElement(point, qn("c:v")).text = "Outer"
+    prs.save(path)
+
+    with caplog.at_level(logging.WARNING):
+        grid = _grid(_only_chart(path))
+
+    assert len(grid[0]) == MAX_CHART_CATEGORY_LEVELS + 1
+    assert grid[1][-3:] == ["North", "Retail", "10"]
+    assert "Dropping 186 chart category levels" in caplog.text
 
 
 def _labels(picture: PictureItem) -> list[str]:
@@ -168,27 +290,84 @@ def test_combo_chart_lists_each_plot_type_and_keeps_all_series(tmp_path: Path):
     assert len(grid) == 1 + len(_MONTHS)
 
 
-def test_unreadable_plot_keeps_the_data_of_the_other_plots(tmp_path: Path, caplog):
-    """A plot type python-pptx cannot read does not drop the other plots' data.
+def test_stock_plot_keeps_its_series_next_to_the_other_plots(tmp_path: Path):
+    """The series of a stock plot follow the column series in the data table.
 
-    python-pptx has no plot class for a stock plot. Before, the whole chart
-    lost its data table. Now the column series stay, the stock plot counts as
-    another chart type, and a warning names the plot that was skipped.
+    python-pptx has no plot class for a stock plot. Before, its series were
+    skipped with a warning. Now they are read, and the stock plot counts as
+    another chart type.
     """
     path = tmp_path / "stock_combo_chart.pptx"
     _save_combo_chart_deck(path, second_plot="stockChart")
+
+    picture = _only_chart(path)
+
+    assert _labels(picture) == [
+        PictureClassificationLabel.BAR_CHART.value,
+        PictureClassificationLabel.OTHER_CHART.value,
+    ]
+    grid = _grid(picture)
+    assert grid[0][1:] == [*_BARS, *_LINES]
+    assert grid[1][1:] == ["85", "94", "91", "71", "0.126", "0.091"]
+
+
+@pytest.mark.parametrize(
+    ("plot", "label"),
+    [
+        ("bar3DChart", PictureClassificationLabel.BAR_CHART),
+        ("line3DChart", PictureClassificationLabel.LINE_CHART),
+        ("pie3DChart", PictureClassificationLabel.PIE_CHART),
+        ("area3DChart", PictureClassificationLabel.OTHER_CHART),
+        ("ofPieChart", PictureClassificationLabel.OTHER_CHART),
+        ("stockChart", PictureClassificationLabel.OTHER_CHART),
+        ("surfaceChart", PictureClassificationLabel.OTHER_CHART),
+        ("surface3DChart", PictureClassificationLabel.OTHER_CHART),
+    ],
+)
+def test_plot_without_a_python_pptx_class_keeps_its_data(
+    tmp_path: Path, plot: str, label: PictureClassificationLabel
+):
+    """A plot that python-pptx has no class for is classified by its tag.
+
+    Before, such a chart was "other_chart" with no data table, and a 3-D area
+    chart stopped the conversion of the whole presentation, because python-pptx
+    has a plot class but no series class for it. Now the chart keeps its type
+    and its data.
+    """
+    prs, _ = _single_plot_deck(plot)
+    path = tmp_path / f"{plot}.pptx"
+    prs.save(path)
+
+    picture = _only_chart(path)
+
+    assert _labels(picture) == [label.value]
+    assert _grid(picture) == [["", "2026"], ["Q1", "10"], ["Q2", "20"], ["Q3", "30"]]
+
+
+def test_malformed_series_drops_only_the_chart_data(tmp_path: Path, caplog):
+    """A series without ``c:order`` loses the chart's data, not the presentation.
+
+    python-pptx raises ``InvalidXmlError`` when a required element is missing.
+    That error must not stop the conversion of the whole presentation. The
+    chart keeps its type without a data table, and a warning names the missing
+    element.
+    """
+    from pptx.oxml.ns import qn
+
+    prs, stock_plot = _single_plot_deck("stockChart")
+    series = stock_plot.find(qn("c:ser"))
+    series.remove(series.find(qn("c:order")))
+    path = tmp_path / "stock_chart_without_order.pptx"
+    prs.save(path)
 
     with caplog.at_level(
         logging.WARNING, logger="docling.backend.mspowerpoint_backend"
     ):
         picture = _only_chart(path)
 
-    assert _labels(picture) == [
-        PictureClassificationLabel.BAR_CHART.value,
-        PictureClassificationLabel.OTHER_CHART.value,
-    ]
-    assert _grid(picture)[0][1:] == list(_BARS)
-    assert "stockChart" in caplog.text
+    assert _labels(picture) == [PictureClassificationLabel.OTHER_CHART.value]
+    assert picture.meta is not None and picture.meta.tabular_chart is None
+    assert "c:order" in caplog.text
 
 
 def test_date_axis_categories_are_iso_dates(tmp_path: Path):
@@ -298,3 +477,119 @@ def test_text_axis_categories_follow_the_shown_number_format(
 def test_serial_to_iso(text: str, date1904: bool, expected: str):
     """Excel serials map to ISO dates in both date systems; other text stays."""
     assert _serial_to_iso(text, date1904) == expected
+
+
+def _set_point_counts(plot: Any, count: int) -> None:
+    from pptx.oxml.ns import qn
+
+    for point_count in plot.iter(qn("c:ptCount")):
+        point_count.set("val", str(count))
+
+
+def _add_value_point(plot: Any, index: int, value: str) -> None:
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    num_cache = plot.find(f"{qn('c:ser')}/{qn('c:val')}/{qn('c:numRef')}")
+    num_cache = num_cache.find(qn("c:numCache"))
+    point = etree.SubElement(num_cache, qn("c:pt"), idx=str(index))
+    etree.SubElement(point, qn("c:v")).text = value
+
+
+def test_large_declared_point_count_adds_no_rows(tmp_path: Path):
+    """The chart table follows the cached points, not the declared ``c:ptCount``.
+
+    Before, a list entry was made for each declared category and value, so a
+    small chart part could use much time and memory. Now a point at an index
+    past the table size limit is dropped as well.
+    """
+    prs, plot = _single_plot_deck("barChart")
+    _set_point_counts(plot, 10**11)
+    _add_value_point(plot, 10**9, "99")
+    path = tmp_path / "huge_point_count.pptx"
+    prs.save(path)
+
+    assert _grid(_only_chart(path)) == [
+        ["", "2026"],
+        ["Q1", "10"],
+        ["Q2", "20"],
+        ["Q3", "30"],
+    ]
+
+
+def test_sparse_points_stay_aligned_with_the_categories(tmp_path: Path):
+    """A value at a higher index than the categories gets its own row.
+
+    The indexes without a cached point give empty cells, so the values stay
+    in line with the categories.
+    """
+    prs, plot = _single_plot_deck("barChart")
+    _set_point_counts(plot, 6)
+    _add_value_point(plot, 5, "60")
+    path = tmp_path / "sparse_points.pptx"
+    prs.save(path)
+
+    assert _grid(_only_chart(path)) == [
+        ["", "2026"],
+        ["Q1", "10"],
+        ["Q2", "20"],
+        ["Q3", "30"],
+        ["", ""],
+        ["", ""],
+        ["", "60"],
+    ]
+
+
+@pytest.mark.parametrize("name", ["Revenue", "001"])
+def test_chart_keeps_literal_series_name(tmp_path: Path, name: str):
+    """A series name stored in c:tx/c:v heads its value column, as in Excel."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    prs, plot = _single_plot_deck("barChart")
+    tx = plot.find(f"{qn('c:ser')}/{qn('c:tx')}")
+    tx.clear()
+    etree.SubElement(tx, qn("c:v")).text = name
+    path = tmp_path / "literal_series_name.pptx"
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    assert _grid(doc.pictures[0]) == [
+        ["", name],
+        ["Q1", "10"],
+        ["Q2", "20"],
+        ["Q3", "30"],
+    ]
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["rich-text", "cell-linked"])
+def test_chart_title_becomes_the_caption(tmp_path: Path, linked: bool):
+    """A chart title linked to a cell is read from the cell cache, as for axes."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    prs, plot = _single_plot_deck("barChart")
+    chart = plot.getparent().getparent()
+    title = etree.Element(qn("c:title"))
+    title_text = etree.SubElement(title, qn("c:tx"))
+    if linked:
+        str_ref = etree.SubElement(title_text, qn("c:strRef"))
+        etree.SubElement(str_ref, qn("c:f")).text = "Sheet1!$B$1"
+        str_cache = etree.SubElement(str_ref, qn("c:strCache"))
+        etree.SubElement(str_cache, qn("c:ptCount")).set("val", "1")
+        point = etree.SubElement(str_cache, qn("c:pt"))
+        point.set("idx", "0")
+        etree.SubElement(point, qn("c:v")).text = "Sales 2026"
+    else:
+        rich = etree.SubElement(title_text, qn("c:rich"))
+        etree.SubElement(rich, qn("a:bodyPr"))
+        run = etree.SubElement(etree.SubElement(rich, qn("a:p")), qn("a:r"))
+        etree.SubElement(run, qn("a:t")).text = "Sales 2026"
+    chart.insert(0, title)
+    path = tmp_path / "chart_title.pptx"
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].caption_text(doc) == "Sales 2026"

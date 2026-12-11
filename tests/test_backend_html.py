@@ -3,8 +3,10 @@
 
 import base64
 import os
+import random
 import threading
 import time
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path, PurePath
 from unittest.mock import Mock, mock_open, patch
@@ -14,12 +16,16 @@ import pytest
 import requests
 from bs4 import BeautifulSoup
 from docling_core.types.doc import (
+    CodeItem,
     DocItemLabel,
     GroupLabel,
+    ImageRefMode,
     PictureItem,
     RichTableCell,
 )
 from docling_core.types.doc.document import ContentLayer
+from docling_core.utils.settings import settings
+from PIL import Image
 from pydantic import AnyUrl, ValidationError
 
 from docling.backend.html_backend import (
@@ -31,7 +37,7 @@ from docling.backend.utils.image_resource_loader import (
     validate_url_safety as _validate_url_safety,
 )
 from docling.datamodel.backend_options import HTMLBackendOptions
-from docling.datamodel.base_models import ConversionStatus, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import (
     ConversionResult,
     DoclingDocument,
@@ -68,6 +74,32 @@ def _convert_html(raw_html: bytes) -> DoclingDocument:
     )
     backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(raw_html))
     return backend.convert()
+
+
+def test_html_math_span_uses_tex_attribute():
+    doc = _convert_html(
+        b'<p>Before <span data-math-tex="E=mc^2">E = mc<sup>2</sup></span> after.</p>'
+        b'<p><span data-math-tex="">Visible text.</span></p>'
+    )
+
+    (formula,) = [item for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formula.text == "E=mc^2"
+    assert doc.export_to_markdown() == "Before $E=mc^2$ after.\n\nVisible text."
+
+
+def test_html_list_figure_keeps_caption_with_its_picture():
+    doc = _convert_html(
+        b'<ul><li>item <figure><img src="test.png"><figcaption>cap</figcaption>'
+        b"</figure></li></ul>"
+    )
+
+    (item,) = [item for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    (picture,) = doc.pictures
+    (caption,) = [item for item in doc.texts if item.label == DocItemLabel.CAPTION]
+    assert item.text == "item"
+    assert picture.parent == item.get_ref()
+    assert caption.text == "cap"
+    assert picture.captions == [caption.get_ref()]
 
 
 def test_html_backend_options():
@@ -230,6 +262,17 @@ def test_caption_with_partial_link_has_no_hyperlink():
     assert len(captions) == 1
     assert captions[0].text.startswith("Female mallard in Cornwall")
     assert captions[0].hyperlink is None
+
+
+def test_malformed_link_keeps_text_without_hyperlink():
+    """A malformed URL gives no hyperlink, and the next link is not affected."""
+    doc = _convert_html(
+        b'<html><body><p><a href="https://api.example.com:{port}/v1">API</a>'
+        b' and <a href="https://example.com/ok">ok</a></p></body></html>'
+    )
+
+    links = [(item.text, item.hyperlink) for item in doc.texts if item.text.strip()]
+    assert links == [("API and ", None), ("ok", AnyUrl("https://example.com/ok"))]
 
 
 def test_table_header_rowspan_without_body_does_not_crash():
@@ -447,6 +490,317 @@ def test_table_rowspan_shifts_later_cells_into_the_table():
     assert "10" in doc.export_to_markdown()
 
 
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><td rowspan="2">a</td><td rowspan="2">b</td></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["a", "b"], ["a", "b"], ["c", "d"]],
+            id="full-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b"<table><tr></tr>"
+            b"<tr><td>a</td><td>b</td></tr>"
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr>"
+            b"<tr></tr></table>",
+            [["a", "b"], ["c", "d"]],
+            id="uncovered-rows-add-nothing",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">a</td><td>b</td></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["a", "b"], ["a", ""], ["c", "d"]],
+            id="partial-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b'<table><tr><th rowspan="2">A</th><th rowspan="2">B</th></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["A", "B"], ["c", "d"]],
+            id="th-header-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="3">a</td></tr>'
+            b"<tr></tr>"
+            b'<tr><th rowspan="2">C</th></tr>'
+            b"<tr><td>c</td></tr></table>",
+            [["a", "", ""], ["a", "", ""], ["a", "C", "c"]],
+            id="th-row-header-after-the-row",
+        ),
+    ],
+)
+def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
+    """Count a row without cells only when a rowspan covers it.
+
+    A row without cells that a rowspan covers is a row of the table, so the rows
+    after it keep their place. A row without cells that no rowspan covers holds
+    no content and adds no row. An all-`<th>` header row is read as the column
+    header, and the grid still has room for every data row. A row of `<th>`
+    cells that all span several rows is a row header that shares its grid row
+    with the next data row, and the grid is wide enough for the cells of both.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (len(expected_grid), len(expected_grid[0]))
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def test_table_rows_without_cells_stay_proportional_to_the_rows_with_cells():
+    """Keep the grid proportional to the cells, not to the rows without them.
+
+    A rowspan covers every `<tr>` without cells after it. A table keeps at most
+    as many rows without cells as it has rows with cells, so one wide row and
+    many empty `<tr>` elements cannot make the grid grow with the product of
+    the two.
+    """
+    num_cells = 1000
+    row = '<tr><td rowspan="65534">a</td>' + "<td>x</td>" * (num_cells - 1) + "</tr>"
+    doc = _convert_html(f"<table>{row}{'<tr></tr>' * 2000}</table>".encode())
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, num_cells)
+    assert len(data.table_cells) == num_cells
+    assert "a" in doc.export_to_markdown()
+
+
+def test_table_ending_with_a_row_header_row_keeps_its_cells():
+    """Give the grid a row for the row headers that follow the last data row."""
+    doc = _convert_html(
+        b'<table><tr><td>a</td></tr><tr><th rowspan="2">x</th></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == [["a"], ["x"]]
+    assert "x" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><td rowspan="2">t1</td></tr>'
+            b'<tr><th rowspan="2">t3</th></tr>'
+            b'<tr><td rowspan="2">t4</td><td rowspan="3">t5</td></tr>'
+            b'<tr><td rowspan="3">t8</td><td>t9</td><td rowspan="2">t10</td></tr>'
+            b"</table>",
+            [
+                ["t1", "", "", "", ""],
+                ["t1", "t3", "t4", "t5", ""],
+                ["t8", "t9", "t4", "t5", "t10"],
+            ],
+            id="row-header-shifts-the-cells-of-later-rows",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x4</td></tr>'
+            b'<tr><th rowspan="3">x5</th></tr>'
+            b'<tr><td>x6</td><th rowspan="3">x7</th></tr>'
+            b'<tr><th rowspan="2">x9</th><td rowspan="3">x10</td><td>x11</td></tr>'
+            b"</table>",
+            [
+                ["x4", "", "", "", ""],
+                ["x4", "x5", "x6", "x7", ""],
+                ["x9", "x5", "x10", "x7", "x11"],
+            ],
+            id="rowspans-cover-the-columns-past-the-declared-width",
+        ),
+    ],
+)
+def test_table_width_keeps_cells_shifted_past_the_declared_width(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Keep the cells that rowspans shift past the width the rows declare.
+
+    A cell that starts past the declared width still covers the columns below
+    it, so it shifts the cells of the rows it reaches. The table is wide enough
+    for all of them, and no cell starts outside the grid.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def test_table_width_keeps_a_cell_that_starts_past_the_declared_width():
+    """Keep a cell that starts after the columns the rows declare.
+
+    The widest row of this table declares seven columns, but the rowspans of
+    the rows above push the last cells of the third row to column fourteen. The
+    grid has room for them, so no text is lost.
+    """
+    doc = _convert_html(
+        b'<table><tr><td colspan="3" rowspan="4">c4</td></tr>'
+        b"<tr></tr>"
+        b'<tr><td colspan="3" rowspan="6">c9</td>'
+        b'<td colspan="4" rowspan="4">c10</td></tr>'
+        b'<tr><td colspan="4" rowspan="2">c15</td><td>c16</td></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (4, 15)
+    assert [cell.text for cell in data.grid[3]] == (
+        ["c4"] * 3 + ["c9"] * 3 + ["c10"] * 4 + ["c15"] * 4 + ["c16"]
+    )
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    assert "c16" in doc.export_to_markdown()
+
+
+def test_table_width_stays_within_the_grid_cell_limit():
+    """Keep a table with large declared spans within the grid cell limit.
+
+    Every row declares the widest colspan and rowspans over the whole table, so
+    each row shifts the next one sideways. The width stops at the number of
+    columns that keeps the grid within the cell limit, so the table cannot grow
+    with the product of the declared spans and the rows they reach.
+    """
+    num_rows, cells_per_row = 100, 51
+    row = '<tr><td colspan="1000" rowspan="65534">a</td>' + (
+        '<td rowspan="65534">b</td>' * (cells_per_row - 1)
+    )
+    doc = _convert_html(f"<table>{row * num_rows}</table>".encode())
+
+    data = doc.tables[0].data
+    assert data.num_rows == num_rows
+    assert data.num_rows * data.num_cols <= settings.max_table_cells
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><th rowspan="3">x1</th></tr>'
+            b'<tr><th rowspan="3">x2</th></tr>'
+            b'<tr><td rowspan="2">x3</td></tr></table>',
+            [["x1", "", ""], ["x1", "x2", "x3"]],
+            id="data-cell-rowspan-reaches-a-row-header",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x1</td></tr>'
+            b'<tr><th rowspan="3" colspan="2">x2</th></tr>'
+            b'<tr><th rowspan="3" colspan="2">x3</th></tr></table>',
+            [["x1", ""], ["x1", "x2"], ["x3", "x2"]],
+            id="row-headers-with-colspan-share-a-column",
+        ),
+    ],
+)
+def test_table_cells_do_not_cover_the_slots_of_other_cells(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Give each slot of the grid to one cell, so that no text is hidden.
+
+    The row headers share their grid rows with the data rows after them, so the
+    declared rowspan of a cell can reach a slot that another cell holds. The
+    spans of the recorded cell stop before such a slot.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    slots = [
+        (row, col)
+        for cell in data.table_cells
+        for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx)
+        for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx)
+    ]
+    assert len(slots) == len(set(slots))
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def _random_table_html(rng: random.Random) -> tuple[bytes, set[str]]:
+    """Build a small table with random spans, and the text of each of its cells.
+
+    The table mixes data rows, row headers that span several rows, cells with
+    rowspan and colspan, and rows without cells.
+
+    Args:
+        rng: The random generator, so that a failure can be reproduced.
+
+    Returns:
+        The HTML source of the table, and the text of each cell of the source.
+    """
+    parts = ["<table>"]
+    texts: set[str] = set()
+    counter = 0
+    for _ in range(rng.randint(1, 6)):
+        if rng.random() < 0.2:
+            parts.append("<tr></tr>")
+            continue
+        cells: list[str] = []
+        is_row_header = rng.random() < 0.3
+        for _ in range(rng.randint(1, 2) if is_row_header else rng.randint(1, 4)):
+            counter += 1
+            text = f"{'h' if is_row_header else 'c'}{counter}"
+            texts.add(text)
+            name = "th" if is_row_header or rng.random() < 0.2 else "td"
+            attributes = ""
+            if is_row_header:
+                attributes += f' rowspan="{rng.randint(2, 4)}"'
+            else:
+                if rng.random() < 0.4:
+                    attributes += f' rowspan="{rng.randint(2, 4)}"'
+                if rng.random() < 0.4:
+                    attributes += f' colspan="{rng.randint(2, 3)}"'
+            if is_row_header and rng.random() < 0.3:
+                attributes += f' colspan="{rng.randint(2, 3)}"'
+            cells.append(f"<{name}{attributes}>{text}</{name}>")
+        parts.append("<tr>" + "".join(cells) + "</tr>")
+    parts.append("</table>")
+    return "".join(parts).encode(), texts
+
+
+def test_random_tables_keep_every_cell_in_the_grid():
+    """Keep every cell of a random table on a slot of its own inside the grid.
+
+    Whatever the spans and the rows without cells declare, the grid holds the
+    text of every cell of the source, no cell record reaches past the grid, and
+    no two cells hold the same slot. Otherwise the export hides text.
+    """
+    rng = random.Random(20241202)
+    for _ in range(150):
+        html, source_texts = _random_table_html(rng)
+        data = _convert_html(html).tables[0].data
+
+        grid_texts = {cell.text for row in data.grid for cell in row if cell.text}
+        assert source_texts <= grid_texts, html
+
+        slots: set[tuple[int, int]] = set()
+        for cell in data.table_cells:
+            assert 0 <= cell.start_row_offset_idx < cell.end_row_offset_idx, html
+            assert 0 <= cell.start_col_offset_idx < cell.end_col_offset_idx, html
+            assert cell.end_row_offset_idx <= data.num_rows, html
+            assert cell.end_col_offset_idx <= data.num_cols, html
+            for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx):
+                for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx):
+                    assert (row, col) not in slots, html
+                    slots.add((row, col))
+
+
 def test_table_row_header_rowspan_keeps_the_row_cells():
     # The row-header form of the same shift: the spanning "<th>2025</th>" row
     # holds column 0, so the cells of the data rows start in column 1 and the
@@ -481,6 +835,131 @@ def test_table_row_header_rowspan_keeps_the_row_cells():
     grid_texts = [cell.text for row in data.grid for cell in row if cell.text]
     assert grid_texts == [cell.text for cell in data.table_cells]
     assert "$134" in doc.export_to_markdown()
+
+
+# The "two headers" table of the W3C WAI tables tutorial: an empty corner cell,
+# a header row of days and a header column of times.
+_SCOPE_HEAD_ROW = (
+    b'<tr><td></td><th scope="col">Monday</th><th scope="col">Tuesday</th></tr>'
+)
+_SCOPE_BODY_ROWS = (
+    b'<tr><th scope="row">09:00 - 11:00</th><td>Closed</td><td>Open</td></tr>'
+    b'<tr><th scope="row">11:00 - 13:00</th><td>Open</td><td>Closed</td></tr>'
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _SCOPE_HEAD_ROW + _SCOPE_BODY_ROWS,
+        b"<thead>"
+        + _SCOPE_HEAD_ROW
+        + b"</thead><tbody>"
+        + _SCOPE_BODY_ROWS
+        + b"</tbody>",
+        (_SCOPE_HEAD_ROW + _SCOPE_BODY_ROWS)
+        .replace(b'"col"', b'"COLGROUP"')
+        .replace(b'"row"', b'"RowGroup"'),
+        (_SCOPE_HEAD_ROW + _SCOPE_BODY_ROWS).replace(b">Monday<", b"><b>Monday</b><"),
+    ],
+    ids=["scope", "scope_in_thead", "group_scope_any_case", "rich_header_cell"],
+)
+def test_table_th_scope_sets_the_header_flags(body):
+    """The scope attribute of a <th> names the cells that it is a header for
+    (HTML Standard, the th element). It was ignored: the empty <td> corner
+    cell made Monday and Tuesday row headers, so the dataframe export had no
+    column names and kept the days as its first data row.
+    """
+    doc = _convert_html(b"<table>" + body + b"</table>")
+
+    table = doc.tables[0]
+    cells = {cell.text: cell for cell in table.data.table_cells}
+    for day in ("Monday", "Tuesday"):
+        assert (cells[day].column_header, cells[day].row_header) == (True, False)
+    for slot in ("09:00 - 11:00", "11:00 - 13:00"):
+        assert (cells[slot].column_header, cells[slot].row_header) == (False, True)
+    if b"<b>" in body:
+        # The rich cell path sets the same flags.
+        assert isinstance(cells["Monday"], RichTableCell)
+    else:
+        df = table.export_to_dataframe(doc=doc)
+        assert list(df.columns) == ["", "Monday", "Tuesday"]
+        assert df.iloc[0].tolist() == ["09:00 - 11:00", "Closed", "Open"]
+
+
+def test_table_th_without_scope_keeps_the_row_based_flags():
+    # Without scope, a <th> in a row of only <th> cells is a column header and
+    # a <th> in a row that has a <td> is a row header, as before.
+    doc = _convert_html(
+        b"<table><tr><th>Day</th><th>Hours</th></tr>"
+        b"<tr><th>Monday</th><td>09:00 - 17:00</td></tr></table>"
+    )
+
+    flags = {
+        cell.text: (cell.column_header, cell.row_header)
+        for cell in doc.tables[0].data.table_cells
+    }
+    assert flags == {
+        "Day": (True, False),
+        "Hours": (True, False),
+        "Monday": (False, True),
+        "09:00 - 17:00": (False, False),
+    }
+
+
+_THEAD = b"<thead><tr><th>Item</th><th>Amount</th></tr></thead>"
+_TFOOT = b"<tfoot><tr><td>Total</td><td>10</td></tr></tfoot>"
+
+
+@pytest.mark.parametrize(
+    "body,expected_grid",
+    [
+        (
+            _THEAD + b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>" + _TFOOT,
+            [["Item", "Amount"], ["Widgets", "10"], ["Total", "10"]],
+        ),
+        # HTML 4 placed tfoot before tbody; the table model still ends with it.
+        (
+            _THEAD + _TFOOT + b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>",
+            [["Item", "Amount"], ["Widgets", "10"], ["Total", "10"]],
+        ),
+        (
+            b"<tbody><tr><td>Widgets</td><td>4</td></tr></tbody>"
+            + _TFOOT
+            + b"<tbody><tr><td>Gadgets</td><td>6</td></tr></tbody>",
+            [["Widgets", "4"], ["Gadgets", "6"], ["Total", "10"]],
+        ),
+        (
+            _THEAD
+            + b'<tfoot><tr><td rowspan="2">Total</td><td>10</td></tr></tfoot>'
+            + b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>",
+            [["Item", "Amount"], ["Widgets", "10"], ["Total", "10"]],
+        ),
+    ],
+    ids=["tfoot_last", "tfoot_first", "tfoot_between", "tfoot_first_rowspan"],
+)
+def test_table_tfoot_rows_are_kept(body, expected_grid):
+    """Regression: <tfoot> is a standard table section, but only thead/tbody
+    were unwrapped before scanning rows. Footer totals then stayed nested
+    inside <tfoot> and were dropped from the grid. Wherever the tfoot sits in
+    the source, its rows come last in the table model.
+    """
+    src = b"<table>" + body + b"</table>"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    assert len(doc.tables) == 1
+    assert doc.tables[0].data.num_rows == 3
+    grid = [[cell.text for cell in row] for row in doc.tables[0].data.grid]
+    assert grid == expected_grid
+    if b"rowspan=" in body:
+        total = next(c for c in doc.tables[0].data.table_cells if c.text == "Total")
+        assert total.end_row_offset_idx - total.start_row_offset_idx == 1
 
 
 def test_table_inside_figure_is_parsed():
@@ -649,11 +1128,44 @@ def test_table_and_image_inside_figure_are_parsed():
 
 
 @pytest.mark.parametrize(
+    "figure",
+    [
+        '<figure><img src="x.png" alt="x"><figcaption>Caption text</figcaption></figure>',
+        '<img src="x.png" alt="Caption text">',
+    ],
+)
+def test_image_caption_stays_in_the_section_of_its_image(figure: str):
+    html = (
+        f"<html><body><h1>One</h1>{figure}<p>Para one.</p>"
+        "<h1>Two</h1><p>Para two.</p></body></html>"
+    ).encode()
+    doc = _convert_html(html)
+
+    picture = doc.pictures[0]
+    section = picture.parent.resolve(doc)
+    assert section.text == "One"
+    # The caption is a child of its picture, so it stays in section "One"
+    caption = picture.captions[0].resolve(doc)
+    assert caption.text == "Caption text"
+    assert [child.cref for child in picture.children] == [caption.self_ref]
+    para = next(t for t in doc.texts if t.text == "Para one.")
+    assert [child.cref for child in section.children] == [
+        picture.self_ref,
+        para.self_ref,
+    ]
+    assert [child.resolve(doc).label for child in doc.body.children] == [
+        DocItemLabel.TITLE,
+        DocItemLabel.TITLE,
+    ]
+
+
+@pytest.mark.parametrize(
     ("figure", "expected"),
     [
         ("<figure>Quote text<figcaption>cap</figcaption></figure>", ["Quote text"]),
-        ("<figure>one <code>two</code> three</figure>", ["one", "two", "three"]),
-        ("<figure><em>one</em> two</figure>", ["one", "two"]),
+        # The boundary space stays on the plain neighbours, outside the code run.
+        ("<figure>one <code>two</code> three</figure>", ["one ", "two", " three"]),
+        ("<figure><em>one</em> two</figure>", ["one ", "two"]),
         ('<figure><img src="x.png"/>after</figure>', ["after"]),
     ],
 )
@@ -675,6 +1187,82 @@ def test_text_directly_inside_figure_is_kept(figure: str, expected: list[str]):
     assert [t.text for t in doc.texts if t.label == DocItemLabel.CAPTION] == (
         ["cap"] if "figcaption" in figure else []
     )
+
+
+@pytest.mark.parametrize(
+    "figure",
+    [
+        '<figure><img src="a.png"/><img src="b.png"/><figcaption>cap</figcaption></figure>',
+        '<figure><img src="a.png"/><figcaption>cap</figcaption></figure>',
+        '<figure><img src="a.png" style="display:none"/><img src="b.png"/><figcaption>cap</figcaption></figure>',
+        '<figure><img src="a.png" aria-hidden="true"/><img src="b.png"/><figcaption>cap</figcaption></figure>',
+        '<figure><figcaption><img src="icon.png"/>cap</figcaption><img src="b.png"/></figure>',
+        '<figure><p><img src="a.png"/><img src="b.png"/></p><figcaption>cap</figcaption></figure>',
+    ],
+)
+def test_figure_keeps_one_caption(figure: str):
+    html = f"<html><body><h1>Title</h1>{figure}</body></html>".encode()
+
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html))
+    doc = backend.convert()
+
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.CAPTION] == ["cap"]
+
+
+def test_figure_later_image_falls_back_to_its_alt_text():
+    html = (
+        b"<html><body><h1>Title</h1>"
+        b'<figure><img src="a.png" alt="panel A"/><img src="b.png" alt="panel B"/>'
+        b"<figcaption>cap</figcaption></figure></body></html>"
+    )
+
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html))
+    doc = backend.convert()
+
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.CAPTION] == [
+        "cap",
+        "panel B",
+    ]
+    assert [c.resolve(doc).text for c in doc.pictures[0].captions] == ["cap"]
+
+
+def test_figure_caption_claim_is_reset_between_conversions():
+    # A backend can convert more than once. Every run must claim the figure
+    # captions again, because the claimed figure identities are per-run state.
+    html = (
+        b"<html><body><h1>Title</h1>"
+        b'<figure><img src="a.png" alt="first"/><img src="b.png" alt="second"/>'
+        b"<figcaption>one</figcaption></figure>"
+        b'<figure><img src="c.png" alt="third"/><figcaption>two</figcaption></figure>'
+        b"</body></html>"
+    )
+
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html))
+
+    runs: list[list[str]] = []
+    for _ in range(2):
+        doc = backend.convert()
+        runs.append([picture.caption_text(doc) for picture in doc.pictures])
+
+    assert runs == [["one", "second", "two"], ["one", "second", "two"]]
 
 
 def test_ordered_lists():
@@ -787,6 +1375,40 @@ def test_ordered_lists():
 )
 def test_ordered_list_item_marker_from_list_style_string(items: str, expected: str):
     html = f"<html><body><ol>{items}</ol></body></html>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = in_doc._backend.convert()
+    assert doc.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        # Text in inline or block tags is visible: the item is not a wrapper
+        ('<li style="list-style-type: none"><strong>Bold</strong></li>', "- **Bold**"),
+        ('<li style="list-style-type: none"><p>Para</p></li>', "- Para"),
+        (
+            '<li style="list-style-type: none"><span>Hello</span>'
+            "<ul><li>sub</li></ul></li>",
+            "- Hello\n    - sub",
+        ),
+        # Without visible text, the item only wraps a nested list
+        (
+            '<li style="list-style-type: none"><ul><li>sub</li></ul></li>',
+            "- sub",
+        ),
+        (
+            '<li style="list-style-type: none"><ol><li>a</li><li>b</li></ol></li>',
+            "1. a\n2. b",
+        ),
+    ],
+)
+def test_list_style_none_item_keeps_formatted_text(item: str, expected: str):
+    html = f"<html><body><ul>{item}</ul></body></html>".encode()
     in_doc = InputDocument(
         path_or_stream=BytesIO(html),
         format=InputFormat.HTML,
@@ -910,7 +1532,7 @@ def test_orig_keeps_source_text():
         paragraph.orig
         == "See §§ 3\u20135 and \u201cquoted\u201d text \u2026 it\u2019s kept."
     )
-    assert items["Item 3-5 with"].orig == "Item 3\u20135 with"
+    assert items["Item 3-5 with "].orig == "Item 3\u20135 with "
     assert items['"text"'].orig == "\u201ctext\u201d"
 
 
@@ -1214,6 +1836,42 @@ def test_heading_inside_list_keeps_content_in_body():
         assert all(t.content_layer == ContentLayer.BODY for t in doc.texts)
 
 
+@pytest.mark.parametrize(
+    "heading",
+    [
+        '<h1 style="display: none">Hidden</h1>',
+        '<h2 style="visibility: hidden">Hidden</h2>',
+        '<h3 aria-hidden="true">Hidden</h3>',
+        '<div style="display: none"><h1>Hidden</h1></div>',
+        '<section aria-hidden="true"><div><h2>Hidden</h2></div></section>',
+    ],
+)
+def test_hidden_heading_does_not_hide_visible_body(heading: str):
+    doc = _convert_html(
+        f"<html><body><p>Before.</p>{heading}<p>After.</p></body></html>".encode()
+    )
+
+    assert [(item.text, item.content_layer) for item in doc.texts] == [
+        ("Before.", ContentLayer.BODY),
+        ("After.", ContentLayer.BODY),
+    ]
+    assert doc.export_to_markdown() == "Before.\n\nAfter."
+
+
+def test_hidden_body_keeps_furniture_before_first_heading():
+    """The walk does not check <body> itself, so neither does the heading search."""
+    doc = _convert_html(
+        b'<html><body aria-hidden="true"><p>Nav</p><h1>Title</h1><p>Text</p>'
+        b"</body></html>"
+    )
+
+    assert [(item.text, item.content_layer) for item in doc.texts] == [
+        ("Nav", ContentLayer.FURNITURE),
+        ("Title", ContentLayer.BODY),
+        ("Text", ContentLayer.BODY),
+    ]
+
+
 def test_heading_as_list_child_ends_furniture():
     """A heading that is a direct child of <ul> (or in a <div> there) or in a
     <menu> item is emitted as a heading, so the body starts there."""
@@ -1379,6 +2037,79 @@ def test_code_language_hint_prefers_prefixed_class():
     assert HTMLDocumentBackend._code_language_hint(plain.pre) is None
 
 
+@pytest.mark.parametrize(
+    ("pre_html", "expected"),
+    [
+        (
+            "<pre><code>\n    if ok:\n        run()\n\n</code></pre>",
+            "    if ok:\n        run()",
+        ),
+        (
+            '<pre><span class="k">def</span> <span class="nf">f</span><span class="p">():</span>\n    <span class="k">return</span> <span class="mi">1</span>\n</pre>',
+            "def f():\n    return 1",
+        ),
+        (
+            "<pre><code>line one</code>\n<code>line two</code>\n<code>line three</code></pre>",
+            "line one\nline two\nline three",
+        ),
+        ("<pre><code>x = 'a  b'</code> <code>y</code></pre>", "x = 'a  b' y"),
+        ("<pre>first<br>second</pre>", "first\nsecond"),
+        (
+            "<pre>def f():<br>    if ok:<br>        run()</pre>",
+            "def f():\n    if ok:\n        run()",
+        ),
+        ("<pre>before<!-- hidden -->after</pre>", "beforeafter"),
+        ("<pre>before<?hidden instruction?>after</pre>", "beforeafter"),
+        ("<pre>before<!DOCTYPE hidden>after</pre>", "beforeafter"),
+        ("<pre>before<![CDATA[hidden]]>after</pre>", "beforeafter"),
+        ("<pre>before<script>hidden()</script>after</pre>", "beforeafter"),
+    ],
+)
+def test_preformatted_blocks_preserve_inline_whitespace(pre_html: str, expected: str):
+    raw_html = f"<html><body>{pre_html}</body></html>".encode()
+    doc = _convert_html(raw_html)
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == [expected]
+
+
+def test_preformatted_hyperlinks_keep_run_whitespace():
+    raw_html = b"<html><body><pre>See <a href='https://example.com/docs'>the docs</a> first</pre></body></html>"
+    doc = _convert_html(raw_html)
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == ["See ", "the docs", " first"]
+    assert str(code_items[1].hyperlink) == "https://example.com/docs"
+
+
+def test_preformatted_inherited_hyperlink_is_kept():
+    doc = _convert_html(
+        b"<html><body><a href='https://example.com/docs'><pre>read()</pre></a></body></html>"
+    )
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == ["read()"]
+    assert str(code_items[0].hyperlink) == "https://example.com/docs"
+
+
+def test_preformatted_styles_keep_run_whitespace():
+    doc = _convert_html(
+        b"<html><body><pre>before <b>bold</b> after</pre></body></html>"
+    )
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == ["before ", "bold", " after"]
+    assert code_items[0].formatting is None
+    assert code_items[1].formatting.bold
+    assert code_items[2].formatting is None
+
+
+def test_empty_preformatted_block_emits_no_code_item():
+    doc = _convert_html(b"<html><body><pre>\n\n</pre></body></html>")
+
+    assert not any(isinstance(item, CodeItem) for item in doc.texts)
+
+
 @pytest.fixture(scope="module")
 def html_paths() -> list[Path]:
     # Define the directory you want to search
@@ -1489,6 +2220,184 @@ def test_e2e_html_conversion_with_images(mock_local, monkeypatch):
     pred_md: str = res_local.document.export_to_markdown(compact_tables=True)
     assert verify_export(pred_md, gt_path + ".md", generate=GENERATE)
     assert verify_document(res_local.document, gt_path + ".json", GENERATE)
+
+
+def test_local_file_uri_source_resolves_images(tmp_path: Path):
+    """A file URI source must resolve relative HTML images locally."""
+    image_path = tmp_path / "figure.png"
+    image_path.write_bytes(PNG_1X1)
+    html_path = tmp_path / "doc.html"
+    html_path.write_text('<img src="figure.png">', encoding="utf-8")
+
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.HTML],
+        format_options={
+            InputFormat.HTML: HTMLFormatOption(
+                backend_options=HTMLBackendOptions(
+                    fetch_images=True,
+                    enable_local_fetch=True,
+                    source_uri=html_path.as_uri(),
+                )
+            )
+        },
+    )
+
+    doc = converter.convert(html_path).document
+
+    pictures = [
+        item for item, _ in doc.iterate_items() if isinstance(item, PictureItem)
+    ]
+    assert len(pictures) == 1
+    assert pictures[0].get_image(doc) is not None
+
+
+@pytest.mark.parametrize(
+    ("filename", "file_uri"),
+    [
+        ("figure one.png", False),
+        ("图 片.png", True),
+        ("figure%20one.png", False),
+        ("figure#one.png", True),
+    ],
+)
+def test_percent_escaped_local_image(tmp_path: Path, filename: str, file_uri: bool):
+    Image.new("RGB", (7, 5), (0, 255, 0)).save(tmp_path / filename)
+    source = tmp_path / "page.html"
+    source.write_text(
+        f'<p>Before.</p><img src="{quote(filename)}?v=1#preview" alt="Green figure">'
+        "<p>After.</p>",
+        encoding="utf-8",
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(
+            fetch_images=True,
+            enable_local_fetch=True,
+            source_uri=source.as_uri() if file_uri else source,
+        )
+    )
+
+    doc = converter.convert(source).document
+
+    assert len(doc.pictures) == 1
+    image = doc.pictures[0].get_image(doc)
+    assert image is not None and image.size == (7, 5)
+    assert image.getpixel((0, 0)) == (0, 255, 0)
+    assert [item.text for item in doc.texts] == ["Before.", "Green figure", "After."]
+    markdown = doc.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
+    assert markdown.index("Before.") < markdown.index("data:image/png;base64,")
+    assert markdown.index("data:image/png;base64,") < markdown.index("After.")
+
+
+@pytest.mark.parametrize("src", ["%2e%2e/outside.png", "%2F%2Fimages.test/outside.png"])
+def test_percent_escaped_local_image_keeps_confinement(tmp_path: Path, src: str):
+    directory = tmp_path / "article"
+    directory.mkdir()
+    Image.new("RGB", (7, 5)).save(tmp_path / "outside.png")
+    source = directory / "page.html"
+    source.write_text(f'<p>Before.</p><img src="{src}"><p>After.</p>', encoding="utf-8")
+    converter = _create_html_converter(
+        HTMLBackendOptions(
+            fetch_images=True, enable_local_fetch=True, source_uri=source
+        )
+    )
+
+    with pytest.warns(
+        UserWarning, match="Path traversal blocked|Absolute paths are not allowed"
+    ):
+        doc = converter.convert(source).document
+
+    assert len(doc.pictures) == 1 and doc.pictures[0].image is None
+    assert [item.text for item in doc.texts] == ["Before.", "After."]
+
+
+@pytest.mark.parametrize(
+    ("fetch_images", "enable_local_fetch"), [(False, True), (True, False)]
+)
+def test_percent_escaped_local_image_fetch_disabled(
+    tmp_path: Path, fetch_images: bool, enable_local_fetch: bool
+):
+    Image.new("RGB", (7, 5)).save(tmp_path / "figure one.png")
+    source = tmp_path / "page.html"
+    source.write_text('<img src="figure%20one.png">', encoding="utf-8")
+    converter = _create_html_converter(
+        HTMLBackendOptions(
+            fetch_images=fetch_images,
+            enable_local_fetch=enable_local_fetch,
+            source_uri=source,
+        )
+    )
+
+    with (
+        pytest.warns(UserWarning, match="enable_local_fetch")
+        if fetch_images
+        else nullcontext()
+    ):
+        doc = converter.convert(source).document
+
+    assert len(doc.pictures) == 1 and doc.pictures[0].image is None
+
+
+@pytest.mark.parametrize("absolute_url", [False, True])
+def test_percent_escaped_remote_image_keeps_url(
+    monkeypatch, tmp_path: Path, absolute_url: bool
+):
+    use_test_network(monkeypatch, {"images.test": [SERVER_IP]})
+    with local_server() as server:
+        server.files = {"/figure%20one.png": PNG_1X1}
+        src = "figure%20one.png?key=a%20b"
+        base = server.url("images.test", "/page.html")
+        if absolute_url:
+            src = server.url("images.test", "/" + src)
+            base = tmp_path / "page.html"
+        converter = _create_html_converter(
+            HTMLBackendOptions(
+                fetch_images=True, enable_remote_fetch=True, source_uri=base
+            )
+        )
+        doc = converter.convert(
+            DocumentStream(
+                name="page.html", stream=BytesIO(f'<img src="{src}">'.encode())
+            )
+        ).document
+
+        assert len(doc.pictures) == 1 and doc.pictures[0].image is not None
+        assert [request.path for request in server.requests] == [
+            "/figure%20one.png?key=a%20b"
+        ]
+
+
+def test_cmyk_picture_is_kept(tmp_path: Path):
+    # Images in modes that cannot be written as PNG (e.g. CMYK) must still
+    # make it through the conversion as normalized RGB pictures.
+    buffer = BytesIO()
+    Image.new("CMYK", (200, 100), (0, 255, 255, 0)).save(buffer, format="JPEG")
+    (tmp_path / "cmyk.jpg").write_bytes(buffer.getvalue())
+
+    source = tmp_path / "cmyk.html"
+    source.write_text('<html><body><img src="cmyk.jpg"></body></html>')
+
+    backend_options = HTMLBackendOptions(
+        enable_local_fetch=True, fetch_images=True, source_uri=str(source)
+    )
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.HTML],
+        format_options={
+            InputFormat.HTML: HTMLFormatOption(backend_options=backend_options)
+        },
+    )
+    result = converter.convert(source)
+
+    assert result.status == ConversionStatus.SUCCESS
+    num_pic = 0
+    for element, _ in result.document.iterate_items():
+        if isinstance(element, PictureItem):
+            assert element.image
+            image = element.image.pil_image
+            assert image is not None
+            assert image.size == (200, 100)
+            assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+            num_pic += 1
+    assert num_pic == 1, "The CMYK picture was not kept in the converted file"
 
 
 def test_html_furniture():
@@ -2010,6 +2919,33 @@ def test_load_image_data_enforces_data_uri_size_limit():
         backend._load_image_data(data_uri)
 
 
+def test_image_over_pixel_limit_is_skipped():
+    def png_data_uri(width: int, height: int) -> str:
+        buffer = BytesIO()
+        Image.new("RGB", (width, height), (255, 0, 0)).save(buffer, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+    html = (
+        "<html><body><p>Before.</p>"
+        f'<img src="{png_data_uri(8, 8)}"><img src="{png_data_uri(7, 5)}">'
+        "<p>After.</p></body></html>"
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(fetch_images=True, max_image_pixels=63)
+    )
+    with pytest.warns(UserWarning, match="exceeds the limit of 63 pixels"):
+        result = converter.convert(
+            DocumentStream(name="test.html", stream=BytesIO(html.encode()))
+        )
+    doc = result.document
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert len(doc.pictures) == 2
+    assert doc.pictures[0].image is None
+    assert doc.pictures[1].get_image(doc).size == (7, 5)
+    assert [text.text for text in doc.texts] == ["Before.", "After."]
+
+
 def test_anchor_fragment_links_with_source_uri():
     """Fragment-only hrefs must not be mangled when source_uri is set."""
     html_path = Path("tests/data/html/sources/hyperlink_06.html")
@@ -2291,12 +3227,17 @@ def test_browser_request_block_reason_local_fetch_confined_to_source_directory()
 def test_coerce_base_url():
     backend = _make_html_backend()
 
-    # Remote and file:// URLs are passed through unchanged
+    # Remote and file:// URLs are passed through unchanged (RFC 3986 case-insensitive schemes)
     assert (
         backend._coerce_base_url("http://example.com/a.html")
         == "http://example.com/a.html"
     )
+    assert (
+        backend._coerce_base_url("HTTPS://example.com/a.html")
+        == "HTTPS://example.com/a.html"
+    )
     assert backend._coerce_base_url("file:///tmp/a.html") == "file:///tmp/a.html"
+    assert backend._coerce_base_url("FILE:///tmp/a.html") == "FILE:///tmp/a.html"
 
     # A local filesystem path is normalized to a file URI
     assert backend._coerce_base_url(
@@ -2359,7 +3300,7 @@ def test_link_and_image_outside_base_directory_keep_conversion(tmp_path: Path):
     doc = result.document
     assert doc.texts[-1].text == "End"
     links = {t.text: t.hyperlink for t in doc.texts if t.hyperlink is not None}
-    assert Path(str(links["about"])).as_posix() == "/about"
+    assert Path(str(links["about "])).as_posix() == "/about"
     assert Path(str(links["home"])).as_posix() == "../index.html"
     assert len(doc.pictures) == 2
     assert all(pic.image is None for pic in doc.pictures)
@@ -2516,8 +3457,9 @@ Text with pre-existing sentinel{_BR_SENTINEL}character should be cleaned.
 
 def test_html_line_break_outside_paragraphs():
     # A <br> outside a paragraph or a table cell, e.g. in a heading or a list
-    # item, left the internal sentinel (U+E000) in the text. It is now a line
-    # break, as in a paragraph. The text of a checkbox stays on one line.
+    # item, is a line break, as in a paragraph. The text of a checkbox stays on
+    # one line. A <br> between two inline runs is a "\n" run of its own: runs are
+    # joined with "", so dropping it would merge the words.
     src = (
         b"<html><body>"
         b"<h1>Title<br>line</h1>"
@@ -2544,8 +3486,9 @@ def test_html_line_break_outside_paragraphs():
         "Title\nline",
         "Heading\nline",
         "Item\nline",
-        "",  # the list item with formatting: its text is in the two runs below
+        "",  # the list item with formatting: its text is in the three runs below
         "Bold",
+        "\n",
         "italic",
         "Term\nline",
         "Definition\nline",
@@ -2553,11 +3496,87 @@ def test_html_line_break_outside_paragraphs():
         "Figure\nline",
         "Code\nline",
         "bold",
+        "\n",
         "code",
         "Task line",
     ]
     assert not any(_BR_SENTINEL in item.orig for item in doc.texts)
-    assert "## Heading line" in doc.export_to_markdown()
+    markdown = doc.export_to_markdown()
+    assert "## Heading line" in markdown
+    assert "- **Bold**  \n*italic*\n" in markdown
+    assert "**`bold`**  \n*`code`*" in markdown
+
+
+def test_block_child_of_list_item_is_a_word_boundary():
+    # The list item text and its block child are separate words; source whitespace stays single.
+    src = (
+        b"<html><body><ul>"
+        b"<li>Intro<p>more <b>x</b> y</p></li>"
+        b"<li><b>A</b> b<div>c <i>d</i></div>tail</li>"
+        b"<li>e <p>f</p> g</li>"
+        b"</ul></body></html>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    assert doc.export_to_markdown() == (
+        "- Intro more **x** y\n- **A** b c *d* tail\n- e f g"
+    )
+
+
+def test_html_line_break_at_list_item_edge_is_trimmed():
+    # A <br> at the start or end of a list item is a block edge, not a line break.
+    src = (
+        b"<html><body><ul>"
+        b"<li><br><b>Bold</b> <i>italic</i><br></li>"
+        b"<li>plain <b>Bold</b><br>tail<br></li>"
+        b"</ul></body></html>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    assert [item.text for item in doc.texts] == [
+        "",
+        "Bold ",
+        "italic",
+        "",
+        "plain ",
+        "Bold",
+        "\ntail",
+    ]
+    assert doc.export_to_markdown() == "- **Bold** *italic*\n- plain **Bold**  \ntail"
+
+
+def test_html_caption_collapses_whitespace_across_runs():
+    # Caption runs are joined faithfully, so boundary whitespace from several runs must
+    # collapse to one space first, as in a paragraph.
+    src = (
+        b"<html><body>"
+        b"<table><caption>A <b> table </b> caption</caption><tr><td>x</td></tr></table>"
+        b"<figure><table><tr><td>y</td></tr></table>"
+        b"<figcaption>A <b> figure </b> caption</figcaption></figure>"
+        b"</body></html>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    captions = [item.text for item in doc.texts if item.label == DocItemLabel.CAPTION]
+    assert captions == ["A table caption", "A figure caption"]
 
 
 def test_gfm_task_list_renders_checkbox_with_text():
@@ -2601,3 +3620,155 @@ def test_task_list_item_keeps_nested_content_list_item():
     assert "details paragraph" in markdown
     # the checkbox must not be rendered as an empty extra bullet
     assert "- [x] \n" not in markdown and "- [x] \r" not in markdown
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # An empty formatted element between two words is one boundary, not three spaces.
+        (b"<p>a <strong> </strong> b</p>", "a b"),
+        # No whitespace at the boundary in the source: none in the output.
+        (b"<p>Water is H<sub>2</sub>O here.</p>", "Water is H2O here."),
+        # Whitespace after the closing tag is significant and must survive.
+        (b"<p>x<sup>2</sup> + y<sup>3</sup> ok</p>", "x2 + y3 ok"),
+        # Whitespace inside a formatted run belongs outside the emphasis markers.
+        (b"<p><strong>bold </strong>tail</p>", "**bold** tail"),
+        # Runs of whitespace collapse (HTML spec) but the boundary is kept.
+        (b"<p>a  \n  <em>b</em>   c</p>", "a *b* c"),
+        # The block edge is trimmed exactly once.
+        (b"<p>   padded   </p>", "padded"),
+    ],
+)
+def test_inline_whitespace_boundaries(body, expected):
+    """Inline runs carry their own whitespace; nothing is invented or lost at a boundary."""
+    html = b"<html><body>" + body + b"</body></html>"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html)).convert()
+    assert doc.export_to_markdown() == expected
+
+
+def test_single_char_spans_do_not_compact_across_a_boundary():
+    """The single-char compactor must not glue words that a space separates.
+
+    Rendered span soup emits one span per character; compacting them is what turns
+    `<span>H</span><span>i</span>` into `Hi`. A span carrying edge whitespace is a word
+    boundary, so it must stop the run.
+    """
+    html = (
+        b"<html><body><p>"
+        b"<span>H</span><span>i</span><span> </span><span>t</span><span>o</span>"
+        b"</p></body></html>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html)).convert()
+    assert doc.export_to_markdown() == "Hi to"
+
+
+def test_inline_quotation_gets_its_quotation_marks():
+    # A browser shows the quotation marks of <q> from its default style sheet
+    # (open-quote and close-quote), so they are not in the markup. A nested <q>
+    # gets single quotation marks.
+    html = (
+        b"<html><body>"
+        b"<h2>The <q>best</q> part</h2>"
+        b"<p>She said <q>stop</q> and left.</p>"
+        b"<p><q>He wrote <q>no</q> twice</q></p>"
+        b"<ul><li><b>Note:</b> <q>maybe</q></li></ul>"
+        b"<table><tr><td><q>cell</q></td></tr></table>"
+        b"</body></html>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html)).convert()
+
+    assert doc.export_to_markdown() == (
+        '## The "best" part\n\n'
+        'She said "stop" and left.\n\n'
+        "\"He wrote 'no' twice\"\n\n"
+        '- **Note:** "maybe"\n\n'
+        '| "cell"   |\n'
+        "|----------|"
+    )
+    assert "She said “stop” and left." in [t.orig for t in doc.texts]
+
+
+def test_inline_quotation_marks_follow_the_language():
+    # The default style sheet uses `quotes: auto`, so the marks come from the
+    # language of the element. The nearest `lang` attribute applies, and an
+    # unknown language gets English marks.
+    html = (
+        '<html lang="de"><body>'
+        "<p>Er sagte <q>Hallo <q>du</q></q>.</p>"
+        '<p lang="fr-CA">Il a dit <q>salut</q>.</p>'
+        '<p lang="ja"><q>はい</q></p>'
+        '<p lang="xx"><q>unknown</q></p>'
+        "</body></html>"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html)).convert()
+
+    assert [t.orig for t in doc.texts] == [
+        "Er sagte „Hallo ‚du‘“.",  # noqa: RUF001
+        "Il a dit «salut».",
+        "「はい」",
+        "“unknown”",
+    ]
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        "<details><summary>Show example</summary><p>Run it twice</p></details>",
+        "<details><summary>Show example</summary><h5>Run it twice</h5></details>",
+    ],
+    ids=["paragraph", "heading"],
+)
+def test_details_in_table_cell_stays_in_the_cell(details: str):
+    # The content of a <details> in a table cell belongs to that cell. It was
+    # left under the body, so it came out again after the table, and the cell
+    # text ran its parts together.
+    html = (
+        "<html><body><h1>Title</h1><table>"
+        "<tr><th>Option</th><th>Notes</th></tr>"
+        f"<tr><td>retry</td><td>{details}</td></tr>"
+        "</table><p>After the table</p></body></html>"
+    ).encode()
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    cell = next(
+        c
+        for c in doc.tables[0].data.table_cells
+        if c.start_row_offset_idx == 1 and c.start_col_offset_idx == 1
+    )
+    assert isinstance(cell, RichTableCell)
+    for text in ("Show example", "Run it twice"):
+        item = next(t for t in doc.texts if t.text == text)
+        ancestor = item.parent
+        while ancestor is not None and ancestor != cell.ref:
+            ancestor = ancestor.resolve(doc).parent
+        assert ancestor == cell.ref, f"{text!r} is not inside its table cell"
+
+    markdown = doc.export_to_markdown()
+    assert markdown.count("Run it twice") == 1
+    assert "exampleRun" not in markdown
+    assert markdown.rstrip().endswith("After the table")

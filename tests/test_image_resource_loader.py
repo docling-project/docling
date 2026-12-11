@@ -3,11 +3,16 @@
 
 """Unit tests for the shared image-resource loader and its safety limits."""
 
+import base64
 import socket
+import struct
 import threading
+import zlib
+from io import BytesIO
 from urllib.parse import quote
 
 import pytest
+from PIL import Image
 
 from docling.backend.utils.image_resource_loader import (
     ImageResourceLoader,
@@ -242,3 +247,151 @@ def test_load_image_data_local_requires_base_path():
     loader = ImageResourceLoader(enable_local_fetch=True)
     with pytest.raises(OperationNotAllowed, match="requires base_path"):
         loader.load_image_data("/some/where/image.png", None)
+
+
+def _png_header_data_uri(width: int, height: int) -> str:
+    """A PNG that declares ``width`` x ``height`` pixels but has no pixel data."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b""))
+        + chunk(b"IEND", b"")
+    )
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def _png_data_uri(width: int, height: int, dpi: tuple[int, int] | None = None) -> str:
+    buffer = BytesIO()
+    Image.new("RGB", (width, height)).save(
+        buffer, format="PNG", **({} if dpi is None else {"dpi": dpi})
+    )
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def test_zero_dpi_image_defaults_to_72_dpi():
+    ref = ImageResourceLoader().create_image_ref(_png_data_uri(4, 4, dpi=(0, 0)), None)
+
+    assert ref is not None
+    assert ref.dpi == 72
+
+
+def test_image_over_pixel_limit_is_skipped():
+    loader = ImageResourceLoader(max_image_pixels=63)
+
+    assert loader.create_image_ref(_png_data_uri(7, 9), None) is not None
+    with pytest.warns(UserWarning, match="8x8 pixels exceeds the limit of 63"):
+        assert loader.create_image_ref(_png_data_uri(8, 8), None) is None
+
+
+def test_image_over_pillow_pixel_limit_is_skipped():
+    # Above twice Image.MAX_IMAGE_PIXELS, Pillow refuses to open the image.
+    loader = ImageResourceLoader(max_image_pixels=10**9)
+
+    with pytest.warns(UserWarning, match="400000000 pixels"):
+        assert loader.create_image_ref(_png_header_data_uri(20000, 20000), None) is None
+
+
+def test_data_uri_over_size_limit_is_rejected():
+    loader = ImageResourceLoader(max_image_data_base64_bytes=8)
+
+    assert loader.load_image_data("data:image/png;base64,AAAAAAAAAAA=", None)
+    with pytest.raises(ValueError, match="exceeds size limit of 8 bytes"):
+        loader.load_image_data("data:image/png;base64,AAAAAAAAAAAAAAAA", None)
+
+
+def _jpeg_data_uri(data: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+
+
+def _jpeg(image: Image.Image) -> bytes:
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def test_create_image_ref_skips_undecodable_image():
+    # A truncated file only fails when Pillow decodes it, with an OSError.
+    data = _jpeg(Image.new("RGB", (200, 100), "red"))
+    truncated = _jpeg_data_uri(data[: len(data) // 2])
+
+    with pytest.warns(UserWarning, match="Could not process an image"):
+        assert ImageResourceLoader().create_image_ref(truncated, None) is None
+
+
+def test_create_image_ref_applies_exif_orientation():
+    # A 200x100 readout with a black corner, tagged to be turned a quarter
+    # clockwise: a browser shows it 100x200 with the corner at the top right.
+    image = Image.new("RGB", (200, 100), "white")
+    image.paste((0, 0, 0), (0, 0, 20, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", exif=exif)
+
+    ref = ImageResourceLoader().create_image_ref(
+        _jpeg_data_uri(buffer.getvalue()), None
+    )
+
+    assert ref is not None
+    assert ref.pil_image is not None
+    assert ref.pil_image.size == (100, 200)
+    assert min(ref.pil_image.getpixel((ref.pil_image.width - 3, 2))) < 128
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "HTTP://images.test/img.png",
+        "HTTPS://images.test/img.png",
+        "HtTpS://images.test/img.png",
+        "DATA:image/png;base64,AAAA",
+        "Data:IMAGE/PNG;BASE64,AAAA",
+    ],
+)
+def test_resolve_relative_path_preserves_case_insensitive_uri_schemes(tmp_path, uri):
+    loader = ImageResourceLoader()
+    base_path = str(tmp_path / "doc.html")
+
+    assert loader.resolve_relative_path(uri, base_path) == uri
+
+
+@pytest.mark.parametrize("uri", ["FILE:///etc/passwd", "File:///etc/passwd"])
+def test_resolve_relative_path_rejects_uppercase_file_uri_absolute_path(tmp_path, uri):
+    loader = ImageResourceLoader()
+    base_path = str(tmp_path / "doc.html")
+
+    with pytest.raises(ValueError, match="Absolute paths are not allowed"):
+        loader.resolve_relative_path(uri, base_path)
+
+
+def test_load_image_ref_handles_uppercase_http_scheme_with_local_base(server, tmp_path):
+    loader = ImageResourceLoader(enable_remote_fetch=True)
+    url = server.url("images.test", "/img.png").replace("http://", "HTTP://", 1)
+
+    ref = loader.load_image_ref(url, str(tmp_path / "doc.html"))
+
+    assert ref is not None
+    assert server.paths() == ["/img.png"]
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "DATA:image/png;base64,",
+        "Data:IMAGE/PNG;BASE64,",
+    ],
+)
+def test_load_image_ref_handles_case_insensitive_data_uri(tmp_path, prefix):
+    payload = _png_data_uri(4, 4).split(",", 1)[1]
+    loader = ImageResourceLoader()
+
+    ref = loader.load_image_ref(prefix + payload, str(tmp_path / "doc.html"))
+
+    assert ref is not None
+    assert ref.pil_image is not None
+    assert ref.pil_image.size == (4, 4)

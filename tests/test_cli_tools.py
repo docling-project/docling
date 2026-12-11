@@ -100,6 +100,24 @@ def test_models_without_arguments_shows_help():
     assert "download" in result.output
 
 
+@pytest.mark.parametrize("size", ["500m", "2b"])
+def test_granite_docling_v2_download_selects_checkpoint(size, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "docling.utils.model_downloader.download_hf_model",
+        lambda **kwargs: calls.append(kwargs),
+    )
+    result = runner.invoke(
+        app,
+        ["models", "download", f"granite_docling_v2_{size}", "-o", str(tmp_path)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    assert calls[0]["repo_id"] == f"ibm-granite/granite-docling-v2-{size}"
+    assert calls[0]["local_dir"] == tmp_path / f"ibm-granite--granite-docling-v2-{size}"
+
+
 def test_download_defaults_to_the_predefined_model_set(tmp_path, recorded_download):
     result = runner.invoke(app, ["models", "download", "-o", str(tmp_path)])
 
@@ -113,8 +131,9 @@ def test_download_defaults_to_the_predefined_model_set(tmp_path, recorded_downlo
         "with_code_formula",
         "with_picture_classifier",
         "with_rapidocr",
+        "with_form_field_classifier",
     }
-    assert len(_default_models) == 5
+    assert len(_default_models) == 6
 
 
 def test_download_all_selects_every_available_model(tmp_path, recorded_download):
@@ -126,12 +145,14 @@ def test_download_all_selects_every_available_model(tmp_path, recorded_download)
         len(_AvailableModels)
         - len(models_cli._WHISPER_MODELS)
         - len(models_cli._WHISPER_DISTIL_MODELS)
+        - len(models_cli._WHISPER_S2T_MODELS)
     )
     assert all(selection.values()), (
         f"not selected by --all: {_enabled(recorded_download) ^ set(selection)}"
     )
     assert recorded_download["whisper_models"] == []
     assert recorded_download["whisper_distil_models"] == []
+    assert recorded_download["whisper_s2t_models"] == []
 
 
 def test_download_all_with_asr_includes_native_whisper(tmp_path, recorded_download):
@@ -146,6 +167,7 @@ def test_download_all_with_asr_includes_native_whisper(tmp_path, recorded_downlo
     assert set(recorded_download["whisper_distil_models"]) == set(
         _DISTIL_WHISPER_OPENAI_CHECKPOINTS
     )
+    assert recorded_download["whisper_s2t_models"] == []
 
 
 def test_download_one_native_whisper_model(tmp_path, recorded_download):
@@ -166,6 +188,18 @@ def test_download_one_distil_whisper_model(tmp_path, recorded_download):
     assert result.exit_code == 0
     assert recorded_download["whisper_distil_models"] == ["distil-small.en"]
     assert recorded_download["whisper_models"] == []
+    assert _enabled(recorded_download) == set()
+
+
+def test_download_one_whisper_s2t_model(tmp_path, recorded_download):
+    result = runner.invoke(
+        app, ["models", "download", "-o", str(tmp_path), "whisper_small_en_s2t"]
+    )
+
+    assert result.exit_code == 0
+    assert recorded_download["whisper_s2t_models"] == ["small.en"]
+    assert recorded_download["whisper_models"] == []
+    assert recorded_download["whisper_distil_models"] == []
     assert _enabled(recorded_download) == set()
 
 

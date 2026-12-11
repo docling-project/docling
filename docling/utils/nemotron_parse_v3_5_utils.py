@@ -14,9 +14,11 @@ to the page. Bodies are Markdown text, LaTeX ``tabular`` tables, or a
 
 from __future__ import annotations
 
+import html
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import groupby
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -42,14 +44,19 @@ from docling_core.types.doc import (
 )
 from PIL import Image as PILImage
 
-from docling.utils.chandra_utils import _add_html_table
+from docling.utils.chandra_utils import _MAX_TABLE_GRID_CELLS, _add_html_table
 from docling.utils.code_language import detect_code_language
 from docling.utils.dots_utils import (
     _add_inline_text,
     _markdown_inline_html,
     _unescape_markdown_literals,
 )
-from docling.utils.vlm_utils import link_adjacent_captions, parse_markdown_heading
+from docling.utils.vlm_utils import (
+    link_adjacent_captions,
+    normalize_section_header_levels,
+    parse_markdown_heading,
+    strip_math_delimiters,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -81,13 +88,14 @@ _LATEX_TEXT_REPLACEMENTS = {
     "mbox": "",
     "&": "&amp;",
 }
+# Inline tags that a table cell keeps as markup, and LaTeX text commands that it maps;
+# all other text is escaped.
+_CELL_MARKUP = re.compile(
+    rf"{_LATEX_TEXT.pattern}|(?i:</?(?:b|br|code|em|i|strong|sub|sup|u)\s*/?>)"
+)
 _CHART_OPEN = re.compile(r'<chart\s+type="([^"]*)"\s*>')
 _CHART_TABLE_KEY = re.compile(r"table\[(\w+)\]")
-# `\(` and `\)` are not math symbols, so in a formula they are delimiters; `\\` stays.
-_INLINE_MATH_DELIMITER = re.compile(r"\\\\|\\[()]")
-_OUTER_MATH = re.compile(
-    r"\$\$((?:(?!\$\$).)*)\$\$|\\\[((?:(?!\\[\[\]]).)*)\\\]|\$([^$]*)\$", re.DOTALL
-)
+_MARKDOWN_DELIMITER_CELL = re.compile(r":?-+:?")
 
 
 @dataclass(frozen=True)
@@ -105,6 +113,17 @@ class _LatexCell:
     row_span: int
     col_span: int
     header: bool
+
+
+@dataclass
+class _LatexOwner:
+    """The cell that a column holds, and the row where that cell starts."""
+
+    cell: _LatexCell
+    row: int
+
+    def covers(self, row: int) -> bool:
+        return self.row + self.cell.row_span > row
 
 
 def extract_nemotron_parse_v3_5_blocks(content: str) -> list[NemotronParseBlock]:
@@ -148,20 +167,6 @@ def _page_bbox(bbox: tuple[float, float, float, float], size: Size) -> BoundingB
         b=max(y1, y2) * size.height,
         coord_origin=CoordOrigin.TOPLEFT,
     )
-
-
-def _formula_latex(text: str) -> str:
-    """Formula LaTeX without math delimiters; the serializer adds its own.
-
-    The model wraps each segment in ``\\(...\\)``, often with text between them
-    (``(6) \\(x_1=a\\), \\(x_2=b\\)``), and leaves single ones in truncated output.
-    """
-    text = _INLINE_MATH_DELIMITER.sub(
-        lambda match: match.group() if match.group() == "\\\\" else "", text
-    ).strip()
-    while (outer := _OUTER_MATH.fullmatch(text)) is not None:
-        text = next(group for group in outer.groups() if group is not None).strip()
-    return text
 
 
 def _add_rich_text(
@@ -258,7 +263,30 @@ def _unwrap_command(text: str, command: str, arg_count: int) -> list[str] | None
 
 
 def _span(value: str) -> int:
-    return int(value) if value.strip().isdigit() and int(value) > 0 else 1
+    digits = value.strip().lstrip("0")
+    if not digits.isdecimal():
+        return 1
+    # Above the limit _add_html_table rejects the table; do not build a huge grid first.
+    if len(digits) > len(str(_MAX_TABLE_GRID_CELLS)):
+        return _MAX_TABLE_GRID_CELLS + 1
+    return min(int(digits), _MAX_TABLE_GRID_CELLS + 1)
+
+
+def _escape_cell_markup(text: str) -> str:
+    """Escape cell text so that it cannot change the table; keep inline tags."""
+    parts: list[str] = []
+    pos = 0
+    for match in _CELL_MARKUP.finditer(text):
+        parts.append(html.escape(text[pos : match.start()], quote=False))
+        command = match.group(1) or match.group(2)
+        parts.append(
+            match.group()
+            if command is None
+            else _LATEX_TEXT_REPLACEMENTS.get(command, command)
+        )
+        pos = match.end()
+    parts.append(html.escape(text[pos:], quote=False))
+    return "".join(parts)
 
 
 def _parse_latex_cell(text: str) -> _LatexCell:
@@ -273,15 +301,61 @@ def _parse_latex_cell(text: str) -> _LatexCell:
             header, text = True, args[0]
         else:
             break
-    text = _LATEX_TEXT.sub(
-        lambda match: _LATEX_TEXT_REPLACEMENTS.get(
-            match.group(1) or match.group(2), match.group(2) or ""
-        ),
-        text,
-    )
+    text = _escape_cell_markup(text)
     return _LatexCell(
         text=text.strip(), row_span=row_span, col_span=col_span, header=header
     )
+
+
+def _place_latex_row(
+    row: str, row_index: int, owners: dict[int, _LatexOwner]
+) -> list[_LatexCell]:
+    """Place one LaTeX row and return the cells that HTML must emit for it.
+
+    LaTeX gives every cell an explicit column: each ``&`` moves past the full
+    ``\\multicolumn`` span, and a column under a ``\\multirow`` still holds an
+    empty placeholder. HTML instead omits covered columns. First, each text cell
+    ends every ``\\multirow`` it overlaps, as the predicted row span was too long.
+    Then, with the final spans known, each cell emits only its uncovered columns.
+    """
+    placed: list[tuple[int, _LatexCell]] = []
+    col = 0
+    for raw_cell in _split_top_level(row, "&"):
+        cell = _parse_latex_cell(raw_cell)
+        if col + cell.col_span > _MAX_TABLE_GRID_CELLS:
+            raise ValueError(f"LaTeX table exceeds {_MAX_TABLE_GRID_CELLS} columns")
+        placed.append((col, cell))
+        col += cell.col_span
+
+    for col, cell in placed:
+        if not cell.text:
+            continue
+        for owned_col in range(col, col + cell.col_span):
+            owner = owners.get(owned_col)
+            if owner is not None and owner.covers(row_index):
+                owner.cell.row_span = row_index - owner.row
+
+    emitted: list[_LatexCell] = []
+    for col, cell in placed:
+        # A text cell has no covered column left, so it always emits in full.
+        covered = [
+            (c, c in owners and owners[c].covers(row_index))
+            for c in range(col, col + cell.col_span)
+        ]
+        for is_covered, run in groupby(covered, key=lambda item: item[1]):
+            if is_covered:
+                continue
+            run_cols = [c for c, _ in run]
+            part = (
+                cell
+                if len(run_cols) == cell.col_span
+                else replace(cell, col_span=len(run_cols))
+            )
+            owner = _LatexOwner(cell=part, row=row_index)
+            for owned_col in run_cols:
+                owners[owned_col] = owner
+            emitted.append(part)
+    return emitted
 
 
 def latex_tabular_to_html(latex: str) -> str:
@@ -303,26 +377,11 @@ def latex_tabular_to_html(latex: str) -> str:
     if end >= 0:
         body = body[:end]
     rows = [row for row in _split_top_level(body, "\\\\") if row.strip()]
-    # Column -> (cell, start row) of the last cell placed in that column.
-    owners: dict[int, tuple[_LatexCell, int]] = {}
-    grid: list[list[_LatexCell]] = []
-    for row_index, row in enumerate(rows):
-        col = 0
-        cells: list[_LatexCell] = []
-        for raw_cell in _split_top_level(row, "&"):
-            cell = _parse_latex_cell(raw_cell)
-            owner = owners.get(col)
-            if owner is not None and owner[1] + owner[0].row_span > row_index:
-                if not cell.text:
-                    col += cell.col_span
-                    continue
-                # Text under a multirow: the predicted row span was too long.
-                owner[0].row_span = row_index - owner[1]
-            for owned_col in range(col, col + cell.col_span):
-                owners[owned_col] = (cell, row_index)
-            cells.append(cell)
-            col += cell.col_span
-        grid.append(cells)
+    # Column -> the last cell placed in that column.
+    owners: dict[int, _LatexOwner] = {}
+    grid = [
+        _place_latex_row(row, row_index, owners) for row_index, row in enumerate(rows)
+    ]
 
     html_rows: list[str] = []
     for cells in grid:
@@ -354,11 +413,16 @@ def _add_latex_table(
 
 
 def _markdown_table_data(rows: list[str]) -> TableData:
-    grid = [
-        [cell.strip() for cell in row.strip().strip("|").split("|")]
-        for row in rows
-        if not set(row) <= set("|-: ")
-    ]
+    grid: list[list[str]] = []
+    for row_index, row in enumerate(rows):
+        row_cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        if (
+            row_index == 1
+            and len(row_cells) == len(grid[0])
+            and all(_MARKDOWN_DELIMITER_CELL.fullmatch(cell) for cell in row_cells)
+        ):
+            continue
+        grid.append(row_cells)
     cells = [
         TableCell(
             text=text,
@@ -379,7 +443,9 @@ def _markdown_table_data(rows: list[str]) -> TableData:
 
 
 def _chart_label(chart_type: str) -> PictureClassificationLabel:
-    # DocLang serializes chart data only for the *_CHART labels and HEATMAP.
+    # DocLang keeps chart data for the bar, stacked bar, line, pie, scatter, flow and
+    # heatmap classes. BOX_PLOT and OTHER_CHART lose it, and export_to_doctags()
+    # raises ValueError on OTHER_CHART.
     if "heatmap" in chart_type:
         return PictureClassificationLabel.HEATMAP
     if "stacked" in chart_type and "bar" in chart_type:
@@ -470,8 +536,14 @@ def parse_nemotron_parse_v3_5(
     page_no: int,
     filename: str = "file",
     page_image: PILImage.Image | None = None,
+    *,
+    normalize_heading_levels: bool = True,
 ) -> DoclingDocument:
-    """Parse one page of Nemotron 3.5 Parse native output."""
+    """Parse one page of Nemotron 3.5 Parse native output.
+
+    Set ``normalize_heading_levels`` to False to keep raw heading depths for a
+    later document-wide :func:`normalize_section_header_levels`.
+    """
     doc = DoclingDocument(
         name=filename.rsplit(".", 1)[0],
         origin=DocumentOrigin(filename=filename, mimetype="text/plain", binary_hash=0),
@@ -544,14 +616,14 @@ def parse_nemotron_parse_v3_5(
                 )
         elif block.label in {"Title", "Section-header"}:
             clean_text, level = parse_markdown_heading(text)
-            # Markdown "##" is a level-1 section below the "#" title, as in dots.
             heading = (
                 doc.add_title(text="", orig=text, prov=prov)
                 if block.label == "Title"
                 else doc.add_heading(
                     text="",
                     orig=text,
-                    level=max(1, level - 1) if level is not None else 1,
+                    # Raw markup depth, normalized per document later.
+                    level=level if level is not None else 2,
                     prov=prov,
                 )
             )
@@ -560,7 +632,7 @@ def parse_nemotron_parse_v3_5(
             ):
                 heading.text = _unescape_markdown_literals(clean_text)
         elif block.label == "Formula":
-            doc.add_formula(text=_formula_latex(text), orig=text, prov=prov)
+            doc.add_formula(text=strip_math_delimiters(text), orig=text, prov=prov)
         elif block.label == "Code":
             doc.add_code(
                 text=text,
@@ -579,4 +651,6 @@ def parse_nemotron_parse_v3_5(
             )
 
     link_adjacent_captions(doc, block_starts, caption_owners)
+    if normalize_heading_levels:
+        normalize_section_header_levels(doc)
     return doc

@@ -112,3 +112,78 @@ def test_inline_equation_retains_the_title_label() -> None:
     assert title.children
     assert "Energy" in doc.export_to_markdown()
     assert "E=mc^2" in doc.export_to_markdown()
+
+
+def _equation(text: str) -> str:
+    return f"<a14:m><m:oMath><m:r><m:t>{text}</m:t></m:r></m:oMath></a14:m>"
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_whitespace_between_inline_equations_is_kept(listed: bool) -> None:
+    """Only the block edges are trimmed; the space between two formulas is text."""
+    properties = '<a:pPr><a:buChar char="•"/></a:pPr>' if listed else ""
+    doc = _convert_paragraph(
+        properties
+        + "<a:r><a:t> Let </a:t></a:r>"
+        + _equation("a")
+        + "<a:r><a:t> </a:t></a:r>"
+        + _equation("b")
+        + "<a:r><a:t> hold. </a:t></a:r>"
+    )
+
+    runs = [
+        item.text
+        for item in doc.texts
+        if item.label in (DocItemLabel.TEXT, DocItemLabel.FORMULA)
+    ]
+    assert runs == ["Let ", "a", " ", "b", " hold."]
+    assert ("- " if listed else "") + "Let $a$ $b$ hold." in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected_formula"),
+    [
+        ("x\u2208\u211d", r"x \in  \mathbb{R}"),
+        ("\U0001d42f", r"\mathbf{v}"),
+        ("\u221a2", r"\sqrt{} 2"),
+        ("\u2102", r"\mathbb{C}"),
+        ("\u2112", r"\mathscr{L}"),
+    ],
+)
+def test_omml_unicode_macros_preserve_balanced_braces(
+    omml_text: str, expected_formula: str
+) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert len(formulas) == 1
+    assert formulas[0].strip() == expected_formula
+    assert formulas[0].count("{") == formulas[0].count("}")
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected"),
+    [
+        pytest.param("x→0", r"x \rightarrow 0", id="right-arrow"),
+        pytest.param("a←b↑c↓d", r"a \leftarrow b \uparrow c \downarrow d", id="arrows"),
+        pytest.param("¬p", r"\neg p", id="negation"),
+        pytest.param("a·b÷c", r"a \cdot b \div c", id="operators"),
+        pytest.param("5µm", r"5 \mu m", id="micro"),
+        pytest.param("x¹+y²+z³", r"x^{1}+y^{2}+z^{3}", id="superscripts"),
+        pytest.param("¼+½+¾", r"\frac{1}{4}+\frac{1}{2}+\frac{3}{4}", id="fractions"),
+        pytest.param("37 ℃", r"37 {}^{\circ}\mathrm{C}", id="celsius"),
+        pytest.param("1\u20442", "1/2", id="fraction-slash"),
+        pytest.param(
+            "•+◦+◯+℧", r"\bullet + \circ + \bigcirc + \mho", id="math-symbols"
+        ),
+        pytest.param("§+¶+¥", r"\S + \P + \yen", id="other-symbols"),
+        pytest.param("a\u2013b\u00d7c^2", r"a-b\times c^2", id="existing-math"),
+        pytest.param("™", r"\text{ \texttrademark }", id="text-fallback"),
+    ],
+)
+def test_omml_unicode_symbols_use_math_mode(omml_text: str, expected: str) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
