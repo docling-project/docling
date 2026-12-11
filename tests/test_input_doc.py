@@ -566,6 +566,20 @@ _EML_LONG_HEADER = (
     _RECEIVED * (_CONTENT_SNIFF_BYTES // len(_RECEIVED) + 1)
     + b"From: a@example.com\n\nHi\n"
 )
+_NOTE_QUOTING_HEADERS = (
+    b"Forwarded message:\n"
+    b"From: Alice <alice@example.com>\n"
+    b"Subject: Report\n"
+    b"\n"
+    b"See below.\n"
+)
+_MBOX = (
+    b"From alice@example.com Mon Dec  7 09:00:00 2026\n"
+    b"From: Alice <alice@example.com>\n"
+    b"Subject: Report\n"
+    b"\n"
+    b"Hi\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -577,6 +591,8 @@ _EML_LONG_HEADER = (
         ("message", _EML_LONG_HEADER, InputFormat.EMAIL),
         ("message.txt", _EML, InputFormat.MD),
         ("notes", b"Title: Plan\nAuthor: Alice\n\nText\n", None),
+        ("notes", _NOTE_QUOTING_HEADERS, None),
+        ("inbox", _MBOX, None),
     ],
 )
 def test_guess_format_email_without_eml_extension(tmp_path, name, content, expected):
