@@ -2115,16 +2115,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             _flush_para_if_empty()
 
-            siblings = list(parent.children)
-            try:
-                idx = siblings.index(p)
-            except ValueError:
-                # p might have been removed
-                continue
-
+            # Insert next to p itself: bs4 compares tags by content, so a search
+            # with list.index() can match an earlier empty <p>.
+            for n in new_nodes:
+                p.insert_before(n)
             p.extract()
-            for n in reversed(new_nodes):
-                parent.insert(idx, n)
 
     def _resolve_relative_path(self, loc: str, *, decode_url_path: bool = False) -> str:
         if self._mhtml_resources is not None:
