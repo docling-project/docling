@@ -44,13 +44,13 @@ Ashish Vaswani
 
 Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started the effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and has been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head attention and the parameter-free position representation and became the other person involved in nearly every detail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and tensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and efficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and implementing tensor2tensor, replacing our earlier codebase, greatly improving results and massively accelerating our research.
 
-Work performed while at Google Brain.
-
-Work performed while at Google Research.
-
 Google Brain avaswani@google.com Noam Shazeer[1] Google Brain noam@google.com Niki Parmar[1] Google Research nikip@google.com Jakob Uszkoreit[1] Google Research usz@google.com Llion Jones[1] Google Research llion@google.com Aidan N. Gomez[1]
 
+Work performed while at Google Brain.
+
 University of Toronto aidan@cs.toronto.edu Łukasz Kaiser[1] Google Brain lukaszkaiser@google.com Illia Polosukhin[1]
+
+Work performed while at Google Research.
 
 illia.polosukhin@gmail.com
 
