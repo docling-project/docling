@@ -1014,6 +1014,41 @@ def test_inline_sdt_references(tmp_path):
     assert "(Standalone citation)" in markdown
 
 
+def test_hyperlink_inside_inline_sdt_keeps_target(tmp_path):
+    """A hyperlink wrapped in an inline content control keeps its target."""
+    docx_path = tmp_path / "inline_sdt_hyperlink.docx"
+    doc = Document()
+    paragraph = doc.add_paragraph()
+
+    sdt = OxmlElement("w:sdt")
+    sdt_pr = OxmlElement("w:sdtPr")
+    sdt.append(sdt_pr)
+    sdt_content = OxmlElement("w:sdtContent")
+    link = OxmlElement("w:hyperlink")
+    rid = doc.part.relate_to("https://example.org/sdt", RT.HYPERLINK, is_external=True)
+    link.set(qn("r:id"), rid)
+    run = OxmlElement("w:r")
+    run_text = OxmlElement("w:t")
+    run_text.text = "SDT link"
+    run.append(run_text)
+    link.append(run)
+    sdt_content.append(link)
+    sdt.append(sdt_content)
+    paragraph._p.append(sdt)
+
+    doc.save(docx_path)
+
+    conv_result = get_converter().convert(docx_path)
+    items = [
+        item
+        for item in conv_result.document.iterate_items()
+        if getattr(item, "text", None) == "SDT link"
+    ]
+
+    assert len(items) == 1
+    assert str(items[0].hyperlink) == "https://example.org/sdt"
+
+
 def test_block_sdt_tables_are_extracted():
     """Test tables wrapped in block-level SDT content controls."""
     docx_path = Path("./tests/data/docx/sources/docx_rich_tables_01.docx")
