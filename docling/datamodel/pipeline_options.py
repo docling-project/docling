@@ -80,6 +80,7 @@ from docling.datamodel.vlm_model_specs import (
     SMOLDOCLING_TRANSFORMERS as smoldocling_vlm_conversion_options,
     VlmModelType,
 )
+from docling.datamodel.vlm_prompts import DocLangTask, doclang_prompt
 from docling.models.inference_engines.object_detection.base import (
     ObjectDetectionEngineOptionsMixin,
 )
@@ -1177,6 +1178,33 @@ class NemotronParseOptions(BaseModel):
     )
 
 
+class DocLangOptions(BaseModel):
+    """What a Granite Docling v2 model extracts from each page."""
+
+    tasks: list[DocLangTask] | None = Field(
+        default=None,
+        description=(
+            "Tasks to do on each page, for example [table, layout]. The model "
+            "returns only the requested elements. Without layout the elements have "
+            "no bounding boxes. detailed adds picture descriptions. The order has "
+            "no effect. None converts the full page."
+        ),
+    )
+
+    @field_validator("tasks", mode="after")
+    @classmethod
+    def _unique_non_empty(
+        cls, tasks: list[DocLangTask] | None
+    ) -> list[DocLangTask] | None:
+        if tasks is None:
+            return None
+        if not tasks:
+            raise ValueError(
+                "tasks must name at least one task; use None to convert the full page"
+            )
+        return list(dict.fromkeys(tasks))
+
+
 class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
     """Configuration for VLM-based document conversion.
 
@@ -1217,9 +1245,33 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
         description="Multi-pass options for the nemotron_parse_v3_5 response format",
     )
 
+    doclang: DocLangOptions = Field(
+        default_factory=DocLangOptions,
+        description="Page tasks for presets with the doclang response format",
+    )
+
     force_backend_text: bool = Field(
         default=False, description="Force use of backend text extraction instead of VLM"
     )
+
+    @model_validator(mode="after")
+    def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
+        if (
+            self.doclang.tasks is not None
+            and self.model_spec.response_format != ResponseFormat.DOCLANG
+        ):
+            raise ValueError(
+                "doclang.tasks needs a model with the doclang response format, "
+                f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
+                f"{self.model_spec.response_format.value}"
+            )
+        return self
+
+    def page_prompt(self) -> str:
+        """The prompt sent with each page image."""
+        if self.doclang.tasks is not None:
+            return doclang_prompt(self.doclang.tasks)
+        return self.model_spec.prompt
 
 
 class CodeFormulaVlmOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
@@ -1285,6 +1337,8 @@ class CodeFormulaVlmOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
 # Register VlmConvert presets
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_SMOLDOCLING)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING_V2_500M)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING_V2_2B)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_DEEPSEEK_OCR)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_VISION)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_PIXTRAL)
@@ -1333,9 +1387,9 @@ CodeFormulaVlmOptions.register_preset(stage_model_specs.CODE_FORMULA_GRANITE_DOC
 # =============================================================================
 # These must be created AFTER preset registration above
 
-# Default VlmConvertOptions using granite_docling preset
-_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling")
-"""Default VLM convert options using granite_docling preset with AUTO_INLINE runtime."""
+# Default VlmConvertOptions using granite_docling_v2_500m preset
+_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
+"""Default VLM convert options using granite_docling_v2_500m preset with AUTO_INLINE runtime."""
 
 # Default PictureDescriptionVlmEngineOptions using smolvlm preset
 _default_picture_description_options = PictureDescriptionVlmEngineOptions.from_preset(
@@ -1705,7 +1759,7 @@ class VlmPipelineOptions(PaginatedPipelineOptions):
             description=(
                 "Vision-Language Model configuration for document understanding. Uses new VlmConvertOptions "
                 "with preset system (recommended). Legacy InlineVlmOptions/ApiVlmOptions still supported. "
-                "Default: 'granite_docling' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
+                "Default: 'granite_docling_v2_500m' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
             ),
         ),
     ] = _default_vlm_convert_options
@@ -2167,7 +2221,9 @@ class HeadingHierarchyOptions(BaseModel):
             description=(
                 "Use the visual style of the heading (font size, and with `use_font_style` also "
                 "weight, slant and letter case) as a fallback for headings without recognizable "
-                "numbering."
+                "numbering. Such a heading is placed relative to the numbered headings: it takes "
+                "the level of the numbered headings that have its style, or the upper of two "
+                "numbering levels when its style falls between theirs."
             )
         ),
     ] = True
@@ -2377,6 +2433,22 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = False
+    form_field_keying: Annotated[
+        Literal["geometric", "classifier"],
+        Field(
+            description=(
+                "How extract_form_fields chooses the key of each widget outside detected tables. "
+                "'classifier' (default): a gradient-boosted tree model, evaluated with numpy on the "
+                "CPU, scores geometric key candidates together with candidates from the page's words "
+                "(a part of a text line, stacked lines, a caption along the row, a column header) and "
+                "keeps the best per widget. Its model is downloaded from Hugging Face (docling-project/"
+                "docling-form-field-classifier), or read from artifacts_path. 'geometric': a small "
+                "integer program over the geometric candidates, with no model. Widgets in detected "
+                "tables are keyed from their own cell in both modes, and a page without word cells "
+                "uses 'geometric'."
+            )
+        ),
+    ] = "classifier"
     do_ocr: Annotated[
         bool,
         Field(
@@ -2598,6 +2670,19 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = 100
+    max_pages_in_flight: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            description=(
+                "Maximum number of pages of one document that are inside the threaded pipeline at the same time. "
+                "Each page holds its rendered image until the last stage, so this bounds peak memory independently "
+                "of the document length. When not set, twice the largest of `ocr_batch_size`, `layout_batch_size` "
+                "and `table_batch_size` is used, at least 8, so each stage can fill a batch. A value below the largest batch "
+                "size makes stages run partial batches. Only used by `StandardPdfPipeline` (threaded mode)."
+            ),
+        ),
+    ] = None
     # Shutdown control
     stage_shutdown_timeout_seconds: Annotated[
         float,

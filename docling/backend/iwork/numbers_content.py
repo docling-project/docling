@@ -4,8 +4,8 @@
 """The content a Numbers document holds, however its container spells it.
 
 Both container generations describe the same things — sheets of positioned
-tables, charts, pictures and comments — so they are modelled once here and read
-into that model by :mod:`docling.backend.iwork.numbers_iwa` and
+tables, charts, pictures, text and comments — so they are modelled once here
+and read into that model by :mod:`docling.backend.iwork.numbers_iwa` and
 :mod:`docling.backend.iwork.numbers_xml`. Turning the result into a
 :class:`~docling_core.types.doc.DoclingDocument` is the backend's job, which is
 what keeps the two readers from having to agree on anything else.
@@ -14,7 +14,7 @@ what keeps the two readers from having to agree on anything else.
 from datetime import datetime
 from typing import NamedTuple
 
-from docling.backend.iwork.content import Chart, Geometry, Picture
+from docling.backend.iwork.content import Block, Chart, Geometry, Picture
 
 MAX_TABLE_CELLS = 4_000_000
 """Cells one table may declare before it is rejected as implausible.
@@ -25,11 +25,26 @@ per table, and both readers hold a table to this one.
 """
 
 
+class Comment(NamedTuple):
+    """One comment: a sticky note on a sheet, or one entry of a cell's thread.
+
+    Only a sticky note has a geometry. A comment on a cell is where its cell is.
+    """
+
+    text: str
+    author: str
+    timestamp: datetime | None
+    geometry: Geometry | None
+
+
 class Cell(NamedTuple):
     """One cell of a table, already rendered to text.
 
     ``picture`` is the image the cell is filled with. Numbers draws it behind
     the cell's text, and a cell can hold a picture and no text.
+
+    ``comments`` is the thread on the cell: the comment first, then its replies.
+    A cell can hold a comment and nothing else.
     """
 
     row: int
@@ -37,6 +52,17 @@ class Cell(NamedTuple):
     text: str
     col_span: int = 1
     picture: Picture | None = None
+    comments: tuple[Comment, ...] = ()
+
+    @property
+    def reference(self) -> str:
+        """The cell's name as Numbers shows it: column letters, then row number."""
+        letters = ""
+        col = self.col + 1
+        while col:
+            col, remainder = divmod(col - 1, 26)
+            letters = chr(ord("A") + remainder) + letters
+        return f"{letters}{self.row + 1}"
 
 
 class Table(NamedTuple):
@@ -80,12 +106,13 @@ class PlacedPicture(NamedTuple):
     geometry: Geometry | None
 
 
-class Comment(NamedTuple):
-    """One comment on a sheet, which Numbers calls a sticky note."""
+class PlacedText(NamedTuple):
+    """The text of one shape or text box on a sheet, and where Numbers put it.
 
-    text: str
-    author: str
-    timestamp: datetime | None
+    ``blocks`` are its paragraphs, and anything anchored in its text, in order.
+    """
+
+    blocks: list[Block]
     geometry: Geometry | None
 
 
@@ -96,10 +123,11 @@ class Sheet(NamedTuple):
     tables: list[Table]
     charts: list[PlacedChart]
     pictures: list[PlacedPicture]
+    texts: list[PlacedText]
     comments: list[Comment]
 
 
-Drawable = Table | PlacedChart | PlacedPicture | Comment
+Drawable = Table | PlacedChart | PlacedPicture | PlacedText | Comment
 """Anything a sheet places on its canvas."""
 
 
