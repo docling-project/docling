@@ -38,6 +38,7 @@ from pydantic import AnyUrl
 
 import docling.backend.msword_backend as msword_backend_module
 from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
+from docling.backend.docx.latex.latex_dict import T as OMML_TEXT_MAP
 from docling.backend.msword_backend import MsWordDocumentBackend
 from docling.backend.utils.archive_limits import ArchiveLimitError, ArchiveLimits
 from docling.datamodel.backend_options import MsWordBackendOptions
@@ -3553,6 +3554,247 @@ def test_equation_delimiter_keeps_every_element(
 
     doc = get_converter().convert(docx_path).document
 
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
+def _convert_omath_xml(
+    tmp_path: Path, filename: str, inner_xml: str
+) -> DoclingDocument:
+    omath_para = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<m:oMath>{inner_xml}</m:oMath>"
+        "</m:oMathPara>"
+    )
+    docx_path = tmp_path / filename
+    document = Document()
+    document.add_paragraph()._p.append(parse_xml(omath_para))
+    document.save(docx_path)
+    return get_converter().convert(docx_path).document
+
+
+@pytest.mark.parametrize(
+    ("inner_xml", "expected"),
+    [
+        (
+            "<m:sPre>"
+            "<m:sub><m:r><m:t>6</m:t></m:r></m:sub>"
+            "<m:sup><m:r><m:t>14</m:t></m:r></m:sup>"
+            "<m:e><m:r><m:t>C</m:t></m:r></m:e>"
+            "</m:sPre>",
+            r"{}_{6}^{14}C",
+        ),
+        (
+            "<m:sPre>"
+            "<m:sub><m:r><m:t>2</m:t></m:r></m:sub>"
+            "<m:sup/>"
+            "<m:e><m:r><m:t>F</m:t></m:r></m:e>"
+            "</m:sPre>",
+            r"{}_{2}F",
+        ),
+        (
+            "<m:sPre>"
+            "<m:sub/>"
+            "<m:sup><m:r><m:t>14</m:t></m:r></m:sup>"
+            "<m:e><m:r><m:t>C</m:t></m:r></m:e>"
+            "</m:sPre>",
+            r"{}^{14}C",
+        ),
+        (
+            "<m:sPre><m:sub/><m:sup/><m:e><m:r><m:t>C</m:t></m:r></m:e></m:sPre>",
+            "C",
+        ),
+        (
+            "<m:sSub>"
+            "<m:e><m:sPre><m:sub><m:r><m:t>2</m:t></m:r></m:sub><m:e><m:r><m:t>F</m:t></m:r></m:e></m:sPre></m:e>"
+            "<m:sub><m:r><m:t>1</m:t></m:r></m:sub>"
+            "</m:sSub>",
+            r"{}_{2}F_{1}",
+        ),
+    ],
+    ids=["sub-and-sup", "sub-only", "sup-only", "empty-scripts", "nested-with-ssub"],
+)
+def test_equation_pre_sub_superscript(tmp_path, inner_xml, expected):
+    """OMML <m:sPre> renders pre-subscripts and pre-superscripts."""
+    doc = _convert_omath_xml(tmp_path, "equation_spre.docx", inner_xml)
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("inner_xml", "expected"),
+    [
+        (
+            '<m:groupChr><m:groupChrPr><m:pos m:val="top"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>x+y</m:t></m:r></m:e></m:groupChr>",
+            r"\overbrace{x+y}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:pos m:val="bot"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>x+y</m:t></m:r></m:e></m:groupChr>",
+            r"\underbrace{x+y}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val="&#x2192;"/><m:pos m:val="top"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr>",
+            r"\overrightarrow{a+b}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val="&#x2192;"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr>",
+            r"\underrightarrow{a+b}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val="&#x2190;"/><m:pos m:val="bot"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr>",
+            r"\underleftarrow{a+b}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val="="/><m:pos m:val="top"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr>",
+            r"\overset{=}{a+b}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val="="/><m:pos m:val="bot"/></m:groupChrPr>'
+            "<m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr>",
+            r"\underset{=}{a+b}",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:chr m:val=""/></m:groupChrPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>",
+            "x",
+        ),
+        (
+            '<m:groupChr><m:groupChrPr><m:pos m:val="top"/></m:groupChrPr></m:groupChr>',
+            r"\overbrace{}",
+        ),
+    ],
+    ids=[
+        "top-default-overbrace",
+        "bot-default-underbrace",
+        "top-right-arrow",
+        "default-pos-right-arrow",
+        "bot-left-arrow",
+        "unmapped-top-overset",
+        "unmapped-bot-underset",
+        "empty-chr-keeps-base",
+        "missing-base-top",
+    ],
+)
+def test_equation_group_char_position_and_symbols(tmp_path, inner_xml, expected):
+    """OMML <m:groupChr> respects pos, maps directional arrows, and keeps base on fallbacks."""
+    doc = _convert_omath_xml(tmp_path, "equation_groupchr.docx", inner_xml)
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("inner_xml", "expected"),
+    [
+        (
+            '<m:acc><m:accPr><m:chr m:val="&#x20EE;"/></m:accPr>'
+            "<m:e><m:r><m:t>v</m:t></m:r></m:e></m:acc>",
+            r"\underleftarrow{v}",
+        ),
+        (
+            '<m:acc><m:accPr><m:chr m:val="^"/></m:accPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>",
+            r"\hat{x}",
+        ),
+        (
+            '<m:acc><m:accPr><m:chr m:val="&#x2192;"/></m:accPr>'
+            "<m:e><m:r><m:t>v</m:t></m:r></m:e></m:acc>",
+            r"\overrightarrow{v}",
+        ),
+        (
+            '<m:acc><m:accPr><m:chr m:val="?"/></m:accPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>",
+            r"\overset{?}{x}",
+        ),
+        (
+            '<m:acc><m:accPr><m:chr m:val=""/></m:accPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>",
+            "x",
+        ),
+        (
+            "<m:acc><m:accPr/></m:acc>",
+            r"\hat{}",
+        ),
+        (
+            '<m:bar><m:barPr><m:pos m:val="unknown"/></m:barPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:bar>",
+            r"\overline{x}",
+        ),
+        (
+            "<m:bar><m:barPr/></m:bar>",
+            r"\overline{}",
+        ),
+    ],
+    ids=[
+        "acc-underleftarrow",
+        "acc-ascii-circumflex",
+        "acc-right-arrow",
+        "acc-unmapped-overset",
+        "acc-empty-chr",
+        "acc-missing-base",
+        "bar-unknown-pos",
+        "bar-missing-base",
+    ],
+)
+def test_equation_accent_and_bar_fallbacks(tmp_path, inner_xml, expected):
+    """OMML <m:acc> and <m:bar> preserve bases and fall back cleanly."""
+    doc = _convert_omath_xml(tmp_path, "equation_acc_bar.docx", inner_xml)
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("inner_xml", "expected"),
+    [
+        (
+            '<m:d><m:dPr><m:begChr m:val="&#x2193;"/><m:endChr m:val="&#x2193;"/></m:dPr>'
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
+            r"\left\downarrow x\right\downarrow",
+        ),
+        (
+            '<m:f><m:fPr><m:type m:val="unknown"/></m:fPr>'
+            "<m:num><m:r><m:t>a</m:t></m:r></m:num>"
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>",
+            r"\frac{a}{b}",
+        ),
+        (
+            "<m:f><m:num><m:r><m:t>a</m:t></m:r></m:num></m:f>",
+            r"\frac{a}{}",
+        ),
+        (
+            "<m:rad/>",
+            r"\sqrt{}",
+        ),
+        (
+            "<m:limUpp><m:e><m:r><m:t>x</m:t></m:r></m:e></m:limUpp>",
+            r"\overset{}{x}",
+        ),
+    ],
+    ids=[
+        "delimiter-downarrow",
+        "fraction-unknown-type",
+        "fraction-missing-den",
+        "radical-missing-base",
+        "limupp-missing-lim",
+    ],
+)
+def test_equation_delimiter_and_fraction_edge_cases(tmp_path, inner_xml, expected):
+    """OMML delimiter, fraction, radical, and limit elements handle symbol fixes and missing children."""
+    assert OMML_TEXT_MAP["\U0001d6ff"] == "\\delta "
+    assert OMML_TEXT_MAP["\U0001d707"] == "\\mu "
+    assert OMML_TEXT_MAP["\U0001d708"] == "\\nu "
+    assert OMML_TEXT_MAP["\U0001d70f"] == "\\tau "
+
+    doc = _convert_omath_xml(tmp_path, "equation_edge.docx", inner_xml)
     assert [(item.label, item.text) for item in doc.texts] == [
         (DocItemLabel.FORMULA, expected)
     ]

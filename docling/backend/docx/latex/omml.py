@@ -39,6 +39,7 @@ from docling.backend.docx.latex.latex_dict import (
     F_DEFAULT,
     FUNC,
     FUNC_PLACE,
+    GROUPCHR_POS_CHR,
     GROUPING_FUNCS,
     LIM_FUNC,
     LIM_TO,
@@ -396,6 +397,11 @@ class oMath2Latex(Tag2Method):
         """
         return self._latex
 
+    @staticmethod
+    def _format_unmapped_symbol(symbol: str) -> str:
+        """Convert an unmapped accent/groupChr symbol to math-safe LaTeX."""
+        return T.get(symbol, escape_latex(symbol)).strip()
+
     def do_acc(self, elm: _Element) -> str:
         """Process accent element.
 
@@ -406,16 +412,19 @@ class oMath2Latex(Tag2Method):
             LaTeX string with accent applied.
         """
         c_dict = self.process_children_dict(elm)
-        latex_s = get_val(
-            self._get_properties(c_dict, "accPr").chr,
-            default=CHR_DEFAULT["ACC_VAL"],
-            store=CHR,
-        )
-        # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
+        pr = self._get_properties(c_dict, "accPr")
+        base = c_dict.get("e", "")
+        if pr.chr is None:
+            return pr.text + (CHR_DEFAULT["ACC_VAL"] % (base,))
+        if (pr.chr, "top") in GROUPCHR_POS_CHR:
+            return pr.text + (GROUPCHR_POS_CHR[(pr.chr, "top")] % (base,))
+        latex_s = get_val(pr.chr, default="", store=CHR)
         if "%s" in latex_s:
-            return latex_s % (c_dict["e"],)
-        else:
-            return latex_s
+            return pr.text + (latex_s % (base,))
+        if not latex_s:
+            return pr.text + base
+        symbol = self._format_unmapped_symbol(latex_s)
+        return pr.text + f"\\overset{{{symbol}}}{{{base}}}"
 
     def do_bar(self, elm: _Element) -> str:
         """Process bar element (overline/underline).
@@ -428,12 +437,13 @@ class oMath2Latex(Tag2Method):
         """
         c_dict = self.process_children_dict(elm)
         pr = self._get_properties(c_dict, "barPr")
-        latex_s = get_val(pr.pos, default=POS_DEFAULT["BAR_VAL"], store=POS)
-        # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
-        if "%s" in latex_s:
-            return pr.text + (latex_s % (c_dict["e"],))
-        else:
-            return pr.text + latex_s
+        base = c_dict.get("e", "")
+        latex_s = (
+            POS.get(pr.pos, POS_DEFAULT["BAR_VAL"])
+            if pr.pos is not None
+            else POS_DEFAULT["BAR_VAL"]
+        )
+        return pr.text + (latex_s % (base,))
 
     def do_d(self, elm: _Element) -> str:
         """Process delimiter element.
@@ -467,17 +477,27 @@ class oMath2Latex(Tag2Method):
         )
         return delim
 
-    def do_spre(self, elm: _Element) -> None:
-        """Process pre-sub-superscript element (not supported yet).
+    def do_spre(self, elm: _Element) -> str:
+        """Process pre-sub-superscript element (e.g., isotopes, hypergeometric functions).
 
         Args:
-            elm: XML element.
+            elm: XML element containing pre-sub-superscript.
 
         Returns:
-            None.
+            LaTeX string with pre-scripts applied to the base.
         """
-        _log.warning("pre-sub-superscript element not supported yet")
-        return None
+        c_dict = self.process_children_dict(elm, include=("e", "sub", "sup", "sPrePr"))
+        base = c_dict.get("e", "").lstrip()
+        sub = self._unwrap_script(c_dict.get("sub", ""), "_")
+        sup = self._unwrap_script(c_dict.get("sup", ""), "^")
+        if not sub and not sup:
+            return base
+        prefix = "{}"
+        if sub:
+            prefix += SUB % sub
+        if sup:
+            prefix += SUP % sup
+        return prefix + base
 
     @staticmethod
     def _needs_grouping(latex_str: str) -> bool:
@@ -592,17 +612,17 @@ class oMath2Latex(Tag2Method):
             LaTeX fraction string.
         """
         c_dict = self.process_children_dict(elm)
+        num = c_dict.get("num", "")
+        den = c_dict.get("den", "")
         pr = c_dict.get("fPr")
         if pr is None:
             _log.debug("Missing fPr element in fraction, using default formatting")
             return F_DEFAULT % {
-                "num": c_dict.get("num"),
-                "den": c_dict.get("den"),
+                "num": num,
+                "den": den,
             }
-        latex_s = get_val(pr.type, default=F_DEFAULT, store=F)
-        return pr.text + (
-            latex_s % {"num": c_dict.get("num"), "den": c_dict.get("den")}
-        )
+        latex_s = F.get(pr.type, F_DEFAULT) if pr.type is not None else F_DEFAULT
+        return pr.text + (latex_s % {"num": num, "den": den})
 
     def do_func(self, elm: _Element) -> str:
         """Process function application element.
@@ -654,12 +674,25 @@ class oMath2Latex(Tag2Method):
         """
         c_dict = self.process_children_dict(elm)
         pr = self._get_properties(c_dict, "groupChrPr")
-        latex_s = get_val(pr.chr, default=CHR_DEFAULT["GROUPCHR_VAL"], store=CHR)
-        # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
+        base = c_dict.get("e", "")
+        pos = pr.pos or "bot"
+        if pr.chr is None:
+            template = (
+                CHR_DEFAULT["GROUPCHR_TOP_VAL"]
+                if pos == "top"
+                else CHR_DEFAULT["GROUPCHR_VAL"]
+            )
+            return pr.text + (template % (base,))
+        if (pr.chr, pos) in GROUPCHR_POS_CHR:
+            return pr.text + (GROUPCHR_POS_CHR[(pr.chr, pos)] % (base,))
+        latex_s = get_val(pr.chr, default="", store=CHR)
         if "%s" in latex_s:
-            return pr.text + (latex_s % (c_dict["e"],))
-        else:
-            return pr.text + latex_s
+            return pr.text + (latex_s % (base,))
+        if not latex_s:
+            return pr.text + base
+        symbol = self._format_unmapped_symbol(latex_s)
+        command = "\\overset" if pos == "top" else "\\underset"
+        return pr.text + f"{command}{{{symbol}}}{{{base}}}"
 
     def do_rad(self, elm: _Element) -> str:
         """Process radical (root) element.
@@ -671,7 +704,7 @@ class oMath2Latex(Tag2Method):
             LaTeX radical string.
         """
         c_dict = self.process_children_dict(elm)
-        text = c_dict.get("e")
+        text = c_dict.get("e", "")
         deg_text = c_dict.get("deg")
         if deg_text:
             return RAD % {"deg": deg_text, "text": text}
@@ -732,7 +765,7 @@ class oMath2Latex(Tag2Method):
             LaTeX string with upper limit applied.
         """
         t_dict = self.process_children_dict(elm, include=("e", "lim"))
-        return LIM_UPP % {"lim": t_dict.get("lim"), "text": t_dict.get("e")}
+        return LIM_UPP % {"lim": t_dict.get("lim", ""), "text": t_dict.get("e", "")}
 
     def do_lim(self, elm: _Element) -> str:
         """Process limit content element.
@@ -906,6 +939,7 @@ class oMath2Latex(Tag2Method):
         "sSub": do_ssub,
         "sSup": do_ssup,
         "sSubSup": do_ssubsup,
+        "sPre": do_spre,
         "sub": do_sub,
         "sup": do_sup,
         "f": do_f,

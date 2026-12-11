@@ -66,4 +66,4 @@ $$P_{ x}=\underbrace{S \cdot T \cdot G \cdot (x+y+z)}_{group\ with\ underbraces}
 
 $$Q_{ y}=\overset{group\ with\ overbraces}{\overbrace{G \cdot T \cdot S \cdot (x+y+z)}}+e^{y}$$
 
-$$s\left\{max\right\}= A \times B$$
+$$s{}_{+}\tau \left\{max\right\}= A \times B$$
