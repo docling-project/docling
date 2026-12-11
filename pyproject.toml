@@ -422,7 +422,7 @@ members = ["packages/docling", "packages/docling-client"]
 
 [tool.uv.sources]
 docling = { workspace = true }
-# docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", branch = "main" }
+docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", rev = "deb5d9da7e29541f56ff2345f83a40529ff20189" }
 
 [tool.uv]
 package = true
