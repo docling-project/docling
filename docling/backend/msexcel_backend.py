@@ -292,7 +292,7 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     normalized = section.replace('"', "")
     normalized = re.sub(rf"\\([()${currency_class} -])", r"\1", normalized)
     match = re.fullmatch(
-        rf"(?P<prefix>[{currency_class}( -]*)(?P<number>#,##0|0)"
+        rf"(?P<prefix>[{currency_class}( -]*)(?P<number>#[#,]*0|0)"
         rf"(?:\.(?P<decimals>0{{1,15}}))?(?P<suffix>[{currency_class}% )-]*)",
         normalized,
     )
@@ -311,6 +311,9 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     with localcontext() as context:
         context.prec = max(28, amount.adjusted() + decimals + 2)
         rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    # Excel reads any comma between digit placeholders as "use the thousands
+    # separator"; the positions of the commas do not matter, so Indian-style
+    # formats such as ``#,##,##0`` group like ``#,##0``.
     grouping = "," if "," in match.group("number") else ""
     sign = "-" if value < 0 and section_index == 0 else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
