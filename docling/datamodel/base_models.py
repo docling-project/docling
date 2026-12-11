@@ -425,6 +425,9 @@ class VlmPrediction(BaseModel):
     generated_tokens: list[VlmPredictionToken] = []
     generation_time: float = -1
     num_tokens: int | None = None
+    # Tokens of the model input, when the engine counts them itself. An API
+    # engine reports them in ``usage`` instead.
+    num_input_tokens: int | None = None
     usage: Any | None = None
     stop_reason: VlmStopReason = VlmStopReason.UNSPECIFIED
     input_prompt: str | None = None

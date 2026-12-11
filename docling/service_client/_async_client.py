@@ -36,12 +36,20 @@ from docling.datamodel.base_models import (
     OutputFormat,
 )
 from docling.datamodel.document import AssembledUnit, ConversionResult, InputDocument
+from docling.datamodel.extraction import (
+    EXTRACTION_RESULT_VERSION,
+    DocumentExtractionResult,
+    ExtractionSpec,
+)
+from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.chunking import (
     HierarchicalChunkerOptions,
     HybridChunkerOptions,
 )
+from docling.datamodel.service.extraction_compat import ACCEPT_EXTRACTION_VERSION_HEADER
 from docling.datamodel.service.options import (
     ConvertDocumentsOptions as ConvertDocumentsRequestOptions,
+    ExtractDocumentsOptions,
 )
 from docling.datamodel.service.requests import (
     BatchConvertSourcesRequest,
@@ -49,11 +57,17 @@ from docling.datamodel.service.requests import (
     BatchTargetRequest,
     BatchTargetRequestInput,
     ConvertDocumentsRequest,
+    ExtractSourceRequestInput,
+    ExtractSourceRequestItem,
+    ExtractSourcesRequest,
+    ExtractTargetRequest,
     HttpSourceRequest,
 )
 from docling.datamodel.service.responses import (
     ChunkDocumentResponse,
     ConvertDocumentResponse,
+    ExtractDocumentResponse,
+    ExtractionDocumentResult,
     HealthCheckResponse,
     PresignedUrlConvertDocumentResponse,
     PresignedUrlConvertResponse,
@@ -69,11 +83,16 @@ from docling.datamodel.service.targets import (
 from docling.datamodel.settings import DocumentLimits, PageRange
 from docling.service_client._scheduler import _run_bounded
 from docling.service_client.client import (
+    DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS,
+    DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES,
     DEFAULT_MAX_CONCURRENCY,
+    SUCCESS_CONVERSION_STATUSES,
     BatchSubmitTarget,
     ChunkerKind,
     ConversionItem,
+    ExtractJobResult,
     RawServiceResult,
+    SingleExtractSource,
     SourceType,
     StatusWatcherKind,
     SubmitTarget,
@@ -84,6 +103,7 @@ from docling.service_client.client import (
 )
 from docling.service_client.exceptions import (
     ConversionError,
+    ExtractionError,
     ResponseSchemaMismatchError,
     ResultExpiredError,
     ResultNotReadyError,
@@ -123,6 +143,11 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
         http_retries: int = 3,
         http_connect_timeout: float = 10.0,
         http_read_timeout: float = 60.0,
+        artifact_download_timeout: float = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS,
+        max_artifact_download_bytes: int = DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES,
+        artifact_url_allowlist: Iterable[str] | None = None,
+        # Internal: skip the artifact SSRF guard for every host.
+        _allow_private_artifact_urls: bool = False,
     ) -> None:
         super().__init__(
             url=url,
@@ -137,6 +162,10 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             http_retries=http_retries,
             http_connect_timeout=http_connect_timeout,
             http_read_timeout=http_read_timeout,
+            artifact_download_timeout=artifact_download_timeout,
+            max_artifact_download_bytes=max_artifact_download_bytes,
+            artifact_url_allowlist=artifact_url_allowlist,
+            _allow_private_artifact_urls=_allow_private_artifact_urls,
         )
         self._async_client: httpx.AsyncClient | None = None
         self._polling_watcher: AsyncPollingWatcher | None = None
@@ -153,6 +182,8 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             # Tell the server the newest DoclingDocument version this client's
             # installed docling-core can read; the server down-projects if needed.
             "Accept-Docling-Document-Version": CURRENT_VERSION,
+            # The same for the extraction result schema of this client.
+            ACCEPT_EXTRACTION_VERSION_HEADER: EXTRACTION_RESULT_VERSION,
         }
         if self._api_key:
             headers["X-Api-Key"] = self._api_key
@@ -400,6 +431,204 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             initial_status=initial_status,
         )
 
+    async def extract(
+        self,
+        source: SingleExtractSource,
+        spec: ExtractionSpec,
+        options: ExtractDocumentsOptions | None = None,
+        headers: dict[str, str] | None = None,
+        page_range: PageRange | None = None,
+        max_file_size: int | None = None,
+        raises_on_error: bool = True,
+    ) -> DocumentExtractionResult:
+        """Extract structured data from a single source.
+
+        Async mirror of ``DoclingServiceClient.extract``.
+        """
+        self._check_single_extract_source(source)
+        options = self._with_extract_page_range(options, page_range)
+        document = self._preflight_extract_size(
+            source, max_file_size, options.page_range
+        )
+        if document is None:
+            job = await self._submit_extract_job(
+                source=source,
+                spec=spec,
+                options=options,
+                target=None,
+                headers=headers,
+                callbacks=None,
+                materialize_presigned=True,
+            )
+            response = await job.result(timeout=self._job_timeout)
+            document = self._from_wire_extraction(
+                self._single_extraction_document(response), options.page_range
+            )
+        if raises_on_error and document.status not in SUCCESS_CONVERSION_STATUSES:
+            raise ExtractionError(self._extraction_failure_message(document))
+        return document
+
+    async def extract_all(
+        self,
+        source: Iterable[SourceType | ExtractSourceRequestInput],
+        spec: ExtractionSpec,
+        options: ExtractDocumentsOptions | None = None,
+        headers: dict[str, str] | None = None,
+        page_range: PageRange | None = None,
+        max_file_size: int | None = None,
+        max_concurrency: int | None = None,
+    ) -> AsyncIterator[DocumentExtractionResult]:
+        """Extract from many sources, one job per source.
+
+        Async mirror of ``DoclingServiceClient.extract_all``.
+        """
+        assert self._async_client is not None, "client not open — use async with"
+        max_in_flight = self._effective_concurrency(max_concurrency)
+        options = self._with_extract_page_range(options, page_range)
+
+        async def process_one(
+            _idx: int,
+            item: SourceType | ExtractSourceRequestInput,
+            async_client: httpx.AsyncClient,
+        ) -> list[DocumentExtractionResult]:
+            skipped = self._preflight_extract_size(
+                item, max_file_size, options.page_range
+            )
+            if skipped is not None:
+                return [skipped]
+            job = await self._submit_extract_job(
+                source=item,
+                spec=spec,
+                options=options,
+                target=None,
+                headers=headers,
+                callbacks=None,
+                materialize_presigned=True,
+            )
+            if not job.done:
+                # Same websocket cap as submit_and_retrieve_each(); poll() then
+                # records the terminal status so result() only fetches.
+                await self._wait_for_terminal_status_for_submit_and_retrieve_many(
+                    task_id=job.task_id,
+                    timeout=self._job_timeout,
+                    async_client=async_client,
+                    max_in_flight=max_in_flight,
+                )
+                await job.poll()
+            response = await job.result(timeout=self._job_timeout)
+            return [
+                self._from_wire_extraction(document, options.page_range)
+                for document in self._as_extract_response(response).documents
+            ]
+
+        async for _idx, item, outcome in _run_bounded(
+            items=source,
+            process_one=process_one,
+            async_client=self._async_client,
+            max_in_flight=max_in_flight,
+        ):
+            if isinstance(outcome, BaseException):
+                yield self._failed_extraction_result(item, outcome, options.page_range)
+                continue
+            for document in outcome:
+                yield document
+
+    async def submit_extract(
+        self,
+        source: SourceType
+        | ExtractSourceRequestInput
+        | Iterable[SourceType | ExtractSourceRequestInput],
+        spec: ExtractionSpec,
+        options: ExtractDocumentsOptions | None = None,
+        target: ExtractTargetRequest | None = None,
+        headers: dict[str, str] | None = None,
+        callbacks: list[CallbackSpec] | None = None,
+    ) -> AsyncConversionJob[ExtractJobResult]:
+        """Submit source extraction as a job.
+
+        Async mirror of ``DoclingServiceClient.submit_extract``.
+        """
+        return await self._submit_extract_job(
+            source=source,
+            spec=spec,
+            options=options,
+            target=target,
+            headers=headers,
+            callbacks=callbacks,
+            materialize_presigned=False,
+        )
+
+    async def _submit_extract_job(
+        self,
+        source: SourceType
+        | ExtractSourceRequestInput
+        | Iterable[SourceType | ExtractSourceRequestInput],
+        spec: ExtractionSpec,
+        options: ExtractDocumentsOptions | None,
+        target: ExtractTargetRequest | None,
+        headers: dict[str, str] | None,
+        callbacks: list[CallbackSpec] | None,
+        materialize_presigned: bool,
+    ) -> AsyncConversionJob[ExtractJobResult]:
+        # Off the event loop: local files are read and base64-encoded here.
+        # This is done one time, also when the client falls back.
+        request = await asyncio.to_thread(
+            self._build_extract_request,
+            source,
+            spec,
+            options,
+            target,
+            callbacks,
+        )
+        try:
+            return await self._post_extract_request(
+                request, headers, materialize_presigned
+            )
+        except ServiceError as exc:
+            if target is not None or not self._should_fallback_from_presigned_target(
+                exc
+            ):
+                raise
+            presigned_exc = exc
+        try:
+            return await self._post_extract_request(
+                request.model_copy(update={"target": InBodyTarget()}),
+                headers,
+                materialize_presigned,
+            )
+        except ServiceError as fallback_exc:
+            combined = self._inbody_fallback_error(presigned_exc, fallback_exc)
+            if combined is None:
+                raise
+            raise combined from fallback_exc
+
+    async def _post_extract_request(
+        self,
+        request: ExtractSourcesRequest,
+        headers: dict[str, str] | None,
+        materialize_presigned: bool,
+    ) -> AsyncConversionJob[ExtractJobResult]:
+        response = await self._request_with_retry(
+            method="POST",
+            path="/v1/extract/source/async",
+            json=self._serialize_extract_request(request),
+            headers=headers,
+        )
+        initial_status = self._extract_submission_status(request, response)
+        return AsyncConversionJob(
+            task_id=initial_status.task_id,
+            submitted_at=datetime.now(tz=timezone.utc),
+            handlers=_AsyncJobHandlers(
+                poll=self._poll_task_status,
+                watch=lambda tid, t: self._status_watcher().iter_updates(tid, t),
+                wait=lambda tid, t: self._status_watcher().wait_for_terminal(tid, t),
+                fetch_result=self._make_extract_fetch_result_handler(
+                    request.target, self._async_client, materialize_presigned
+                ),
+            ),
+            initial_status=initial_status,
+        )
+
     async def submit_chunk(
         self,
         source: SourceType,
@@ -622,6 +851,44 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
         if self._status_watcher_kind == StatusWatcherKind.POLLING:
             return self._polling_watcher
         return self._ws_watcher
+
+    def _make_extract_fetch_result_handler(
+        self,
+        target: ExtractTargetRequest,
+        async_client: httpx.AsyncClient,
+        materialize_presigned: bool = False,
+    ) -> Any:
+        if isinstance(target, PresignedUrlTarget):
+            if materialize_presigned:
+
+                async def fetch_and_materialize(
+                    task_id: str, last_status: TaskStatusResponse | None
+                ) -> ExtractDocumentResponse:
+                    return await self._materialize_presigned_extraction_async(
+                        await self._fetch_presigned_result(
+                            task_id=task_id,
+                            last_status=last_status,
+                            async_client=async_client,
+                        )
+                    )
+
+                return fetch_and_materialize
+            return lambda task_id, last_status: self._fetch_presigned_result(
+                task_id=task_id,
+                last_status=last_status,
+                async_client=async_client,
+            )
+        if _is_storage_target(target):
+            return lambda task_id, last_status: self._fetch_presigned_document_result(
+                task_id=task_id,
+                last_status=last_status,
+                async_client=async_client,
+            )
+        return lambda task_id, last_status: self._fetch_extract_result(
+            task_id=task_id,
+            last_status=last_status,
+            async_client=async_client,
+        )
 
     def _make_convert_fetch_result_handler(
         self,
@@ -1033,6 +1300,20 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             response,
             PresignedUrlConvertDocumentResponse,
         )
+
+    async def _fetch_extract_result(
+        self,
+        task_id: str,
+        last_status: TaskStatusResponse | None,
+        async_client: httpx.AsyncClient,
+    ) -> ExtractDocumentResponse:
+        response = await self._fetch_result_response(
+            async_client=async_client,
+            task_id=task_id,
+            last_status=last_status,
+            error_message=f"Fetching extraction result for task {task_id} failed.",
+        )
+        return self._parse_result_model_response(response, ExtractDocumentResponse)
 
     async def _fetch_chunk_result(
         self,
