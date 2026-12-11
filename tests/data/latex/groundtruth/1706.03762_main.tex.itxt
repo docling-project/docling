@@ -516,7 +516,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
       item-500 at level 3: text:  hurts model quality. This sugge ... y identical results to the base model.
   item-501 at level 1: section_header: English Constituency Parsing
   item-502 at level 1: caption: The Transformer generalizes well ... ing (Results are on Section 23 of WSJ)
-  item-503 at level 1: table with [13x4]
+  item-503 at level 1: table with [13x3]
     item-503 at level 2: caption: The Transformer generalizes well to English constituency parsing (Results are on Section 23 of WSJ)
   item-504 at level 1: text: To evaluate if the Transformer c ... lts in small-data regimes [KVparse15].
   item-505 at level 1: text: 
