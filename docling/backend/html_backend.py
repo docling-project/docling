@@ -3701,11 +3701,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         enumerated=is_ordered,
                         marker=marker,
                     )
+                    # A <li> without a marker in a <ul> only indents its nested list
+                    indent_only = not is_ordered and self._hides_list_marker(li)
+                    holders = ["table", "img"]
+                    if not indent_only:
+                        holders += ["ul", "ol", "dl"]
                     if list_item is None and any(
                         not self._has_list_ancestor(elem, li)
-                        for elem in li.find_all(["table", "img"])
+                        for elem in li.find_all(holders)
                     ):
-                        # An item without text still holds its table or image
+                        # An item without text still holds its table, image or list
                         list_item = doc.add_list_item(
                             text="",
                             enumerated=is_ordered,
@@ -3756,17 +3761,27 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     @staticmethod
-    def _inline_css_property(style: str, property_name: str) -> str | None:
-        """Return the value of a CSS property from an inline style string, or None."""
-        name = property_name.lower()
+    def _inline_css_property(style: str, *property_names: str) -> str | None:
+        """Return the value of a CSS property from an inline style string, or None.
+
+        Of several declarations of the given properties, an `!important` one
+        wins, else the last one. The value is returned without `!important`.
+        """
+        names = {name.lower() for name in property_names}
+        result: str | None = None
+        result_important = False
         for declaration in style.split(";"):
             parts = declaration.split(":", 1)
-            if len(parts) != 2:
+            if len(parts) != 2 or parts[0].strip().lower() not in names:
                 continue
-            prop, value = parts[0].strip().lower(), parts[1].strip()
-            if prop == name:
-                return value
-        return None
+            value = parts[1].strip()
+            head, bang, tail = value.rpartition("!")
+            important = bool(bang) and tail.strip().lower() == "important"
+            if important:
+                value = head.strip()
+            if important or not result_important:
+                result, result_important = value, important
+        return result
 
     @staticmethod
     def _get_list_style_marker(li: Tag) -> str:
@@ -3796,18 +3811,33 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return False
 
     @staticmethod
+    def _hides_list_marker(li: Tag) -> bool:
+        """Return True if the inline style of `li` hides its marker.
+
+        `list-style-type: none` and a `list-style` shorthand with only `none` and
+        a position hide the marker. In `list-style: none disc` or
+        `list-style: none url(...)`, `none` sets the image, and a marker stays.
+        """
+        style = li.get("style")
+        value = (
+            HTMLDocumentBackend._inline_css_property(
+                style, "list-style-type", "list-style"
+            )
+            if isinstance(style, str)
+            else None
+        )
+        keywords = set((value or "").lower().split())
+        return "none" in keywords and keywords <= {"none", "inside", "outside"}
+
+    @staticmethod
     def _is_invisible_wrapper_list(ul: Tag) -> bool:
-        """Return True when every <li> in ul has list-style-type: none and no visible text."""
+        """Return True when every <li> in ul hides its marker and has no visible text."""
         found_li = False
         for child in ul.children:
             if not (isinstance(child, Tag) and child.name == "li"):
                 continue
             found_li = True
-            style = child.get("style", "")
-            if not isinstance(style, str):
-                return False
-            lst = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
-            if lst is None or lst.lower() != "none":
+            if not HTMLDocumentBackend._hides_list_marker(child):
                 return False
             if HTMLDocumentBackend._has_text_outside_sublists(child):
                 return False
