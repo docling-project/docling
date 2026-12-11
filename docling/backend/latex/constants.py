@@ -163,6 +163,28 @@ MACROS_LETTERS = frozenset(
     ["o", "O", "l", "L", "i", "j", "ss", "aa", "AA", "ae", "AE", "oe", "OE"]
 )
 
+# These macros start a new paragraph, so text on each side must not join.
+MACROS_PARAGRAPH_BREAK = frozenset(
+    [
+        "par",
+        "newpage",
+        "clearpage",
+        "cleardoublepage",
+    ]
+)
+
+# These macros take the place of a space between two words, even when the
+# source has no space after the macro name.
+MACROS_WORD_SEPARATOR = frozenset(
+    [
+        "linebreak",
+        "quad",
+        "qquad",
+        "enspace",
+        "hspace",
+    ]
+)
+
 MACROS_SPACING = frozenset(
     [
         "newline",
