@@ -248,7 +248,7 @@
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0exSelf-Attention
+    Self-Attention
     <fcel/>
     <text><formula>O(n^2 \cdot d)</formula></text>
     <fcel/>
@@ -319,8 +319,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     Training Cost (FLOPs)
     <lcel/>
     <nl/>
-    <fcel/>
-    2-3 5-6
+    <ucel/>
     <fcel/>
     EN-DE
     <fcel/>
@@ -387,7 +386,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.2\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    0pt2.0exDeep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
+    Deep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
     <ecel/>
     <fcel/>
     40.4
@@ -421,7 +420,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.2\cdot10^{21}</formula></text>
     <nl/>
     <fcel/>
-    1pt-1pt0pt 0pt2.2exTransformer (base model)
+    Transformer (base model)
     <fcel/>
     27.3
     <fcel/>
@@ -452,8 +451,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <heading level="3">Model Variations</heading>
   <table>
     <caption><content>Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities.</content></caption>
-    <fcel/>
-    0pt2.0ex
+    <ecel/>
     <fcel/>
     <text><formula>N</formula></text>
     <fcel/>
@@ -498,7 +496,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>\times10^6</formula></text>
     <nl/>
     <fcel/>
-    0pt2.0ex base
+    base
     <fcel/>
     6
     <fcel/>
@@ -525,7 +523,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     65
     <nl/>
     <fcel/>
-    0pt2.0ex (A)
+    (A)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -602,7 +600,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (B)
+    (B)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -639,7 +637,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     60
     <nl/>
     <fcel/>
-    0pt2.0ex (C)
+    (C)
     <fcel/>
     2
     <ecel/>
@@ -770,7 +768,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     90
     <nl/>
     <fcel/>
-    0pt2.0ex (D)
+    (D)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -839,7 +837,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (E)
+    (E)
     <ecel/>
     <fcel/>
     positional embedding instead of sinusoids
@@ -857,7 +855,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex big
+    big
     <fcel/>
     6
     <fcel/>
@@ -923,14 +921,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     91.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     91.3
     <nl/>
     <fcel/>
-    1pt-1pt0pt Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
+    Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
     <fcel/>
     semi-supervised
     <fcel/>
@@ -958,14 +956,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     92.1
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     semi-supervised
     <fcel/>
     92.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Luong et al. (2015) \cite{multiseq2seq}
+    Luong et al. (2015) \cite{multiseq2seq}
     <fcel/>
     multi-task
     <fcel/>

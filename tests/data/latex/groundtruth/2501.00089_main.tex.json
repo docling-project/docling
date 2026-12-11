@@ -3675,8 +3675,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines (lr)2-3(lr)4-5 ",
-      "text": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines (lr)2-3(lr)4-5 "
+      "orig": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines ",
+      "text": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines "
     },
     {
       "self_ref": "#/texts/187",
