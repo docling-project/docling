@@ -21,6 +21,7 @@ from docling.datamodel.pipeline_options_asr_model import (
     InferenceAsrFramework,
     InlineAsrMlxWhisperOptions,
     InlineAsrNativeWhisperOptions,
+    InlineAsrOptions,
     InlineAsrWhisperS2TOptions,
     TransformersModelType,
 )

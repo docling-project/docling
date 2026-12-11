@@ -53,6 +53,8 @@ def _build_context_db() -> Any:
         "docling-tables",
         environments=[EnvironmentSpec("longtable", "[{")],
         macros=[
+            MacroSpec("multicolumn", "{{{"),
+            MacroSpec("multirow", "[{[{[{"),
             MacroSpec("cline", "{"),
             MacroSpec("specialrule", "{{{"),
             MacroSpec("rule", "[{{"),
@@ -91,6 +93,12 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-links",
         macros=[MacroSpec("href", "[{{")],
+        prepend=True,
+    )
+    # Consume \tabularnewline's optional star and length so they do not enter cells.
+    db.add_context_category(
+        "docling-tabularnewline",
+        macros=[MacroSpec("tabularnewline", "*[")],
         prepend=True,
     )
     return db

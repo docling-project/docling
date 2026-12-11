@@ -457,9 +457,16 @@ class ConvertDocumentsOptions(BaseModel):
     ] = TableStructureOptions().do_cell_matching
 
     pipeline: Annotated[
-        ProcessingPipeline,
-        Field(description="Choose the pipeline to process PDF or image files."),
-    ] = ProcessingPipeline.STANDARD
+        Optional[ProcessingPipeline],
+        Field(
+            description=(
+                "Choose the pipeline to process PDF or image files. "
+                "If not set, the server uses its default pipeline "
+                "(`standard` unless the administrator configured another one)."
+            ),
+            examples=[ProcessingPipeline.STANDARD, ProcessingPipeline.VLM],
+        ),
+    ] = None
 
     page_range: Annotated[
         PageRange,
@@ -938,6 +945,20 @@ class ConvertDocumentsOptions(BaseModel):
                     "kind": "document_picture_classifier",
                 },
             ],
+        ),
+    ] = None
+
+    # ASR Configuration (audio and video inputs)
+    asr_preset: Annotated[
+        Optional[str],
+        Field(
+            default=None,
+            description=(
+                "Preset ID for automatic speech recognition (ASR) of audio and video inputs. "
+                'Use "default" for the admin-controlled default, or a specific preset '
+                'such as "whisper_tiny" or "whisper_turbo".'
+            ),
+            examples=["default", "whisper_tiny", "whisper_turbo"],
         ),
     ] = None
 

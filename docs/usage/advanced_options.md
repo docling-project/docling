@@ -12,6 +12,7 @@ Use the `docling-tools models download` utility:
 $ docling-tools models download
 Downloading layout model...
 Downloading tableformer model...
+Downloading form field classifier model...
 Downloading picture classifier model...
 Downloading code formula model...
 Downloading rapidocr torch ch models...
@@ -223,6 +224,28 @@ cells need `do_table_structure=True`. Raw widget metadata is not stored in the
 that PDF-specific data is needed. Field items are not supported by the DocTags
 export.
 
+By default (`form_field_keying="classifier"`), a small gradient-boosted tree
+model chooses the keys of widgets outside detected tables. The model scores
+geometric key candidates together with candidates
+built from the page's words: a part of a text line (for example, "Name" and
+"Date of birth" on the line "Name ____ Date of birth ____"), up to three stacked
+lines, a caption along the widget's row, or a header above it in its column.
+Each widget takes its best candidate. The model file holds the trees as arrays,
+and numpy evaluates them on the CPU. The model is downloaded from Hugging Face
+(`docling-project/docling-form-field-classifier`, at a pinned revision) the
+first time, or read from `artifacts_path` after `docling-tools models download
+form_field_classifier` (part of the default download). With `form_field_keying="geometric"` (Python API
+only), an integer program chooses the keys over the geometric candidates alone,
+with no model. Widgets in detected tables keep the keys of
+their own cells. A page without word cells uses the integer program, and so
+does a page above the classifier's size limits (far more words, text lines or
+candidate keys than real forms have), with a warning in the log. The model
+file is checked when the pipeline starts: an `artifacts_path` downloaded with an
+older Docling version does not have it, so download `form_field_classifier`
+into it or use `form_field_keying="geometric"`. A text line leaves the body only
+when the keys use all of its words; a line that is only partly a key stays in
+the body, and so does a line from OCR.
+
 ### Image resolution and scale
 
 Page coordinates use 72 points per inch. For image inputs, embedded DPI metadata
@@ -339,6 +362,14 @@ The equivalent CLI option is independent of `--num-threads`:
 docling --pipeline native --from pdf --parser-threads 8 FILE
 ```
 
+### Set a PDF conversion timeout
+
+Set `document_timeout` on the pipeline options to limit PDF processing time.
+With the threaded docling-parse backend, the standard PDF pipeline cancels
+queued pages and discards unread results when it detects the timeout. The native
+and VLM pipelines stop consuming pages and cancel pending work during teardown.
+Teardown waits for already-claimed parser pages to finish, so conversion can
+return after the configured timeout.
 
 ### Extract the native content of a PDF
 
@@ -369,6 +400,40 @@ docling --pipeline native --from pdf FILE
 docling --pipeline native --from pdf --parser-threads 8 FILE
 ```
 
+If the backend ends before returning all requested pages, the native pipeline
+logs a warning and records an error for each missing page. If any pages were
+converted, the result is `PARTIAL_SUCCESS`. If none were converted, the result
+is `FAILURE`. If `document_timeout` stops the conversion, each page that was not
+converted gets a `TIMEOUT` error. Use `--fail-on partial` to make the CLI exit
+with code 1 for a partial conversion.
+
+
+### Keep the original characters in PDF text
+
+By default, the docling-parse backend normalizes some Unicode characters in the
+extracted text. For example, dash and minus variants become `-`, so
+`pages 3–5` becomes `pages 3-5`. The `do_char_normalization` backend option
+controls this step (it is passed to docling-parse
+`DecodeConfig.do_char_normalization`). Set it to `False` to keep the characters
+as the PDF encodes them:
+
+```python
+from docling.datamodel.backend_options import PdfBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, PdfFormatOption
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(
+            backend_options=PdfBackendOptions(do_char_normalization=False)
+        )
+    }
+)
+```
+
+The option applies only to the docling-parse backend. Some characters can still
+be normalized when the option is off; see the docling-parse documentation for
+the exact set.
 
 ### Recover PDF heading levels
 
@@ -512,10 +577,10 @@ In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide
 becomes a chapter group holding what is on it, and the presenter notes and
 comments of that slide go into `notes` under it. In a Numbers spreadsheet, each
-sheet becomes a page and a sheet group, and the sticky notes on it go into
-`notes`. Either way those layers stay out of the reading order by default; to
-include them in an export, pass the extra layers explicitly (this applies to any
-`DoclingDocument`, not just these):
+sheet becomes a page and a sheet group, and the sticky notes on it and the
+comments on its cells go into `notes`. Either way those layers stay out of the
+reading order by default; to include them in an export, pass the extra layers
+explicitly (this applies to any `DoclingDocument`, not just these):
 
 ```python
 from docling_core.types.doc import ContentLayer
@@ -539,7 +604,7 @@ print(deck.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
 ))
 
-# Numbers: the sticky notes on each sheet are notes.
+# Numbers: the sticky notes and the cell comments of each sheet are notes.
 budget = converter.convert("budget.numbers").document
 print(budget.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
@@ -712,6 +777,14 @@ location such as `file:///path/to/article.nxml` instead.
 Missing or damaged images produce a warning. The figure, its caption, and the
 rest of the article remain in the converted document. SVG figures are skipped.
 
+### Fetch HTML images from local files
+
+Set `fetch_images=True` and `enable_local_fetch=True` on `HTMLBackendOptions`.
+For stream inputs, set `source_uri` to the HTML file path or its `file://` URI.
+Relative image URLs are decoded once: `figure%20one.png` refers to `figure one.png`.
+The URL query and fragment are not part of the filename. Files outside the
+source document's directory are still blocked by the directory-confinement check.
+
 ### Fetch HTML images from remote hosts
 
 The HTML backend only downloads images referenced by a page when you opt in with
@@ -776,12 +849,15 @@ both, and applies them to every reference:
   the proxy.
 - Other URL schemes are refused.
 
-A refused reference stops the conversion with an error that lists it.
+A refused reference stops the conversion of an XBRL instance with an error that
+lists it.
 
 The same options apply to inline XBRL (iXBRL) reports. Docling recognizes them
 by the inline XBRL namespace that the root `html` element declares, and converts
-them with the XBRL backend instead of the HTML backend. Without the `xbrl`
-extra, converting such a report raises an error that asks you to install it.
+them with the XBRL backend. The document contains the full HTML text of the
+report and, as key-value items, its numeric facts. When the facts cannot be
+read (no `xbrl` extra, no fetch option set, or a taxonomy that does not load),
+Docling logs a warning and converts the report as HTML only.
 
 Reports from SEC EDGAR reference their company-specific extension taxonomy with
 a relative path. When you convert from a URL with `enable_remote_fetch=True`,
@@ -833,7 +909,10 @@ page is decoded, and each page (for example each frame of a multi-page TIFF) is
 decoded only when it is processed. The `max_image_pixels` backend option limits
 the pixels (width x height) of one page; the default, 89,478,485, is the default
 of Pillow's `Image.MAX_IMAGE_PIXELS`. A larger first page rejects the document,
-and a larger later page fails that page:
+and a larger later page fails that page. Image inputs are decoded only as PNG,
+JPEG, TIFF, GIF, BMP or WEBP. The METS-GBS backend (`MetsGbsBackendOptions`)
+applies the same limit to each page image and to the page size in the hOCR, and
+skips a larger page with a warning:
 
 ```python
 from docling.datamodel.backend_options import PdfBackendOptions
@@ -849,32 +928,56 @@ converter = DocumentConverter(
 )
 ```
 
-### Limits on the decompressed size of DOCX, XLSX and EPUB files
+Docling also applies default limits to the expansion of a generic ZIP archive.
+A member larger than 256 MiB (`max_zip_member_size`) fails, and a member that
+takes the total above 1 GiB (`max_zip_expanded_size`) fails. The other members
+still convert. An archive with more than 10,000 members (`max_zip_member_count`)
+fails as a whole, and Docling reads none of its members. A lower
+`max_file_size` replaces the two size limits. Pass the limits as keyword
+arguments to `convert()` or `convert_all()`:
 
-DOCX, XLSX and EPUB files are ZIP archives, so a small file can decompress to a
+```python
+results = list(
+    converter.convert_all(
+        ["documents.zip"],
+        max_zip_member_size=512 * 1024 * 1024,
+        max_zip_expanded_size=4 * 1024 * 1024 * 1024,
+        max_zip_member_count=50_000,
+    )
+)
+```
+
+### Limits on the decompressed size of DOCX, XLSX, PPTX and EPUB files
+
+DOCX, XLSX, PPTX and EPUB files are ZIP archives, so a small file can decompress to a
 much larger size. Docling checks the decompressed sizes that the archive declares
 before it parses the file, and stops each read once the decompressed bytes go
 above the limit. A file that exceeds a limit fails to convert with an
 `ArchiveLimitError`, which is a `DocumentLoadError`.
 
-| Option | `MsWordBackendOptions` / `MsExcelBackendOptions` | `EpubBackendOptions` |
+| Option | `MsWordBackendOptions` / `MsExcelBackendOptions` / `MsPowerpointBackendOptions` | `EpubBackendOptions` |
 | --- | --- | --- |
 | `max_file_bytes` | 128 MiB per member | 10 MB per content document |
 | `max_total_bytes` | 512 MiB for all members | 100 MB for all content documents |
 | `max_member_count` | 10,000 members | 1,000 content documents |
 
-The DOCX and XLSX limits apply to every member of the package, because
-python-docx and openpyxl load the package members into memory. The EPUB limits
+The DOCX, XLSX and PPTX limits apply to every member of the package, because
+python-docx, openpyxl and python-pptx load the package members into memory. The EPUB limits
 apply to the container, the package document and the content documents in the
 spine, and also to the members extracted for image processing. Raise the limits
 for large trusted files:
 
 ```python
-from docling.datamodel.backend_options import MsExcelBackendOptions, MsWordBackendOptions
+from docling.datamodel.backend_options import (
+    MsExcelBackendOptions,
+    MsPowerpointBackendOptions,
+    MsWordBackendOptions,
+)
 from docling.datamodel.base_models import InputFormat
 from docling.document_converter import (
     DocumentConverter,
     ExcelFormatOption,
+    PowerpointFormatOption,
     WordFormatOption,
 )
 
@@ -885,6 +988,35 @@ doc_converter = DocumentConverter(
         ),
         InputFormat.XLSX: ExcelFormatOption(
             backend_options=MsExcelBackendOptions(max_total_bytes=2 * 1024**3)
+        ),
+        InputFormat.PPTX: PowerpointFormatOption(
+            backend_options=MsPowerpointBackendOptions(max_file_bytes=256 * 1024 * 1024)
+        ),
+    }
+)
+```
+
+### Limit on repeated cells in ODS files
+
+An ODS sheet can repeat a row or a cell many times with one attribute
+(`table:number-rows-repeated` or `table:number-columns-repeated`). The ODS
+backend processes each copy, so a small file can declare millions of cells.
+`OdsBackendOptions.max_repeated_cells` limits the cells that repetition adds to
+a workbook, in addition to the cells written in the file. The default is
+100,000. Trailing empty rows and cells do not count. When a workbook goes over
+the limit, each repetition keeps only the copies that fit, Docling logs a
+warning, and the cells written in the file are kept. Raise the limit for large
+trusted files:
+
+```python
+from docling.datamodel.backend_options import OdsBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, OdsFormatOption
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.ODS: OdsFormatOption(
+            backend_options=OdsBackendOptions(max_repeated_cells=1_000_000)
         ),
     }
 )
@@ -1035,3 +1167,28 @@ doc_converter = DocumentConverter(
     }
 )
 ```
+
+`max_pages_in_flight` bounds how many pages of one document are inside the pipeline at the same time,
+across all stages. By default it is twice the largest of `ocr_batch_size`, `layout_batch_size` and
+`table_batch_size`, and at least 8. Lower it when large batch sizes still use too much memory,
+for example `PdfPipelineOptions(layout_batch_size=64, max_pages_in_flight=64)`.
+A value below the largest batch size makes stages run partial batches.
+
+### Releasing input resources
+
+After conversion, call `result.input.release()` when you have finished any work
+that needs the input backend. This unloads the backend, closes input streams it
+owns, and drops the backend reference. The converted document and input metadata
+remain available, so you can still export or otherwise use the result:
+
+```python
+result = converter.convert(source)
+result.input.release()
+print(result.document.export_to_markdown())
+```
+
+Calling `release()` more than once is safe, including when the pipeline has
+already unloaded the backend or the input was rejected before a backend opened.
+Do not call it while conversion or another operation is using the input backend.
+If cleanup raises an exception, the backend reference is retained so you can
+retry `release()`.
