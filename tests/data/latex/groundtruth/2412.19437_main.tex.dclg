@@ -624,13 +624,9 @@
     <caption>Comparison among DeepSeek-V3-Base and other representative open-source base models. All models are evaluated in our internal framework and share the same evaluation setting. Scores with a gap not exceeding 0.3 are considered to be at the same level. DeepSeek-V3-Base achieves the best performance on most benchmarks, especially on math and code tasks.</caption>
     <ecel/>
     <fcel/>
-    Qwen2.5
+    Benchmark (Metric)
     <fcel/>
-    2*Benchmark (Metric)
-    <fcel/>
-    72B Base
-    <fcel/>
-    2*# Shots
+    # Shots
     <fcel/>
     DeepSeek-V2
     <fcel/>
@@ -641,8 +637,8 @@
     DeepSeek-V3
     <nl/>
     <ecel/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     Base
     <fcel/>
@@ -651,8 +647,6 @@
     405B Base
     <fcel/>
     Base
-    <ecel/>
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -667,8 +661,6 @@
     Dense
     <fcel/>
     MoE
-    <ecel/>
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -683,8 +675,6 @@
     405B
     <fcel/>
     37B
-    <ecel/>
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -699,13 +689,9 @@
     405B
     <fcel/>
     671B
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
-    (EM)
-    <fcel/>
-    16*English
+    English
     <fcel/>
     Pile-test (BPB)
     <fcel/>
@@ -718,9 +704,8 @@
     0.542
     <fcel/>
     0.548
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     BBH (EM)
     <fcel/>
@@ -733,10 +718,8 @@
     82.9
     <fcel/>
     87.5
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MMLU (EM)
     <fcel/>
@@ -749,10 +732,8 @@
     84.4
     <fcel/>
     87.1
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MMLU-Redux (EM)
     <fcel/>
@@ -765,10 +746,8 @@
     81.3
     <fcel/>
     86.2
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MMLU-Pro (EM)
     <fcel/>
@@ -781,10 +760,8 @@
     52.8
     <fcel/>
     64.4
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     DROP (F1)
     <fcel/>
@@ -797,10 +774,8 @@
     86.0
     <fcel/>
     89.0
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     ARC-Easy (EM)
     <fcel/>
@@ -813,10 +788,8 @@
     98.4
     <fcel/>
     98.9
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     ARC-Challenge (EM)
     <fcel/>
@@ -829,10 +802,8 @@
     95.3
     <fcel/>
     95.3
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     HellaSwag (EM)
     <fcel/>
@@ -845,10 +816,8 @@
     89.2
     <fcel/>
     88.9
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     PIQA (EM)
     <fcel/>
@@ -861,10 +830,8 @@
     85.9
     <fcel/>
     84.7
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     WinoGrande (EM)
     <fcel/>
@@ -877,10 +844,8 @@
     85.2
     <fcel/>
     84.9
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     RACE-Middle (EM)
     <fcel/>
@@ -893,10 +858,8 @@
     74.2
     <fcel/>
     67.1
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     RACE-High (EM)
     <fcel/>
@@ -909,10 +872,8 @@
     56.8
     <fcel/>
     51.3
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     TriviaQA (EM)
     <fcel/>
@@ -925,10 +886,8 @@
     82.7
     <fcel/>
     82.9
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     NaturalQuestions (EM)
     <fcel/>
@@ -941,10 +900,8 @@
     41.5
     <fcel/>
     40.0
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     AGIEval (EM)
     <fcel/>
@@ -957,13 +914,9 @@
     60.6
     <fcel/>
     79.6
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
-    75.4
-    <fcel/>
-    4*Code
+    Code
     <fcel/>
     HumanEval (Pass@1)
     <fcel/>
@@ -976,9 +929,8 @@
     54.9
     <fcel/>
     65.2
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MBPP (Pass@1)
     <fcel/>
@@ -991,10 +943,8 @@
     68.4
     <fcel/>
     75.4
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     LiveCodeBench-Base (Pass@1)
     <fcel/>
@@ -1007,10 +957,8 @@
     15.5
     <fcel/>
     19.4
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     CRUXEval-I (EM)
     <fcel/>
@@ -1023,8 +971,6 @@
     58.5
     <fcel/>
     67.3
-    <ecel/>
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1039,13 +985,9 @@
     59.9
     <fcel/>
     69.8
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
-    (EM)
-    <fcel/>
-    3*Math
+    Math
     <fcel/>
     GSM8K (EM)
     <fcel/>
@@ -1058,9 +1000,8 @@
     83.5
     <fcel/>
     89.3
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MATH (EM)
     <fcel/>
@@ -1073,10 +1014,8 @@
     49.0
     <fcel/>
     61.6
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MGSM (EM)
     <fcel/>
@@ -1089,8 +1028,6 @@
     69.9
     <fcel/>
     79.8
-    <ecel/>
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1105,13 +1042,9 @@
     77.3
     <fcel/>
     90.7
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
-    90.1
-    <fcel/>
-    7*Chinese
+    Chinese
     <fcel/>
     CLUEWSC (EM)
     <fcel/>
@@ -1124,9 +1057,8 @@
     83.0
     <fcel/>
     82.7
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     C-Eval (EM)
     <fcel/>
@@ -1139,10 +1071,8 @@
     72.5
     <fcel/>
     90.1
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     CMMLU (EM)
     <fcel/>
@@ -1155,10 +1085,8 @@
     73.7
     <fcel/>
     88.8
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     CMRC (EM)
     <fcel/>
@@ -1171,10 +1099,8 @@
     76.0
     <fcel/>
     76.3
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     C3 (EM)
     <fcel/>
@@ -1187,10 +1113,8 @@
     79.7
     <fcel/>
     78.6
-    <ecel/>
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     CCPM (EM)
     <fcel/>
@@ -1203,11 +1127,9 @@
     78.6
     <fcel/>
     92.0
-    <ecel/>
-    <ecel/>
     <nl/>
     <fcel/>
-    1*Multilingual
+    Multilingual
     <fcel/>
     MMMLU-non-English (EM)
     <fcel/>
@@ -1220,8 +1142,6 @@
     73.8
     <fcel/>
     79.4
-    <ecel/>
-    <ecel/>
     <nl/>
   </table>
   <heading level="4">Evaluation Results</heading>
@@ -1231,9 +1151,9 @@
   <table>
     <caption>Ablation results for the MTP strategy. The MTP strategy consistently enhances the model performance on most of the evaluation benchmarks.</caption>
     <fcel/>
-    2*Benchmark (Metric)
+    Benchmark (Metric)
     <fcel/>
-    2*# Shots
+    # Shots
     <fcel/>
     Small MoE
     <fcel/>
@@ -1243,8 +1163,8 @@
     <fcel/>
     Large MoE
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     Baseline
     <fcel/>
@@ -1432,9 +1352,9 @@
   <table>
     <caption>Ablation results for the auxiliary-loss-free balancing strategy. Compared with the purely auxiliary-loss-based method, the auxiliary-loss-free strategy consistently achieves better model performance on most of the evaluation benchmarks.</caption>
     <fcel/>
-    2*Benchmark (Metric)
+    Benchmark (Metric)
     <fcel/>
-    2*# Shots
+    # Shots
     <fcel/>
     Small MoE
     <fcel/>
@@ -1444,8 +1364,8 @@
     <fcel/>
     Large MoE
     <nl/>
-    <ecel/>
-    <ecel/>
+    <ucel/>
+    <ucel/>
     <fcel/>
     Aux-Loss-Based
     <fcel/>
@@ -1688,9 +1608,7 @@
     <caption>Comparison between DeepSeek-V3 and other representative chat models. All models are evaluated in a configuration that limits the output length to 8K. Benchmarks containing fewer than 1000 samples are tested multiple times using varying temperature settings to derive robust final results. DeepSeek-V3 stands as the best-performing open-source model, and also exhibits competitive performance against frontier closed-source models.</caption>
     <ecel/>
     <fcel/>
-    LLaMA-3.1
-    <fcel/>
-    2*Benchmark (Metric)
+    Benchmark (Metric)
     <fcel/>
     DeepSeek
     <fcel/>
@@ -1707,7 +1625,7 @@
     DeepSeek
     <nl/>
     <ecel/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     V2-0506
     <fcel/>
@@ -1722,7 +1640,6 @@
     0513
     <fcel/>
     V3
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1741,7 +1658,6 @@
     -
     <fcel/>
     MoE
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1760,7 +1676,6 @@
     -
     <fcel/>
     37B
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1779,12 +1694,9 @@
     -
     <fcel/>
     671B
-    <ecel/>
     <nl/>
     <fcel/>
-    (EM)
-    <fcel/>
-    8*English
+    English
     <fcel/>
     MMLU (EM)
     <fcel/>
@@ -1802,7 +1714,7 @@
     <fcel/>
     88.5
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MMLU-Redux (EM)
     <fcel/>
@@ -1819,9 +1731,8 @@
     88.0
     <fcel/>
     89.1
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MMLU-Pro (EM)
     <fcel/>
@@ -1838,9 +1749,8 @@
     72.6
     <fcel/>
     75.9
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     DROP (3-shot F1)
     <fcel/>
@@ -1857,9 +1767,8 @@
     83.7
     <fcel/>
     91.6
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     IF-Eval (Prompt Strict)
     <fcel/>
@@ -1876,9 +1785,8 @@
     84.3
     <fcel/>
     86.1
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     GPQA-Diamond (Pass@1)
     <fcel/>
@@ -1895,9 +1803,8 @@
     49.9
     <fcel/>
     59.1
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     SimpleQA (Correct)
     <fcel/>
@@ -1914,9 +1821,8 @@
     38.2
     <fcel/>
     24.9
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     FRAMES (Acc.)
     <fcel/>
@@ -1933,7 +1839,6 @@
     80.5
     <fcel/>
     73.3
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -1952,12 +1857,9 @@
     48.1
     <fcel/>
     48.7
-    <ecel/>
     <nl/>
     <fcel/>
-    40.5
-    <fcel/>
-    5*Code
+    Code
     <fcel/>
     HumanEval-Mul (Pass@1)
     <fcel/>
@@ -1975,7 +1877,7 @@
     <fcel/>
     82.6
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     LiveCodeBench (Pass@1-COT)
     <fcel/>
@@ -1992,9 +1894,8 @@
     33.4
     <fcel/>
     40.5
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     LiveCodeBench (Pass@1)
     <fcel/>
@@ -2011,9 +1912,8 @@
     34.2
     <fcel/>
     37.6
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     Codeforces (Percentile)
     <fcel/>
@@ -2030,9 +1930,8 @@
     23.6
     <fcel/>
     51.6
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     SWE Verified (Resolved)
     <fcel/>
@@ -2049,7 +1948,6 @@
     38.8
     <fcel/>
     42.0
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -2068,7 +1966,6 @@
     72.9
     <fcel/>
     79.7
-    <ecel/>
     <nl/>
     <ecel/>
     <fcel/>
@@ -2087,12 +1984,9 @@
     16.0
     <fcel/>
     49.6
-    <ecel/>
     <nl/>
     <fcel/>
-    90.2
-    <fcel/>
-    3*Math
+    Math
     <fcel/>
     AIME 2024 (Pass@1)
     <fcel/>
@@ -2110,7 +2004,7 @@
     <fcel/>
     39.2
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     MATH-500 (EM)
     <fcel/>
@@ -2127,9 +2021,8 @@
     74.6
     <fcel/>
     90.2
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     CNMO 2024 (Pass@1)
     <fcel/>
@@ -2146,12 +2039,9 @@
     10.8
     <fcel/>
     43.2
-    <ecel/>
     <nl/>
     <fcel/>
-    (Correct)
-    <fcel/>
-    3*Chinese
+    Chinese
     <fcel/>
     CLUEWSC (EM)
     <fcel/>
@@ -2169,7 +2059,7 @@
     <fcel/>
     90.9
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     C-Eval (EM)
     <fcel/>
@@ -2186,9 +2076,8 @@
     76.0
     <fcel/>
     86.5
-    <ecel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     C-SimpleQA (Correct)
     <fcel/>
@@ -2205,7 +2094,6 @@
     59.3
     <fcel/>
     64.8
-    <ecel/>
     <nl/>
   </table>
   <heading level="4">Standard Evaluation</heading>
@@ -2391,15 +2279,15 @@
   <table>
     <caption>The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table[tab:chat].</caption>
     <fcel/>
-    2*Model
+    Model
     <fcel/>
-    2cLiveCodeBench-CoT
+    LiveCodeBench-CoT
+    <lcel/>
     <fcel/>
-    2cMATH-500
-    <ecel/>
-    <ecel/>
+    MATH-500
+    <lcel/>
     <nl/>
-    <ecel/>
+    <ucel/>
     <fcel/>
     Pass@1
     <fcel/>
