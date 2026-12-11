@@ -172,6 +172,11 @@ _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
 # section parser to reject unless the section is literal-only.
 _SECTION_LAYOUT_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|_.|\*.')
 _LITERAL_ONLY_SECTION_RE: Final[re.Pattern[str]] = re.compile(r'(?:"[^"]*"|\\.|[ ?])*')
+# One token of a number-format section: a quoted or escaped literal, or one character.
+_SECTION_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|.')
+# Zero-padded formats with more placeholders are not shown as written; the
+# limit also bounds the text that a crafted format can make for each cell.
+_MAX_ZERO_PADDED_DIGITS: Final[int] = 30
 
 
 # openpyxl's table of built-in formats lost the section separators of id 44
@@ -283,6 +288,11 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         return ""
     if _LITERAL_ONLY_SECTION_RE.fullmatch(section):
         return _literal_section_text(section)
+    padded = _format_zero_padded_integer(
+        value, section, negative=value < 0 and section_index == 0
+    )
+    if padded is not None:
+        return padded
     if any(
         re.search(r"[0#.,%]", literal) for literal in re.findall(r'"([^"]*)"', section)
     ):
@@ -314,6 +324,54 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     grouping = "," if "," in match.group("number") else ""
     sign = "-" if value < 0 and section_index == 0 else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+
+
+def _format_zero_padded_integer(
+    value: int | float, section: str, *, negative: bool
+) -> str | None:
+    """Apply a zero-padded integer section, e.g. ``00000`` or ``000\\-00\\-0000``.
+
+    ZIP codes, the other "Special" formats of Excel and fixed-width IDs keep
+    their leading zeros only through such a format: ``02134`` is stored as
+    ``2134``. The section must hold two or more ``0`` placeholders and
+    otherwise only literals, spaces, hyphens and parentheses. As in Excel, the value is
+    rounded to an integer, and digits that do not fit go to the first
+    placeholder.
+
+    Returns:
+        The displayed text, or None if the section is not of this kind.
+    """
+    tokens = _SECTION_TOKEN_RE.findall(section)
+    if any(
+        token not in ("0", " ", "-", "(", ")") and not token.startswith(('"', "\\"))
+        for token in tokens
+    ):
+        return None
+    placeholders = tokens.count("0")
+    if not 2 <= placeholders <= _MAX_ZERO_PADDED_DIGITS:
+        return None
+    amount = Decimal(str(abs(value)))
+    if not amount.is_finite():
+        return None
+    with localcontext() as context:
+        context.prec = max(28, amount.adjusted() + 2)
+        digits = str(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    digits = digits.zfill(placeholders)
+    overflow = len(digits) - placeholders
+    rendered: list[str] = ["-"] if negative else []
+    position = 0
+    for token in tokens:
+        if token == "0":
+            width = overflow + 1 if position == 0 else 1
+            rendered.append(digits[position : position + width])
+            position += width
+        elif token.startswith('"'):
+            rendered.append(token[1:-1])
+        elif token.startswith("\\"):
+            rendered.append(token[1:])
+        else:
+            rendered.append(token)
+    return "".join(rendered)
 
 
 def _format_excel_date(value: Any, fmt: str) -> str:
