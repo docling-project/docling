@@ -366,9 +366,14 @@ def api_image_request_streaming(
             ]
 
             _apply_response_prefix(messages, params, response_prefix)
+            # Merge stream_options so that any user-supplied value wins, but we
+            # always request the final usage chunk (OpenAI-compatible contract).
+            _stream_opts = {"include_usage": True}
+            _stream_opts.update((params.pop("stream_options", None)) or {})
             payload = {
                 "messages": messages,
                 "stream": True,  # <-- critical for SSE streaming
+                "stream_options": _stream_opts,
                 **params,
             }
 
