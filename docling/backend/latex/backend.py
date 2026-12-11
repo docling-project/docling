@@ -20,7 +20,11 @@ from docling.backend.latex.handlers.macros import MacroHandlerMixin
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    add_named_verbatim_specs,
+    named_verbatim_environments,
+)
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
@@ -85,6 +89,7 @@ class LatexDocumentBackend(
             self._source_dir = self.path_or_stream.parent
         elif self.options.source_uri is not None:
             self._source_dir = Path(self.options.source_uri).parent
+        self._subfile_dir: Path | None = None
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
@@ -100,6 +105,7 @@ class LatexDocumentBackend(
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
         self.latex_text = decode_latex_content(self.path_or_stream)
+        self._named_verbatim = named_verbatim_environments(self.latex_text)
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -142,6 +148,7 @@ class LatexDocumentBackend(
             self.latex_preamble = ""
 
         parser_context = LATEX_CONTEXT_DB.filter_context()
+        add_named_verbatim_specs(parser_context, self._named_verbatim)
         zero_arg_macros = [
             MacroSpec(name, "")
             for name, count in self._custom_macro_num_args.items()

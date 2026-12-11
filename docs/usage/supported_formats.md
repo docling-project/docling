@@ -79,6 +79,10 @@ children. The `metadata`, `authors`, and `affiliations` groups record source rol
 `\thanks` and `\altaffiliation` use footnote items in these groups. Retained
 source commands use the furniture layer and do not appear in default Markdown.
 
+The LaTeX backend reads the body of files included with `\subfile` and
+`\subfileinclude`. It keeps code from literal FancyVerb environments declared
+with `\DefineVerbatimEnvironment` as code items.
+
 Schema-specific support:
 
 | Format | Description |

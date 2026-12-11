@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import (
@@ -26,11 +27,75 @@ try:  # pragma: no cover - import-time guard
         MacroSpec,
         MacroStandardArgsParser,
         ParsedMacroArgs,
+        ParsedVerbatimArgs,
     )
 
     _PYLATEXENC_AVAILABLE = True
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+
+SOURCE_TOKEN = re.compile(r"\\(?:[A-Za-z@]+|[^A-Za-z@\r\n])|%[^\r\n]*")
+_BEGIN_ENVIRONMENT = re.compile(r"\\begin\s*\{\s*([^\s\\{}]+)\s*\}")
+_VERBATIM_DECLARATION = re.compile(
+    r"\\DefineVerbatimEnvironment\*?\s*\{\s*([A-Za-z][A-Za-z0-9*@_-]{0,127})\s*\}"
+    r"\s*\{\s*(?:BVerbatim|LVerbatim|Verbatim)\s*\}"
+)
+_BUILTIN_VERBATIM = {"verbatim", "verbatim*", "lstlisting", "minted"}
+
+
+def _verbatim_closing_pattern(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(?m)^[ \t]*(?=\\end\s*\{{\s*{re.escape(name)}\s*\}})")
+
+
+def raw_code_end(text: str, start: int, named_verbatim: set[str]) -> int | None:
+    """Return the end of code beginning at this token, if it is literal code."""
+    if text.startswith(r"\verb", start):
+        cursor = start + len(r"\verb")
+        if cursor < len(text) and text[cursor] == "*":
+            cursor += 1
+        if cursor < len(text) and not (
+            text[cursor].isalpha() or text[cursor].isspace()
+        ):
+            end = text.find(text[cursor], cursor + 1)
+            if end >= 0:
+                return end + 1
+    match = _BEGIN_ENVIRONMENT.match(text, start)
+    if match is None:
+        return None
+    name = match[1]
+    if name in _BUILTIN_VERBATIM:
+        closing = r"\end{" + name + "}"
+        end = text.find(closing, match.end())
+        return len(text) if end < 0 else end + len(closing)
+    if name in named_verbatim:
+        boundary = _verbatim_closing_pattern(name).search(text, match.end())
+        if boundary is not None:
+            closing = text.index("}", boundary.end())
+            return closing + 1
+        return len(text)
+    return None
+
+
+def named_verbatim_environments(text: str) -> set[str]:
+    """Read literal FancyVerb declarations outside comments and code."""
+    names: set[str] = set()
+    cursor = 0
+    for token in SOURCE_TOKEN.finditer(text):
+        if token.start() < cursor:
+            continue
+        if token[0] == r"\DefineVerbatimEnvironment":
+            declaration = _VERBATIM_DECLARATION.match(text, token.start())
+            if declaration is not None:
+                name = declaration[1]
+                if name != "document":
+                    names.add(name)
+                options = skip_latex_space(text, declaration.end())
+                if text[options : options + 1] == "{":
+                    cursor = latex_group_end(text, options, "{", "}") or len(text)
+        else:
+            cursor = raw_code_end(text, token.start(), names) or token.end()
+    return names
 
 
 def skip_latex_space(text: str, cursor: int) -> int:
@@ -131,6 +196,40 @@ if _PYLATEXENC_AVAILABLE:
                 cursor - pos,
             )
 
+    class _NamedVerbatimArgsParser(MacroStandardArgsParser):
+        def __init__(self, name: str) -> None:
+            super().__init__("[")
+            self._closing = _verbatim_closing_pattern(name)
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            _, _, length = super().parse_args(w, pos, parsing_state)
+            start = pos + length
+            boundary = self._closing.search(w.s, start)
+            end = boundary.end() if boundary is not None else len(w.s)
+            body = w.make_node(
+                LatexCharsNode,
+                parsing_state=parsing_state,
+                chars=w.s[start:end],
+                pos=start,
+                len=end - start,
+            )
+            return ParsedVerbatimArgs(body), pos, end - pos
+
+
+def add_named_verbatim_specs(context: Any, names: set[str]) -> None:
+    """Register environments that consume their body as raw source."""
+    if names:
+        context.add_context_category(
+            "docling-named-verbatim",
+            environments=[
+                EnvironmentSpec(name, _NamedVerbatimArgsParser(name))
+                for name in sorted(names)
+            ],
+            prepend=True,
+        )
+
 
 def _build_context_db() -> Any:
     if not _PYLATEXENC_AVAILABLE:
@@ -176,13 +275,18 @@ def _build_context_db() -> Any:
         "docling-definitions",
         macros=[
             *(
-                MacroSpec(name, _LiteralGroupArgsParser("*{[[{", {4}))
+                MacroSpec(name, _LiteralGroupArgsParser("*{[[{", {1, 4}))
                 for name in sorted(MACROS_NEWCOMMAND)
             ),
             *(
                 MacroSpec(name, _LiteralGroupArgsParser("*{[[{{", {4, 5}))
                 for name in sorted(MACROS_NEWENVIRONMENT)
             ),
+            MacroSpec(
+                "DefineVerbatimEnvironment", _LiteralGroupArgsParser("*{{{", {3})
+            ),
+            MacroSpec("subfile", "{"),
+            MacroSpec("subfileinclude", "{"),
         ],
         prepend=True,
     )

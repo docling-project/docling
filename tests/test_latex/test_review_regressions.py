@@ -4,6 +4,7 @@
 import logging
 import re
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
@@ -25,6 +26,128 @@ def _convert(source: str):
         filename="review.tex",
     )
     return LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+
+def test_control_symbols_are_read_as_declared_macro_names(
+    caplog: pytest.LogCaptureFixture,
+):
+    source = r"""\documentclass{article}
+\renewcommand{\[}{\left[}
+\renewcommand{\]}{\right]}
+\renewcommand{\(}{\left(}
+\renewcommand{\)}{\right)}
+\begin{document}
+Body text.
+\end{document}
+"""
+    with caplog.at_level(logging.INFO, logger="pylatexenc.latexwalker"):
+        doc = _convert(source)
+    assert not [
+        record for record in caplog.records if record.name == "pylatexenc.latexwalker"
+    ]
+    assert doc.export_to_markdown() == "Body text."
+
+
+def test_parameterized_and_compound_aliases_keep_formulas(
+    caplog: pytest.LogCaptureFixture,
+):
+    source = r"""\documentclass{article}
+\def\be#1{\begin{equation}\label{#1}}
+\def\ee{\end{equation}}
+\def\by{\begin{array}{c}}
+\def\ey{\end{array}}
+\begin{document}
+Before.
+\be{eq:probe}
+x = 1
+\ee
+\[
+\by y \ey
+\]
+After.
+\end{document}
+"""
+    with caplog.at_level(logging.INFO, logger="pylatexenc.latexwalker"):
+        doc = _convert(source)
+    assert not [
+        record for record in caplog.records if record.name == "pylatexenc.latexwalker"
+    ]
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert len(formulas) == 2
+    assert "x = 1" in formulas[0]
+    assert r"\begin{array}{c}" in formulas[1]
+    assert "After." in doc.export_to_markdown()
+
+
+def test_named_verbatim_environment_preserves_code_and_following_text(
+    caplog: pytest.LogCaptureFixture,
+):
+    source = r"""\documentclass{article}
+\usepackage{fancyvrb}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\}}
+\newcommand{\ba}{\begin{array}}
+\begin{document}
+Before.
+\begin{Highlighting}[numbers=left]
+label <- "$"
+\ba
+\def\text{literal}
+\end{Highlighting}
+After.
+\end{document}
+"""
+    with caplog.at_level(logging.INFO, logger="pylatexenc.latexwalker"):
+        doc = _convert(source)
+    assert not [
+        record for record in caplog.records if record.name == "pylatexenc.latexwalker"
+    ]
+    code = [item.text for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert code == ['label <- "$"\n' + r"\ba" + "\n" + r"\def\text{literal}"]
+    assert [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY][
+        -1
+    ] == "After."
+
+
+def test_subfile_uses_its_body_and_resolves_nested_input(tmp_path: Path):
+    chapters = tmp_path / "chapters"
+    chapters.mkdir()
+    (chapters / "fragment.tex").write_text("Nested input.", encoding="utf-8")
+    (chapters / "part.tex").write_text(
+        r"\documentclass[../main.tex]{subfiles}\title{Child title}"
+        r"\begin{document}\input{fragment}\end{document}Trailing child text.",
+        encoding="utf-8",
+    )
+    main = tmp_path / "main.tex"
+    main.write_text(
+        r"\documentclass{article}\begin{document}"
+        r"Before. \subfile{chapters/part} After.\end{document}",
+        encoding="utf-8",
+    )
+    in_doc = InputDocument(
+        path_or_stream=main,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main).convert()
+    assert doc.export_to_markdown() == "Before.\n\nNested input.\n\nAfter."
+
+
+def test_subfile_cannot_read_outside_source_directory(tmp_path: Path):
+    (tmp_path / "outside.tex").write_text("Outside the submission.", encoding="utf-8")
+    submission = tmp_path / "submission"
+    submission.mkdir()
+    main = submission / "main.tex"
+    main.write_text(
+        r"\begin{document}\subfile{../outside}Inside the submission.\end{document}",
+        encoding="utf-8",
+    )
+    in_doc = InputDocument(
+        path_or_stream=main,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main).convert()
+    assert doc.export_to_markdown() == "Inside the submission."
 
 
 def test_split_environment_definitions_parse_without_recovery(

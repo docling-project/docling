@@ -6,6 +6,8 @@ MACROS_NEWENVIRONMENT = frozenset(
     ["newenvironment", "renewenvironment", "provideenvironment"]
 )
 MACROS_URL = frozenset(["url", "nolinkurl"])
+SUBFILE_MACROS = frozenset(["subfile", "subfileinclude"])
+INPUT_MACROS = SUBFILE_MACROS | {"input", "include"}
 
 MACROS_METADATA = frozenset(
     [
@@ -76,6 +78,8 @@ MACROS_STRUCTURAL = frozenset(
         "item",
         "input",
         "include",
+        "subfile",
+        "subfileinclude",
     ]
 )
 
@@ -111,6 +115,7 @@ MACROS_IGNORED = frozenset(
         "newenvironment",
         "renewenvironment",
         "provideenvironment",
+        "DefineVerbatimEnvironment",
         "DeclareMathOperator",
         "DeclareMathSymbol",
         "setlength",
