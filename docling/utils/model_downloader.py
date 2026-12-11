@@ -19,6 +19,9 @@ from docling.datamodel.form_field_model_specs import (
     FORM_FIELD_CLASSIFIER_FOLDER,
     FORM_FIELD_CLASSIFIER_REPO_ID,
     FORM_FIELD_CLASSIFIER_REVISION,
+    FORM_FIELD_DETECTOR_FOLDER,
+    FORM_FIELD_DETECTOR_REPO_ID,
+    FORM_FIELD_DETECTOR_REVISION,
 )
 from docling.datamodel.pipeline_options import (
     LayoutObjectDetectionOptions,
@@ -206,6 +209,7 @@ def download_models(  # noqa: C901
     with_tableformer: bool = True,
     with_tableformer_v2: bool = False,
     with_form_field_classifier: bool = True,
+    with_form_field_detector: bool = False,
     with_code_formula: bool = True,
     with_picture_classifier: bool = True,
     with_smolvlm: bool = False,
@@ -306,6 +310,16 @@ def download_models(  # noqa: C901
             repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
             revision=FORM_FIELD_CLASSIFIER_REVISION,
             local_dir=output_dir / FORM_FIELD_CLASSIFIER_FOLDER,
+            force=force,
+            progress=progress,
+        )
+
+    if with_form_field_detector:
+        _log.info("Downloading form field detector model...")
+        download_hf_model(
+            repo_id=FORM_FIELD_DETECTOR_REPO_ID,
+            revision=FORM_FIELD_DETECTOR_REVISION,
+            local_dir=output_dir / FORM_FIELD_DETECTOR_FOLDER,
             force=force,
             progress=progress,
         )
