@@ -121,16 +121,12 @@ To illustrate why the dot products get large, assume that the components of $q$ 
 
 \subsubsection{Multi-Head Attention}
 
-[t]0.5
-
 Scaled Dot-Product Attention
 
 \begin{figure}[h]
 % image
 \caption{(left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.}
 \end{figure}
-
-[t]0.5
 
 Multi-Head Attention
 

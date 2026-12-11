@@ -243,3 +243,42 @@ def test_latex_quote_environment():
     md = doc.export_to_markdown()
     assert "quoted passage" in md
     assert "longer quotation" in md
+
+
+@pytest.mark.parametrize(
+    "begin",
+    [
+        r"\begin{minipage}{0.45\textwidth}",
+        r"\begin{minipage}[t][3cm][c]{0.45\textwidth}",
+        r"\begin{subfigure}[b]{0.3\textwidth}",
+        r"\begin{subtable}{0.3\textwidth}",
+        r"\begin{wrapfigure}[12]{r}[2pt]{0.5\textwidth}",
+        r"\begin{wraptable}{l}{5cm}",
+        r"\begin{adjustbox}{width=\textwidth}",
+        r"\begin{adjustwidth}{1cm}{2cm}",
+        r"\begin{multicols}{2}",
+        r"\begin{multicols*}{3}",
+        r"\begin{columns}[t]",
+        r"\begin{column}{0.5\textwidth}",
+        r"\begin{spacing}{1.5}",
+        r"\begin{otherlanguage}{french}",
+        r"\begin{otherlanguage*}[hyphenrules=french]{french}",
+        r"\begin{algorithmic}[1]",
+    ],
+)
+def test_latex_environment_arguments_are_not_text(begin):
+    envname = begin.split("{")[1].split("}")[0]
+    latex_content = (
+        "\\documentclass{article}\n\\begin{document}\n"
+        f"{begin}\nBody text.\n\\end{{{envname}}}\n\\end{{document}}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert doc.export_to_markdown() == "Body text."

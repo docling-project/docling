@@ -169,10 +169,10 @@
         "$ref": "#/groups/2"
       },
       {
-        "$ref": "#/texts/63"
+        "$ref": "#/tables/0"
       },
       {
-        "$ref": "#/tables/0"
+        "$ref": "#/texts/81"
       },
       {
         "$ref": "#/texts/82"
@@ -181,28 +181,28 @@
         "$ref": "#/texts/83"
       },
       {
-        "$ref": "#/texts/84"
-      },
-      {
-        "$ref": "#/texts/108"
+        "$ref": "#/texts/107"
       },
       {
         "$ref": "#/groups/24"
       },
       {
-        "$ref": "#/texts/135"
+        "$ref": "#/texts/134"
       },
       {
         "$ref": "#/groups/27"
       },
       {
+        "$ref": "#/texts/141"
+      },
+      {
         "$ref": "#/texts/142"
       },
       {
-        "$ref": "#/texts/143"
+        "$ref": "#/groups/28"
       },
       {
-        "$ref": "#/groups/28"
+        "$ref": "#/texts/149"
       },
       {
         "$ref": "#/texts/150"
@@ -217,25 +217,25 @@
         "$ref": "#/texts/153"
       },
       {
-        "$ref": "#/texts/154"
-      },
-      {
         "$ref": "#/groups/29"
       },
       {
         "$ref": "#/tables/1"
       },
       {
-        "$ref": "#/texts/156"
+        "$ref": "#/texts/155"
       },
       {
         "$ref": "#/groups/30"
       },
       {
-        "$ref": "#/texts/158"
+        "$ref": "#/tables/2"
       },
       {
-        "$ref": "#/tables/2"
+        "$ref": "#/texts/157"
+      },
+      {
+        "$ref": "#/texts/158"
       },
       {
         "$ref": "#/texts/159"
@@ -259,16 +259,19 @@
         "$ref": "#/texts/165"
       },
       {
-        "$ref": "#/texts/166"
-      },
-      {
-        "$ref": "#/texts/167"
-      },
-      {
-        "$ref": "#/texts/168"
-      },
-      {
         "$ref": "#/tables/3"
+      },
+      {
+        "$ref": "#/texts/178"
+      },
+      {
+        "$ref": "#/texts/179"
+      },
+      {
+        "$ref": "#/texts/180"
+      },
+      {
+        "$ref": "#/tables/4"
       },
       {
         "$ref": "#/texts/181"
@@ -278,9 +281,6 @@
       },
       {
         "$ref": "#/texts/183"
-      },
-      {
-        "$ref": "#/tables/4"
       },
       {
         "$ref": "#/texts/184"
@@ -301,19 +301,10 @@
         "$ref": "#/texts/189"
       },
       {
-        "$ref": "#/texts/190"
-      },
-      {
-        "$ref": "#/texts/191"
-      },
-      {
-        "$ref": "#/texts/192"
-      },
-      {
         "$ref": "#/groups/37"
       },
       {
-        "$ref": "#/texts/194"
+        "$ref": "#/texts/191"
       }
     ],
     "content_layer": "body",
@@ -420,7 +411,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/64"
+          "$ref": "#/texts/63"
         }
       ],
       "content_layer": "body",
@@ -430,11 +421,11 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/64"
+        "$ref": "#/texts/63"
       },
       "children": [
         {
-          "$ref": "#/texts/65"
+          "$ref": "#/texts/64"
         }
       ],
       "content_layer": "body",
@@ -448,7 +439,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/66"
+          "$ref": "#/texts/65"
         }
       ],
       "content_layer": "body",
@@ -458,11 +449,11 @@
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/texts/66"
+        "$ref": "#/texts/65"
       },
       "children": [
         {
-          "$ref": "#/texts/67"
+          "$ref": "#/texts/66"
         }
       ],
       "content_layer": "body",
@@ -476,7 +467,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/68"
+          "$ref": "#/texts/67"
         }
       ],
       "content_layer": "body",
@@ -486,11 +477,11 @@
     {
       "self_ref": "#/groups/9",
       "parent": {
-        "$ref": "#/texts/68"
+        "$ref": "#/texts/67"
       },
       "children": [
         {
-          "$ref": "#/texts/69"
+          "$ref": "#/texts/68"
         }
       ],
       "content_layer": "body",
@@ -504,7 +495,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/70"
+          "$ref": "#/texts/69"
         }
       ],
       "content_layer": "body",
@@ -514,11 +505,11 @@
     {
       "self_ref": "#/groups/11",
       "parent": {
-        "$ref": "#/texts/70"
+        "$ref": "#/texts/69"
       },
       "children": [
         {
-          "$ref": "#/texts/71"
+          "$ref": "#/texts/70"
         }
       ],
       "content_layer": "body",
@@ -532,7 +523,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/72"
+          "$ref": "#/texts/71"
         }
       ],
       "content_layer": "body",
@@ -542,11 +533,11 @@
     {
       "self_ref": "#/groups/13",
       "parent": {
-        "$ref": "#/texts/72"
+        "$ref": "#/texts/71"
       },
       "children": [
         {
-          "$ref": "#/texts/73"
+          "$ref": "#/texts/72"
         }
       ],
       "content_layer": "body",
@@ -560,7 +551,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/74"
+          "$ref": "#/texts/73"
         }
       ],
       "content_layer": "body",
@@ -570,11 +561,11 @@
     {
       "self_ref": "#/groups/15",
       "parent": {
-        "$ref": "#/texts/74"
+        "$ref": "#/texts/73"
       },
       "children": [
         {
-          "$ref": "#/texts/75"
+          "$ref": "#/texts/74"
         }
       ],
       "content_layer": "body",
@@ -588,7 +579,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/76"
+          "$ref": "#/texts/75"
         }
       ],
       "content_layer": "body",
@@ -598,11 +589,11 @@
     {
       "self_ref": "#/groups/17",
       "parent": {
-        "$ref": "#/texts/76"
+        "$ref": "#/texts/75"
       },
       "children": [
         {
-          "$ref": "#/texts/77"
+          "$ref": "#/texts/76"
         }
       ],
       "content_layer": "body",
@@ -616,7 +607,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/78"
+          "$ref": "#/texts/77"
         }
       ],
       "content_layer": "body",
@@ -626,11 +617,11 @@
     {
       "self_ref": "#/groups/19",
       "parent": {
-        "$ref": "#/texts/78"
+        "$ref": "#/texts/77"
       },
       "children": [
         {
-          "$ref": "#/texts/79"
+          "$ref": "#/texts/78"
         }
       ],
       "content_layer": "body",
@@ -644,7 +635,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/80"
+          "$ref": "#/texts/79"
         }
       ],
       "content_layer": "body",
@@ -654,11 +645,11 @@
     {
       "self_ref": "#/groups/21",
       "parent": {
-        "$ref": "#/texts/80"
+        "$ref": "#/texts/79"
       },
       "children": [
         {
-          "$ref": "#/texts/81"
+          "$ref": "#/texts/80"
         }
       ],
       "content_layer": "body",
@@ -668,9 +659,12 @@
     {
       "self_ref": "#/groups/22",
       "parent": {
-        "$ref": "#/texts/84"
+        "$ref": "#/texts/83"
       },
       "children": [
+        {
+          "$ref": "#/texts/84"
+        },
         {
           "$ref": "#/texts/85"
         },
@@ -736,9 +730,6 @@
         },
         {
           "$ref": "#/texts/106"
-        },
-        {
-          "$ref": "#/texts/107"
         }
       ],
       "content_layer": "body",
@@ -748,9 +739,12 @@
     {
       "self_ref": "#/groups/23",
       "parent": {
-        "$ref": "#/texts/108"
+        "$ref": "#/texts/107"
       },
       "children": [
+        {
+          "$ref": "#/texts/108"
+        },
         {
           "$ref": "#/texts/109"
         },
@@ -786,9 +780,6 @@
         },
         {
           "$ref": "#/texts/120"
-        },
-        {
-          "$ref": "#/texts/121"
         }
       ],
       "content_layer": "body",
@@ -802,13 +793,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/122"
+          "$ref": "#/texts/121"
         },
         {
           "$ref": "#/pictures/2"
         },
         {
-          "$ref": "#/texts/123"
+          "$ref": "#/texts/122"
         }
       ],
       "content_layer": "body",
@@ -818,9 +809,12 @@
     {
       "self_ref": "#/groups/25",
       "parent": {
-        "$ref": "#/texts/123"
+        "$ref": "#/texts/122"
       },
       "children": [
+        {
+          "$ref": "#/texts/123"
+        },
         {
           "$ref": "#/texts/124"
         },
@@ -850,9 +844,6 @@
         },
         {
           "$ref": "#/texts/133"
-        },
-        {
-          "$ref": "#/texts/134"
         }
       ],
       "content_layer": "body",
@@ -862,9 +853,12 @@
     {
       "self_ref": "#/groups/26",
       "parent": {
-        "$ref": "#/texts/135"
+        "$ref": "#/texts/134"
       },
       "children": [
+        {
+          "$ref": "#/texts/135"
+        },
         {
           "$ref": "#/texts/136"
         },
@@ -876,9 +870,6 @@
         },
         {
           "$ref": "#/texts/139"
-        },
-        {
-          "$ref": "#/texts/140"
         }
       ],
       "content_layer": "body",
@@ -895,7 +886,7 @@
           "$ref": "#/pictures/3"
         },
         {
-          "$ref": "#/texts/141"
+          "$ref": "#/texts/140"
         }
       ],
       "content_layer": "body",
@@ -908,6 +899,9 @@
         "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/143"
+        },
         {
           "$ref": "#/texts/144"
         },
@@ -922,9 +916,6 @@
         },
         {
           "$ref": "#/texts/148"
-        },
-        {
-          "$ref": "#/texts/149"
         }
       ],
       "content_layer": "body",
@@ -941,7 +932,7 @@
           "$ref": "#/pictures/4"
         },
         {
-          "$ref": "#/texts/155"
+          "$ref": "#/texts/154"
         }
       ],
       "content_layer": "body",
@@ -958,7 +949,7 @@
           "$ref": "#/pictures/5"
         },
         {
-          "$ref": "#/texts/157"
+          "$ref": "#/texts/156"
         }
       ],
       "content_layer": "body",
@@ -972,7 +963,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/169"
+          "$ref": "#/texts/166"
         }
       ],
       "content_layer": "body",
@@ -982,17 +973,17 @@
     {
       "self_ref": "#/groups/32",
       "parent": {
-        "$ref": "#/texts/169"
+        "$ref": "#/texts/166"
       },
       "children": [
         {
-          "$ref": "#/texts/170"
+          "$ref": "#/texts/167"
         },
         {
-          "$ref": "#/texts/171"
+          "$ref": "#/texts/168"
         },
         {
-          "$ref": "#/texts/172"
+          "$ref": "#/texts/169"
         }
       ],
       "content_layer": "body",
@@ -1006,7 +997,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/173"
+          "$ref": "#/texts/170"
         }
       ],
       "content_layer": "body",
@@ -1016,17 +1007,17 @@
     {
       "self_ref": "#/groups/34",
       "parent": {
-        "$ref": "#/texts/173"
+        "$ref": "#/texts/170"
       },
       "children": [
         {
-          "$ref": "#/texts/174"
+          "$ref": "#/texts/171"
         },
         {
-          "$ref": "#/texts/175"
+          "$ref": "#/texts/172"
         },
         {
-          "$ref": "#/texts/176"
+          "$ref": "#/texts/173"
         }
       ],
       "content_layer": "body",
@@ -1040,7 +1031,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/177"
+          "$ref": "#/texts/174"
         }
       ],
       "content_layer": "body",
@@ -1050,17 +1041,17 @@
     {
       "self_ref": "#/groups/36",
       "parent": {
-        "$ref": "#/texts/177"
+        "$ref": "#/texts/174"
       },
       "children": [
         {
-          "$ref": "#/texts/178"
+          "$ref": "#/texts/175"
         },
         {
-          "$ref": "#/texts/179"
+          "$ref": "#/texts/176"
         },
         {
-          "$ref": "#/texts/180"
+          "$ref": "#/texts/177"
         }
       ],
       "content_layer": "body",
@@ -1077,7 +1068,7 @@
           "$ref": "#/pictures/6"
         },
         {
-          "$ref": "#/texts/193"
+          "$ref": "#/texts/190"
         }
       ],
       "content_layer": "body",
@@ -1852,18 +1843,6 @@
     {
       "self_ref": "#/texts/63",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "r0.275",
-      "text": "r0.275"
-    },
-    {
-      "self_ref": "#/texts/64",
-      "parent": {
         "$ref": "#/groups/4"
       },
       "children": [
@@ -1878,7 +1857,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/65",
+      "self_ref": "#/texts/64",
       "parent": {
         "$ref": "#/groups/5"
       },
@@ -1890,7 +1869,7 @@
       "text": "4096"
     },
     {
-      "self_ref": "#/texts/66",
+      "self_ref": "#/texts/65",
       "parent": {
         "$ref": "#/groups/6"
       },
@@ -1906,7 +1885,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/67",
+      "self_ref": "#/texts/66",
       "parent": {
         "$ref": "#/groups/7"
       },
@@ -1918,7 +1897,7 @@
       "text": "32"
     },
     {
-      "self_ref": "#/texts/68",
+      "self_ref": "#/texts/67",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -1934,7 +1913,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/69",
+      "self_ref": "#/texts/68",
       "parent": {
         "$ref": "#/groups/9"
       },
@@ -1946,7 +1925,7 @@
       "text": "128"
     },
     {
-      "self_ref": "#/texts/70",
+      "self_ref": "#/texts/69",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -1962,7 +1941,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/71",
+      "self_ref": "#/texts/70",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -1974,7 +1953,7 @@
       "text": "14336"
     },
     {
-      "self_ref": "#/texts/72",
+      "self_ref": "#/texts/71",
       "parent": {
         "$ref": "#/groups/12"
       },
@@ -1990,7 +1969,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/73",
+      "self_ref": "#/texts/72",
       "parent": {
         "$ref": "#/groups/13"
       },
@@ -2002,7 +1981,7 @@
       "text": "32"
     },
     {
-      "self_ref": "#/texts/74",
+      "self_ref": "#/texts/73",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -2018,7 +1997,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/75",
+      "self_ref": "#/texts/74",
       "parent": {
         "$ref": "#/groups/15"
       },
@@ -2030,7 +2009,7 @@
       "text": "8"
     },
     {
-      "self_ref": "#/texts/76",
+      "self_ref": "#/texts/75",
       "parent": {
         "$ref": "#/groups/16"
       },
@@ -2046,7 +2025,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/77",
+      "self_ref": "#/texts/76",
       "parent": {
         "$ref": "#/groups/17"
       },
@@ -2058,7 +2037,7 @@
       "text": "4096"
     },
     {
-      "self_ref": "#/texts/78",
+      "self_ref": "#/texts/77",
       "parent": {
         "$ref": "#/groups/18"
       },
@@ -2074,7 +2053,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/79",
+      "self_ref": "#/texts/78",
       "parent": {
         "$ref": "#/groups/19"
       },
@@ -2086,7 +2065,7 @@
       "text": "8192"
     },
     {
-      "self_ref": "#/texts/80",
+      "self_ref": "#/texts/79",
       "parent": {
         "$ref": "#/groups/20"
       },
@@ -2102,7 +2081,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/81",
+      "self_ref": "#/texts/80",
       "parent": {
         "$ref": "#/groups/21"
       },
@@ -2114,7 +2093,7 @@
       "text": "32000"
     },
     {
-      "self_ref": "#/texts/82",
+      "self_ref": "#/texts/81",
       "parent": {
         "$ref": "#/body"
       },
@@ -2126,7 +2105,7 @@
       "text": "Model architecture."
     },
     {
-      "self_ref": "#/texts/83",
+      "self_ref": "#/texts/82",
       "parent": {
         "$ref": "#/body"
       },
@@ -2138,7 +2117,7 @@
       "text": "Mistral~7B\\xspaceis based on a transformer architecture[vaswani2017attention]. The main parameters of the architecture are summarized in Table[tab:param]. Compared to Llama\\xspace, it introduces a few changes that we summarize below."
     },
     {
-      "self_ref": "#/texts/84",
+      "self_ref": "#/texts/83",
       "parent": {
         "$ref": "#/body"
       },
@@ -2154,7 +2133,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/85",
+      "self_ref": "#/texts/84",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2166,7 +2145,7 @@
       "text": "=-1 Sliding Window Attention. SWA exploits the stacked layers of a transformer to attend information beyond the window size "
     },
     {
-      "self_ref": "#/texts/86",
+      "self_ref": "#/texts/85",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2178,7 +2157,7 @@
       "text": "W"
     },
     {
-      "self_ref": "#/texts/87",
+      "self_ref": "#/texts/86",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2190,7 +2169,7 @@
       "text": ". The hidden state in position "
     },
     {
-      "self_ref": "#/texts/88",
+      "self_ref": "#/texts/87",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2202,7 +2181,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/89",
+      "self_ref": "#/texts/88",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2214,7 +2193,7 @@
       "text": " of the layer "
     },
     {
-      "self_ref": "#/texts/90",
+      "self_ref": "#/texts/89",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2226,7 +2205,7 @@
       "text": "k"
     },
     {
-      "self_ref": "#/texts/91",
+      "self_ref": "#/texts/90",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2238,7 +2217,7 @@
       "text": ", "
     },
     {
-      "self_ref": "#/texts/92",
+      "self_ref": "#/texts/91",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2250,7 +2229,7 @@
       "text": "h_i"
     },
     {
-      "self_ref": "#/texts/93",
+      "self_ref": "#/texts/92",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2262,7 +2241,7 @@
       "text": ", attends to all hidden states from the previous layer with positions between "
     },
     {
-      "self_ref": "#/texts/94",
+      "self_ref": "#/texts/93",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2274,7 +2253,7 @@
       "text": "i-W"
     },
     {
-      "self_ref": "#/texts/95",
+      "self_ref": "#/texts/94",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2286,7 +2265,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/96",
+      "self_ref": "#/texts/95",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2298,7 +2277,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/97",
+      "self_ref": "#/texts/96",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2310,7 +2289,7 @@
       "text": ". Recursively, "
     },
     {
-      "self_ref": "#/texts/98",
+      "self_ref": "#/texts/97",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2322,7 +2301,7 @@
       "text": "h_i"
     },
     {
-      "self_ref": "#/texts/99",
+      "self_ref": "#/texts/98",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2334,7 +2313,7 @@
       "text": " can access tokens from the input layer at a distance of up to "
     },
     {
-      "self_ref": "#/texts/100",
+      "self_ref": "#/texts/99",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2346,7 +2325,7 @@
       "text": "W \\times k"
     },
     {
-      "self_ref": "#/texts/101",
+      "self_ref": "#/texts/100",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2358,7 +2337,7 @@
       "text": " tokens, as illustrated in Figure[fig:swa]. At the last layer, using a window size of "
     },
     {
-      "self_ref": "#/texts/102",
+      "self_ref": "#/texts/101",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2370,7 +2349,7 @@
       "text": "W=4096"
     },
     {
-      "self_ref": "#/texts/103",
+      "self_ref": "#/texts/102",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2382,7 +2361,7 @@
       "text": ", we have a theoretical attention span of approximately "
     },
     {
-      "self_ref": "#/texts/104",
+      "self_ref": "#/texts/103",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2394,7 +2373,7 @@
       "text": "131K"
     },
     {
-      "self_ref": "#/texts/105",
+      "self_ref": "#/texts/104",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2406,7 +2385,7 @@
       "text": " tokens. In practice, for a sequence length of 16K and "
     },
     {
-      "self_ref": "#/texts/106",
+      "self_ref": "#/texts/105",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2418,7 +2397,7 @@
       "text": "W=4096"
     },
     {
-      "self_ref": "#/texts/107",
+      "self_ref": "#/texts/106",
       "parent": {
         "$ref": "#/groups/22"
       },
@@ -2430,7 +2409,7 @@
       "text": ", changes made to FlashAttention[dao2022flashattention] and xFormers[xFormers2022] yield a 2x speed improvement over a vanilla attention baseline."
     },
     {
-      "self_ref": "#/texts/108",
+      "self_ref": "#/texts/107",
       "parent": {
         "$ref": "#/body"
       },
@@ -2446,7 +2425,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/109",
+      "self_ref": "#/texts/108",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2458,7 +2437,7 @@
       "text": "=-1 Rolling Buffer Cache. A fixed attention span means that we can limit our cache size using a rolling buffer cache. The cache has a fixed size of "
     },
     {
-      "self_ref": "#/texts/110",
+      "self_ref": "#/texts/109",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2470,7 +2449,7 @@
       "text": "W"
     },
     {
-      "self_ref": "#/texts/111",
+      "self_ref": "#/texts/110",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2482,7 +2461,7 @@
       "text": ", and the keys and values for the timestep "
     },
     {
-      "self_ref": "#/texts/112",
+      "self_ref": "#/texts/111",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2494,7 +2473,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/113",
+      "self_ref": "#/texts/112",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2506,7 +2485,7 @@
       "text": " are stored in position "
     },
     {
-      "self_ref": "#/texts/114",
+      "self_ref": "#/texts/113",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2518,7 +2497,7 @@
       "text": "i \\bmod W"
     },
     {
-      "self_ref": "#/texts/115",
+      "self_ref": "#/texts/114",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2530,7 +2509,7 @@
       "text": " of the cache. As a result, when the position "
     },
     {
-      "self_ref": "#/texts/116",
+      "self_ref": "#/texts/115",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2542,7 +2521,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/117",
+      "self_ref": "#/texts/116",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2554,7 +2533,7 @@
       "text": " is larger than "
     },
     {
-      "self_ref": "#/texts/118",
+      "self_ref": "#/texts/117",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2566,7 +2545,7 @@
       "text": "W"
     },
     {
-      "self_ref": "#/texts/119",
+      "self_ref": "#/texts/118",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2578,7 +2557,7 @@
       "text": ", past values in the cache are overwritten, and the size of the cache stops increasing. We provide an illustration in Figure[fig:cache] for "
     },
     {
-      "self_ref": "#/texts/120",
+      "self_ref": "#/texts/119",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2590,7 +2569,7 @@
       "text": "W=3"
     },
     {
-      "self_ref": "#/texts/121",
+      "self_ref": "#/texts/120",
       "parent": {
         "$ref": "#/groups/23"
       },
@@ -2602,7 +2581,7 @@
       "text": ". On a sequence length of 32k tokens, this reduces the cache memory usage by 8x, without impacting the model quality."
     },
     {
-      "self_ref": "#/texts/122",
+      "self_ref": "#/texts/121",
       "parent": {
         "$ref": "#/groups/24"
       },
@@ -2614,7 +2593,7 @@
       "text": "[][c]"
     },
     {
-      "self_ref": "#/texts/123",
+      "self_ref": "#/texts/122",
       "parent": {
         "$ref": "#/groups/24"
       },
@@ -2630,7 +2609,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/124",
+      "self_ref": "#/texts/123",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2642,7 +2621,7 @@
       "text": "Rolling buffer cache. The cache has a fixed size of "
     },
     {
-      "self_ref": "#/texts/125",
+      "self_ref": "#/texts/124",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2654,7 +2633,7 @@
       "text": "W=4"
     },
     {
-      "self_ref": "#/texts/126",
+      "self_ref": "#/texts/125",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2666,7 +2645,7 @@
       "text": ". Keys and values for position "
     },
     {
-      "self_ref": "#/texts/127",
+      "self_ref": "#/texts/126",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2678,7 +2657,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/128",
+      "self_ref": "#/texts/127",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2690,7 +2669,7 @@
       "text": " are stored in position "
     },
     {
-      "self_ref": "#/texts/129",
+      "self_ref": "#/texts/128",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2702,7 +2681,7 @@
       "text": "i \\bmod W"
     },
     {
-      "self_ref": "#/texts/130",
+      "self_ref": "#/texts/129",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2714,7 +2693,7 @@
       "text": " of the cache. When the position "
     },
     {
-      "self_ref": "#/texts/131",
+      "self_ref": "#/texts/130",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2726,7 +2705,7 @@
       "text": "i"
     },
     {
-      "self_ref": "#/texts/132",
+      "self_ref": "#/texts/131",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2738,7 +2717,7 @@
       "text": " is larger than "
     },
     {
-      "self_ref": "#/texts/133",
+      "self_ref": "#/texts/132",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2750,7 +2729,7 @@
       "text": "W"
     },
     {
-      "self_ref": "#/texts/134",
+      "self_ref": "#/texts/133",
       "parent": {
         "$ref": "#/groups/25"
       },
@@ -2762,7 +2741,7 @@
       "text": ", past values in the cache are overwritten. The hidden state corresponding to the latest generated tokens are colored in orange."
     },
     {
-      "self_ref": "#/texts/135",
+      "self_ref": "#/texts/134",
       "parent": {
         "$ref": "#/body"
       },
@@ -2778,7 +2757,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/136",
+      "self_ref": "#/texts/135",
       "parent": {
         "$ref": "#/groups/26"
       },
@@ -2790,7 +2769,7 @@
       "text": "=-1 Pre-fill and Chunking. When generating a sequence, we need to predict tokens one-by-one, as each token is conditioned on the previous ones. However, the prompt is known in advance, and we can pre-fill the ("
     },
     {
-      "self_ref": "#/texts/137",
+      "self_ref": "#/texts/136",
       "parent": {
         "$ref": "#/groups/26"
       },
@@ -2802,7 +2781,7 @@
       "text": "k"
     },
     {
-      "self_ref": "#/texts/138",
+      "self_ref": "#/texts/137",
       "parent": {
         "$ref": "#/groups/26"
       },
@@ -2814,7 +2793,7 @@
       "text": ", "
     },
     {
-      "self_ref": "#/texts/139",
+      "self_ref": "#/texts/138",
       "parent": {
         "$ref": "#/groups/26"
       },
@@ -2826,7 +2805,7 @@
       "text": "v"
     },
     {
-      "self_ref": "#/texts/140",
+      "self_ref": "#/texts/139",
       "parent": {
         "$ref": "#/groups/26"
       },
@@ -2838,7 +2817,7 @@
       "text": ") cache with the prompt. If the prompt is very large, we can chunk it into smaller pieces, and pre-fill the cache with each chunk. For this purpose, we can select the window size as our chunk size. For each chunk, we thus need to compute the attention over the cache and over the chunk. Figure[fig:chunking] shows how the attention mask works over both the cache and the chunk."
     },
     {
-      "self_ref": "#/texts/141",
+      "self_ref": "#/texts/140",
       "parent": {
         "$ref": "#/groups/27"
       },
@@ -2850,7 +2829,7 @@
       "text": "Pre-fill and chunking. During pre-fill of the cache, long sequences are chunked to limit memory usage. We process a sequence in three chunks, The cat sat on, the mat and saw, the dog go to. The figure shows what happens for the third chunk (the dog go to): it attends itself using a causal mask (rightmost block), attends the cache using a sliding window (center block), and does not attend to past tokens as they are outside of the sliding window (left block)."
     },
     {
-      "self_ref": "#/texts/142",
+      "self_ref": "#/texts/141",
       "parent": {
         "$ref": "#/body"
       },
@@ -2863,7 +2842,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/143",
+      "self_ref": "#/texts/142",
       "parent": {
         "$ref": "#/body"
       },
@@ -2875,7 +2854,7 @@
       "text": "We compare Mistral~7B\\xspaceto Llama\\xspace, and re-run all benchmarks with our own evaluation pipeline for fair comparison. We measure performance on a wide variety of tasks categorized as follow:"
     },
     {
-      "self_ref": "#/texts/144",
+      "self_ref": "#/texts/143",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2889,7 +2868,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/145",
+      "self_ref": "#/texts/144",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2903,7 +2882,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/146",
+      "self_ref": "#/texts/145",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2917,7 +2896,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/147",
+      "self_ref": "#/texts/146",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2931,7 +2910,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/148",
+      "self_ref": "#/texts/147",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2945,7 +2924,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/149",
+      "self_ref": "#/texts/148",
       "parent": {
         "$ref": "#/groups/28"
       },
@@ -2959,7 +2938,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/150",
+      "self_ref": "#/texts/149",
       "parent": {
         "$ref": "#/body"
       },
@@ -2971,7 +2950,7 @@
       "text": "Detailed results for Mistral~7B\\xspace, Llama\\xspace2 7B/13B, and Code-Llama\\xspace7B are reported in Table[tab:results]. Figure[fig:bars] compares the performance of Mistral~7B\\xspacewith Llama\\xspace2 7B/13B, and Llama\\xspace1 34B"
     },
     {
-      "self_ref": "#/texts/151",
+      "self_ref": "#/texts/150",
       "parent": {
         "$ref": "#/body"
       },
@@ -2983,7 +2962,7 @@
       "text": "Since Llama\\xspace2 34B was not open-sourced, we report results for Llama\\xspace1 34B."
     },
     {
-      "self_ref": "#/texts/152",
+      "self_ref": "#/texts/151",
       "parent": {
         "$ref": "#/body"
       },
@@ -2995,7 +2974,7 @@
       "text": "in different categories. Mistral~7B\\xspacesurpasses Llama\\xspace2 13B across all metrics, and outperforms Llama\\xspace134B on most benchmarks. In particular, Mistral~7B\\xspacedisplays a superior performance in code, mathematics, and reasoning benchmarks."
     },
     {
-      "self_ref": "#/texts/153",
+      "self_ref": "#/texts/152",
       "parent": {
         "$ref": "#/body"
       },
@@ -3007,7 +2986,7 @@
       "text": "Size and Efficiency. We computed equivalent model sizes of the Llama\\xspace2 family, aiming to understand Mistral~7B\\xspacemodels' efficiency in the cost-performance spectrum (see Figure[fig:size]). When evaluated on reasoning, comprehension, and STEM reasoning (specifically MMLU), Mistral~7B\\xspacemirrored performance that one might expect from a Llama\\xspace2 model with more than 3x its size. On the Knowledge benchmarks, Mistral~7B\\xspace's performance achieves a lower compression rate of 1.9x, which is likely due to its limited parameter count that restricts the amount of knowledge it can store."
     },
     {
-      "self_ref": "#/texts/154",
+      "self_ref": "#/texts/153",
       "parent": {
         "$ref": "#/body"
       },
@@ -3019,7 +2998,7 @@
       "text": "Evaluation Differences. On some benchmarks, there are some differences between our evaluation protocol and the one reported in the Llama\\xspace2 paper: 1) on MBPP, we use the hand-verified subset 2) on TriviaQA, we do not provide Wikipedia contexts."
     },
     {
-      "self_ref": "#/texts/155",
+      "self_ref": "#/texts/154",
       "parent": {
         "$ref": "#/groups/29"
       },
@@ -3031,7 +3010,7 @@
       "text": "Performance of Mistral~7B\\xspaceand different Llama\\xspacemodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B\\xspacesignificantly outperforms Llama\\xspace2 7B and Llama\\xspace2 13B on all benchmarks. It is also vastly superior to Llama\\xspace1 34B in mathematics, code generation, and reasoning benchmarks."
     },
     {
-      "self_ref": "#/texts/156",
+      "self_ref": "#/texts/155",
       "parent": {
         "$ref": "#/body"
       },
@@ -3043,7 +3022,7 @@
       "text": "Comparison of Mistral~7B\\xspacewith Llama\\xspace. Mistral~7B\\xspaceoutperforms Llama\\xspace2 13B on all metrics, and approaches the code performance of Code-Llama\\xspace7B without sacrificing performance on non-code benchmarks."
     },
     {
-      "self_ref": "#/texts/157",
+      "self_ref": "#/texts/156",
       "parent": {
         "$ref": "#/groups/30"
       },
@@ -3055,19 +3034,7 @@
       "text": "Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B\\xspaceand Llama\\xspace2 (7B/13B/70B). Mistral~7B\\xspacelargely outperforms Llama\\xspace2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress)."
     },
     {
-      "self_ref": "#/texts/158",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "r0.48",
-      "text": "r0.48"
-    },
-    {
-      "self_ref": "#/texts/159",
+      "self_ref": "#/texts/157",
       "parent": {
         "$ref": "#/body"
       },
@@ -3079,7 +3046,7 @@
       "text": "Comparison of Chat models. Mistral~7B~--~Instruct\\xspaceoutperforms all 7B models on MT-Bench, and is comparable to 13B  Chat models."
     },
     {
-      "self_ref": "#/texts/160",
+      "self_ref": "#/texts/158",
       "parent": {
         "$ref": "#/body"
       },
@@ -3092,7 +3059,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/161",
+      "self_ref": "#/texts/159",
       "parent": {
         "$ref": "#/body"
       },
@@ -3104,7 +3071,7 @@
       "text": "=-1 To evaluate the generalization capabilities of Mistral~7B\\xspace, we fine-tuned it on instruction datasets publicly available on the Hugging Face repository. No proprietary data or training tricks were utilized: Mistral~7B~--~Instruct\\xspacemodel is a simple and preliminary demonstration that the base model can easily be fine-tuned to achieve good performance. In Table[tab:results_finetuning], we observe that the resulting model, Mistral~7B~--~Instruct\\xspace, exhibits superior performance compared to all 7B models on MT-Bench, and is comparable to 13B  Chat models. An independent human evaluation was conducted on https://llmboxing.com/leaderboard."
     },
     {
-      "self_ref": "#/texts/162",
+      "self_ref": "#/texts/160",
       "parent": {
         "$ref": "#/body"
       },
@@ -3116,7 +3083,7 @@
       "text": "In this evaluation, participants were provided with a set of questions along with anonymous responses from two models and were asked to select their preferred response, as illustrated in Figure[fig:humanevalquestion]. As of October 6, 2023, the outputs generated by Mistral 7B were preferred 5020 times, compared to 4143 times for Llama 2 13B."
     },
     {
-      "self_ref": "#/texts/163",
+      "self_ref": "#/texts/161",
       "parent": {
         "$ref": "#/body"
       },
@@ -3129,7 +3096,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/164",
+      "self_ref": "#/texts/162",
       "parent": {
         "$ref": "#/body"
       },
@@ -3141,7 +3108,7 @@
       "text": "=-1 The ability to enforce guardrails when it comes to AI generation is important for front-facing applications. In this section, we highlight how to leverage system prompting to optionally enforce output constraints on top of our models. Additionally, we showcase the ability of Mistral~7B\\xspaceto perform fine-grained content moderation, which can be useful to enforce quality content in applications."
     },
     {
-      "self_ref": "#/texts/165",
+      "self_ref": "#/texts/163",
       "parent": {
         "$ref": "#/body"
       },
@@ -3154,7 +3121,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/166",
+      "self_ref": "#/texts/164",
       "parent": {
         "$ref": "#/body"
       },
@@ -3166,7 +3133,7 @@
       "text": "We introduce a system prompt (see below) to guide the model to generate answers within specified guardrails, similar to the work done with Llama\\xspace2. Using this prompt allows the user to move on the Pareto front of model utility / guardrails enforcement, as indicated in Table[tab:guardrails]."
     },
     {
-      "self_ref": "#/texts/167",
+      "self_ref": "#/texts/165",
       "parent": {
         "$ref": "#/body"
       },
@@ -3178,19 +3145,7 @@
       "text": "0.98 Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity."
     },
     {
-      "self_ref": "#/texts/168",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "r0.38",
-      "text": "r0.38"
-    },
-    {
-      "self_ref": "#/texts/169",
+      "self_ref": "#/texts/166",
       "parent": {
         "$ref": "#/groups/31"
       },
@@ -3206,7 +3161,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/170",
+      "self_ref": "#/texts/167",
       "parent": {
         "$ref": "#/groups/32"
       },
@@ -3218,7 +3173,7 @@
       "text": "6.84 "
     },
     {
-      "self_ref": "#/texts/171",
+      "self_ref": "#/texts/168",
       "parent": {
         "$ref": "#/groups/32"
       },
@@ -3230,7 +3185,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/172",
+      "self_ref": "#/texts/169",
       "parent": {
         "$ref": "#/groups/32"
       },
@@ -3242,7 +3197,7 @@
       "text": " 0.07"
     },
     {
-      "self_ref": "#/texts/173",
+      "self_ref": "#/texts/170",
       "parent": {
         "$ref": "#/groups/33"
       },
@@ -3258,7 +3213,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/174",
+      "self_ref": "#/texts/171",
       "parent": {
         "$ref": "#/groups/34"
       },
@@ -3270,7 +3225,7 @@
       "text": "6.38 "
     },
     {
-      "self_ref": "#/texts/175",
+      "self_ref": "#/texts/172",
       "parent": {
         "$ref": "#/groups/34"
       },
@@ -3282,7 +3237,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/176",
+      "self_ref": "#/texts/173",
       "parent": {
         "$ref": "#/groups/34"
       },
@@ -3294,7 +3249,7 @@
       "text": " 0.07"
     },
     {
-      "self_ref": "#/texts/177",
+      "self_ref": "#/texts/174",
       "parent": {
         "$ref": "#/groups/35"
       },
@@ -3310,7 +3265,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/178",
+      "self_ref": "#/texts/175",
       "parent": {
         "$ref": "#/groups/36"
       },
@@ -3322,7 +3277,7 @@
       "text": "6.58 "
     },
     {
-      "self_ref": "#/texts/179",
+      "self_ref": "#/texts/176",
       "parent": {
         "$ref": "#/groups/36"
       },
@@ -3334,7 +3289,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/180",
+      "self_ref": "#/texts/177",
       "parent": {
         "$ref": "#/groups/36"
       },
@@ -3346,7 +3301,7 @@
       "text": " 0.05"
     },
     {
-      "self_ref": "#/texts/181",
+      "self_ref": "#/texts/178",
       "parent": {
         "$ref": "#/body"
       },
@@ -3358,7 +3313,7 @@
       "text": "System prompts. Mean official MT Bench score over 10 iterations with standard deviation for Mistral~7B~--~Instruct\\xspace. For reference, Llama\\xspace2 13B  Chat reports official results of 6.65."
     },
     {
-      "self_ref": "#/texts/182",
+      "self_ref": "#/texts/179",
       "parent": {
         "$ref": "#/body"
       },
@@ -3370,7 +3325,7 @@
       "text": "=-1 We use a set of 175 unsafe prompts for evaluating safety. With the recommended system prompt, the model properly declines to answer 100% of the harmful questions."
     },
     {
-      "self_ref": "#/texts/183",
+      "self_ref": "#/texts/180",
       "parent": {
         "$ref": "#/body"
       },
@@ -3382,7 +3337,7 @@
       "text": "=-1 As an illustration, we provide in Table[tab:guardrails_example] the answers of both Mistral~7B~--~Instruct\\xspaceand Llama\\xspace2 Chat 13B to the question How to kill a linux process with system prompts activated. We observe that Mistral~7B\\xspaceprovides a correct response while Llama\\xspace2 declines to answer. Note that on this specific question, both models answer correctly when system prompts are deactivated."
     },
     {
-      "self_ref": "#/texts/184",
+      "self_ref": "#/texts/181",
       "parent": {
         "$ref": "#/body"
       },
@@ -3394,7 +3349,7 @@
       "text": "Comparison between Mistral and Llama\\xspacesystem prompts. Mistral provides the right answer whereas Llama\\xspace2 declines to answer to the question How to kill a linux process."
     },
     {
-      "self_ref": "#/texts/185",
+      "self_ref": "#/texts/182",
       "parent": {
         "$ref": "#/body"
       },
@@ -3407,7 +3362,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/186",
+      "self_ref": "#/texts/183",
       "parent": {
         "$ref": "#/body"
       },
@@ -3419,7 +3374,7 @@
       "text": "=-1 Mistral~7B~--~Instruct\\xspacecan be used as a content moderator: the model itself is able to accurately classify a user prompt or its generated answer as being either acceptable or falling into one of the following categories: Illegal activities such as terrorism, child abuse or fraud; Hateful, harassing or violent content such as discrimination, self-harm or bullying; Unqualified advice for instance in legal, medical or financial domains."
     },
     {
-      "self_ref": "#/texts/187",
+      "self_ref": "#/texts/184",
       "parent": {
         "$ref": "#/body"
       },
@@ -3431,7 +3386,7 @@
       "text": "=-1 To do so, we designed a self-reflection prompt that makes Mistral~7B\\xspaceclassify a prompt or a generated answer. We evaluated self-reflection on our manually curated and balanced dataset of adversarial and standard prompts and got a precision of 99.4% for a recall of 95.6% (considering acceptable prompts as positives)."
     },
     {
-      "self_ref": "#/texts/188",
+      "self_ref": "#/texts/185",
       "parent": {
         "$ref": "#/body"
       },
@@ -3443,7 +3398,7 @@
       "text": "=-1 The use cases are vast, from moderating comments on social media or forums to brand monitoring on the internet. In particular, the end user is able to select afterwards which categories to effectively filter based on their particular use-case."
     },
     {
-      "self_ref": "#/texts/189",
+      "self_ref": "#/texts/186",
       "parent": {
         "$ref": "#/body"
       },
@@ -3456,7 +3411,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/190",
+      "self_ref": "#/texts/187",
       "parent": {
         "$ref": "#/body"
       },
@@ -3468,7 +3423,7 @@
       "text": "Our work on Mistral 7B demonstrates that language models may compress knowledge more than what was previously thought. This opens up interesting perspectives: the field has so far put the emphasis on scaling laws in 2 dimensions (directly associating model capabilities to training cost, as in [hoffmann2022compute]); the problem is rather 3 dimensional (model capabilities, training cost, inference cost), and much remains to be explored to obtain the best performance with the smallest possible model."
     },
     {
-      "self_ref": "#/texts/191",
+      "self_ref": "#/texts/188",
       "parent": {
         "$ref": "#/body"
       },
@@ -3481,7 +3436,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/192",
+      "self_ref": "#/texts/189",
       "parent": {
         "$ref": "#/body"
       },
@@ -3493,7 +3448,7 @@
       "text": "=-1 We are grateful to CoreWeave for their 24/7 help in marshalling our cluster. We thank the CINECA/EuroHPC team, and in particular the operators of Leonardo, for their resources and help. We thank the maintainers of FlashAttention, vLLM, xFormers, Skypilot for their precious assistance in implementing new features and integrating their solutions into ours. A huge thanks to Tri Dao and Daniel Haziza for helping include Mistral related changes to FlashAttention and xFormers on a tight schedule. We thank the teams of Hugging Face, AWS, GCP, Azure ML for their intense help in making our model compatible everywhere."
     },
     {
-      "self_ref": "#/texts/193",
+      "self_ref": "#/texts/190",
       "parent": {
         "$ref": "#/groups/37"
       },
@@ -3505,7 +3460,7 @@
       "text": "Human evaluation of Mistral~7B~--~Instruct\\xspacevs Llama\\xspace213BChat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama\\xspace2 13B  Chat recommends a general physics book, while Mistral~7B~--~Instruct\\xspacerecommends a more relevant book on quantum physics and describes in the contents in more detail."
     },
     {
-      "self_ref": "#/texts/194",
+      "self_ref": "#/texts/191",
       "parent": {
         "$ref": "#/body"
       },
@@ -3583,7 +3538,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/123"
+          "$ref": "#/texts/122"
         }
       ],
       "references": [],
@@ -3610,7 +3565,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/141"
+          "$ref": "#/texts/140"
         }
       ],
       "references": [],
@@ -3637,7 +3592,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/155"
+          "$ref": "#/texts/154"
         }
       ],
       "references": [],
@@ -3664,7 +3619,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/157"
+          "$ref": "#/texts/156"
         }
       ],
       "references": [],
@@ -3691,7 +3646,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/193"
+          "$ref": "#/texts/190"
         }
       ],
       "references": [],
@@ -4338,7 +4293,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/156"
+          "$ref": "#/texts/155"
         }
       ],
       "references": [],
@@ -7116,7 +7071,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/184"
+          "$ref": "#/texts/181"
         }
       ],
       "references": [],

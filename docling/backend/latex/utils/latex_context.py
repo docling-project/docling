@@ -34,6 +34,32 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
+    # Layout arguments (width, position, column count) of these environments are
+    # not content. Unregistered, they stay in the body and are read as text.
+    db.add_context_category(
+        "docling-layout-environments",
+        environments=[
+            EnvironmentSpec(name, args)
+            for name, args in (
+                ("minipage", "[[[{"),
+                ("subfigure", "[[[{"),
+                ("subtable", "[[[{"),
+                ("wrapfigure", "[{[{"),
+                ("wraptable", "[{[{"),
+                ("adjustbox", "{"),
+                ("adjustwidth", "{{"),
+                ("multicols", "{"),
+                ("multicols*", "{"),
+                ("columns", "["),
+                ("column", "[{"),
+                ("spacing", "{"),
+                ("otherlanguage", "[{"),
+                ("otherlanguage*", "[{"),
+                ("algorithmic", "["),
+            )
+        ],
+        prepend=True,
+    )
     db.add_context_category(
         "docling-metadata-and-bibliography",
         macros=[

@@ -162,7 +162,6 @@
   <picture>
     <caption>Sliding Window Attention. The number of operations in vanilla attention is quadratic in the sequence length, and the memory increases linearly with the number of tokens. At inference time, this incurs higher latency and smaller throughput due to reduced cache availability. To alleviate this issue, we use sliding window attention: each token can attend to at most <formula>W</formula> tokens from the previous layer (here, <formula>W=3</formula>). Note that tokens outside the sliding window still influence next word prediction. At each attention layer, information can move forward by <formula>W</formula> tokens. Hence, after <formula>k</formula> attention layers, information can move forward by up to <formula>k \times W</formula> tokens.</caption>
   </picture>
-  <text>r0.275</text>
   <table>
     <fcel/>
     Parameter
@@ -402,7 +401,6 @@
   <picture>
     <caption>Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B\xspaceand Llama\xspace2 (7B/13B/70B). Mistral~7B\xspacelargely outperforms Llama\xspace2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).</caption>
   </picture>
-  <text>r0.48</text>
   <table>
     <fcel/>
     Model
@@ -470,7 +468,6 @@
   <heading level="3">System prompt to enforce guardrails</heading>
   <text>We introduce a system prompt (see below) to guide the model to generate answers within specified guardrails, similar to the work done with Llama\xspace2. Using this prompt allows the user to move on the Pareto front of model utility / guardrails enforcement, as indicated in Table[tab:guardrails].</text>
   <text>0.98 Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity.</text>
-  <text>r0.38</text>
   <table>
     <fcel/>
     Guardrails
