@@ -2872,7 +2872,9 @@ _PLAIN_FOOTNOTE_BODY = (
 
 
 def _docx_with_notes(
-    footnote_body: str = _PLAIN_FOOTNOTE_BODY, footnote_rels: str = ""
+    footnote_body: str = _PLAIN_FOOTNOTE_BODY,
+    footnote_rels: str = "",
+    body_bookmark: str = "",
 ):
     """Build a minimal DOCX with a real footnote and endnote, each preceded by
     Word's own separator/continuationSeparator placeholders (present in every
@@ -2888,12 +2890,18 @@ def _docx_with_notes(
             footnote text inside markup that ``python-docx`` does not descend
             into.
         footnote_rels: ``Relationship`` elements of the footnotes part.
+        body_bookmark: The name of a bookmark to put in the body paragraph.
     """
     import zipfile
     from io import BytesIO
 
     doc = Document()
     paragraph = doc.add_paragraph("This is a claim that needs support")
+    if body_bookmark:
+        bookmark_start = OxmlElement("w:bookmarkStart")
+        bookmark_start.set(qn("w:id"), "0")
+        bookmark_start.set(qn("w:name"), body_bookmark)
+        paragraph._p.append(bookmark_start)
     run = paragraph.add_run()
     footnote_ref = OxmlElement("w:footnoteReference")
     footnote_ref.set(qn("w:id"), "2")

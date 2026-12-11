@@ -11,10 +11,10 @@ import zipfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Callable, Final, NamedTuple
+from typing import Any, Callable, Final, NamedTuple, TypeAlias
 from urllib.parse import urlparse
 
 from docling_core.types.doc import (
@@ -297,6 +297,11 @@ _TABLE_CELL_ANCESTOR_XPATH: Final = etree.XPath(
     "ancestor::w:tc", namespaces=_OOXML_NAMESPACES
 )
 """Table cells that hold an element."""
+
+_NEXT_PARAGRAPH_XPATH: Final = etree.XPath(
+    "following::w:p[1]", namespaces=_OOXML_NAMESPACES
+)
+"""The first paragraph that starts after an element, in document order."""
 
 _SDT_CONTENT_RUNS_XPATH: Final = etree.XPath(
     ".//w:sdtContent//w:r", namespaces=_OOXML_NAMESPACES
@@ -636,15 +641,9 @@ def _format_enum_counter(counter: int, num_fmt: str | None) -> str:
     return str(counter)
 
 
-def _trim_run_edges(
-    runs: list[tuple[str, Formatting | None, AnyUrl | Path | None]],
-) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
+def _trim_run_edges(runs: list[_GroupedRun]) -> list[_GroupedRun]:
     """Trim the outer edges of a paragraph's runs, leaving interior whitespace intact."""
-    return trim_run_edges(
-        runs,
-        get_text=lambda run: run[0],
-        with_text=lambda run, text: (text, run[1], run[2]),
-    )
+    return trim_run_edges(runs, get_text=lambda run: run[0], with_text=_with_run_text)
 
 
 def _strict_ns_to_transitional(strict_ns: str) -> str:
@@ -967,6 +966,170 @@ class _CachedListState:
         )
 
 
+class _BookmarkLink(NamedTuple):
+    """A link from a run to a bookmark of the same document.
+
+    It takes the hyperlink place in the ``(text, formatting, hyperlink)`` tuple of
+    a run as it is read, so a run has either a destination outside the document
+    or a bookmark. The runs of one field result share one instance.
+    """
+
+    bookmark: str
+
+
+class _BookmarkSpan(NamedTuple):
+    """A link to a bookmark from a part of the text of a grouped run.
+
+    A link to a bookmark does not split the text: its run is grouped like a run
+    with no link. ``start`` is the position of the link text ``text`` in the
+    text of the grouped run.
+    """
+
+    start: int
+    text: str
+    bookmark: str
+
+    @property
+    def end(self) -> int:
+        return self.start + len(self.text)
+
+
+_RunLink: TypeAlias = AnyUrl | Path | _BookmarkLink | None
+"""The link of a run as it is read: a URL, a path, a bookmark, or none."""
+
+_GroupedRunLink: TypeAlias = AnyUrl | Path | tuple[_BookmarkSpan, ...] | None
+"""The link of a grouped run: a URL or a path for all of its text, or the links
+to bookmarks from parts of its text."""
+
+_GroupedRun: TypeAlias = tuple[str, Formatting | None, _GroupedRunLink]
+"""A run of a paragraph after the runs are grouped by format."""
+
+
+class _PendingTarget(NamedTuple):
+    """A link to a bookmark that waits until all items of the document exist.
+
+    ``span`` is the range of the link text in the text of ``item``. It is None
+    when the whole text is the link.
+    """
+
+    item: TextItem
+    bookmark: str
+    span: tuple[int, int] | None
+
+
+@dataclass
+class _OpenField:
+    """A complex field (``w:fldChar`` begin to end) that is still open.
+
+    ``link`` is set when the result part starts and the instruction points at
+    a bookmark. ``runs`` are the runs that get this link when the field ends.
+    """
+
+    instruction: str = ""
+    in_result: bool = False
+    link: _BookmarkLink | None = None
+    runs: list[BaseOxmlElement] = field(default_factory=list)
+
+
+_FIELD_ARGUMENT: Final = re.compile(r'"([^"]*)"|(\S+)')
+"""An argument of a field instruction: a quoted string or a word."""
+
+_HYPERLINK_SWITCHES_WITH_ARGUMENT: Final = frozenset({"\\l", "\\o", "\\t"})
+"""The ``HYPERLINK`` field switches that take an argument."""
+
+_IGNORED_BOOKMARKS: Final = frozenset({"_GoBack"})
+"""Bookmarks that Word sets for itself, such as the last editing position."""
+
+
+def _get_field_bookmark(instruction: str) -> str | None:
+    r"""Return the bookmark that a field instruction points at.
+
+    ``REF name``, ``PAGEREF name`` and ``HYPERLINK \l "name"`` point at a bookmark
+    of the same document. All other fields give None, also ``NOTEREF`` (a note
+    is not an item that a bookmark names) and a ``HYPERLINK`` with an address
+    (its destination is outside the document).
+    """
+    arguments = [
+        (bare or quoted, bare.startswith("\\"))
+        for quoted, bare in _FIELD_ARGUMENT.findall(instruction)
+    ]
+    if not arguments:
+        return None
+    keyword = arguments[0][0].upper()
+    if keyword in {"REF", "PAGEREF"}:
+        name, is_switch = arguments[1] if len(arguments) > 1 else ("", True)
+        return None if is_switch else name or None
+    if keyword != "HYPERLINK":
+        return None
+    bookmark = ""
+    rest = iter(arguments[1:])
+    for value, is_switch in rest:
+        if not is_switch:
+            return None
+        if value.lower() in _HYPERLINK_SWITCHES_WITH_ARGUMENT:
+            argument, _ = next(rest, ("", False))
+            if value.lower() == "\\l":
+                bookmark = argument
+    return bookmark or None
+
+
+def _get_external_link(link: _RunLink | _GroupedRunLink) -> AnyUrl | Path | None:
+    """Return the destination outside the document that a run links to, if any."""
+    return None if isinstance(link, tuple) else link
+
+
+def _with_run_text(run: _GroupedRun, text: str) -> _GroupedRun:
+    """Return ``run`` with a part of its text, and its links to bookmarks moved.
+
+    ``text`` is the text of the run without characters at its start or at its
+    end. A link keeps the part of its text that stays. If the text changed in
+    another way, the links stay as they are, and ``_find_link_text`` looks for
+    their text when the item is made.
+    """
+    old_text, formatting, link = run
+    if not isinstance(link, tuple):
+        return (text, formatting, link)
+    if old_text.endswith(text):
+        offset = len(old_text) - len(text)
+    elif old_text.startswith(text):
+        offset = 0
+    else:
+        return (text, formatting, link)
+    spans: list[_BookmarkSpan] = []
+    for span in link:
+        start = max(span.start, offset)
+        end = min(span.end, offset + len(text))
+        if not old_text.startswith(span.text, span.start):
+            spans.append(span)
+        elif start < end:
+            spans.append(
+                _BookmarkSpan(start - offset, old_text[start:end], span.bookmark)
+            )
+    return (text, formatting, tuple(spans) or None)
+
+
+def _shift_links(link: _GroupedRunLink, shift: int) -> _GroupedRunLink:
+    """Return ``link`` for a run that got ``shift`` characters before its text."""
+    if not isinstance(link, tuple):
+        return link
+    return tuple(span._replace(start=span.start + shift) for span in link)
+
+
+def _find_link_text(text: str, span: _BookmarkSpan, shift: int) -> int | None:
+    """Return the position of the link text of ``span`` in the text of an item.
+
+    The link text is expected at ``span.start + shift``. If it is not there, the
+    text of the item changed after the runs were grouped. Then the position is
+    known only if the link text occurs exactly once. None means not found.
+    """
+    start = span.start + shift
+    if start >= 0 and text.startswith(span.text, start):
+        return start
+    if text.count(span.text) == 1:
+        return text.find(span.text)
+    return None
+
+
 class MsWordDocumentBackend(DeclarativeDocumentBackend):
     """Backend for parsing Word documents (DOCX and DOC files).
 
@@ -1137,7 +1300,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # not change during conversion.
         self._style_chain_cache: dict[Any, tuple[CharacterStyle, ...]] = {}
         self._last_paragraph_content: (
-            tuple[Any, list[tuple[str, Formatting | None, AnyUrl | Path | None]]] | None
+            tuple[Any, list[tuple[str, Formatting | None, _RunLink]]] | None
         ) = None
         self._xml_comments: list[str] = []
 
@@ -1183,6 +1346,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         self.paragraph_comment_map: dict[etree._Element, list[str]] = {}
         # Track text items created from each paragraph element
         self.paragraph_to_items: dict[etree._Element, list[RefItem]] = {}
+        # Links inside the document. A bookmark belongs to a paragraph, and the
+        # item made for that paragraph is filled in while the document is walked.
+        self._bookmark_paragraphs: dict[str, etree._Element] = {}
+        self._bookmarked_paragraph_items: dict[etree._Element, NodeItem | None] = {}
+        self._table_items: dict[etree._Element, TableItem] = {}
+        # Runs in the result of a field that points at a bookmark
+        self._field_links: dict[etree._Element, _BookmarkLink] = {}
+        # A link can precede its bookmark, so links are resolved at the end
+        self._pending_targets: list[_PendingTarget] = []
         # True when the previous sibling item is a code block; lets indented,
         # punctuation-free continuation lines stay in the block.
         self._prev_sibling_is_code: bool = False
@@ -1271,6 +1443,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             self.paragraph_comment_map.clear()
             self.paragraph_to_items.clear()
             self._deferred_empty_paragraphs.clear()
+            self._scan_internal_links(self.docx_obj)
             doc, _ = self._walk_linear(self.docx_obj.element.body, doc)
             self._add_header_footer(self.docx_obj, doc)
             # Add comments and link them to annotated paragraphs
@@ -1284,6 +1457,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # Add footnotes and endnotes (their body text lives in a separate part;
             # the in-body reference is otherwise silently empty, see docstring below)
             self._add_footnotes_and_endnotes(self.docx_obj, doc)
+            # Before the deletion below, which keeps the references in the
+            # document valid.
+            self._resolve_internal_links(doc)
             self._delete_deferred_empty_paragraphs(doc)
 
             return doc
@@ -2307,7 +2483,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 paragraph_elements[index] = (
                     f"{marker} {run_text}",
                     formatting,
-                    hyperlink,
+                    _shift_links(hyperlink, len(marker) + 1),
                 )
                 break
 
@@ -2841,6 +3017,215 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         return None
 
+    def _scan_internal_links(self, docx_obj: DocxDocument) -> None:
+        """Find the bookmarks and the fields that point at them, before the walk.
+
+        A link can precede its bookmark (a table of contents comes before its
+        headings), and a field can begin in one paragraph and end in a later
+        one. So both are read from the XML parts once, in document order.
+        """
+        self._bookmark_paragraphs.clear()
+        self._bookmarked_paragraph_items.clear()
+        self._table_items.clear()
+        self._field_links.clear()
+        self._pending_targets.clear()
+        roots = [
+            part.element
+            for part in docx_obj.part.package.iter_parts()
+            if isinstance(part, XmlPart)
+        ]
+        for root in roots:
+            self._scan_bookmarks(root)
+        if self._bookmark_paragraphs:
+            for root in roots:
+                self._scan_field_links(root)
+
+    def _scan_bookmarks(self, root: BaseOxmlElement) -> None:
+        """Record the paragraph that each bookmark under ``root`` belongs to.
+
+        A bookmark inside a paragraph belongs to it. A bookmark between
+        paragraphs, in the body or in a table cell, belongs to the next
+        paragraph in document order.
+        """
+        for bookmark in root.iter(f"{_W_NS_CLARK}bookmarkStart"):
+            name = bookmark.get(f"{_W_NS_CLARK}name")
+            if (
+                not name
+                or name in _IGNORED_BOOKMARKS
+                or name in self._bookmark_paragraphs
+            ):
+                continue
+            paragraph = next(bookmark.iterancestors(f"{_W_NS_CLARK}p"), None)
+            if paragraph is None:
+                paragraph = next(iter(_NEXT_PARAGRAPH_XPATH(bookmark)), None)
+            if paragraph is not None:
+                self._bookmark_paragraphs[name] = paragraph
+                self._bookmarked_paragraph_items[paragraph] = None
+
+    def _scan_field_links(self, root: BaseOxmlElement) -> None:
+        r"""Record the runs under ``root`` that a field links to a bookmark.
+
+        These are the result runs of the ``REF``, ``PAGEREF`` and ``HYPERLINK \l``
+        fields, complex (``w:fldChar``) or simple (``w:fldSimple``). A complex
+        field can hold other fields and can end in a later paragraph. When a
+        linking field holds another one, the outer field gives the link, so an
+        entry of a table of contents is one link. A field that does not end
+        gives no link.
+        """
+        run_tag = f"{_W_NS_CLARK}r"
+        simple_tag = f"{_W_NS_CLARK}fldSimple"
+        char_tag = f"{_W_NS_CLARK}fldChar"
+        instruction_tag = f"{_W_NS_CLARK}instrText"
+        if next(root.iter(simple_tag, char_tag), None) is None:
+            return
+        open_fields: list[_OpenField] = []
+        for node in root.iter(run_tag, simple_tag, char_tag, instruction_tag):
+            outer = next((fld for fld in open_fields if fld.link is not None), None)
+            if node.tag == run_tag:
+                if outer is not None and node not in self._field_links:
+                    outer.runs.append(node)
+            elif node.tag == simple_tag:
+                link = self._get_bookmark_link(
+                    _get_field_bookmark(node.get(f"{_W_NS_CLARK}instr", ""))
+                )
+                if link is not None and outer is None:
+                    for run in node.iter(run_tag):
+                        self._field_links.setdefault(run, link)
+            elif node.tag == instruction_tag:
+                if open_fields and not open_fields[-1].in_result:
+                    open_fields[-1].instruction += node.text or ""
+            elif node.get(f"{_W_NS_CLARK}fldCharType") == "begin":
+                open_fields.append(_OpenField())
+            elif not open_fields:
+                continue
+            elif node.get(f"{_W_NS_CLARK}fldCharType") == "separate":
+                current = open_fields[-1]
+                current.in_result = True
+                current.link = self._get_bookmark_link(
+                    _get_field_bookmark(current.instruction)
+                )
+            elif node.get(f"{_W_NS_CLARK}fldCharType") == "end":
+                closed = open_fields.pop()
+                if closed.link is not None:
+                    self._field_links.update(dict.fromkeys(closed.runs, closed.link))
+
+    def _get_bookmark_link(self, name: str | None) -> _BookmarkLink | None:
+        """Return a link to the bookmark ``name``, if the document has it.
+
+        A name with no bookmark gives None, so its text stays a plain run.
+        """
+        return _BookmarkLink(name) if name in self._bookmark_paragraphs else None
+
+    def _get_bookmark_run_link(
+        self,
+        paragraph: Paragraph,
+        runs: Sequence[Run],
+        hyperlink: Hyperlink | None,
+    ) -> _BookmarkLink | None:
+        """Return the link from ``runs`` of ``paragraph`` to a bookmark.
+
+        The ``w:anchor`` of ``hyperlink``, the ``w:hyperlink`` that holds the runs
+        if there is one, names the bookmark. Without it, the runs can be the
+        result of a field that points at one. A bookmark of the same paragraph
+        gives no link.
+        """
+        if not self._bookmark_paragraphs:
+            return None
+        link: _BookmarkLink | None = None
+        if hyperlink is not None:
+            link = self._get_bookmark_link(hyperlink.fragment)
+        if link is None:
+            link = next(
+                (
+                    self._field_links[run._r]
+                    for run in runs
+                    if run._r in self._field_links
+                ),
+                None,
+            )
+        if link is None or self._bookmark_paragraphs[link.bookmark] is paragraph._p:
+            return None
+        return link
+
+    def _add_pending_targets(
+        self, item: TextItem, link: _GroupedRunLink, shift: int
+    ) -> None:
+        """Remember the links to bookmarks from parts of the text of ``item``.
+
+        A link is stored with the range of its text in the text of the item. A
+        link whose text is not found there is left out, so a range always
+        covers its link text.
+
+        Args:
+            item: The item whose text holds the text of the grouped run.
+            link: The link of the grouped run.
+            shift: The position of the text of the run in the text of ``item``.
+        """
+        if not isinstance(link, tuple):
+            return
+        for span in link:
+            start = _find_link_text(item.text, span, shift)
+            if start is None or not span.text.strip():
+                _log.debug("No place for the link text %r in its item", span.text)
+                continue
+            found = (start, start + len(span.text))
+            whole_text = found == (0, len(item.text))
+            self._pending_targets.append(
+                _PendingTarget(item, span.bookmark, None if whole_text else found)
+            )
+
+    def _add_pending_targets_in_text(
+        self, item: TextItem, elements: Sequence[_GroupedRun], start: int
+    ) -> None:
+        """Remember the links to bookmarks of a paragraph that became one item.
+
+        A heading, a title or a plain note keeps the text of all runs of a
+        paragraph in one item.
+
+        Args:
+            item: The item that holds the text of the paragraph.
+            elements: The grouped runs of the paragraph.
+            start: The position of the text of the first run in the text of
+                ``item``, e.g. after a heading number.
+        """
+        for text, _format, link in elements:
+            self._add_pending_targets(item, link, start)
+            start += len(text)
+
+    def _get_bookmark_item(self, name: str) -> NodeItem | None:
+        """Return the item made for the paragraph of the bookmark ``name``.
+
+        A paragraph of a plain table cell has no item, so its table is returned.
+        """
+        paragraph = self._bookmark_paragraphs.get(name)
+        if paragraph is None:
+            return None
+        item = self._bookmarked_paragraph_items.get(paragraph)
+        if item is not None:
+            return item
+        return next(
+            (
+                self._table_items[table]
+                for table in paragraph.iterancestors(f"{_W_NS_CLARK}tbl")
+                if table in self._table_items
+            ),
+            None,
+        )
+
+    def _resolve_internal_links(self, doc: DoclingDocument) -> None:
+        """Set ``targets`` on the texts that link to a bookmark of the document.
+
+        The target is the item made for the paragraph of the bookmark. A bookmark
+        without an item gives no target. A text does not point at itself.
+        """
+        for pending in self._pending_targets:
+            target = self._get_bookmark_item(pending.bookmark)
+            if target is None or target is pending.item:
+                continue
+            pending.item.targets.append(
+                FineRef(cref=target.self_ref, range=pending.span)
+            )
+
     def _is_hidden_run(
         self, run: Run, paragraph_style_chain: Sequence[CharacterStyle]
     ) -> bool:
@@ -2878,7 +3263,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     def _iter_paragraph_content(
         self, paragraph: Paragraph, *, with_format: bool = True
-    ) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
+    ) -> list[tuple[str, Formatting | None, _RunLink]]:
         """Return the shown text of a paragraph with its formatting and links.
 
         Args:
@@ -2888,9 +3273,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 that only need the text.
 
         Returns:
-            One ``(text, formatting, hyperlink)`` tuple per run or hyperlink.
+            One ``(text, formatting, hyperlink)`` tuple per run or hyperlink. The
+            hyperlink is a ``_BookmarkLink`` when the text points at a bookmark
+            of the document.
         """
-        content: list[tuple[str, Formatting | None, AnyUrl | Path | None]] = []
+        content: list[tuple[str, Formatting | None, _RunLink]] = []
         # A fully hidden paragraph keeps its text; it goes to the invisible layer.
         show_all = not self._uses_hidden_text or self._is_hidden_paragraph(paragraph)
 
@@ -2953,19 +3340,23 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 runs = [run for run in all_runs if _is_shown(run)]
                 if all_runs and not runs:
                     continue  # a fully hidden link
-                content.append(
-                    (
-                        "".join(_get_run_text(run) for run in runs),
-                        _get_format(runs[0]) if runs else None,
-                        self._get_hyperlink_target(item) if with_format else None,
-                    )
-                )
+                text = "".join(_get_run_text(run) for run in runs)
+                link: _RunLink = None
+                if with_format:
+                    link = self._get_hyperlink_target(item)
+                    # A hyperlink with a relationship keeps its address, or no link.
+                    if link is None and text and item._hyperlink.rId is None:
+                        link = self._get_bookmark_run_link(paragraph, runs, item)
+                content.append((text, _get_format(runs[0]) if runs else None, link))
             elif _is_shown(item):
+                text = _get_run_text(item)
                 content.append(
                     (
-                        _get_run_text(item),
+                        text,
                         _get_format(item),
-                        None,
+                        self._get_bookmark_run_link(paragraph, [item], None)
+                        if with_format and text
+                        else None,
                     )
                 )
 
@@ -2973,7 +3364,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     def _get_paragraph_content(
         self, paragraph: Paragraph
-    ) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
+    ) -> list[tuple[str, Formatting | None, _RunLink]]:
         """Return ``_iter_paragraph_content(paragraph)``, reusing the last result.
 
         A paragraph's text and its grouped elements are both read from its
@@ -3013,9 +3404,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if not self._is_hidden_paragraph(paragraph)
         )
 
-    def _get_paragraph_elements(self, paragraph: Paragraph):
+    def _get_paragraph_elements(self, paragraph: Paragraph) -> list[_GroupedRun]:
         """
         Extract paragraph elements along with their formatting and hyperlink
+
+        A link to a bookmark of the document does not make an element of its
+        own. Its text is grouped like text with no link, and the element gets
+        the place of the link text in its text.
         """
         content = self._get_paragraph_content(paragraph)
 
@@ -3023,23 +3418,27 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if "".join(text for text, _format, _hyperlink in content).strip() == "":
             return [("", None, None)]
 
-        paragraph_elements: list[
-            tuple[str, Formatting | None, AnyUrl | Path | None]
-        ] = []
+        paragraph_elements: list[_GroupedRun] = []
         group_text = ""
+        group_spans: list[_BookmarkSpan] = []
+        last_bookmark_link: _BookmarkLink | None = None
         previous_format = None
 
         # Group the runs by format and concatenate them as they are: in DOCX the boundary
         # space very often lives inside a formatted run, and it is the run's own text (see
         # `DoclingDocument.add_inline_group`).
-        for text, format, hyperlink in content:
+        for text, format, link in content:
+            hyperlink = _get_external_link(link)
             if (len(text.strip()) and format != previous_format) or (
                 hyperlink is not None
             ):
                 # If the style changes for a non empty text, add the previous group
                 if group_text:
-                    paragraph_elements.append((group_text, previous_format, None))
+                    paragraph_elements.append(
+                        (group_text, previous_format, tuple(group_spans) or None)
+                    )
                 group_text = ""
+                group_spans = []
 
                 # If there is a hyperlink, add it immediately
                 if hyperlink is not None:
@@ -3048,11 +3447,27 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 else:
                     previous_format = format
 
+            if isinstance(link, _BookmarkLink):
+                start = len(group_text)
+                last_span = group_spans[-1] if group_spans else None
+                if (
+                    last_span is not None
+                    and last_bookmark_link is link
+                    and last_span.end == start
+                ):
+                    # The next run of the same field result
+                    group_spans[-1] = last_span._replace(text=last_span.text + text)
+                else:
+                    group_spans.append(_BookmarkSpan(start, text, link.bookmark))
+                last_bookmark_link = link
+
             group_text += text
 
         # Format the last group
         if group_text:
-            paragraph_elements.append((group_text, previous_format, None))
+            paragraph_elements.append(
+                (group_text, previous_format, tuple(group_spans) or None)
+            )
 
         return _trim_run_edges(paragraph_elements)
 
@@ -3530,6 +3945,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             finally:
                 self.content_layer = self._layer_around_hidden
                 self._layer_around_hidden = None
+        first_new_text = len(doc.texts)
         paragraph_elements = self._get_paragraph_elements(paragraph)
         text, equations = self._handle_equations_in_text(
             element=element, text=self._get_paragraph_text(paragraph)
@@ -3595,6 +4011,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 )
             elem_ref.extend(li)  # MUST BE REF!!!
             self._update_history(p_style_id, p_level, numid, ilevel)
+            self._record_bookmarked_paragraph(element, doc, first_new_text, elem_ref)
             return elem_ref
         elif (
             self._prev_numid() is not None
@@ -3662,6 +4079,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
             self.parents[0] = te
             elem_ref.append(te.get_ref())
+            self._add_pending_targets_in_text(te, paragraph_elements, 0)
         elif "Heading" in p_style_id:
             # _add_heading clears the parents tail; reset list context so the
             # next list item opens fresh under this heading.
@@ -3669,6 +4087,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             is_numbered_style = self._is_numbered_heading(paragraph)
             h1 = self._add_heading(doc, p_level, text, is_numbered_style, numid, ilevel)
             elem_ref.extend(h1)
+            # The heading is the only text item that _add_heading adds. Its
+            # text can begin with a number that is not in the runs.
+            for heading in doc.texts[first_new_text:]:
+                self._add_pending_targets_in_text(
+                    heading, paragraph_elements, len(heading.text) - len(text)
+                )
 
         elif len(equations) > 0:
             # The paragraph's text without equations or hidden runs.
@@ -3774,6 +4198,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         self._update_history(p_style_id, p_level, numid, ilevel)
         self._record_paragraph_items(para_element, elem_ref, comment_ids)
+        self._record_bookmarked_paragraph(element, doc, first_new_text, elem_ref)
         return elem_ref
 
     def _record_paragraph_items(
@@ -3788,6 +4213,38 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if comment_ids:
                 self.paragraph_comment_map[para_element] = list(comment_ids)
 
+    def _record_bookmarked_paragraph(
+        self,
+        element: BaseOxmlElement,
+        doc: DoclingDocument,
+        first_new_text: int,
+        elem_ref: Sequence[RefItem],
+    ) -> None:
+        """Record the item made for a paragraph that holds a bookmark.
+
+        This is the first text item that the paragraph added (a heading, a list
+        item, a text), or the inline group around it when the paragraph became
+        a group of runs. ``elem_ref`` gives the item that a paragraph extended
+        without a new one, which is the code block of a continuation line.
+
+        Args:
+            element: The ``w:p`` element.
+            doc: The DoclingDocument being constructed.
+            first_new_text: The length of ``doc.texts`` before the paragraph.
+            elem_ref: The references that the paragraph returns.
+        """
+        if element not in self._bookmarked_paragraph_items:
+            return
+        item: NodeItem | None = None
+        if first_new_text < len(doc.texts):
+            item = doc.texts[first_new_text]
+            parent = item.parent.resolve(doc) if item.parent is not None else None
+            if isinstance(parent, InlineGroup):
+                item = parent
+        elif elem_ref and isinstance(extended := elem_ref[-1].resolve(doc), DocItem):
+            item = extended
+        self._bookmarked_paragraph_items[element] = item
+
     def _add_body_text_items(
         self,
         doc: DoclingDocument,
@@ -3798,7 +4255,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """Add ordinary paragraph text items under the current parent."""
         if checkbox_label and paragraph_elements:
             text, formatting, hyperlink = paragraph_elements[0]
-            first = (self._clean_checkbox_symbols(text), formatting, hyperlink)
+            first = _with_run_text(
+                paragraph_elements[0], self._clean_checkbox_symbols(text)
+            )
             paragraph_elements = _trim_run_edges([first, *paragraph_elements[1:]]) or [
                 ("", formatting, hyperlink)
             ]
@@ -3822,9 +4281,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 parent=parent,
                 text=text,
                 formatting=formatting,
-                hyperlink=hyperlink,
+                hyperlink=_get_external_link(hyperlink),
                 content_layer=self.content_layer,
             )
+            self._add_pending_targets(text_item, hyperlink, 0)
             elem_ref.append(text_item.get_ref())
 
         return elem_ref
@@ -3970,15 +4430,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if len(elements) == 1:
             text, format, hyperlink = elements[0]
             if text:
-                doc.add_list_item(
+                list_item = doc.add_list_item(
                     marker=marker,
                     enumerated=enumerated,
                     parent=self.parents[level],
                     text=text,
                     formatting=format,
-                    hyperlink=hyperlink,
+                    hyperlink=_get_external_link(hyperlink),
                     content_layer=self.content_layer,
                 )
+                self._add_pending_targets(list_item, hyperlink, 0)
         else:
             new_item = doc.add_list_item(
                 marker=marker,
@@ -3992,14 +4453,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
             for text, format, hyperlink in elements:
                 if text:
-                    doc.add_text(
+                    run_item = doc.add_text(
                         label=DocItemLabel.TEXT,
                         parent=new_parent,
                         text=text,
                         formatting=format,
-                        hyperlink=hyperlink,
+                        hyperlink=_get_external_link(hyperlink),
                         content_layer=self.content_layer,
                     )
+                    self._add_pending_targets(run_item, hyperlink, 0)
         return elem_ref
 
     def _add_list_item_with_marker(
@@ -4568,6 +5030,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             data=data, parent=self.parents[level - 1], content_layer=self.content_layer
         )
         elem_ref.append(docling_table.get_ref())
+        self._table_items[element] = docling_table
 
         open_cells: dict[int, TableCell] = {}
         for row_idx, row in enumerate(rows):
@@ -4725,8 +5188,38 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if first_para.text.strip() and self._is_code_style(first_para.style):
                 return True
 
+        # A link to a bookmark needs a text item that holds its target.
+        if any(self._has_bookmark_link(para) for para in paragraphs):
+            return True
+
         # All checks passed: plain text only
         return False
+
+    def _has_bookmark_link(self, element: BaseOxmlElement) -> bool:
+        """Return True when text of a paragraph links to a bookmark of the document.
+
+        The bookmark is in another paragraph, so the text gets a target when the
+        paragraph becomes an item, see ``_get_bookmark_run_link``. A document
+        without such a link in a table cell keeps its plain cells.
+
+        Args:
+            element: The ``w:p`` element of the paragraph.
+        """
+        if not self._bookmark_paragraphs:
+            return False
+        anchor = f"{_W_NS_CLARK}anchor"
+        nodes = element.iter(f"{_W_NS_CLARK}r", f"{_W_NS_CLARK}hyperlink")
+        if not any(
+            node in self._field_links or node.get(anchor) in self._bookmark_paragraphs
+            for node in nodes
+        ):
+            return False
+        # The candidate can still give no link, e.g. a hyperlink with a relationship.
+        content = self._get_paragraph_content(Paragraph(element, self.docx_obj))
+        return any(
+            isinstance(link, _BookmarkLink) and text.strip()
+            for text, _format, link in content
+        )
 
     def _get_image_from_relationship(
         self, element: Any, rel_attr: str, image_type: str = "image"
@@ -5466,6 +5959,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 _log.warning(f"Failed to parse {tag_name}s part")
                 continue
             _strip_xml_comment_nodes(root)
+            # python-docx does not load this part as XML, so it was not scanned.
+            self._scan_field_links(root)
 
             # Hyperlink relationships of a note live in the note part.
             self.current_part = matches[0].target_part
@@ -5482,7 +5977,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """Add one footnote/endnote body as a ``FOOTNOTE`` item.
 
         A note with a hyperlink becomes an inline group of ``FOOTNOTE`` items,
-        so that each linked span keeps its target.
+        so that each linked span keeps its target. A link to a bookmark of the
+        document does not split the text of a note.
         """
         # A note has no layer per paragraph, so hidden ones are left out.
         paragraphs = [
@@ -5497,25 +5993,36 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if not paragraphs:
             return
         elements = [self._get_paragraph_elements(p) for p in paragraphs]
-        if not any(link for para in elements for _text, _fmt, link in para):
-            doc.add_text(
+        if not any(
+            _get_external_link(link) for para in elements for _text, _fmt, link in para
+        ):
+            texts = [self._get_paragraph_text(p).strip() for p in paragraphs]
+            note_item = doc.add_text(
                 label=DocItemLabel.FOOTNOTE,
-                text=" ".join(self._get_paragraph_text(p).strip() for p in paragraphs),
+                text=" ".join(texts),
                 content_layer=ContentLayer.FURNITURE,
             )
+            start = 0
+            for text, para in zip(texts, elements):
+                self._add_pending_targets_in_text(note_item, para, start)
+                start += len(text) + 1
             return
 
         group = doc.add_inline_group(content_layer=ContentLayer.FURNITURE)
         for p_idx, para in enumerate(elements):
             for e_idx, (text, formatting, hyperlink) in enumerate(para):
-                doc.add_text(
+                note_item = doc.add_text(
                     label=DocItemLabel.FOOTNOTE,
                     parent=group,
                     # Paragraphs of a note are joined by a space, as above.
                     text=f" {text}" if p_idx and not e_idx else text,
                     formatting=formatting,
-                    hyperlink=hyperlink,
+                    hyperlink=_get_external_link(hyperlink),
                     content_layer=ContentLayer.FURNITURE,
+                )
+                # The space that joins the paragraphs moves the text by one.
+                self._add_pending_targets(
+                    note_item, hyperlink, 1 if p_idx and not e_idx else 0
                 )
 
     def _add_comments(self, docx_obj: DocxDocument, doc: DoclingDocument) -> None:
