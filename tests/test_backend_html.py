@@ -3772,3 +3772,149 @@ def test_details_in_table_cell_stays_in_the_cell(details: str):
     assert markdown.count("Run it twice") == 1
     assert "exampleRun" not in markdown
     assert markdown.rstrip().endswith("After the table")
+
+
+def _body_texts(doc: DoclingDocument) -> list[str]:
+    return [t.text for t in doc.texts if t.label != DocItemLabel.CAPTION]
+
+
+def _picture_caption(doc: DoclingDocument, picture: PictureItem) -> str | None:
+    if not picture.captions:
+        return None
+    return picture.captions[0].resolve(doc).text
+
+
+def _picture_description(picture: PictureItem) -> str | None:
+    if picture.meta is None or picture.meta.description is None:
+        return None
+    return picture.meta.description.text
+
+
+def test_inline_svg_becomes_picture_with_title_caption():
+    # Repro from #4766: the <title> of an inline <svg> used to leak into body
+    # text, and no PictureItem was created.
+    html = (
+        b"<html><body>"
+        b'<p>Before <svg width="10" height="10"><title>Icon</title>'
+        b'<circle cx="5" cy="5" r="4"/></svg> after</p>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert _body_texts(doc) == ["Before  after"]
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Icon"
+    assert doc.export_to_markdown() == "Before  after\n\nIcon\n\n<!-- image -->"
+
+
+def test_svg_desc_is_stored_as_picture_description():
+    html = (
+        b"<html><body>"
+        b"<svg><title>Icon</title><desc>A circle icon</desc>"
+        b'<circle cx="5" cy="5" r="4"/></svg>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Icon"
+    assert _picture_description(doc.pictures[0]) == "A circle icon"
+    assert _body_texts(doc) == []
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        'aria-hidden="true"',
+        'role="presentation"',
+        'role="none"',
+    ],
+)
+def test_decorative_svg_is_skipped(attrs: str):
+    html = (
+        "<html><body>"
+        f"<p>Before <svg {attrs}><title>Icon</title>"
+        '<circle cx="5" cy="5" r="4"/></svg> after</p>'
+        "</body></html>"
+    ).encode()
+    doc = _convert_html(html)
+
+    assert doc.pictures == []
+    assert _body_texts(doc) == ["Before  after"]
+    assert all("Icon" not in t.text for t in doc.texts)
+
+
+def test_svg_in_list_item_and_table_cell():
+    html = (
+        b"<html><body>"
+        b"<ul><li>Before <svg><title>Icon</title>"
+        b'<circle cx="5" cy="5" r="4"/></svg> after</li></ul>'
+        b"<table><tr><td>Before <svg><title>Cell icon</title>"
+        b'<circle cx="5" cy="5" r="4"/></svg> after</td></tr></table>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.pictures) == 2
+    assert _picture_caption(doc, doc.pictures[0]) == "Icon"
+    assert _picture_caption(doc, doc.pictures[1]) == "Cell icon"
+    list_item = next(t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM)
+    assert list_item.text == "Before after"
+    assert "Icon" not in list_item.text
+    assert len(doc.tables) == 1
+    cell = doc.tables[0].data.table_cells[0]
+    assert isinstance(cell, RichTableCell)
+    assert all(
+        "Cell icon" not in t.text for t in doc.texts if t.label != DocItemLabel.CAPTION
+    )
+
+
+def test_list_item_that_only_holds_an_svg_is_kept():
+    html = (
+        b"<html><body><ul>"
+        b'<li><svg width="10" height="10"><title>Icon</title>'
+        b'<circle cx="5" cy="5" r="4"/></svg></li>'
+        b"<li>Second</li>"
+        b"</ul></body></html>"
+    )
+    doc = _convert_html(html)
+
+    list_items = [t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM]
+    assert len(list_items) == 2
+    assert list_items[0].text == ""
+    assert list_items[1].text == "Second"
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Icon"
+    # The picture belongs to the first list item, not the body.
+    parent = doc.pictures[0].parent
+    assert parent is not None
+    assert parent == list_items[0].get_ref()
+
+
+def test_html_document_title_ignores_svg_title():
+    html = (
+        b"<html><head><title>Doc title</title></head><body>"
+        b"<p>Hi <svg><title>Icon</title>"
+        b'<circle cx="5" cy="5" r="4"/></svg></p>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    titles = [t for t in doc.texts if t.label == DocItemLabel.TITLE]
+    assert [t.text for t in titles] == ["Doc title"]
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Icon"
+
+
+def test_figure_figcaption_wins_over_svg_title():
+    html = (
+        b"<html><body><figure>"
+        b'<svg><title>Icon</title><circle cx="5" cy="5" r="4"/></svg>'
+        b"<figcaption>Figure cap</figcaption>"
+        b"</figure></body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Figure cap"
+    assert all(t.text != "Icon" for t in doc.texts)
