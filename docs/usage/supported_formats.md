@@ -102,11 +102,12 @@ batch and converts each supported member to its own document.
 
 The parser runs locally and preserves headings, emphasis, links, lists, tables,
 formulas, code languages, and file captions. Pictures retain their captions
-without loading the image. The parser extracts named fields from common infobox
-and taxobox templates. It approximates selected templates for dates, lists,
-units, language text, and citations. It retains text from presentation templates
-such as `{{Small|…}}` and `{{Mono|…}}`. It leaves out other templates and all
-Lua modules. The `format-html` extra enables MediaWiki conversion in Docling Slim.
+without loading the image. Gallery file entries become pictures and retain their
+captions. The parser extracts named fields from common infobox and taxobox
+templates. It approximates selected templates for dates, lists, units, language
+text, and citations. It retains text from presentation templates such as
+`{{Small|…}}` and `{{Mono|…}}`. It leaves out other templates and all Lua modules.
+The `format-html` extra enables MediaWiki conversion in Docling Slim.
 
 The parser uses these limits by default. You can set them with
 `MediaWikiBackendOptions`.
