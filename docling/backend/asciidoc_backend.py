@@ -27,6 +27,16 @@ from docling_core.types.doc import (
 from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.asciidoc_description import (
+    continue_description_list,
+    extend_description_list,
+    is_description_item,
+)
+from docling.backend.asciidoc_tables import (
+    TableCellSource,
+    is_table_line,
+    parse_table_cells,
+)
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
@@ -60,19 +70,6 @@ _TABLE_COLS_ATTR_RE: Final = re.compile(
 )
 _COLUMN_SPEC_REPEAT_RE: Final = re.compile(r"(\d+)\*")
 
-# Cell format specifier that may precede a "|" delimiter, e.g. "^.^h" in
-# "^.^h|Header": span (3*, 2+, .2+, 2.3+), alignment (<, ^, >, .^), style
-# (a/d/e/h/l/m/s). AsciiDoc writes the span as [colspan][.rowspan] followed by
-# "+" or "*", and either number may be omitted, so ".2+" is a rowspan on its
-# own. Requiring at least one of the two keeps a bare "+" from matching.
-_CELL_SPEC: Final = r"(?:(?:\d+(?:\.\d+)?|\.\d+)[*+])*[<^>]?(?:\.[<^>])?[adehlms]?"
-# The span part of a cell specifier: "2+" spans two columns, ".3+" three rows,
-# "2.3+" both. A "*" factor duplicates the cell instead and is not a span.
-_CELL_SPAN_RE: Final = re.compile(r"(?P<col>\d+)?(?:\.(?P<row>\d+))?\+")
-# The duplication factor of a cell specifier: "3*" writes the cell three times.
-# Asciidoctor takes one span or one factor per cell and keeps "2*3+" as text;
-# Docling drops it as a specifier, as it did before the factor was read.
-_CELL_REPEAT_RE: Final = re.compile(r"(?P<repeat>\d+)\*(?![\d.])")
 # The copies of one table that "*" factors add beyond the cells as written. A
 # factor makes at most one copy for each column of the table, and the factors
 # that do not fit into this limit write their cell once.
@@ -127,16 +124,6 @@ class _InlineRun:
 class _LiteralBlock:
     text: str
     language: str | None = None  # set for [source,lang] listing blocks
-
-
-@dataclass
-class _TableCellSource:
-    """One table cell as written: its text, spans and duplication factor."""
-
-    text: str
-    col_span: int = 1
-    row_span: int = 1
-    repeat: int = 1
 
 
 @dataclass(frozen=True)
@@ -247,7 +234,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         self._flush_text_data(doc=doc, text_data=caption_data, parent=parent, bold=True)
         return []
 
-    def _parse(self, doc: DoclingDocument):
+    def _parse(self, doc: DoclingDocument):  # noqa: C901
         """Orchestrate parsing and populate `doc` from the source lines.
 
         Handles titles, section headers, text paragraphs, lists, tables,
@@ -272,10 +259,16 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         in_delimited_table = False
 
         text_data: list[str] = []
-        table_data: list[list[_TableCellSource]] = []
+        table_data: list[list[TableCellSource]] = []
         caption_data: list[str] = []
         last_list_item: ListItem | None = None
         list_continuation = False
+        # A description list ("term:: definition") stays open until a blank
+        # line or a block that is not one of its entries; a bare "term::"
+        # holds the term item that the next plain line describes.
+        in_dlist = False
+        dlist_group: GroupItem | None = None
+        dlist_pending_term: ListItem | None = None
         # The marker kind of the list group at each level ("." for ordered,
         # "*" or "-" for bullets), for the list being parsed. Reset when a new
         # list starts, so a level that holds a section header is never mistaken
@@ -326,6 +319,21 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 list_continuation=list_continuation,
                 is_continuation_block=False,
             )
+
+            # A description list stays open until a blank line or a block that
+            # is not one of its entries. The plain line after a bare "term::"
+            # is that term's definition.
+            if in_dlist:
+                consumed, in_dlist, dlist_pending_term = continue_description_list(
+                    self,
+                    doc=doc,
+                    line=line,
+                    stripped_line=stripped_line,
+                    in_dlist=in_dlist,
+                    dlist_pending_term=dlist_pending_term,
+                )
+                if consumed:
+                    continue
 
             # Block attributes and anchors (e.g. "[cols=\"2,1\"]", "[NOTE]",
             # "[[some-id]]") are metadata that applies to the block that
@@ -476,11 +484,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     in_delimited_table = True
                     table_cols = block_table_cols
 
-            elif self._is_table_line(line):  # within a table
+            elif is_table_line(line):  # within a table
                 in_table = True
-                table_data.append(self._parse_table_cells(line))
+                table_data.append(parse_table_cells(line))
 
-            elif in_table and not self._is_table_line(line):  # end of table
+            elif in_table and not is_table_line(line):  # end of table
                 self._add_table_if_nonempty(
                     doc, table_data, caption_data, self._get_current_parent(parents)
                 )
@@ -497,6 +505,22 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     in_list=in_list,
                     last_list_item=last_list_item,
                     parents=parents,
+                )
+                list_continuation = False
+
+            # Description lists ("term:: definition", the AsciiDoc <dl>)
+            elif is_description_item(line):
+                text_data, in_dlist, dlist_group, dlist_pending_term = (
+                    extend_description_list(
+                        self,
+                        doc=doc,
+                        line=line,
+                        text_data=text_data,
+                        parents=parents,
+                        in_dlist=in_dlist,
+                        dlist_group=dlist_group,
+                        dlist_pending_term=dlist_pending_term,
+                    )
                 )
                 list_continuation = False
 
@@ -1231,72 +1255,38 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     def _is_table_line(line):
         # A cell may be the only one on its line: vertical AsciiDoc tables
         # commonly write one cell per line, so a second "|" is not required.
-        return re.match(rf"^{_CELL_SPEC}\|", line) is not None
+        return is_table_line(line)
+
+    @staticmethod
+    def _parse_table_cells(line: str) -> list[TableCellSource]:
+        """Split a table line into its cells (see asciidoc_tables)."""
+        return parse_table_cells(line)
 
     @classmethod
     def _continue_table(
-        cls, table_data: list[list[_TableCellSource]], line: str
+        cls, table_data: list[list[TableCellSource]], line: str
     ) -> bool:
         """Consume a blank, wrapped or indented row line in a table, else return False.
 
         Wrapped text continues the cell above it, and each "|" in it opens a cell.
         """
         stripped = line.strip()
-        if stripped == "|===" or cls._is_table_line(line):
+        if stripped == "|===" or is_table_line(line):
             return False
-        if cls._is_table_line(stripped):
-            table_data.append(cls._parse_table_cells(stripped))
+        if is_table_line(stripped):
+            table_data.append(parse_table_cells(stripped))
         elif stripped and not table_data:
             return False
         elif stripped:
-            head, *cells = cls._parse_table_cells(f"| {stripped}")
+            head, *cells = parse_table_cells(f"| {stripped}")
             table_data[-1][-1].text = f"{table_data[-1][-1].text} {head.text}".strip()
             table_data[-1].extend(cells)
         return True
 
     @staticmethod
-    def _parse_table_cells(line: str) -> list[_TableCellSource]:
-        """Split a table line into its cells, reading each cell's spans.
-
-        A specifier glued to a "|" (e.g. "^.^h", "2+") belongs to the cell that
-        "|" opens. It is anchored to whitespace, so content ending in a style
-        letter (e.g. "Eth") survives. A "\\|" is a pipe in the cell text and
-        loses its backslash.
-        """
-        pipes = [match.start() for match in re.finditer(r"(?<!\\)\|", line)]
-        specs: list[str] = []
-        texts: list[str] = []
-        for index, pipe in enumerate(pipes):
-            start = pipes[index - 1] + 1 if index else 0
-            segment = line[start:pipe]
-            anchor = r"(?:^|\s)" if index == 0 else r"\s"
-            match = re.search(rf"{anchor}({_CELL_SPEC})$", segment)
-            spec = match.group(1) if match else ""
-            specs.append(spec)
-            if index:
-                texts.append(segment[: len(segment) - len(spec)])
-        if pipes:
-            texts.append(line[pipes[-1] + 1 :])
-
-        cells = []
-        for spec, text in zip(specs, texts):
-            span = _CELL_SPAN_RE.match(spec)
-            repeat = _CELL_REPEAT_RE.match(spec)
-            cols, rows = (span.group("col"), span.group("row")) if span else ("", "")
-            cells.append(
-                _TableCellSource(
-                    text=text.replace("\\|", "|").strip(),
-                    col_span=clamp_span(int(cols or 1), MAX_COLSPAN),
-                    row_span=clamp_span(int(rows or 1), MAX_ROWSPAN),
-                    repeat=int(repeat.group("repeat")) if repeat else 1,
-                )
-            )
-        return cells
-
-    @staticmethod
     def _add_table_if_nonempty(
         doc: DoclingDocument,
-        table_data: list[list[_TableCellSource]],
+        table_data: list[list[TableCellSource]],
         caption_data: list[str],
         parent: NodeItem | None,
         num_cols: int | None = None,
@@ -1333,9 +1323,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _group_table_rows(
-        table_data: list[list[_TableCellSource]],
+        table_data: list[list[TableCellSource]],
         num_cols: int | None = None,
-    ) -> list[list[_TableCellSource]]:
+    ) -> list[list[TableCellSource]]:
         """Group the cells of a table into its rows.
 
         Asciidoctor takes the column count from the first line of the table and
@@ -1354,9 +1344,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             MAX_COLSPAN,
         )
         copies_left = _MAX_TABLE_CELL_COPIES
-        expanded: list[list[_TableCellSource]] = []
+        expanded: list[list[TableCellSource]] = []
         for line in table_data:
-            line_cells: list[_TableCellSource] = []
+            line_cells: list[TableCellSource] = []
             for cell in line:
                 repeat = min(cell.repeat, copy_limit)
                 repeat = repeat if repeat - 1 <= copies_left else 1
@@ -1364,12 +1354,12 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 line_cells.extend(replace(cell, repeat=1) for _ in range(repeat))
             expanded.append(line_cells)
         num_cols = num_cols or sum(cell.col_span for cell in expanded[0])
-        rows: list[list[_TableCellSource]] = []
+        rows: list[list[TableCellSource]] = []
         # The columns that rowspans from rows above cover in the current row,
         # and the columns that they stop covering, by row.
         covered = 0
         freed: dict[int, int] = {}
-        row: list[_TableCellSource] = []
+        row: list[TableCellSource] = []
         width = 0
 
         def close_row() -> None:
@@ -1401,7 +1391,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     @classmethod
     def _populate_table_as_grid(
         cls,
-        table_data: list[list[_TableCellSource]],
+        table_data: list[list[TableCellSource]],
         num_cols: int | None = None,
     ) -> TableData:
         """Place each cell on the grid, with its spans.
