@@ -136,6 +136,19 @@ First\footnote{note one} second\footnote{note two} third.
     )
 
 
+def test_citation_notes_are_kept():
+    doc = _convert(
+        r"""\documentclass{article}
+\begin{document}
+A \citep[chap. 2]{k}, B \citep[e.g.,][]{a,b}, C \citet[see][p. 3]{k}.
+\end{document}
+"""
+    )
+    assert doc.export_to_markdown() == (
+        "A [k, chap. 2], B [e.g., a,b], C [see k, p. 3]."
+    )
+
+
 @pytest.mark.parametrize(
     ("math", "expected"),
     [
