@@ -511,6 +511,37 @@ def test_adjacent_emphasis_is_merged(
     ) == (2 if preserve_italic else 0)
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "<poem>\nfirst line\nsecond line\n</poem>",
+            "<div>first line<br>second line</div>",
+        ),
+        ("<poem>one\n\ntwo</poem>", "<div>one<br><br>two</div>"),
+        ("<poem>\n\nx\n\n</poem>", "<div><br>x<br></div>"),
+        ("<poem>a\n''b''\nc</poem>", "<div>a<br><i>b</i><br>c</div>"),
+        ("<poem>[[Link|one]]\ntwo</poem>", '<div><a href="Link">one</a><br>two</div>'),
+    ],
+)
+def test_poem_keeps_line_breaks(source: str, expected: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert expected in render_wikitext(source)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<poem>\nfirst line\nsecond line\n</poem>", "first line  \nsecond line"),
+        ("Intro\n<poem>\na\nb\n</poem>\nAfter", "Intro\n\na  \nb\n\nAfter"),
+    ],
+)
+def test_poem_lines_in_markdown(source: str, expected: str) -> None:
+    result = DocumentConverter().convert_string(source, format=InputFormat.MEDIAWIKI)
+    assert result.document.export_to_markdown() == expected
+
+
 def test_emphasis_keeps_inline_boundaries_and_other_styles() -> None:
     from docling.backend.xml.mediawiki.render import render_wikitext
 
