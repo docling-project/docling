@@ -1249,8 +1249,11 @@ def _cell_hyperlink(cell: Cell) -> AnyUrl | Path | None:
     """Return the address a cell links to, or `None`.
 
     A link to a place in the same workbook (``Sheet2!A1``) has no address and
-    gives `None`. An address without a URL scheme is a (relative) path to a file,
-    as in the PowerPoint and DOCX backends. `urlparse` raises ValueError for a
+    gives `None`, whether it is stored as a location or as an address that starts
+    with ``#``. A location stored next to an address (the anchor of a web page,
+    the cell of another workbook) is joined to it after a ``#``, as in the DOCX
+    backend. An address without a URL scheme is a (relative) path to a file, as
+    in the PowerPoint and DOCX backends. `urlparse` raises ValueError for a
     bracketed host that is not IPv6, before Pydantic gets a chance to reject the
     address; such an address is dropped with a warning.
 
@@ -1263,8 +1266,10 @@ def _cell_hyperlink(cell: Cell) -> AnyUrl | Path | None:
     """
     link = cell.hyperlink
     address = link.target if link is not None else None
-    if not address:
+    if not address or address.startswith("#"):
         return None
+    if link.location and "#" not in address:
+        address = f"{address}#{link.location}"
     try:
         if not urlparse(address).scheme:
             return Path(address)

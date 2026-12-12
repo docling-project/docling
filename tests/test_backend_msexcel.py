@@ -1925,6 +1925,51 @@ def test_cell_hyperlinks_skip_links_inside_the_workbook(tmp_path: Path) -> None:
     assert texts == ["Go to", "Other"]
 
 
+def test_cell_hyperlinks_keep_the_location_inside_the_target(tmp_path: Path) -> None:
+    """The place inside the target is stored apart from the address and joined to it."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Name", "Link"])
+    sheet.append(["Page", "section"])
+    sheet.append(["File", "cell in file"])
+    sheet["B2"].hyperlink = Hyperlink(
+        ref="B2", target="https://example.com/page", location="section"
+    )
+    sheet["B3"].hyperlink = Hyperlink(
+        ref="B3", target="book2.xlsx", location="Sheet1!C3"
+    )
+    path = tmp_path / "location.xlsx"
+    workbook.save(path)
+
+    document = get_converter().convert(path).document
+
+    linked = _linked_cells(document)
+    assert str(linked[(1, 1)].hyperlink) == "https://example.com/page#section"
+    assert linked[(2, 1)].hyperlink == Path("book2.xlsx#Sheet1!C3")
+    markdown = document.export_to_markdown()
+    assert "[section](https://example.com/page#section)" in markdown
+
+
+def test_cell_hyperlinks_skip_internal_links_written_as_an_address(
+    tmp_path: Path,
+) -> None:
+    """An address that starts with # points inside the workbook, like a location."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Go to", "Other"])
+    other = workbook.create_sheet("Other")
+    other.append(["x"])
+    sheet["B1"].hyperlink = "#Other!A1"
+    path = tmp_path / "internal_address.xlsx"
+    workbook.save(path)
+
+    document = get_converter().convert(path).document
+
+    assert _linked_cells(document) == {}
+    texts = [cell.text for cell in document.tables[0].data.table_cells]
+    assert texts == ["Go to", "Other"]
+
+
 def test_cell_hyperlinks_keep_merged_cell_layout(tmp_path: Path) -> None:
     """A linked cell keeps its span and its place among the other cells."""
     workbook = Workbook()
