@@ -519,6 +519,21 @@ _AUTO_NUMBER_PUNCTUATION: Final[dict[str, tuple[str, str]]] = {
 """The text before and after the counter for the end of a scheme name, such as
 ``ParenR``."""
 
+_CIRCLED_NUMBERS: Final = "".join(chr(code) for code in range(0x2460, 0x246A))
+"""①..⑩, the white circled numbers 1 to 10."""
+
+_BLACK_CIRCLED_NUMBERS: Final = "".join(chr(code) for code in range(0x2776, 0x2780))
+"""❶..❿, the black circled numbers 1 to 10."""
+
+_CIRCLED_NUMBER_SCHEMES: Final[dict[str, str]] = {
+    "circleNumDbPlain": _CIRCLED_NUMBERS,
+    "circleNumWdWhitePlain": _CIRCLED_NUMBERS,
+    "circleNumWdBlackPlain": _BLACK_CIRCLED_NUMBERS,
+}
+"""``a:buAutoNum/@type`` schemes that show a circled number and no punctuation.
+ECMA-376 Part 1, 20.1.10.61 gives circled numbers for 1 to 10 and Arabic
+numbers from 11 on ("1-10 circle[0x2460-], 11- arabic numbers")."""
+
 _MAX_AUTO_NUMBER_START: Final = 32767
 """The largest ``a:buAutoNum/@startAt`` value that ``ST_TextBulletStartAtNum``
 allows. A larger value is invalid and would build very long letter or Roman
@@ -556,10 +571,14 @@ def _auto_number_marker(value: int, scheme: Optional[str]) -> str:
             None when the element has no type.
 
     Returns:
-        The marker, such as ``"c)"`` for 3 and ``alphaLcParenR``. Other schemes,
-            such as ``arabicParenR``, ``circleNumDbPlain`` or ``ea1JpnKorPeriod``,
-            give the decimal number and a period.
+        The marker, such as ``"c)"`` for 3 and ``alphaLcParenR``, or ``"③"``
+            for 3 and ``circleNumDbPlain``. Other schemes, such as
+            ``arabicParenR`` or ``ea1JpnKorPeriod``, give the decimal number and
+            a period.
     """
+    circled = _CIRCLED_NUMBER_SCHEMES.get(scheme or "")
+    if circled is not None:
+        return circled[value - 1] if 1 <= value <= len(circled) else str(value)
     match = _AUTO_NUMBER_SCHEME.fullmatch(scheme or "")
     if match is None:
         return f"{value}."
