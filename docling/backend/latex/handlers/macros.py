@@ -1090,7 +1090,13 @@ class MacroHandlerMixin:
                 continue
 
             if isinstance(next_node, LatexGroupNode):
-                arg_values.append(self._nodes_to_text(next_node.nodelist or []))
+                # The argument is kept as LaTeX source and is read after the
+                # expansion. Text read now would be parsed again, so a symbol
+                # such as \textbackslash or \textdollar would become a command
+                # or math.
+                arg_values.append(
+                    "".join(n.latex_verbatim() for n in next_node.nodelist or [])
+                )
                 consumed += 1
                 continue
 
