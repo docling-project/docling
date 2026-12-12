@@ -15,16 +15,14 @@ other iWork apps and is read by :mod:`docling.backend.iwork.legacy`.
 """
 
 import zipfile
-from typing import NamedTuple
 from xml.etree.ElementTree import Element
 
-from docling_core.types.doc import DocItemLabel, Formatting
+from docling_core.types.doc import DocItemLabel
 
 from docling.backend.iwork.content import (
     Block,
     Comment,
     Geometry,
-    ListStyle,
     Paragraph,
 )
 from docling.backend.iwork.keynote_content import (
@@ -36,7 +34,6 @@ from docling.backend.iwork.keynote_content import (
     reading_order,
 )
 from docling.backend.iwork.legacy import (
-    SF_CHARACTER_STYLE,
     SF_MEDIA_ELEMENTS,
     SF_NAMESPACE,
     SF_PARAGRAPH,
@@ -45,16 +42,14 @@ from docling.backend.iwork.legacy import (
     SFA_ATTR_ID,
     SFA_ATTR_IDREF,
     SFA_ATTR_W,
+    Styles,
+    element_paragraphs,
     float_attr,
-    legacy_formatting,
     legacy_geometry,
-    legacy_inherited_lists,
-    legacy_list_label,
-    legacy_list_styles,
     legacy_picture,
     legacy_runs,
-    legacy_styles,
     legacy_table,
+    legacy_text_styles,
     parse_index,
 )
 
@@ -133,19 +128,6 @@ SF_TABULAR_INFO = f"{{{SF_NAMESPACE}}}tabular-info"
 """A table placed on a slide, wrapping the ``sf:tabular-model`` that holds it."""
 
 
-class Styles(NamedTuple):
-    """The style lookups a presentation's text is read against.
-
-    They are built once for the whole document and carried down to every
-    paragraph, since a slide's text is styled from the theme rather than from
-    anything the slide itself holds.
-    """
-
-    characters: dict[str | None, Formatting | None]
-    lists: dict[str, ListStyle]
-    inherited: dict[str, str]
-
-
 def read_content(
     archive: zipfile.ZipFile,
     member: str,
@@ -167,11 +149,7 @@ def read_content(
         DocumentLoadError: If the index cannot be decompressed or parsed.
     """
     root = parse_index(archive, member, max_total_bytes, document_hash, KEYNOTE_KIND)
-    styles = Styles(
-        characters=legacy_styles(root, SF_CHARACTER_STYLE, legacy_formatting),
-        lists=legacy_list_styles(root),
-        inherited=legacy_inherited_lists(root),
-    )
+    styles = legacy_text_styles(root)
 
     slides = [read_slide(slide, archive, styles) for slide in iter_slides(root)]
     width, height = slide_size(root)
@@ -324,29 +302,6 @@ def drawable_blocks(
         return ([picture] if picture is not None else []), []
 
     return list(element_paragraphs(element, label or DocItemLabel.TEXT, styles)), []
-
-
-def element_paragraphs(
-    element: Element, label: DocItemLabel, styles: Styles
-) -> list[Paragraph]:
-    """Read the paragraphs of a placeholder, a text box or the presenter notes.
-
-    Args:
-        element: The element holding the text.
-        label: The label to give every paragraph of it.
-        styles: The document's style lookups.
-
-    Returns:
-        The non-empty paragraphs, in document order.
-    """
-    paragraphs: list[Paragraph] = []
-    for para in element.iter(SF_PARAGRAPH):
-        runs = legacy_runs(para, styles.characters)
-        if not runs:
-            continue
-        list_label = legacy_list_label(para, styles.lists, styles.inherited)
-        paragraphs.append(Paragraph(runs, label, None, list_label))
-    return paragraphs
 
 
 def sticky_note_text(element: Element, styles: Styles) -> str:

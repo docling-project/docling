@@ -19,28 +19,30 @@ import plistlib
 import zipfile
 from xml.etree.ElementTree import Element
 
+from docling_core.types.doc import DocItemLabel
+
 from docling.backend.iwork.charts import LEGACY_CHART_TYPES, ChartType
-from docling.backend.iwork.content import Chart, ChartKind, ChartSeries
+from docling.backend.iwork.content import Block, Chart, ChartKind, ChartSeries
 from docling.backend.iwork.legacy import (
     SF_ATTR_HEADER_ROWS,
     SF_ATTR_NAME,
     SF_ATTR_NUMCOLS,
     SF_ATTR_NUMROWS,
-    SF_CELL_TEXT,
     SF_DATASOURCE,
     SF_GRID,
     SF_MEDIA_ELEMENTS,
     SF_NAMESPACE,
     SF_PARAGRAPH,
     SF_TABULAR_MODEL,
-    SFA_ATTR_ID,
-    SFA_ATTR_IDREF,
-    SFA_ATTR_STRING,
     SFA_NAMESPACE,
-    float_attr,
+    SPANNED_CELL,
+    Styles,
+    element_paragraphs,
     int_attr,
+    legacy_cell_value,
     legacy_geometry,
     legacy_picture,
+    legacy_text_styles,
     parse_index,
 )
 from docling.backend.iwork.numbers_content import (
@@ -49,11 +51,9 @@ from docling.backend.iwork.numbers_content import (
     Comment,
     PlacedChart,
     PlacedPicture,
+    PlacedText,
     Sheet,
     Table,
-    format_bool,
-    format_date,
-    format_number,
     sheet_order,
 )
 
@@ -73,8 +73,6 @@ SF_ROWS = f"{{{SF_NAMESPACE}}}rows"
 SF_GRID_ROW = f"{{{SF_NAMESPACE}}}grid-row"
 SF_COLUMNS = f"{{{SF_NAMESPACE}}}columns"
 SF_GRID_COLUMN = f"{{{SF_NAMESPACE}}}grid-column"
-SF_RESULT = f"{{{SF_NAMESPACE}}}r"
-SF_PROXIED_CELL = f"{{{SF_NAMESPACE}}}proxied-cell-ref"
 SF_CHART_INFO = f"{{{SF_NAMESPACE}}}chart-info"
 SF_CHART_MODEL = f"{{{SF_NAMESPACE}}}formula-chart-model"
 SF_CHART_NAME = f"{{{SF_NAMESPACE}}}chart-name"
@@ -82,6 +80,7 @@ SF_CHART_COLUMN_NAMES = f"{{{SF_NAMESPACE}}}chart-column_names"
 SF_CHART_ROW_NAMES = f"{{{SF_NAMESPACE}}}chart-row_names"
 SF_ENTITY_ID = f"{{{SF_NAMESPACE}}}entity-id"
 SF_STICKY_NOTE = f"{{{SF_NAMESPACE}}}sticky-note"
+SF_SHAPE = f"{{{SF_NAMESPACE}}}shape"
 SF_LAYERS = f"{{{SF_NAMESPACE}}}layers"
 SF_LAYER = f"{{{SF_NAMESPACE}}}layer"
 SF_DRAWABLES = f"{{{SF_NAMESPACE}}}drawables"
@@ -89,14 +88,13 @@ SF_DRAWABLES = f"{{{SF_NAMESPACE}}}drawables"
 SHEET_DRAWABLES = f"{LS_PAGE_INFO}/{SF_LAYERS}/{SF_LAYER}/{SF_DRAWABLES}"
 """Path from a workspace to the lists of what its sheet draws.
 
-A picture is read only from these lists, as on a Keynote '09 slide.
-Renditions that an image keeps below it are not read as pictures of their own.
+A picture and a text box are read only from these lists, as on a Keynote '09
+slide. Renditions that an image keeps below it are not read as pictures of their
+own.
 """
 
 SF_ATTR_HEADER_COLS = f"{{{SF_NAMESPACE}}}num-header-columns"
 SF_ATTR_CELL_COUNT = f"{{{SF_NAMESPACE}}}nc"
-SF_ATTR_VALUE = f"{{{SF_NAMESPACE}}}v"
-SF_ATTR_CELL_DATE = f"{{{SF_NAMESPACE}}}cell-date"
 SF_ATTR_COL_SPAN = f"{{{SF_NAMESPACE}}}col-span"
 SF_ATTR_CHART_TYPE = f"{{{SF_NAMESPACE}}}chart-type"
 SF_ATTR_CHART_DIRECTION = f"{{{SF_NAMESPACE}}}chart-direction"
@@ -111,26 +109,6 @@ and is drawn with a wedge per row in the thumbnail Numbers saved beside it; the
 """
 
 SFA_ATTR_TEXT = f"{{{SFA_NAMESPACE}}}string"
-
-TEXT_CELL = f"{{{SF_NAMESPACE}}}t"
-NUMBER_CELL = f"{{{SF_NAMESPACE}}}n"
-DATE_CELL = f"{{{SF_NAMESPACE}}}d"
-BOOL_CELL = f"{{{SF_NAMESPACE}}}b"
-CHECKBOX_CELL = f"{{{SF_NAMESPACE}}}cb"
-POPUP_CELL = f"{{{SF_NAMESPACE}}}pm"
-FORMULA_CELL = f"{{{SF_NAMESPACE}}}f"
-SPANNED_CELL = f"{{{SF_NAMESPACE}}}s"
-"""The cell elements a datasource is built from.
-
-Anything else there — ``sf:g`` for an empty cell — holds no value of its own and
-only takes up its place in the row.
-"""
-
-RESULT_NUMBER = f"{{{SF_NAMESPACE}}}rn"
-RESULT_TEXT = f"{{{SF_NAMESPACE}}}rt"
-RESULT_DATE = f"{{{SF_NAMESPACE}}}rd"
-RESULT_BOOL = f"{{{SF_NAMESPACE}}}rb"
-"""The cached results a formula cell keeps beside its expression."""
 
 CHART_SHARE_SUFFIX = ".chrtshr"
 """Extension of the member holding one chart's cached data.
@@ -173,6 +151,7 @@ def read_content(
     """
     root = parse_index(archive, member, max_total_bytes, document_hash, NUMBERS_KIND)
     shares = read_chart_shares(archive, max_file_bytes)
+    styles = legacy_text_styles(root)
 
     sheets: list[Sheet] = []
     for workspace in root.iter(LS_WORKSPACE):
@@ -192,6 +171,12 @@ def read_content(
             for drawable in drawables
             if (picture := read_picture(drawable, archive)) is not None
         ]
+        texts = [
+            text
+            for drawables in workspace.iterfind(SHEET_DRAWABLES)
+            for drawable in drawables
+            if (text := read_text(drawable, styles)) is not None
+        ]
         comments = [
             comment
             for note in workspace.iter(SF_STICKY_NOTE)
@@ -200,6 +185,7 @@ def read_content(
         tables.sort(key=sheet_order)
         charts.sort(key=sheet_order)
         pictures.sort(key=sheet_order)
+        texts.sort(key=sheet_order)
         comments.sort(key=sheet_order)
         sheets.append(
             Sheet(
@@ -207,6 +193,7 @@ def read_content(
                 tables=tables,
                 charts=charts,
                 pictures=pictures,
+                texts=texts,
                 comments=comments,
             )
         )
@@ -356,7 +343,7 @@ def place_row(
             for spanned in range(column, column + col_span):
                 quotas[spanned] -= 1
 
-        text = cell_text(entry)
+        text = legacy_cell_value(entry)
         if text:
             cells.append(Cell(row=row_index, col=column, text=text, col_span=col_span))
         column += col_span
@@ -390,76 +377,6 @@ def column_quotas(grid: Element, num_cols: int, entry_count: int) -> list[int] |
     if len(quotas) != num_cols or sum(quotas) > entry_count:
         return None
     return quotas
-
-
-def cell_text(cell: Element) -> str | None:
-    """Render one cell, or None when it holds nothing readable."""
-    tag = cell.tag
-    if tag == TEXT_CELL:
-        return text_value(cell)
-    if tag in (NUMBER_CELL, CHECKBOX_CELL, BOOL_CELL):
-        value = float_attr(cell, SF_ATTR_VALUE)
-        if value is None:
-            return None
-        return format_number(value) if tag == NUMBER_CELL else format_bool(value)
-    if tag == DATE_CELL:
-        seconds = float_attr(cell, SF_ATTR_CELL_DATE)
-        return format_date(seconds) if seconds is not None else None
-    if tag == POPUP_CELL:
-        return popup_text(cell)
-    if tag == FORMULA_CELL:
-        return formula_text(cell)
-    # sf:g is an empty cell; it only holds the place its column takes up.
-    return None
-
-
-def text_value(cell: Element) -> str | None:
-    """Read a text cell, whose string is an attribute or an inline run."""
-    content = cell.find(SF_CELL_TEXT)
-    if content is None:
-        return None
-    text = content.get(SFA_ATTR_STRING)
-    if text is None:
-        text = "".join(content.itertext())
-    return text.strip() or None
-
-
-def popup_text(cell: Element) -> str | None:
-    """Read a pop-up menu cell, which points at whichever choice is selected."""
-    reference = cell.find(SF_PROXIED_CELL)
-    if reference is None:
-        return None
-    chosen = reference.get(SFA_ATTR_IDREF)
-    if chosen is None:
-        return None
-    for choice in cell.iter():
-        if choice.get(SFA_ATTR_ID) == chosen:
-            return cell_text(choice)
-    return None
-
-
-def formula_text(cell: Element) -> str | None:
-    """Read a formula cell's cached result rather than its expression.
-
-    Docling records what the spreadsheet shows, and what a formula cell shows is
-    the value Numbers last computed for it, which it caches beside the formula.
-    """
-    result = cell.find(SF_RESULT)
-    if result is None:
-        return None
-    for value in result:
-        if value.tag == RESULT_NUMBER:
-            number = float_attr(value, SF_ATTR_VALUE)
-            return format_number(number) if number is not None else None
-        if value.tag == RESULT_TEXT:
-            return text_value(value)
-        if value.tag == RESULT_DATE:
-            seconds = float_attr(value, SF_ATTR_CELL_DATE)
-            return format_date(seconds) if seconds is not None else None
-        if value.tag == RESULT_BOOL:
-            flag = float_attr(value, SF_ATTR_VALUE)
-            return format_bool(flag) if flag is not None else None
-    return None
 
 
 def read_chart(info: Element, shares: dict[str, dict]) -> PlacedChart | None:
@@ -589,6 +506,28 @@ def read_picture(drawable: Element, archive: zipfile.ZipFile) -> PlacedPicture |
     if picture is None:
         return None
     return PlacedPicture(picture=picture, geometry=legacy_geometry(drawable))
+
+
+def read_text(drawable: Element, styles: Styles) -> PlacedText | None:
+    """Build the text of one shape or text box on a sheet, and say where it sits.
+
+    Its paragraphs are body text whatever paragraph style they use, as the 2013
+    reader reads them.
+
+    Args:
+        drawable: One element of the drawables of the sheet.
+        styles: The document's style lookups.
+
+    Returns:
+        The text and the shape's frame, or None when the drawable is not an
+        ``sf:shape`` or holds no text.
+    """
+    if drawable.tag != SF_SHAPE:
+        return None
+    blocks: list[Block] = [*element_paragraphs(drawable, DocItemLabel.TEXT, styles)]
+    if not blocks:
+        return None
+    return PlacedText(blocks=blocks, geometry=legacy_geometry(drawable))
 
 
 def read_comment(note: Element) -> Comment | None:

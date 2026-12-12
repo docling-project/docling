@@ -20,6 +20,7 @@ from docling.backend.latex.constants import (
     MACROS_CITATION,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_IGNORED,
     MACROS_LETTERS,
     MACROS_SPACING,
@@ -94,9 +95,10 @@ class TextHelperMixin:
         def _href_link_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
         def _expand_custom_macro_invocation(
-            self, node: Any, following_nodes: Any
+            self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
+        def _glossary_macro_to_text(self, node: Any) -> str | None: ...
 
     def _add_text(
         self,
@@ -444,7 +446,8 @@ class TextHelperMixin:
                         text_label,
                         text_buffer,
                         flush_fn,
-                        nodes[index + 1 :],
+                        nodes,
+                        index + 1,
                     )
             index += 1 + consumed
 
@@ -483,8 +486,14 @@ class TextHelperMixin:
                 return self._nodes_to_text(arg.nodelist).strip()
         return ""
 
-    def _macro_node_to_text(self, node: LatexMacroNode, following_nodes) -> tuple:
-        """Return ``(text, consumed_following)`` for a single macro node."""
+    def _macro_node_to_text(
+        self, node: LatexMacroNode, siblings: list, next_index: int
+    ) -> tuple:
+        """Return ``(text, consumed_following)`` for a single macro node.
+
+        ``siblings[next_index:]`` are the nodes after ``node``. A custom macro reads
+        its arguments from them without a copy of the list.
+        """
         consumed = 0
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
@@ -502,6 +511,8 @@ class TextHelperMixin:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
             return (self._href_link_text(node), consumed)
+        if node.macroname in MACROS_GLOSSARY_FIELDS:
+            return (self._glossary_macro_to_text(node) or "", consumed)
         if node.macroname == "\\":
             return ("\n", consumed)
         if node.macroname in ["~"]:
@@ -513,7 +524,7 @@ class TextHelperMixin:
             return (node.macroname, consumed)
         if node.macroname in self._custom_macros:
             expansion, consumed = self._expand_custom_macro_invocation(
-                node, following_nodes
+                node, siblings, next_index
             )
             if self._custom_macro_num_args.get(node.macroname, 0) > 0:
                 return (self._parse_latex_fragment_to_text(expansion), consumed)
@@ -553,7 +564,7 @@ class TextHelperMixin:
                 text_parts.append(self._nodes_to_text(node.nodelist))
             elif isinstance(node, LatexMacroNode):
                 text, consumed_following = self._macro_node_to_text(
-                    node, nodes[idx + 1 :]
+                    node, nodes, idx + 1
                 )
                 if text:
                     text_parts.append(text)

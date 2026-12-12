@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "name": "main",
   "furniture": {
     "self_ref": "#/furniture",
@@ -3675,8 +3675,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "2cRMSE: Metallicity 2cRMSE: Spectral Lines (lr)2-3(lr)4-5 ",
-      "text": "2cRMSE: Metallicity 2cRMSE: Spectral Lines (lr)2-3(lr)4-5 "
+      "orig": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines (lr)2-3(lr)4-5 ",
+      "text": "2 c RMSE: Metallicity 2 c RMSE: Spectral Lines (lr)2-3(lr)4-5 "
     },
     {
       "self_ref": "#/texts/187",

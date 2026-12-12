@@ -58,6 +58,36 @@ class TextBackendOptions(BaseBackendOptions):
     )
 
 
+class MediaWikiBackendOptions(BaseBackendOptions):
+    """Options for MediaWiki wikitext conversion."""
+
+    kind: Literal["mediawiki"] = Field("mediawiki", exclude=True, repr=False)
+    reference_mode: Literal["omit", "inline", "list"] = Field(
+        "omit", description="Omit references, render inline, or render a numbered list."
+    )
+    preserve_bold: bool = Field(True, description="Preserve bold inline formatting.")
+    preserve_italic: bool = Field(
+        True, description="Preserve italic inline formatting."
+    )
+    max_total_bytes: PositiveInt = Field(
+        512 * 1024 * 1024, description="Maximum decompressed input size in bytes."
+    )
+    max_file_bytes: PositiveInt = Field(
+        16 * 1024 * 1024, description="Maximum standalone wikitext size in bytes."
+    )
+    max_page_chars: PositiveInt = Field(
+        4 * 1024 * 1024, description="Maximum wikitext characters per page revision."
+    )
+    max_total_tokenizer_work: PositiveInt = Field(
+        32 * 1024 * 1024,
+        description="Maximum wikitext tokenizer work units per input file.",
+    )
+    max_inline_reference_bytes: PositiveInt = Field(
+        16 * 1024 * 1024,
+        description="Maximum rendered inline reference bytes per input file.",
+    )
+
+
 class CsvBackendOptions(TextBackendOptions):
     """Options specific to the CSV backend."""
 
@@ -328,6 +358,16 @@ class PdfBackendOptions(BaseBackendOptions):
             "Whether docling-parse should split text cells at font boundaries. "
             "Disable this when PDFs use separate fonts for base glyphs and "
             "diacritics that should remain in the same text cell."
+        ),
+    )
+    do_char_normalization: bool = Field(
+        True,
+        description=(
+            "Passed to docling-parse `DecodeConfig.do_char_normalization`. "
+            "When enabled, docling-parse normalizes some Unicode characters "
+            "in the extracted text, for example dash and minus variants "
+            "become '-'. Disable this to keep the characters as the PDF "
+            "encodes them."
         ),
     )
     include_bitmap_images: bool = Field(
@@ -709,6 +749,23 @@ class LatexBackendOptions(BaseBackendOptions):
             "Set to None to disable the timeout. Defaults to 30 s."
         ),
     )
+    max_macro_expansions: PositiveInt = Field(
+        50_000,
+        description=(
+            "Maximum number of expansions of user-defined macros (\\def, "
+            "\\newcommand) in one document. When the limit is reached, the "
+            "remaining macros are kept unexpanded and the conversion continues."
+        ),
+    )
+    max_macro_expansion_chars: PositiveInt = Field(
+        2_000_000,
+        description=(
+            "Maximum total number of characters that the expansions of "
+            "user-defined macros (\\def, \\newcommand) can produce in one "
+            "document. When the limit is reached, the remaining macros are "
+            "kept unexpanded and the conversion continues."
+        ),
+    )
     tikz_engine: Optional[Literal["tectonic"]] = Field(
         None,
         description=(
@@ -1024,6 +1081,7 @@ BackendOptions = Annotated[
         HTMLBackendOptions,
         JatsBackendOptions,
         MarkdownBackendOptions,
+        MediaWikiBackendOptions,
         PdfBackendOptions,
         ThreadedDoclingParseBackendOptions,
         MetsGbsBackendOptions,
