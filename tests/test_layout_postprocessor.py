@@ -42,6 +42,7 @@ class _PageStub:
     def __init__(self, cells: list[TextCell]) -> None:
         self.cells = cells
         self.size = Size(width=400, height=400)
+        self.parsed_page = None
 
 
 def _reference_assignments(
@@ -496,3 +497,246 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+def _orphan_texts_of(clusters: list[Cluster], cells: list[TextCell]) -> list[str]:
+    """Texts of the clusters that the regular pass makes on a 400 x 400 page."""
+    postprocessor = LayoutPostprocessor(
+        _PageStub(cells), clusters, LayoutPostprocessorOptions()
+    )
+    return [
+        cell.text
+        for cluster in postprocessor._process_regular_clusters()
+        for cell in cluster.cells
+    ]
+
+
+def _orphan_texts(picture: Cluster, cells: list[TextCell]) -> list[str]:
+    return _orphan_texts_of([picture], cells)
+
+
+def _markers(
+    count: int, first_index: int = 0, top: float = 20, glyph: str = "●"
+) -> list[TextCell]:
+    """Plot markers as a PDF parser reads R's ZapfDingbats circles."""
+    return [
+        _text_cell(
+            first_index + i,
+            _bbox(20 + 7 * i, top, 25 + 7 * i, top + 5),
+            text=f"{glyph} {glyph}" if i % 4 == 0 else glyph,
+        )
+        for i in range(count)
+    ]
+
+
+# Pictures on the 400 x 400 page of `_orphan_texts` that hold the cells of
+# `_markers` and the label cells below. `_process_special_clusters` drops the
+# full-page picture and keeps the other one.
+_PICTURE_BOXES = {
+    "dropped-full-page": _bbox(0, 0, 400, 400),
+    "kept": _bbox(10, 10, 390, 360),
+}
+
+
+def _labels() -> list[TextCell]:
+    return [
+        _text_cell(100, _bbox(20, 300, 120, 310), text="Proportions of cured"),
+        _text_cell(101, _bbox(20, 320, 120, 330), text="0.2 0.4 0.6 0.8 1.0"),
+        _text_cell(102, _bbox(20, 340, 60, 350), text="+ DHA"),
+    ]
+
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_keeps_plot_markers_out_of_text(box: BoundingBox) -> None:
+    # Glyph markers would each become a text cluster: in the body when the
+    # full-page filter drops the picture, and as children of a kept picture.
+    # The labels stay text.
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
+
+    texts = _orphan_texts(picture, _markers(30) + _labels())
+
+    assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
+
+
+@pytest.mark.parametrize(
+    "glyph",
+    ["●", "■", "▲", "▼", "◆", "○", "□"],
+    ids=["circle", "square", "up", "down", "diamond", "hollow-circle", "hollow-square"],
+)
+def test_kept_picture_keeps_each_geometric_shape_marker_out_of_text(
+    glyph: str,
+) -> None:
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+
+    texts = _orphan_texts(picture, _markers(30, glyph=glyph) + _labels())
+
+    assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
+
+
+def test_picture_keeps_legend_cells_with_a_shape_and_text() -> None:
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    legend = [
+        _text_cell(100, _bbox(20, 300, 90, 310), text="● Group A"),
+        _text_cell(101, _bbox(20, 320, 90, 330), text="■ Group B"),
+    ]
+
+    texts = _orphan_texts(picture, _markers(30) + legend)
+
+    assert texts == ["● Group A", "■ Group B"]
+
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_removes_30_marker_cells(box: BoundingBox) -> None:
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
+
+    texts = _orphan_texts(picture, _markers(30))
+
+    assert texts == []
+
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_keeps_29_marker_cells_as_text(box: BoundingBox) -> None:
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
+    cells = _markers(29)
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+@pytest.mark.parametrize("bottom", [370, 300], ids=["dropped-full-page", "kept"])
+def test_marker_cells_outside_picture_stay_text(bottom: float) -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, bottom), DocItemLabel.PICTURE, 0.95)
+    inside = _markers(30)
+    outside = _markers(30, first_index=50, top=380)
+
+    texts = _orphan_texts(picture, inside + outside)
+
+    assert texts == [cell.text for cell in outside]
+
+
+def test_marker_cell_in_two_pictures_is_removed_when_either_has_enough() -> None:
+    # The large picture holds all 30 markers. The small one overlaps it and
+    # holds only the first 6, fewer than the minimum.
+    large = _cluster(1, _bbox(10, 10, 390, 200), DocItemLabel.PICTURE, 0.95)
+    small = _cluster(2, _bbox(10, 10, 60, 40), DocItemLabel.PICTURE, 0.9)
+
+    texts = _orphan_texts_of([large, small], _markers(30) + _labels())
+
+    assert texts == ["Proportions of cured", "0.2 0.4 0.6 0.8 1.0", "+ DHA"]
+
+
+def test_marker_cells_split_over_pictures_below_the_minimum_stay_text() -> None:
+    # Each picture holds 29 cells, one fewer than the minimum; together they
+    # hold more.
+    upper = _cluster(1, _bbox(10, 10, 390, 100), DocItemLabel.PICTURE, 0.95)
+    lower = _cluster(2, _bbox(10, 150, 390, 250), DocItemLabel.PICTURE, 0.95)
+    cells = _markers(29) + _markers(29, first_index=50, top=170)
+
+    texts = _orphan_texts_of([upper, lower], cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+@pytest.mark.parametrize(
+    "clusters",
+    [
+        [],
+        [_cluster(1, _bbox(10, 10, 390, 360), DocItemLabel.TABLE, 0.95)],
+    ],
+    ids=["no-cluster", "table"],
+)
+def test_marker_cells_stay_text_without_a_picture(clusters: list[Cluster]) -> None:
+    cells = _markers(30)
+
+    texts = _orphan_texts_of(clusters, cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+def _answer_grid(rows: int) -> tuple[list[TextCell], list[TextCell]]:
+    """Question labels and the three answer marks of each row of a check-box
+    grid, one filled and two hollow circles."""
+    questions = [
+        _text_cell(
+            100 + row, _bbox(20, 30 + 15 * row, 150, 40 + 15 * row), text=f"Q{row}"
+        )
+        for row in range(rows)
+    ]
+    answers = [
+        _text_cell(
+            3 * row + col,
+            _bbox(200 + 20 * col, 30 + 15 * row, 205 + 20 * col, 35 + 15 * row),
+            text="●" if col == 0 else "○",
+        )
+        for row in range(rows)
+        for col in range(3)
+    ]
+    return questions, answers
+
+
+def test_picture_keeps_a_small_grid_of_glyph_only_cells_as_text() -> None:
+    # The minimum count protects a figure with up to 29 cells that are only
+    # geometric shapes, here the 12 answer marks of a four-row grid.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    questions, answers = _answer_grid(4)
+
+    texts = _orphan_texts(picture, questions + answers)
+
+    assert texts == [cell.text for cell in questions + answers]
+
+
+def test_picture_removes_a_large_grid_of_glyph_only_cells() -> None:
+    # A known limit: the rule cannot tell plot markers from other cells of only
+    # geometric shapes. The 30 answer marks of a ten-row grid in a confident
+    # picture lose their text. The question labels stay.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    questions, answers = _answer_grid(10)
+
+    texts = _orphan_texts(picture, questions + answers)
+
+    assert texts == [f"Q{row}" for row in range(10)]
+
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+def test_picture_below_threshold_keeps_marker_cells_as_text(box: BoundingBox) -> None:
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.3)
+    cells = _markers(30)
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == [cell.text for cell in cells]
+
+
+@pytest.mark.parametrize("box", _PICTURE_BOXES.values(), ids=_PICTURE_BOXES.keys())
+@pytest.mark.parametrize("text", ["•", "☐", "✓", "+", "\u2212", "★"])
+def test_picture_keeps_other_symbol_cells_as_text(text: str, box: BoundingBox) -> None:
+    # Bullets, check boxes, check marks, signs and stars can carry content, so
+    # only geometric shapes count as plot markers.
+    picture = _cluster(1, box, DocItemLabel.PICTURE, 0.95)
+    cells = [
+        _text_cell(i, _bbox(20, 20 + 10 * i, 25, 25 + 10 * i), text=text)
+        for i in range(30)
+    ]
+
+    texts = _orphan_texts(picture, cells)
+
+    assert texts == [text] * 30
+
+
+def test_kept_picture_children_are_its_labels_without_its_markers() -> None:
+    # The children of a kept picture are what a Markdown export with
+    # traverse_pictures=True writes as the picture's text.
+    picture = _cluster(1, _PICTURE_BOXES["kept"], DocItemLabel.PICTURE, 0.95)
+    postprocessor = LayoutPostprocessor(
+        _PageStub(_markers(30) + _labels()), [picture], LayoutPostprocessorOptions()
+    )
+
+    result = postprocessor.postprocess()
+
+    assert [cluster.id for cluster in result] == [1]
+    assert [cell.text for child in result[0].children for cell in child.cells] == [
+        "Proportions of cured",
+        "0.2 0.4 0.6 0.8 1.0",
+        "+ DHA",
+    ]

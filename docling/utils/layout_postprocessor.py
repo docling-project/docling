@@ -19,6 +19,19 @@ from docling.datamodel.spatial import (
 _log = logging.getLogger(__name__)
 
 
+# The Unicode Geometric Shapes block. Symbol fonts map plot marker glyphs to
+# it: R's pdf() device draws each circle marker as the ZapfDingbats glyph that
+# the parser reads as "●" (U+25CF), and the ZapfDingbats square, triangles and
+# diamond map to ■ ▲ ▼ ◆.
+_PLOT_MARKER_CODEPOINTS = range(0x25A0, 0x2600)
+
+
+def _is_plot_marker_text(text: str) -> bool:
+    """Whether the text has only geometric shapes and spaces, such as "● ●"."""
+    chars = [ch for ch in text if not ch.isspace()]
+    return bool(chars) and all(ord(ch) in _PLOT_MARKER_CODEPOINTS for ch in chars)
+
+
 class UnionFind:
     """Efficient Union-Find data structure for grouping elements."""
 
@@ -146,6 +159,14 @@ class LayoutPostprocessor:
         DocItemLabel.DOCUMENT_INDEX: 0.45,
     }
 
+    # A picture must contain at least this many marker cells before they count
+    # as plot markers. The smallest of the real and generated plots measured for
+    # this rule held 34. Below this count the cells stay text, so a figure keeps
+    # up to 29 cells that are only geometric shapes, such as the answer marks of
+    # a check-box grid or ■ as bullets. A plot with fewer markers keeps them as
+    # text too.
+    MIN_PLOT_MARKER_CELLS = 30
+
     LABEL_REMAPPING = {
         # DocItemLabel.DOCUMENT_INDEX: DocItemLabel.TABLE,
         DocItemLabel.TITLE: DocItemLabel.SECTION_HEADER,
@@ -248,6 +269,7 @@ class LayoutPostprocessor:
             # only an assembly tie-break; the reading-order stage still orders them.
             unassigned = self._find_unassigned_cells(clusters)
             if unassigned and self.options.create_orphan_clusters:
+                unassigned = self._without_plot_markers(unassigned)
                 next_id = max((c.id for c in self.all_clusters), default=0) + 1
                 orphan_clusters = []
                 for i, cell in enumerate(unassigned):
@@ -394,6 +416,42 @@ class LayoutPostprocessor:
             self._set_cluster_children(container, direct_children + nested_children)
 
         return picture_clusters + table_clusters + container_clusters
+
+    def _without_plot_markers(self, cells: list[TextCell]) -> list[TextCell]:
+        """Remove the plot markers of pictures from orphan cells.
+
+        A cell is removed when its text has only geometric shapes, a picture
+        that passes its confidence threshold contains it (containment > 0.8),
+        and that picture contains at least MIN_PLOT_MARKER_CELLS such cells. All
+        other cells stay.
+
+        The pictures are taken before `_process_special_clusters` filters them, so
+        a picture that it drops also counts: a full-page picture, whose markers
+        would otherwise become text clusters in the body, and a picture that loses
+        an overlap to a table or to another picture.
+
+        The rule cannot tell plot markers from other cells of only geometric
+        shapes. In a confident picture, MIN_PLOT_MARKER_CELLS or more such cells
+        lose their text, for example the answer marks of a large check-box grid,
+        and a plot with fewer markers keeps them as text.
+        """
+        pictures = [
+            ordered_bounding_box(cluster.bbox)
+            for cluster in self.special_clusters
+            if cluster.label == DocItemLabel.PICTURE
+            and cluster.confidence >= self.CONFIDENCE_THRESHOLDS[cluster.label]
+        ]
+        markers: set[int] = set()
+        for picture in pictures:
+            contained = [
+                cell.index
+                for cell in cells
+                if _is_plot_marker_text(cell.text)
+                and cell.rect.to_bounding_box().intersection_over_self(picture) > 0.8
+            ]
+            if len(contained) >= self.MIN_PLOT_MARKER_CELLS:
+                markers.update(contained)
+        return [cell for cell in cells if cell.index not in markers]
 
     def _set_cluster_children(self, cluster: Cluster, children: list[Cluster]) -> None:
         if not children:
