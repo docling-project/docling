@@ -4431,21 +4431,42 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             parent=docling_table,
             content_layer=content_layer,
         )
+        candidates: list[tuple[NodeItem, RefItem]] = []
+        seen_crefs: set[str] = set()
         for prov in provs_in_cell:
             pr_item = prov.resolve(doc)
+            if pr_item.parent is None:
+                continue
             item_parent = pr_item.parent.resolve(doc)
             # Runs stay in their inline group, which moves into the cell as a whole.
             if isinstance(item_parent, InlineGroup):
                 pr_item = item_parent
-                item_parent = pr_item.parent.resolve(doc)
-            if pr_item.get_ref() in group_element.children:
+            item_ref = pr_item.get_ref()
+            if item_ref.cref not in seen_crefs:
+                seen_crefs.add(item_ref.cref)
+                candidates.append((pr_item, item_ref))
+
+        group_ref = group_element.get_ref()
+        for pr_item, item_ref in candidates:
+            # Skip nested sub-groups (e.g. sub-lists or inline groups inside list items)
+            # when an ancestor is already part of this cell so their nesting stays intact.
+            ancestor_ref = pr_item.parent
+            has_cell_ancestor = False
+            while ancestor_ref is not None:
+                if ancestor_ref.cref in seen_crefs or ancestor_ref == group_ref:
+                    has_cell_ancestor = True
+                    break
+                ancestor_ref = ancestor_ref.resolve(doc).parent
+            if has_cell_ancestor or item_ref in group_element.children:
                 continue
-            group_element.children.append(pr_item.get_ref())
-            if pr_item.get_ref() in item_parent.children:
-                item_parent.children.remove(pr_item.get_ref())
-            pr_item.parent = group_element.get_ref()
-        ref_for_rich_cell = group_element.get_ref()
-        return ref_for_rich_cell
+            if pr_item.parent is None:
+                continue
+            item_parent = pr_item.parent.resolve(doc)
+            group_element.children.append(item_ref)
+            if item_ref in item_parent.children:
+                item_parent.children.remove(item_ref)
+            pr_item.parent = group_ref
+        return group_ref
 
     @staticmethod
     def _unwrapped_children(
