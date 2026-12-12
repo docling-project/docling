@@ -762,3 +762,32 @@ def test_mediawiki_parser_limits_recover_per_page(
     assert ambiguous in texts
     assert "Last paragraph with *emphasis*." in result.document.export_to_markdown()
     assert "Ambiguous markup' exceeded the tokenizer work limit" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "expected"),
+    [
+        ("Use the {{Code|<li>}} tag.", "Use the tag."),
+        ("Use the {{{1|<td>}}} tag.", "Use the tag."),
+        ("See [[Page|the <li> tag]] here.", "See [the tag](Page) here."),
+    ],
+    ids=["template", "argument", "wikilink"],
+)
+def test_mediawiki_unclosed_tag_inside_template_or_link(
+    wikitext: str, expected: str
+) -> None:
+    """An unclosed <li> or <td> must not swallow the "}}" or "]]" around it."""
+    source = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+    markdown = _converter().convert(source).document.export_to_markdown()
+
+    assert markdown == expected
+
+
+def test_mediawiki_unclosed_tag_in_template_keeps_the_table() -> None:
+    wikitext = '{| class="wikitable"\n|-\n| {{Code|<td>}} || Cell\n|}'
+    source = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+    document = _converter().convert(source).document
+
+    assert len(document.tables) == 1
+    assert [cell.text for cell in document.tables[0].data.table_cells] == ["", "Cell"]
+    assert "{{" not in document.export_to_markdown()
