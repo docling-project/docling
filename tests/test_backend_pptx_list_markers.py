@@ -137,3 +137,55 @@ def test_pptx_numbered_list_marker_follows_layout_auto_number_type(tmp_path: Pat
     doc = get_converter().convert(pptx_path).document
 
     assert doc.export_to_markdown() == "# Steps\n\n- i) Prepare\n- ii) Ship"
+
+
+def test_pptx_list_groups_follow_marker_changes(tmp_path: Path) -> None:
+    """Marker changes split lists at their own level and reset numbering."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    frame = slide.shapes.add_textbox(
+        Inches(1), Inches(1), Inches(4), Inches(4)
+    ).text_frame
+    paragraphs = [
+        ("First", 0, "buAutoNum", {"type": "arabicPeriod"}),
+        ("Nested bullet", 1, "buChar", {"char": "•"}),
+        ("Nested one", 1, "buAutoNum", {"type": "arabicPeriod"}),
+        ("Nested two", 1, "buAutoNum", {"type": "arabicPeriod"}),
+        ("Reminder", 0, "buChar", {"char": "•"}),
+        ("Note", 0, "buChar", {"char": "\u2013"}),
+        ("Restart", 0, "buAutoNum", {"type": "arabicPeriod"}),
+        ("Deep bullet", 2, "buChar", {"char": "•"}),
+        ("Continue", 0, "buAutoNum", {"type": "arabicPeriod"}),
+        ("Appendix", 0, "buAutoNum", {"type": "alphaLcPeriod", "startAt": "3"}),
+        ("Index", 0, "buAutoNum", {"type": "alphaLcPeriod"}),
+    ]
+    for i, (text, level, tag, attrs) in enumerate(paragraphs):
+        paragraph = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+        paragraph.text = text
+        paragraph.level = level
+        p_pr = paragraph._p.get_or_add_pPr()
+        p_pr.append(p_pr.makeelement(qn(f"a:{tag}"), attrs))
+    pptx_path = tmp_path / "mixed_list_markers.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+
+    assert doc.export_to_markdown() == (
+        "1. First\n"
+        "    - Nested bullet\n"
+        "    1. Nested one\n"
+        "    2. Nested two\n\n"
+        "- Reminder\n"
+        "- Note\n\n"
+        "1. Restart\n"
+        "    - Deep bullet\n"
+        "2. Continue\n\n"
+        "- c. Appendix\n"
+        "- d. Index"
+    )
+    items = {item.text: item for item in doc.texts if isinstance(item, ListItem)}
+    nested_bullets = items["Nested bullet"].parent.resolve(doc)
+    nested_numbers = items["Nested one"].parent.resolve(doc)
+    assert nested_bullets.self_ref != nested_numbers.self_ref
+    assert nested_bullets.parent == nested_numbers.parent == items["First"].get_ref()
+    assert items["Reminder"].parent == items["Note"].parent
