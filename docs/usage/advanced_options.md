@@ -255,7 +255,8 @@ Rendering at scale `n` produces `n` pixels per document point.
 ### Control PDF table extraction options
 
 You can control if table structure recognition should map the recognized structure back to PDF cells (default) or use text cells from the structure prediction itself.
-This can improve output quality if you find that multiple columns in extracted tables are erroneously merged into one.
+With cell matching enabled, TableFormer V1 can preserve a recognized empty column that is part of a merged header, even if no text matches that column.
+Try disabling cell matching if multiple columns with text are still merged into one in the extracted table.
 
 
 ```python
