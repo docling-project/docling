@@ -3,12 +3,14 @@
 
 import logging
 import os
+import unicodedata
 import warnings
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 
+from docling_core.transforms.serializer.markdown import MarkdownParams
 from docling_core.types.doc import PictureClassificationLabel
 from docling_core.types.doc.page import TextCellUnit
 from pydantic import (
@@ -17,11 +19,12 @@ from pydantic import (
     ConfigDict,
     Field,
     PositiveInt,
+    SerializeAsAny,
     computed_field,
     field_validator,
     model_validator,
 )
-from typing_extensions import deprecated
+from typing_extensions import Self, deprecated
 
 from docling.datamodel import (
     asr_model_specs,
@@ -36,7 +39,13 @@ from docling.datamodel.chart_extraction_options import (
     ChartExtractionModelOptions,
     ChartExtractionVlmEngineOptions,
 )
-from docling.datamodel.extraction_options import ExtractionPromptStyle
+from docling.datamodel.extraction_options import (
+    NU_EXTRACT_2B_TRANSFORMERS,
+    ChannelSelection,
+    ExtractionPromptStyle,
+    ExtractionVlmModelSpec,
+    ExtractionVlmOptions,
+)
 from docling.datamodel.kserve_v2_options import KserveV2OptionsMixin
 from docling.datamodel.layout_model_specs import (
     DOCLING_LAYOUT_EGRET_LARGE,
@@ -74,11 +83,11 @@ from docling.datamodel.vlm_model_specs import (
     GRANITE_VISION_4_1_TRANSFORMERS,
     GRANITE_VISION_OLLAMA as granite_vision_vlm_ollama_conversion_options,
     GRANITE_VISION_TRANSFORMERS as granite_vision_vlm_conversion_options,
-    NU_EXTRACT_2B_TRANSFORMERS,
     SMOLDOCLING_MLX as smoldocling_vlm_mlx_conversion_options,
     SMOLDOCLING_TRANSFORMERS as smoldocling_vlm_conversion_options,
     VlmModelType,
 )
+from docling.datamodel.vlm_prompts import DocLangTask, doclang_prompt
 from docling.models.inference_engines.object_detection.base import (
     ObjectDetectionEngineOptionsMixin,
 )
@@ -191,6 +200,16 @@ class GraniteVisionTableStructureOptions(BaseTableStructureOptions):
     """Options for the table structure model using Granite Vision (VLM-based)."""
 
     kind: ClassVar[str] = "granite_vision_table"
+    scale: Annotated[
+        float,
+        Field(
+            gt=0,
+            description=(
+                "Render scale for the table crops sent to the model (1.0 = 72 dpi). "
+                "Small table text needs a higher scale to be read correctly."
+            ),
+        ),
+    ] = 2.0
 
 
 class OcrOptions(BaseOptions):
@@ -260,6 +279,23 @@ class OcrOptions(BaseOptions):
         ),
     ] = 3.0
 
+    replace_broken_text_layer: Annotated[
+        bool,
+        Field(
+            description=(
+                "Replace a broken PDF text layer with OCR, page by page. When enabled,"
+                " Docling checks the visible text layer of each page. A page whose"
+                " text layer is broken, for example from a font whose glyphs were not"
+                " mapped to real characters, is read with full-page OCR, and its OCR"
+                " text is used instead of its PDF text for that page only. Its"
+                " `parse_score` drops to 0 and keeps describing the PDF text layer. A"
+                " low `parse_score` alone does not replace a page. Other pages, and"
+                " pages without a text layer, keep the usual behavior."
+            ),
+            examples=[False, True],
+        ),
+    ] = False
+
     model_config = ConfigDict(
         validate_assignment=True,
         validate_default=True,
@@ -316,10 +352,13 @@ class OcrAutoOptions(OcrOptions):
     """Automatic OCR engine selection based on system availability.
 
     When this option is used, Docling probes the runtime environment at
-    pipeline initialization and selects the best available OCR engine
-    (e.g., EasyOCR if GPU is present, Tesseract otherwise). The requested
-    languages are forwarded to whichever engine is chosen, and an engine with
-    no model for them is skipped in favour of the next candidate.
+    pipeline initialization and selects the first available OCR engine, in
+    this order: OcrMac on macOS, Nemotron OCR on Linux with CUDA, RapidOCR
+    with onnxruntime, EasyOCR, and RapidOCR with torch. Tesseract is never
+    selected automatically; use `TesseractOcrOptions` or
+    `TesseractCliOcrOptions` for it. The requested languages are forwarded to
+    whichever engine is chosen, and an engine with no model for them is
+    skipped in favour of the next candidate.
 
     Notes:
         `lang` is forwarded to whichever engine is selected. The default empty
@@ -422,6 +461,17 @@ class RapidOcrOptions(OcrOptions):
             description="Enable text direction classification stage. If None, uses RapidOCR default behavior."
         ),
     ] = None
+    detect_orientation: Annotated[
+        bool,
+        Field(
+            description=(
+                "Read an OCR region again at the other three orientations when fewer than half of its "
+                "lines are read with confidence, and keep the first orientation that reads well. Unlike "
+                "`use_cls`, which flips single text lines by 180 degrees, this also fixes pages turned "
+                "by 90 or 270 degrees."
+            )
+        ),
+    ] = False
     use_rec: Annotated[
         bool | None,
         Field(
@@ -662,6 +712,16 @@ class TesseractCliOcrOptions(OcrOptions):
             )
         ),
     ] = None
+    embed_render_dpi: Annotated[
+        bool,
+        Field(
+            description=(
+                "Embed the render resolution (72 * scale DPI) in the images sent to "
+                "Tesseract CLI. Set to False to let Tesseract determine the resolution "
+                "as in Docling 2.143.0."
+            ),
+        ),
+    ] = True
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -922,8 +982,9 @@ class PictureDescriptionApiOptions(PictureDescriptionBaseOptions):
         dict[str, Any],
         Field(
             description=(
-                "Additional query parameters to include in API requests. Service-specific parameters for customizing "
-                "API behavior beyond standard options."
+                "Additional fields for the JSON body of API requests, for example `model`, `max_completion_tokens` "
+                "or `temperature`. They are not sent as URL query parameters. Put query parameters, such as the "
+                "`api-version` of Azure OpenAI, in `url`."
             )
         ),
     ] = {}
@@ -1066,7 +1127,7 @@ class PictureDescriptionVlmEngineOptions(
         "picture_description_vlm_engine"
     )
 
-    model_spec: VlmModelSpec = Field(
+    model_spec: SerializeAsAny[VlmModelSpec] = Field(
         description="Model specification with runtime-specific overrides"
     )
     prompt: Annotated[
@@ -1114,6 +1175,43 @@ detailed descriptions of image content.
 """
 
 
+class NemotronParseOptions(BaseModel):
+    """Nemotron 3.5 Parse stages. Single-pass preserves the preset defaults."""
+
+    passes: Literal["single", "double", "triple"] = "single"
+    triple_regions: Literal["detector", "union"] = "union"
+    crop_batch_size: int = Field(
+        default=8, ge=1, description="Maximum crops per engine batch"
+    )
+
+
+class DocLangOptions(BaseModel):
+    """What a Granite Docling v2 model extracts from each page."""
+
+    tasks: list[DocLangTask] | None = Field(
+        default=None,
+        description=(
+            "Tasks to do on each page, for example [table, layout]. The model "
+            "returns only the requested elements. Without layout the elements have "
+            "no bounding boxes. detailed adds picture descriptions. The order has "
+            "no effect. None converts the full page."
+        ),
+    )
+
+    @field_validator("tasks", mode="after")
+    @classmethod
+    def _unique_non_empty(
+        cls, tasks: list[DocLangTask] | None
+    ) -> list[DocLangTask] | None:
+        if tasks is None:
+            return None
+        if not tasks:
+            raise ValueError(
+                "tasks must name at least one task; use None to convert the full page"
+            )
+        return list(dict.fromkeys(tasks))
+
+
 class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
     """Configuration for VLM-based document conversion.
 
@@ -1133,7 +1231,7 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
         )
     """
 
-    model_spec: VlmModelSpec = Field(
+    model_spec: SerializeAsAny[VlmModelSpec] = Field(
         description="Model specification with runtime-specific overrides"
     )
 
@@ -1149,9 +1247,38 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
         default=1, description="Batch size for processing multiple pages"
     )
 
+    nemotron_parse: NemotronParseOptions = Field(
+        default_factory=NemotronParseOptions,
+        description="Multi-pass options for the nemotron_parse_v3_5 response format",
+    )
+
+    doclang: DocLangOptions = Field(
+        default_factory=DocLangOptions,
+        description="Page tasks for presets with the doclang response format",
+    )
+
     force_backend_text: bool = Field(
         default=False, description="Force use of backend text extraction instead of VLM"
     )
+
+    @model_validator(mode="after")
+    def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
+        if (
+            self.doclang.tasks is not None
+            and self.model_spec.response_format != ResponseFormat.DOCLANG
+        ):
+            raise ValueError(
+                "doclang.tasks needs a model with the doclang response format, "
+                f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
+                f"{self.model_spec.response_format.value}"
+            )
+        return self
+
+    def page_prompt(self) -> str:
+        """The prompt sent with each page image."""
+        if self.doclang.tasks is not None:
+            return doclang_prompt(self.doclang.tasks)
+        return self.model_spec.prompt
 
 
 class CodeFormulaVlmOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
@@ -1169,7 +1296,7 @@ class CodeFormulaVlmOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
         options = CodeFormulaVlmOptions.from_preset("granite_docling")
     """
 
-    model_spec: VlmModelSpec = Field(
+    model_spec: SerializeAsAny[VlmModelSpec] = Field(
         description="Model specification with runtime-specific overrides"
     )
 
@@ -1217,6 +1344,8 @@ class CodeFormulaVlmOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
 # Register VlmConvert presets
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_SMOLDOCLING)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING_V2_500M)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_DOCLING_V2_2B)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_DEEPSEEK_OCR)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GRANITE_VISION)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_PIXTRAL)
@@ -1231,10 +1360,16 @@ VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GEMMA_12B)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GEMMA_27B)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_DOLPHIN)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_GLMOCR)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_MINICPM_OCR)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_LIGHTONOCR)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_LIGHTONOCR_3_08B)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_LIGHTONOCR_3_4B)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_FALCON_OCR)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_CHANDRA_OCR2)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_SURYA_OCR2_5)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_UNLIMITED_OCR)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_UNLIMITED_OCR2)
+VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_UNLIMITED_OCR2_MLX)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_DOTS_OCR)
 VlmConvertOptions.register_preset(stage_model_specs.VLM_CONVERT_DOTS_MOCR)
 
@@ -1259,9 +1394,9 @@ CodeFormulaVlmOptions.register_preset(stage_model_specs.CODE_FORMULA_GRANITE_DOC
 # =============================================================================
 # These must be created AFTER preset registration above
 
-# Default VlmConvertOptions using granite_docling preset
-_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling")
-"""Default VLM convert options using granite_docling preset with AUTO_INLINE runtime."""
+# Default VlmConvertOptions using granite_docling_v2_500m preset
+_default_vlm_convert_options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
+"""Default VLM convert options using granite_docling_v2_500m preset with AUTO_INLINE runtime."""
 
 # Default PictureDescriptionVlmEngineOptions using smolvlm preset
 _default_picture_description_options = PictureDescriptionVlmEngineOptions.from_preset(
@@ -1517,6 +1652,37 @@ class ConvertPipelineOptions(PipelineOptions):
             )
         ),
     ] = _default_chart_extraction_options
+    do_media_conversion: Annotated[
+        bool,
+        Field(
+            description=(
+                "Convert the video and audio files that slides play (PPTX, ODP) with the audio or video "
+                "pipeline. The transcript, and the sampled frames of a video, go in the track of each "
+                "media object. Needs the `asr` extra and ffmpeg. A linked file "
+                "is fetched only when the backend options `enable_remote_fetch` or `enable_local_fetch` "
+                "allow it. Only formats that the simple pipeline converts use this option."
+            )
+        ),
+    ] = False
+    keep_media: Annotated[
+        bool,
+        Field(
+            description=(
+                "Hold the video and audio files that slides play (PPTX, ODP) in the track of each "
+                "media object, so that e.g. a DocLang archive stores them. A linked file is fetched "
+                "only when the backend options `enable_remote_fetch` or `enable_local_fetch` allow it. "
+                "Only formats that the simple pipeline converts use this option."
+            )
+        ),
+    ] = False
+    media_asr_options: Annotated[
+        InlineAsrOptions,
+        Field(
+            description=(
+                "Speech recognition model for the media files of `do_media_conversion`."
+            )
+        ),
+    ] = asr_model_specs.WHISPER_TINY
 
 
 class PaginatedPipelineOptions(ConvertPipelineOptions):
@@ -1600,7 +1766,7 @@ class VlmPipelineOptions(PaginatedPipelineOptions):
             description=(
                 "Vision-Language Model configuration for document understanding. Uses new VlmConvertOptions "
                 "with preset system (recommended). Legacy InlineVlmOptions/ApiVlmOptions still supported. "
-                "Default: 'granite_docling' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
+                "Default: 'granite_docling_v2_500m' preset. Example: VlmConvertOptions.from_preset('smoldocling')"
             ),
         ),
     ] = _default_vlm_convert_options
@@ -1817,6 +1983,17 @@ class AsrPipelineOptions(PipelineOptions):
             )
         ),
     ] = asr_model_specs.WHISPER_TINY
+    keep_media: Annotated[
+        bool,
+        Field(
+            description=(
+                "Reference the input file as the audio (or video) of the transcript "
+                "track, so that e.g. a DocLang archive stores it. The document then "
+                "holds the input's local path. Only file inputs are supported; for a "
+                "stream, no media is kept."
+            )
+        ),
+    ] = False
 
 
 from docling.utils.video_frame_sampling import VideoFrameSamplingMode  # noqa: E402
@@ -1838,6 +2015,16 @@ class VideoPipelineOptions(PipelineOptions):
         InlineAsrOptions | ApiAsrOptions,
         Field(description="ASR model configuration for the video audio track."),
     ] = asr_model_specs.WHISPER_TINY
+    keep_media: Annotated[
+        bool,
+        Field(
+            description=(
+                "Reference the input file as the video of the track, so that e.g. a "
+                "DocLang archive stores it. The document then holds the input's local "
+                "path. Only file inputs are supported; for a stream, no media is kept."
+            )
+        ),
+    ] = False
 
     frame_sampling_mode: Annotated[
         VideoFrameSamplingMode,
@@ -1934,30 +2121,153 @@ class VlmExtractionPipelineOptions(PipelineOptions):
     Unlike `VlmPipelineOptions` which converts pages to document format,
     this pipeline targets extraction of specific entities or key-value pairs.
 
-    Supported models:
-        - ``NU_EXTRACT_2B_TRANSFORMERS`` (default) with ``ExtractionPromptStyle.NUEXTRACT``
-        - ``GRANITE_VISION_4_1_TRANSFORMERS`` with ``ExtractionPromptStyle.GRANITE_VISION``
+    The model spec, prompt style, and channel capability travel with
+    ``vlm_options`` (an ``ExtractionVlmOptions``); the engine type selects the
+    execution path. Use a preset for the common case::
+
+        ExtractionVlmOptions.from_preset("nuextract_2b")   # or "granite_vision_4_1"
+
+    Named specs: ``NU_EXTRACT_2B_TRANSFORMERS`` (default),
+    ``GRANITE_VISION_4_1_TRANSFORMERS``, ``GRANITE_VISION_4_1_API``,
+    ``NU_EXTRACT_API``.
+
+    Deprecated: passing a plain ``InlineVlmOptions`` as ``vlm_options`` together
+    with the pipeline-level ``extraction_prompt_style`` field (the previous
+    release's shape) still works but warns and will be unsupported in a future
+    release.
     """
 
     vlm_options: Annotated[
-        InlineVlmOptions,
+        ExtractionVlmOptions,
         Field(
             description=(
-                "Vision-Language Model (VLM) configuration for structured information extraction. Specifies which VLM "
-                "to use and its parameters for extracting structured data from documents using vision models."
+                "VLM configuration for structured extraction: an "
+                "`ExtractionVlmOptions` pairing a model spec (repo, prompt style, "
+                "channel capability) with an engine (local transformers or a "
+                "remote OpenAI-conformant endpoint; the latter requires "
+                "`enable_remote_services=True`)."
             )
         ),
     ] = NU_EXTRACT_2B_TRANSFORMERS
 
     extraction_prompt_style: Annotated[
-        "ExtractionPromptStyle",
+        ExtractionPromptStyle | None,
         Field(
             description=(
-                "Prompt style to use for extraction. Determines how the template "
-                "is formatted and passed to the model."
+                "Deprecated. Only consulted when `vlm_options` is a legacy plain "
+                "`InlineVlmOptions`; the prompt style now lives on the model spec. "
+                "Will be removed in a future release."
             )
         ),
-    ] = ExtractionPromptStyle.NUEXTRACT
+    ] = None
+
+    input_channels: Annotated[
+        ChannelSelection,
+        Field(
+            description=(
+                "Which payload channel(s) to send the model. `AUTO` uses "
+                "the page image if the format has one, otherwise the document text. "
+                "`IMAGE` / `TEXT` force a single channel (requesting one a format "
+                "cannot provide is a loud error). `IMAGE_AND_TEXT` is an explicit "
+                "opt-in and never chosen by `AUTO`."
+            )
+        ),
+    ] = ChannelSelection.AUTO
+
+    markdown_params: Annotated[
+        MarkdownParams | None,
+        Field(
+            description=(
+                "docling-core markdown serialization options for the text channel "
+                "of serialized formats (DOCX, HTML). `None` uses convert's defaults. "
+                "Ignored for Markdown input, which passes through as-is."
+            )
+        ),
+    ] = None
+
+    strip_schema_annotations: Annotated[
+        bool,
+        Field(
+            description=(
+                "Remove the annotations `title`, `description`, `examples`, "
+                "`default` and `$comment` from the `json_schema` text that a "
+                "generic chat model gets in its prompt. The validation always "
+                "uses the full schema. Use it to limit caller text in the prompt."
+            )
+        ),
+    ] = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_legacy_vlm_options(cls, data):
+        """Adapt deprecated flat extraction options."""
+        if not isinstance(data, dict):
+            return data
+        vlm = data.get("vlm_options")
+        if vlm is None or isinstance(vlm, ExtractionVlmOptions):
+            return data
+
+        if isinstance(vlm, dict) and vlm.get("kind") == "inline_model_options":
+            vlm = InlineVlmOptions.model_validate(vlm)
+
+        style = data.get("extraction_prompt_style") or ExtractionPromptStyle.NUEXTRACT
+        if isinstance(vlm, InlineVlmOptions):
+            warnings.warn(
+                "Passing a plain InlineVlmOptions as `vlm_options` (with "
+                "`extraction_prompt_style`) is deprecated and will be unsupported "
+                "in a future release. Use ExtractionVlmOptions.from_preset(...) or "
+                "one of the named extraction specs.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            data = {
+                **data,
+                "vlm_options": ExtractionVlmOptions.from_legacy_inline_options(
+                    vlm, style
+                ),
+            }
+        return data
+
+    @model_validator(mode="after")
+    def _validate_channel_capability(self) -> "VlmExtractionPipelineOptions":
+        """Reject channel choices unsupported by the model."""
+        spec = self.vlm_options.model_spec
+        channel = self.input_channels
+        if channel in (ChannelSelection.IMAGE, ChannelSelection.IMAGE_AND_TEXT):
+            if not spec.accepts_image:
+                raise ValueError(
+                    f"input_channels={channel.value} but model '{spec.name}' does "
+                    f"not accept an image payload."
+                )
+        if channel in (ChannelSelection.TEXT, ChannelSelection.IMAGE_AND_TEXT):
+            if not spec.accepts_text:
+                raise ValueError(
+                    f"input_channels={channel.value} but model '{spec.name}' does "
+                    f"not accept a text payload."
+                )
+        return self
+
+
+# Keyword families of the heading numbering signal, highest hierarchy level first.
+NUMBERING_KEYWORD_FAMILIES: tuple[str, ...] = (
+    "part",  # PART I / TITLE I / BOOK I
+    "chapter",  # CHAPTER 1
+    "division",  # DIVISION I / Division 1 / Division A
+    "subdivision",  # SUBDIVISION A / Subdivision a
+    "article",  # ARTICLE 1 / SECTION 1 / Clause / § 1
+)
+# Numeral schemes, which follow the keyword families. ``dotted`` shares the ``arabic``
+# rank and is ordered below it by its segment depth (1.1 below 1.).
+NUMBERING_NUMERAL_SCHEMES: tuple[str, ...] = (
+    "roman_u",  # I. II. III.
+    "arabic",  # 1. 2. 3.  (and dotted 1.1, 1.1.1 by depth)
+    "alpha_u",  # A. B. C.
+    "alpha_l",  # (a) (b) (c)
+    "roman_l",  # (i) (ii) (iii)
+)
+DEFAULT_NUMBERING_SCHEMES: tuple[str, ...] = (
+    NUMBERING_KEYWORD_FAMILIES + NUMBERING_NUMERAL_SCHEMES
+)
 
 
 class HeadingHierarchyOptions(BaseModel):
@@ -1977,10 +2287,9 @@ class HeadingHierarchyOptions(BaseModel):
           When a bookmark confidently matches a detected heading it is authoritative; entries
           that match nothing fall back to numbering/style, so partial/noisy outlines never
           degrade the numbering result.
-        - ``use_style`` requires the parsed PDF cells to still be available when the
-          heading-hierarchy step runs, i.e.
-          ``PdfPipelineOptions.generate_parsed_pages=True``. Without them, style inference is
-          silently skipped (numbering still applies).
+        - ``use_style`` reads the text lines of the headings from the parsed PDF cells. The PDF
+          pipeline keeps those lines until the heading-hierarchy step has run, so
+          ``PdfPipelineOptions.generate_parsed_pages`` is not needed.
     """
 
     enabled: Annotated[
@@ -2020,7 +2329,9 @@ class HeadingHierarchyOptions(BaseModel):
             description=(
                 "Use the visual style of the heading (font size, and with `use_font_style` also "
                 "weight, slant and letter case) as a fallback for headings without recognizable "
-                "numbering. Requires `generate_parsed_pages=True`."
+                "numbering. Such a heading is placed relative to the numbered headings: it takes "
+                "the level of the numbered headings that have its style, or the upper of two "
+                "numbering levels when its style falls between theirs."
             )
         ),
     ] = True
@@ -2056,11 +2367,42 @@ class HeadingHierarchyOptions(BaseModel):
             description=(
                 "Optional override of the numbering-scheme precedence (highest level first). "
                 "Known schemes: 'part', 'chapter', 'division', 'subdivision', 'article', "
-                "'roman_u', 'arabic', 'alpha_u', 'alpha_l', 'roman_l'. When None, a default "
-                "legal/regulatory ordering is used."
+                "'roman_u', 'arabic', 'alpha_u', 'alpha_l', 'roman_l', plus any family that "
+                "`numbering_keywords` defines. When None, a default legal/regulatory ordering "
+                "is used."
             )
         ),
     ] = None
+    numbering_keywords: Annotated[
+        dict[str, list[str]],
+        Field(
+            description=(
+                "Extra keyword markers for the numbering signal, as a mapping from a scheme "
+                "family to its words, for documents that are not in English. A key is one of "
+                "'part', 'chapter', 'division', 'subdivision', 'article', or a new family "
+                "name that `numbering_schemes` must then list. A word given here replaces "
+                "the built-in family of that word. Matching ignores letter case. Words in "
+                "'division' and 'subdivision' count only when an enumerator follows; words "
+                "in every other family also count when they stand alone. Write the dot of "
+                "an abbreviation as part of the word ('art.'). Empty by default."
+            ),
+            examples=[
+                {"chapter": ["rozdział"], "article": ["art.", "artykuł"]},
+            ],
+        ),
+    ] = {}
+    numbering_number_words: Annotated[
+        list[str],
+        Field(
+            description=(
+                "Extra number words that count as the enumerator after a keyword marker, in "
+                "addition to the English ones ('one', 'first', ...). For example "
+                "['pierwszy', 'drugi'] lets 'DZIAŁ PIERWSZY' count as a marker. Matching "
+                "ignores letter case. Empty by default."
+            ),
+            examples=[["premier", "deuxième"]],
+        ),
+    ] = []
     max_level: Annotated[
         int,
         Field(
@@ -2081,6 +2423,81 @@ class HeadingHierarchyOptions(BaseModel):
             ),
         ),
     ] = 0.8
+
+    @field_validator("numbering_keywords", mode="after")
+    @classmethod
+    def _validate_numbering_keywords(
+        cls, value: dict[str, list[str]]
+    ) -> dict[str, list[str]]:
+        reserved = {*NUMBERING_NUMERAL_SCHEMES, "dotted"}
+        owner: dict[str, str] = {}
+        cleaned: dict[str, list[str]] = {}
+        for family, words in value.items():
+            if not family.strip():
+                raise ValueError("numbering_keywords has an empty family name")
+            if family in reserved:
+                raise ValueError(
+                    f"numbering_keywords cannot add words to the numeral scheme {family!r}"
+                )
+            cleaned[family] = [word.strip() for word in words]
+            for word in cleaned[family]:
+                if not word:
+                    raise ValueError(
+                        f"numbering_keywords[{family!r}] contains an empty word"
+                    )
+                key = unicodedata.normalize("NFC", word).casefold()
+                if owner.setdefault(key, family) != family:
+                    raise ValueError(
+                        f"numbering_keywords lists {word!r} in the families "
+                        f"{owner[key]!r} and {family!r}"
+                    )
+        return cleaned
+
+    @field_validator("numbering_number_words", mode="after")
+    @classmethod
+    def _validate_numbering_number_words(cls, value: list[str]) -> list[str]:
+        cleaned = [word.strip() for word in value]
+        if not all(cleaned):
+            raise ValueError("numbering_number_words contains an empty word")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_keyword_families_are_ordered(self) -> Self:
+        known = {*NUMBERING_KEYWORD_FAMILIES, *(self.numbering_schemes or ())}
+        unplaced = [family for family in self.numbering_keywords if family not in known]
+        if unplaced:
+            raise ValueError(
+                f"numbering_keywords defines the new families {unplaced}; list them in "
+                "numbering_schemes to give them a place in the hierarchy"
+            )
+        return self
+
+
+class ScriptPositionOptions(BaseModel):
+    """Options for recovering superscript and subscript text in the PDF pipeline.
+
+    When ``enabled``, characters drawn smaller than their line and raised or lowered against
+    it (footnote markers, "1st", "mc2", "H2O") are marked with ``formatting.script``. A text
+    item holding them keeps its place, and its text moves into an inline group of runs.
+
+    Notes:
+        - Character positions are read with pypdfium2 whichever backend parsed the page; the
+          step is skipped with a warning when pypdfium2 is not installed.
+        - Body text, list items and footnotes are handled; headings, captions, tables, code,
+          formulas, OCR text and invisible text (such as an OCR layer over a scan) are left
+          unchanged.
+    """
+
+    enabled: Annotated[
+        bool,
+        Field(
+            description=(
+                "Enable recovery of superscript and subscript text for the PDF pipeline. "
+                "When disabled (default), raised and lowered text stays part of its plain "
+                "text item (unchanged behavior)."
+            )
+        ),
+    ] = False
 
 
 class PdfPipelineOptions(PaginatedPipelineOptions):
@@ -2124,6 +2541,22 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = False
+    form_field_keying: Annotated[
+        Literal["geometric", "classifier"],
+        Field(
+            description=(
+                "How extract_form_fields chooses the key of each widget outside detected tables. "
+                "'classifier' (default): a gradient-boosted tree model, evaluated with numpy on the "
+                "CPU, scores geometric key candidates together with candidates from the page's words "
+                "(a part of a text line, stacked lines, a caption along the row, a column header) and "
+                "keeps the best per widget. Its model is downloaded from Hugging Face (docling-project/"
+                "docling-form-field-classifier), or read from artifacts_path. 'geometric': a small "
+                "integer program over the geometric candidates, with no model. Widgets in detected "
+                "tables are keyed from their own cell in both modes, and a page without word cells "
+                "uses 'geometric'."
+            )
+        ),
+    ] = "classifier"
     do_ocr: Annotated[
         bool,
         Field(
@@ -2228,6 +2661,15 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = False
+    use_embedded_picture_images: Annotated[
+        bool,
+        Field(
+            description=(
+                "Use a directly extracted embedded PDF image for a picture when its region contains exactly one safe "
+                "image. Falls back to the rendered page crop for all other cases."
+            )
+        ),
+    ] = False
     generate_table_images: Annotated[
         bool,
         Field(
@@ -2268,6 +2710,17 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = HeadingHierarchyOptions()
+    script_position_options: Annotated[
+        ScriptPositionOptions,
+        Field(
+            description=(
+                "Configuration for recovering superscript and subscript text, such as "
+                "footnote markers, ordinals and chemical formulas. Disabled by default; when "
+                "enabled, text items holding raised or lowered characters become inline "
+                "groups whose runs carry formatting.script."
+            )
+        ),
+    ] = ScriptPositionOptions()
 
     ### Arguments for threaded PDF pipeline with batching and backpressure control
 
@@ -2325,6 +2778,19 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = 100
+    max_pages_in_flight: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            description=(
+                "Maximum number of pages of one document that are inside the threaded pipeline at the same time. "
+                "Each page holds its rendered image until the last stage, so this bounds peak memory independently "
+                "of the document length. When not set, twice the largest of `ocr_batch_size`, `layout_batch_size` "
+                "and `table_batch_size` is used, at least 8, so each stage can fill a batch. A value below the largest batch "
+                "size makes stages run partial batches. Only used by `StandardPdfPipeline` (threaded mode)."
+            ),
+        ),
+    ] = None
     # Shutdown control
     stage_shutdown_timeout_seconds: Annotated[
         float,

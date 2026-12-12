@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import datetime
+import json
 import logging
 import re
 import sys
@@ -10,7 +11,7 @@ import time
 import warnings
 from collections.abc import Iterable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
@@ -64,58 +65,21 @@ from docling.cli.export_utils import (
     _should_generate_export_images,
     _split_list,
 )
+from docling.cli.model_table import (
+    ASR_BACKENDS,
+    ASR_FEATURES,
+    VLM_BACKENDS,
+    VLM_FEATURES,
+    BackendState,
+    ModelTable,
+    asr_rows,
+    vlm_rows,
+)
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-from docling.datamodel.asr_model_specs import (
-    ADDITIONAL_ASR_PRESETS,
-    GRANITE_4_0_1B_SPEECH,
-    NEMOTRON_3_5_ASR_STREAMING,
-    WHISPER_BASE,
-    WHISPER_BASE_EN_NATIVE,
-    WHISPER_BASE_EN_S2T,
-    WHISPER_BASE_MLX,
-    WHISPER_BASE_NATIVE,
-    WHISPER_BASE_S2T,
-    WHISPER_BASE_TRANSFORMERS,
-    WHISPER_DISTIL_LARGE_V3_5_NATIVE,
-    WHISPER_DISTIL_LARGE_V3_5_S2T,
-    WHISPER_DISTIL_LARGE_V3_NATIVE,
-    WHISPER_DISTIL_LARGE_V3_S2T,
-    WHISPER_DISTIL_MEDIUM_EN_NATIVE,
-    WHISPER_DISTIL_MEDIUM_EN_S2T,
-    WHISPER_DISTIL_SMALL_EN_NATIVE,
-    WHISPER_DISTIL_SMALL_EN_S2T,
-    WHISPER_LARGE,
-    WHISPER_LARGE_MLX,
-    WHISPER_LARGE_NATIVE,
-    WHISPER_LARGE_TRANSFORMERS,
-    WHISPER_LARGE_V3_S2T,
-    WHISPER_LARGE_V3_TURBO_S2T,
-    WHISPER_MEDIUM,
-    WHISPER_MEDIUM_EN_NATIVE,
-    WHISPER_MEDIUM_EN_S2T,
-    WHISPER_MEDIUM_MLX,
-    WHISPER_MEDIUM_NATIVE,
-    WHISPER_MEDIUM_S2T,
-    WHISPER_MEDIUM_TRANSFORMERS,
-    WHISPER_SMALL,
-    WHISPER_SMALL_EN_NATIVE,
-    WHISPER_SMALL_EN_S2T,
-    WHISPER_SMALL_MLX,
-    WHISPER_SMALL_NATIVE,
-    WHISPER_SMALL_S2T,
-    WHISPER_SMALL_TRANSFORMERS,
-    WHISPER_TINY,
-    WHISPER_TINY_EN_NATIVE,
-    WHISPER_TINY_EN_S2T,
-    WHISPER_TINY_MLX,
-    WHISPER_TINY_NATIVE,
-    WHISPER_TINY_S2T,
-    WHISPER_TINY_TRANSFORMERS,
-    WHISPER_TURBO,
-    WHISPER_TURBO_MLX,
-    WHISPER_TURBO_NATIVE,
-    WHISPER_TURBO_TRANSFORMERS,
-    AsrModelType,
+from docling.datamodel.asr_model_specs import AsrModelType
+from docling.datamodel.asr_preset_registry import (
+    _CLI_ASR_PRESETS,
+    _resolve_asr_preset,
 )
 from docling.datamodel.backend_options import (
     EpubBackendOptions,
@@ -139,6 +103,8 @@ from docling.datamodel.pipeline_options import (
     BaseLayoutOptions,
     BaseTableStructureOptions,
     ConvertPipelineOptions,
+    DocLangOptions,
+    HeadingHierarchyOptions,
     LayoutObjectDetectionOptions,
     LayoutOptions,
     NativePdfPipelineOptions,
@@ -158,9 +124,11 @@ from docling.datamodel.pipeline_options import (
     normalize_pdf_backend,
 )
 from docling.datamodel.pipeline_options_asr_model import (
+    InlineAsrMlxAudioOptions,
     InlineAsrOptions,
     InlineAsrTransformersOptions,
 )
+from docling.datamodel.pipeline_options_vlm_model import ResponseFormat
 from docling.datamodel.settings import DEFAULT_PAGE_RANGE, settings
 from docling.datamodel.vlm_engine_options import (
     AutoInlineVlmEngineOptions,
@@ -168,6 +136,8 @@ from docling.datamodel.vlm_engine_options import (
     TransformersVlmEngineOptions,
     VllmVlmEngineOptions,
 )
+from docling.datamodel.vlm_prompts import DocLangTask
+from docling.utils.mediawiki_input import is_mediawiki_xml_file
 from docling.utils.profiling import ProfilingItem
 from docling.utils.progress import ProgressPrinter
 
@@ -260,6 +230,43 @@ def _is_http_url(source: str) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
+DEFAULT_VLM_PRESET = "granite_docling_v2_500m"
+DEFAULT_ASR_MODEL = AsrModelType.WHISPER_TINY
+
+
+def _resolve_pipeline(
+    pipeline: ProcessingPipeline | None, vlm_model: str | None
+) -> ProcessingPipeline:
+    """Select the pipeline from the --pipeline and --vlm-model options."""
+    if vlm_model is None:
+        return pipeline if pipeline is not None else ProcessingPipeline.STANDARD
+    if pipeline is not None and pipeline != ProcessingPipeline.VLM:
+        raise typer.BadParameter(
+            f"--vlm-model selects the vlm pipeline. It cannot be combined with "
+            f"--pipeline {pipeline.value}.",
+            param_hint="--vlm-model",
+        )
+    return ProcessingPipeline.VLM
+
+
+def _parse_doclang_tasks(value: str) -> list[DocLangTask]:
+    """Parse the comma-separated --doclang-tasks value."""
+    names = [name.strip().lower() for name in value.split(",") if name.strip()]
+    if not names:
+        raise typer.BadParameter(
+            "Give at least one task, or leave out the option to convert the full page.",
+            param_hint="--doclang-tasks",
+        )
+    valid = [task.value for task in DocLangTask]
+    unknown = [name for name in names if name not in valid]
+    if unknown:
+        raise typer.BadParameter(
+            f"Unknown task(s): {', '.join(unknown)}. Valid tasks: {', '.join(valid)}.",
+            param_hint="--doclang-tasks",
+        )
+    return [DocLangTask(name) for name in names]
+
+
 def _name_matches_format(name: str, format: InputFormat) -> bool:
     name_lower = name.lower()
     return any(
@@ -313,8 +320,14 @@ def _iter_input_paths_from_directory(
 ) -> Iterable[Path]:
     seen_paths: set[Path] = set()
     for path in sorted(local_path.rglob("*")):
-        if not path.is_file() or not any(
+        if not path.is_file():
+            continue
+        if not any(
             _name_matches_format(path.name, fmt) for fmt in from_formats
+        ) and not (
+            InputFormat.MEDIAWIKI in from_formats
+            and path.suffix.lower() == ".xml"
+            and is_mediawiki_xml_file(path)
         ):
             continue
         if _is_office_lock_file(path):
@@ -412,69 +425,41 @@ class _DefaultCommandGroup(typer.core.TyperGroup):
         return super().parse_args(ctx, args)
 
 
-def _resolve_asr_options(asr_model: AsrModelType) -> InlineAsrOptions:
+def _resolve_asr_options(
+    asr_model: AsrModelType, device: AcceleratorDevice | str = AcceleratorDevice.AUTO
+) -> InlineAsrOptions:
     """Map an AsrModelType enum member to its preset InlineAsrOptions.
 
     Shared mapping so both audio and (later) video CLI setup resolve
     ASR presets the same way.
     """
-    if asr_model.value in ADDITIONAL_ASR_PRESETS:
-        return ADDITIONAL_ASR_PRESETS[asr_model.value].to_options()
-    mapping: dict[AsrModelType, InlineAsrOptions] = {
-        AsrModelType.GRANITE_4_0_1B_SPEECH: GRANITE_4_0_1B_SPEECH,
-        AsrModelType.NEMOTRON_3_5_ASR_STREAMING: NEMOTRON_3_5_ASR_STREAMING,
-        AsrModelType.WHISPER_TINY: WHISPER_TINY,
-        AsrModelType.WHISPER_SMALL: WHISPER_SMALL,
-        AsrModelType.WHISPER_MEDIUM: WHISPER_MEDIUM,
-        AsrModelType.WHISPER_BASE: WHISPER_BASE,
-        AsrModelType.WHISPER_LARGE: WHISPER_LARGE,
-        AsrModelType.WHISPER_TURBO: WHISPER_TURBO,
-        AsrModelType.WHISPER_TINY_TRANSFORMERS: WHISPER_TINY_TRANSFORMERS,
-        AsrModelType.WHISPER_BASE_TRANSFORMERS: WHISPER_BASE_TRANSFORMERS,
-        AsrModelType.WHISPER_SMALL_TRANSFORMERS: WHISPER_SMALL_TRANSFORMERS,
-        AsrModelType.WHISPER_MEDIUM_TRANSFORMERS: WHISPER_MEDIUM_TRANSFORMERS,
-        AsrModelType.WHISPER_LARGE_TRANSFORMERS: WHISPER_LARGE_TRANSFORMERS,
-        AsrModelType.WHISPER_TURBO_TRANSFORMERS: WHISPER_TURBO_TRANSFORMERS,
-        AsrModelType.WHISPER_TINY_MLX: WHISPER_TINY_MLX,
-        AsrModelType.WHISPER_SMALL_MLX: WHISPER_SMALL_MLX,
-        AsrModelType.WHISPER_MEDIUM_MLX: WHISPER_MEDIUM_MLX,
-        AsrModelType.WHISPER_BASE_MLX: WHISPER_BASE_MLX,
-        AsrModelType.WHISPER_LARGE_MLX: WHISPER_LARGE_MLX,
-        AsrModelType.WHISPER_TURBO_MLX: WHISPER_TURBO_MLX,
-        AsrModelType.WHISPER_TINY_NATIVE: WHISPER_TINY_NATIVE,
-        AsrModelType.WHISPER_SMALL_NATIVE: WHISPER_SMALL_NATIVE,
-        AsrModelType.WHISPER_MEDIUM_NATIVE: WHISPER_MEDIUM_NATIVE,
-        AsrModelType.WHISPER_BASE_NATIVE: WHISPER_BASE_NATIVE,
-        AsrModelType.WHISPER_LARGE_NATIVE: WHISPER_LARGE_NATIVE,
-        AsrModelType.WHISPER_TURBO_NATIVE: WHISPER_TURBO_NATIVE,
-        AsrModelType.WHISPER_TINY_EN_NATIVE: WHISPER_TINY_EN_NATIVE,
-        AsrModelType.WHISPER_BASE_EN_NATIVE: WHISPER_BASE_EN_NATIVE,
-        AsrModelType.WHISPER_SMALL_EN_NATIVE: WHISPER_SMALL_EN_NATIVE,
-        AsrModelType.WHISPER_MEDIUM_EN_NATIVE: WHISPER_MEDIUM_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_SMALL_EN_NATIVE: WHISPER_DISTIL_SMALL_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_MEDIUM_EN_NATIVE: WHISPER_DISTIL_MEDIUM_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_NATIVE: WHISPER_DISTIL_LARGE_V3_NATIVE,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_5_NATIVE: WHISPER_DISTIL_LARGE_V3_5_NATIVE,
-        AsrModelType.WHISPER_TINY_S2T: WHISPER_TINY_S2T,
-        AsrModelType.WHISPER_TINY_EN_S2T: WHISPER_TINY_EN_S2T,
-        AsrModelType.WHISPER_BASE_S2T: WHISPER_BASE_S2T,
-        AsrModelType.WHISPER_BASE_EN_S2T: WHISPER_BASE_EN_S2T,
-        AsrModelType.WHISPER_SMALL_S2T: WHISPER_SMALL_S2T,
-        AsrModelType.WHISPER_SMALL_EN_S2T: WHISPER_SMALL_EN_S2T,
-        AsrModelType.WHISPER_DISTIL_SMALL_EN_S2T: WHISPER_DISTIL_SMALL_EN_S2T,
-        AsrModelType.WHISPER_MEDIUM_S2T: WHISPER_MEDIUM_S2T,
-        AsrModelType.WHISPER_MEDIUM_EN_S2T: WHISPER_MEDIUM_EN_S2T,
-        AsrModelType.WHISPER_DISTIL_MEDIUM_EN_S2T: WHISPER_DISTIL_MEDIUM_EN_S2T,
-        AsrModelType.WHISPER_LARGE_V3_S2T: WHISPER_LARGE_V3_S2T,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_S2T: WHISPER_DISTIL_LARGE_V3_S2T,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_5_S2T: WHISPER_DISTIL_LARGE_V3_5_S2T,
-        AsrModelType.WHISPER_LARGE_V3_TURBO_S2T: WHISPER_LARGE_V3_TURBO_S2T,
-    }
     try:
-        return mapping[asr_model]
+        entry = _CLI_ASR_PRESETS[asr_model]
     except KeyError:
         _log.error(f"{asr_model} is not known")
         raise ValueError(f"{asr_model} is not known")
+    return _resolve_asr_preset(entry, device)
+
+
+def _cli_asr_options(
+    asr_model: AsrModelType | None,
+    device: AcceleratorDevice | str,
+    language: str | None,
+    timestamps: bool,
+    speakers: bool,
+) -> InlineAsrOptions:
+    """The ASR options of the CLI's ``--asr-*`` options, for audio and video inputs and slide media."""
+    # Auto-selecting models (choose best implementation for hardware)
+    options = _resolve_asr_options(
+        asr_model if asr_model is not None else DEFAULT_ASR_MODEL, device
+    )
+    if isinstance(options, (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions)):
+        options = options.model_copy(update={"language": language})
+        if options.model_family == "granite_plus":
+            options = options.model_copy(
+                update={"word_timestamps": timestamps, "speaker_attribution": speakers}
+            )
+    return options
 
 
 app = typer.Typer(
@@ -584,6 +569,18 @@ def _write_native_vlm_output(conv_res: ConversionResult) -> None:
         _log.info("writing native VLM output to %s", filename)
 
 
+def _archive_source(conv_res: ConversionResult) -> Path | None:
+    """The input file of a conversion, to store as the source of its archive.
+
+    Only a local file qualifies: a stream input has no file to read.
+    """
+    file = conv_res.input.file
+    if isinstance(file, Path) and file.is_file():
+        return file.resolve()
+    _log.warning(f"Not storing the source of {file.name}: it is not a local file")
+    return None
+
+
 def export_documents(
     conv_results: Iterable[ConversionResult],
     output_dir: Path,
@@ -601,6 +598,7 @@ def export_documents(
     export_timings: bool,
     image_export_mode: ImageRefMode,
     export_dclx: bool = False,
+    keep_source: bool = False,
     export_chunks: bool = False,
     export_latex: bool = False,
     chunker_type: ChunkerType = ChunkerType.HYBRID,
@@ -763,7 +761,10 @@ def export_documents(
             if export_dclx:
                 fname = output_file or output_dir / f"{doc_filename}.dclx"
                 _log.info(f"writing DCLX output to {fname}")
-                conv_res.document.save_as_doclang_archive(filename=fname)
+                conv_res.document.save_as_doclang_archive(
+                    filename=fname,
+                    source=_archive_source(conv_res) if keep_source else None,
+                )
 
             # Export LaTeX format:
             if export_latex:
@@ -980,22 +981,47 @@ def convert(  # noqa: C901
         ),
     ] = HtmlImageFetchMode.NONE,
     pipeline: Annotated[
-        ProcessingPipeline,
-        typer.Option(..., help="Choose the pipeline to process PDF or image files."),
-    ] = ProcessingPipeline.STANDARD,
-    vlm_model: Annotated[
-        str,
+        ProcessingPipeline | None,
         typer.Option(
             ...,
-            metavar=_choices_metavar(vlm_preset_ids),
-            help=f"Choose the VLM preset to use with PDF or image files. Available presets: {', '.join(vlm_preset_ids)}",
+            help=(
+                "Choose the pipeline to process PDF or image files. The default is "
+                "standard, or vlm when --vlm-model is given. The asr pipeline accepts "
+                "only audio and video files."
+            ),
         ),
-    ] = "granite_docling",
+    ] = None,
+    vlm_model: Annotated[
+        str | None,
+        typer.Option(
+            ...,
+            metavar="NAME",
+            help=(
+                "Choose the VLM preset to use with PDF or image files. This selects "
+                f"the vlm pipeline. With --pipeline vlm, the default is {DEFAULT_VLM_PRESET}. "
+                "Run 'docling models --vlm' to list the presets."
+            ),
+        ),
+    ] = None,
     vlm_max_new_tokens: Annotated[
         int | None,
         typer.Option(
             "--vlm-max-new-tokens",
             help="Override max_new_tokens for VLM conversion generation.",
+        ),
+    ] = None,
+    doclang_tasks: Annotated[
+        str | None,
+        typer.Option(
+            "--doclang-tasks",
+            help=(
+                "Comma-separated tasks for a doclang --vlm-model such as "
+                "granite_docling_v2_2b, for example 'table,layout'. The model "
+                "returns only these elements. Without layout the elements have no "
+                "bounding boxes. detailed adds picture descriptions. Valid tasks: "
+                + ", ".join(task.value for task in DocLangTask)
+                + ". By default the model converts the full page."
+            ),
         ),
     ] = None,
     trust_remote_code: Annotated[
@@ -1020,16 +1046,77 @@ def convert(  # noqa: C901
         ),
     ] = False,
     asr_model: Annotated[
-        AsrModelType,
-        typer.Option(..., help="Choose the ASR model to use with audio/video files."),
-    ] = AsrModelType.WHISPER_TINY,
+        AsrModelType | None,
+        typer.Option(
+            ...,
+            metavar="NAME",
+            help=(
+                "Choose the ASR model to use with audio/video files. These files use "
+                f"the ASR model without --pipeline. The default is {DEFAULT_ASR_MODEL.value}. "
+                "Run 'docling models --asr' to list the models."
+            ),
+        ),
+    ] = None,
     asr_language: Annotated[
         str | None,
         typer.Option(
             "--asr-language",
-            help="Source language for Transformers ASR.",
+            help="Source language for Transformers and mlx-audio ASR.",
         ),
     ] = None,
+    asr_timestamps: Annotated[
+        bool,
+        typer.Option(
+            "--asr-timestamps/--no-asr-timestamps",
+            help=(
+                "Give real phrase times with Granite Speech Plus. Each option costs one "
+                "decoding pass. Other models ignore it."
+            ),
+        ),
+    ] = True,
+    asr_speakers: Annotated[
+        bool,
+        typer.Option(
+            "--asr-speakers/--no-asr-speakers",
+            help=(
+                "Add speaker labels with Granite Speech Plus. Each option costs one "
+                "decoding pass. Other models ignore it."
+            ),
+        ),
+    ] = True,
+    keep_media: Annotated[
+        bool,
+        typer.Option(
+            "--keep-media/--no-keep-media",
+            help=(
+                "Reference audio and video inputs from their transcript, so that "
+                "--to dclx stores them in the archive. The document then holds the "
+                "input's local path. The video and audio that slides play (PPTX, "
+                "ODP) are kept as well."
+            ),
+        ),
+    ] = False,
+    convert_media: Annotated[
+        bool,
+        typer.Option(
+            "--convert-media/--no-convert-media",
+            help=(
+                "Transcribe the video and audio that slides play (PPTX, ODP), and "
+                "sample the frames of their videos, into the track of each media "
+                "object. Uses the --asr-* options like audio and video inputs."
+            ),
+        ),
+    ] = False,
+    keep_source: Annotated[
+        bool,
+        typer.Option(
+            "--keep-source/--no-keep-source",
+            help=(
+                "Store the input file unchanged in the archive written by --to dclx, "
+                "with its file name and media type."
+            ),
+        ),
+    ] = False,
     video_sampling_mode: Annotated[
         Literal["fixed", "scene"],
         typer.Option(..., help="frame sampling mode."),
@@ -1081,6 +1168,16 @@ def convert(  # noqa: C901
             help="Which document regions are fed to the OCR engine.",
         ),
     ] = OcrMode.DEFAULT,
+    replace_broken_text_layer: Annotated[
+        bool,
+        typer.Option(
+            ...,
+            help=(
+                "Replace a page's PDF text with OCR when its text layer is broken, "
+                "e.g. from a font whose glyphs were not mapped to real characters."
+            ),
+        ),
+    ] = False,
     tables: Annotated[
         bool,
         typer.Option(
@@ -1109,6 +1206,17 @@ def convert(  # noqa: C901
             ),
         ),
     ] = True,
+    heading_hierarchy: Annotated[
+        bool,
+        typer.Option(
+            "--heading-hierarchy/--no-heading-hierarchy",
+            help=(
+                "Infer section-header levels for PDF and image inputs from the PDF "
+                "bookmarks, the heading numbering and the font style. Standard and "
+                "legacy pipelines only."
+            ),
+        ),
+    ] = False,
     layout_engine: Annotated[
         str,
         typer.Option(
@@ -1258,6 +1366,16 @@ def convert(  # noqa: C901
     enrich_picture_description: Annotated[
         bool,
         typer.Option(..., help="Enable the picture description model in the pipeline."),
+    ] = False,
+    use_embedded_picture_images: Annotated[
+        bool,
+        typer.Option(
+            ...,
+            help=(
+                "Use a directly extracted embedded PDF image when a picture region "
+                "contains one safe image. Falls back to a rendered crop otherwise."
+            ),
+        ),
     ] = False,
     picture_description_max_new_tokens: Annotated[
         int | None,
@@ -1471,6 +1589,7 @@ def convert(  # noqa: C901
         IWorkPagesFormatOption,
         LatexFormatOption,
         MarkdownFormatOption,
+        MediaWikiFormatOption,
         NativePdfFormatOption,
         OdpFormatOption,
         OdsFormatOption,
@@ -1545,6 +1664,28 @@ def convert(  # noqa: C901
 
     requested_from_formats = from_formats
     from_formats = _expand_from_formats(from_formats)
+
+    pipeline = _resolve_pipeline(pipeline, vlm_model)
+    parsed_doclang_tasks = (
+        _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
+    )
+    if parsed_doclang_tasks is not None and pipeline != ProcessingPipeline.VLM:
+        raise typer.BadParameter(
+            "--doclang-tasks needs a doclang --vlm-model, such as "
+            "granite_docling_v2_2b.",
+            param_hint="--doclang-tasks",
+        )
+
+    if pipeline == ProcessingPipeline.ASR:
+        # Only audio and video have a transcription route. Other formats would
+        # otherwise fall through to their default pipelines without notice.
+        if requested_from_formats is None:
+            from_formats = [InputFormat.AUDIO, InputFormat.VIDEO]
+        elif not set(from_formats) <= {InputFormat.AUDIO, InputFormat.VIDEO}:
+            raise typer.BadParameter(
+                "--pipeline asr is only available for --from audio and --from video.",
+                param_hint="--pipeline",
+            )
 
     if pipeline == ProcessingPipeline.NATIVE:
         # The native pipeline reads the native content of a PDF; it has nothing to
@@ -1626,6 +1767,12 @@ def convert(  # noqa: C901
                         # Keep the file in place: these backends resolve images
                         # and included files relative to the document.
                         input_doc_paths.append(local_path)
+                    elif keep_media and any(
+                        _name_matches_format(str(local_path), input_format)
+                        for input_format in (InputFormat.AUDIO, InputFormat.VIDEO)
+                    ):
+                        # Keep the file in place: the transcript references it.
+                        input_doc_paths.append(local_path)
                     else:
                         resolved_source = resolve_source_to_path(
                             source=src, headers=parsed_headers, workdir=Path(tempdir)
@@ -1697,12 +1844,18 @@ def convert(  # noqa: C901
             "mode": "--ocr-mode",
             "lang": "--ocr-lang",
             "psm": "--psm",
+            "replace_broken_text_layer": "--replace-broken-text-layer",
         }
         # `--ocr-mode` always has a value; count it as set only when it differs
         # from the default, so `--ocr-option mode=...` works on its own.
         explicit_ocr_fields = (
             {"mode"} if force_ocr or ocr_mode != OcrMode.DEFAULT else set()
         )
+        # Like `--ocr-mode`, count the flag as set only when it is on, so
+        # `--ocr-option replace_broken_text_layer=true` works on its own.
+        if replace_broken_text_layer:
+            ocr_kwargs["replace_broken_text_layer"] = True
+            explicit_ocr_fields.add("replace_broken_text_layer")
         ocr_lang_list = _split_list(ocr_lang)
         # `_split_list` returns None only when the option was not given, so an
         # explicitly empty value reaches the engine as `lang=[]`: "your default".
@@ -1802,12 +1955,17 @@ def convert(  # noqa: C901
                 do_table_structure=tables,
                 extract_form_fields=extract_form_fields,
                 use_reading_order_separators=reading_order_separators,
+                heading_hierarchy_options=HeadingHierarchyOptions(
+                    enabled=heading_hierarchy
+                ),
                 layout_options=layout_options,
                 table_structure_options=table_structure_options,
                 do_code_enrichment=enrich_code,
                 do_formula_enrichment=enrich_formula,
                 do_picture_description=enrich_picture_description,
                 do_picture_classification=enrich_picture_classes,
+                generate_picture_images=use_embedded_picture_images,
+                use_embedded_picture_images=use_embedded_picture_images,
                 do_chart_extraction=enrich_chart_extraction,
                 chart_extraction_options=chart_extraction_options,
                 document_timeout=document_timeout,
@@ -1843,7 +2001,13 @@ def convert(  # noqa: C901
                 do_picture_classification=enrich_picture_classes,
                 do_chart_extraction=enrich_chart_extraction,
                 chart_extraction_options=chart_extraction_options,
+                keep_media=keep_media,
+                do_media_conversion=convert_media,
             )
+            if convert_media:
+                simple_format_option.media_asr_options = _cli_asr_options(
+                    asr_model, device, asr_language, asr_timestamps, asr_speakers
+                )
             if artifacts_path is not None:
                 simple_format_option.artifacts_path = artifacts_path
             if picture_description_max_new_tokens is not None:
@@ -1920,6 +2084,9 @@ def convert(  # noqa: C901
                 InputFormat.MD: MarkdownFormatOption(
                     pipeline_options=simple_format_option
                 ),
+                InputFormat.MEDIAWIKI: MediaWikiFormatOption(
+                    pipeline_options=simple_format_option
+                ),
                 InputFormat.LATEX: LatexFormatOption(
                     pipeline_options=simple_format_option,
                     backend_options=LatexBackendOptions(),
@@ -1991,9 +2158,27 @@ def convert(  # noqa: C901
                 pipeline_options.generate_picture_images = True
                 pipeline_options.images_scale = 2
 
+            if vlm_model is None:
+                vlm_model = DEFAULT_VLM_PRESET
+
             # Use the new preset system
             try:
-                pipeline_options.vlm_options = VlmConvertOptions.from_preset(vlm_model)
+                if (
+                    parsed_doclang_tasks is not None
+                    and VlmConvertOptions.get_preset(
+                        vlm_model
+                    ).model_spec.response_format
+                    != ResponseFormat.DOCLANG
+                ):
+                    raise typer.BadParameter(
+                        f"--vlm-model {vlm_model} does not use the doclang format. "
+                        "Use a doclang preset, such as granite_docling_v2_2b.",
+                        param_hint="--doclang-tasks",
+                    )
+                pipeline_options.vlm_options = VlmConvertOptions.from_preset(
+                    vlm_model,
+                    doclang=DocLangOptions(tasks=parsed_doclang_tasks),
+                )
                 if vlm_max_new_tokens is not None:
                     pipeline_options.vlm_options.model_spec.max_new_tokens = (
                         vlm_max_new_tokens
@@ -2044,17 +2229,26 @@ def convert(  # noqa: C901
             ),
             allow_external_plugins=allow_external_plugins,
             enable_remote_services=enable_remote_services,
+            keep_media=keep_media,
             # artifacts_path = artifacts_path
         )
 
-        # Auto-selecting models (choose best implementation for hardware)
-        asr_pipeline_options.asr_options = _resolve_asr_options(asr_model)
-        if isinstance(asr_pipeline_options.asr_options, InlineAsrTransformersOptions):
-            asr_pipeline_options.asr_options = (
-                asr_pipeline_options.asr_options.model_copy(
-                    update={"language": asr_language}
-                )
+        transcribed_formats = (InputFormat.AUDIO, InputFormat.VIDEO) + (
+            (InputFormat.PPTX, InputFormat.ODP) if convert_media else ()
+        )
+        if asr_model is not None and not any(
+            _name_matches_format(str(path), input_format)
+            for path in input_doc_paths
+            for input_format in transcribed_formats
+        ):
+            _log.warning(
+                "--asr-model has no effect because no input has an audio or "
+                "video file extension, nor is a presentation with --convert-media."
             )
+
+        asr_pipeline_options.asr_options = _cli_asr_options(
+            asr_model, device, asr_language, asr_timestamps, asr_speakers
+        )
 
         _log.debug(f"ASR pipeline_options: {asr_pipeline_options}")
 
@@ -2087,6 +2281,7 @@ def convert(  # noqa: C901
             # --video-cuts-per-minute is given (see _auto_prominence).
             video_pipeline_options = VideoPipelineOptions()
             video_pipeline_options.enable_diarization = video_diarization
+            video_pipeline_options.keep_media = keep_media
             video_pipeline_options.document_timeout = document_timeout
             video_pipeline_options.asr_options = (
                 asr_pipeline_options.asr_options.model_copy(deep=True)
@@ -2114,7 +2309,9 @@ def convert(  # noqa: C901
 
         # Common options for all pipelines
         if artifacts_path is not None:
-            pipeline_options.artifacts_path = artifacts_path
+            # The asr pipeline has only asr_pipeline_options.
+            if pipeline != ProcessingPipeline.ASR:
+                pipeline_options.artifacts_path = artifacts_path
             asr_pipeline_options.artifacts_path = artifacts_path
 
         doc_converter = DocumentConverter(
@@ -2154,6 +2351,7 @@ def convert(  # noqa: C901
                 chunk_tokenizer=chunk_tokenizer,
                 debug_vlm_native_output=debug_vlm_native_output,
                 output_file=output_file,
+                keep_source=keep_source,
             )
 
         end_time = time.time() - start_time
@@ -2222,6 +2420,188 @@ def show_engine_options(
     for row in describe_options_class(options_cls):
         table.add_row(*(rich.markup.escape(cell) for cell in row))
     console.print(table)
+
+
+class ModelListFormat(str, Enum):
+    TABLE = "table"
+    JSON = "json"
+
+
+# Symbols for a terminal that can show them, and for one that cannot.
+_BACKEND_SYMBOLS = {
+    BackendState.SELECTED: "◉",
+    BackendState.SUPPORTED: "●",
+    BackendState.ALLOWED: "○",
+}
+_ASCII_BACKEND_SYMBOLS = {
+    BackendState.SELECTED: "S",
+    BackendState.SUPPORTED: "+",
+    BackendState.ALLOWED: "o",
+}
+_BACKEND_LEGEND = {
+    BackendState.SELECTED: "selected on this machine when you use the name of the row",
+    BackendState.SUPPORTED: (
+        "supported: the preset declares it. It can need other hardware or an extra"
+    ),
+    BackendState.ALLOWED: (
+        "allowed: the preset does not restrict it and does not declare it. It can fail"
+    ),
+}
+
+
+def _backend_symbols() -> dict[BackendState, str]:
+    if (console.encoding or "").lower().startswith("utf"):
+        return _BACKEND_SYMBOLS
+    return _ASCII_BACKEND_SYMBOLS
+
+
+def _print_model_table(model_table: ModelTable) -> None:
+    symbols = _backend_symbols()
+    table = rich.table.Table(
+        title=model_table.title,
+        title_justify="left",
+        box=None,
+        pad_edge=False,
+        padding=(0, 1, 0, 0),
+    )
+    table.add_column("Model", no_wrap=True)
+    for label in model_table.backends.values():
+        table.add_column(label, justify="center", no_wrap=True)
+    for label in model_table.features.values():
+        table.add_column(label, justify="center", no_wrap=True)
+    family = None
+    for row in model_table.rows:
+        if row.family != family:
+            family = row.family
+            table.add_row(f"[bold]{rich.markup.escape(family)}[/bold]")
+        table.add_row(
+            f"  {row.name}{' *' if row.name == model_table.default_model else ''}",
+            *(
+                symbols[row.backends[column]] if column in row.backends else ""
+                for column in model_table.backends
+            ),
+            *("yes" if row.features[key] else "-" for key in model_table.features),
+        )
+    console.print(table, highlight=False)
+    console.print()
+
+
+@app.command("models")
+def list_models(
+    asr: Annotated[
+        bool, typer.Option("--asr", help="List only the ASR models.")
+    ] = False,
+    vlm: Annotated[
+        bool, typer.Option("--vlm", help="List only the VLM presets.")
+    ] = False,
+    family: Annotated[
+        str | None,
+        typer.Option(
+            "--family", help="List only the models of a family, for example 'granite'."
+        ),
+    ] = None,
+    output_format: Annotated[
+        ModelListFormat, typer.Option("--format", help="The output format.")
+    ] = ModelListFormat.TABLE,
+) -> None:
+    """List the VLM and ASR models, and the backends that can run them.
+
+    Use a name with `docling convert --vlm-model` or `--asr-model`. To download a
+    model, use `docling-tools models`.
+    """
+    show_all = asr == vlm
+    tables: list[ModelTable] = []
+    if asr or show_all:
+        tables.append(
+            ModelTable(
+                kind="asr",
+                title="ASR models",
+                backends=ASR_BACKENDS,
+                features=ASR_FEATURES,
+                rows=asr_rows(_resolve_asr_options),
+                default_model=AsrModelType.WHISPER_TINY.value,
+            )
+        )
+    if vlm or show_all:
+        tables.append(
+            ModelTable(
+                kind="vlm",
+                title="VLM models",
+                backends=VLM_BACKENDS,
+                features=VLM_FEATURES,
+                rows=vlm_rows(),
+                default_model=DEFAULT_VLM_PRESET,
+            )
+        )
+    if family is not None:
+        needle = family.lower()
+        tables = [
+            replace(
+                table,
+                rows=[row for row in table.rows if needle in row.family.lower()],
+            )
+            for table in tables
+        ]
+        if not any(table.rows for table in tables):
+            raise typer.BadParameter(
+                f"No model has the family {family!r}.", param_hint="--family"
+            )
+
+    if output_format == ModelListFormat.JSON:
+        typer.echo(
+            json.dumps(
+                [
+                    {
+                        "kind": table.kind,
+                        "name": row.name,
+                        "family": row.family,
+                        "default": row.name == table.default_model,
+                        "features": row.features,
+                        "backends": {
+                            column: row.backends[column].value
+                            for column in table.backends
+                            if column in row.backends
+                        },
+                    }
+                    for table in tables
+                    for row in table.rows
+                ],
+                indent=2,
+            )
+        )
+        return
+
+    for table in tables:
+        if table.rows:
+            _print_model_table(table)
+    symbols = _backend_symbols()
+    for state, meaning in _BACKEND_LEGEND.items():
+        console.print(f"{symbols[state]}  {meaning}", highlight=False)
+    console.print("*  default model", highlight=False)
+    if any(table.kind == "asr" and table.rows for table in tables):
+        console.print(
+            "Times: real time ranges for speech on the selected backend. '-' gives "
+            "one range for each decoding window or for the full audio.",
+            highlight=False,
+        )
+        console.print(
+            "Spk: speaker labels from the model. The video pipeline also has "
+            "--video-diarization for every model.",
+            highlight=False,
+        )
+    if any(table.kind == "vlm" and table.rows for table in tables):
+        console.print(
+            "Bbox: each item in the document has the page box that the model gives.",
+            highlight=False,
+        )
+    if any(table.kind == "asr" and table.rows for table in tables):
+        console.print(
+            "ASR: add a suffix to a name to force one backend: _native, _mlx_whisper "
+            "(or _mlx), _mlx_audio, _transformers, _s2t. For example, "
+            "granite_speech_5_0_2b_transformers. A row without the selected symbol "
+            "needs a suffix.",
+            highlight=False,
+        )
 
 
 # Register `convert-remote` only when the service-client extra is installed.

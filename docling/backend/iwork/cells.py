@@ -28,6 +28,13 @@ import struct
 from decimal import Decimal
 from typing import NamedTuple
 
+from docling.backend.iwork.content import (
+    format_bool,
+    format_date,
+    format_duration,
+    format_number,
+)
+
 
 class CellValues(NamedTuple):
     """A table's shared value lists, keyed as its cells reference them.
@@ -49,14 +56,16 @@ class Cell(NamedTuple):
     positive or not — so it is left as read and named by ``type``.
 
     ``style`` is the key of the cell's own style in the table's style list, which
-    is where an image that fills the cell is named. It is read only from a
-    version 5 cell, because where a version 4 cell keeps it is not known.
+    is where an image that fills the cell is named. ``comment`` is the key of the
+    comment on the cell in the table's comment list. Both are read only from a
+    version 5 cell, because where a version 4 cell keeps them is not known.
     """
 
     type: int
     text: str | None = None
     number: Decimal | float | None = None
     style: int | None = None
+    comment: int | None = None
 
 
 TST_TABLE_INFO = 6000
@@ -161,19 +170,23 @@ CELL_FLAG_SECONDS = 0x4
 
 CELL_FLAG_CELL_STYLE = 0x20
 
+CELL_FLAG_COMMENT = 0x80000
+
 CELL_VALUE_WIDTHS = (
     (CELL_FLAG_DECIMAL, 16),
     (CELL_FLAG_DOUBLE, 8),
     (CELL_FLAG_SECONDS, 8),
-    (CELL_FLAG_STRING, 4),
-    (CELL_FLAG_RICH_TEXT, 4),
-    (CELL_FLAG_CELL_STYLE, 4),
+    *((1 << bit, 4) for bit in range(3, CELL_FLAG_COMMENT.bit_length())),
 )
 """The values a version 5 cell may hold, in the order they are laid out.
 
-A decimal, a double and a span of seconds come first, then the keys of the string
-and the rich text a cell may reference, and then the key of the cell's own style.
-Nothing after the style key is wanted, so the walk stops there.
+A decimal, a double and a span of seconds come first. Every flag after them, up
+to and including the comment, is a four-byte key into one of the table's lists:
+the string and the rich text a cell may reference, the cell's own style, then
+its text style, two conditional styles, its formula, control, formula error and
+suggestion, six formats, and last its comment. Only the string, rich text,
+style and comment keys are wanted, but the ones between them are stepped over to
+find the comment. Nothing after the comment is wanted, so the walk stops there.
 """
 
 DECIMAL128_BIAS = 6176
@@ -181,7 +194,7 @@ DECIMAL128_BIAS = 6176
 
 
 def iwa_cell_text(storage: bytes, start: int, values: CellValues) -> str | None:
-    """Read the text of one packed cell, or None when it holds none.
+    """Read what one packed cell shows, or None when it shows nothing.
 
     Args:
         storage: The row's packed cell buffer.
@@ -189,10 +202,36 @@ def iwa_cell_text(storage: bytes, start: int, values: CellValues) -> str | None:
         values: The table's shared value lists.
 
     Returns:
-        The cell's text, or None for an empty cell or one holding a number.
+        The cell's value as text, or None for an empty cell.
     """
-    decoded = iwa_cell(storage, start, values)
-    return decoded.text if decoded is not None else None
+    return render(iwa_cell(storage, start, values))
+
+
+def render(decoded: Cell | None) -> str | None:
+    """Turn a decoded cell into the text the document shows in it.
+
+    Args:
+        decoded: The cell as the table layer read it.
+
+    Returns:
+        The text, or None for an empty cell or a value type this reader has not
+        been shown how to render.
+    """
+    if decoded is None or decoded.type == CELL_TYPE_EMPTY:
+        return None
+    if decoded.type in (CELL_TYPE_TEXT, CELL_TYPE_RICH_TEXT):
+        return decoded.text
+    if decoded.number is None:
+        return None
+    if decoded.type in (CELL_TYPE_NUMBER, CELL_TYPE_CURRENCY):
+        return format_number(decoded.number)
+    if decoded.type == CELL_TYPE_DATE:
+        return format_date(decoded.number)
+    if decoded.type == CELL_TYPE_DURATION:
+        return format_duration(decoded.number)
+    if decoded.type == CELL_TYPE_BOOL:
+        return format_bool(decoded.number)
+    return None
 
 
 def iwa_cell(storage: bytes, start: int, values: CellValues) -> Cell | None:
@@ -277,6 +316,8 @@ def iwa_current_cell(storage: bytes, start: int, values: CellValues) -> Cell | N
             )
         elif flag == CELL_FLAG_CELL_STYLE:
             decoded = decoded._replace(style=read_uint32(storage, offset))
+        elif flag == CELL_FLAG_COMMENT:
+            decoded = decoded._replace(comment=read_uint32(storage, offset))
         offset += width
 
     return decoded
@@ -316,7 +357,10 @@ def read_decimal128(buffer: bytes, at: int) -> Decimal | None:
         coefficient = coefficient * 256 + byte
     if field[15] & 0x80:
         coefficient = -coefficient
-    return Decimal(coefficient).scaleb(exponent)
+    # Scaling decodes an implied decimal point rather than an arithmetic result.
+    # Decimal.scaleb() rounds to the caller's context precision, which keeps 28
+    # digits, and a decimal128 holds 34.
+    return Decimal(f"{coefficient}e{exponent}")
 
 
 def read_uint32(buffer: bytes, at: int) -> int:

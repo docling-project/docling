@@ -9,7 +9,7 @@ import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZipFile
 
 import defusedxml.ElementTree as ET
@@ -23,6 +23,7 @@ from docling.backend.utils.archive_limits import (
     ArchiveLimitError,
     ArchiveLimits,
     check_archive_limits,
+    check_referenced_total,
     read_member,
 )
 from docling.datamodel.backend_options import EpubBackendOptions, HTMLBackendOptions
@@ -31,6 +32,39 @@ from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
 
 _log = logging.getLogger(__name__)
+
+# A start tag such as <a href="ch2.xhtml#n">. Only its attributes are markup: the
+# same characters in text, like a code listing that shows an HTML tag, have their
+# "<" escaped, since XML text cannot hold a literal "<", and must stay as written.
+# An attribute value cannot hold a literal "<" either, but it can hold a ">".
+_START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
+
+# General purpose bit 11 of a ZIP entry: its name is encoded as UTF-8.
+_ZIP_UTF8_NAME_FLAG = 0x800
+
+
+def _decode_utf8_member_names(archive: ZipFile) -> None:
+    """Decode the member names of an EPUB archive as UTF-8.
+
+    EPUB requires UTF-8 file names in the container, but not the ZIP flag that
+    marks a name as UTF-8. Tools such as Info-ZIP ``zip`` leave the flag unset,
+    so ``zipfile`` decodes the name as CP437 and a manifest reference to a
+    non-ASCII file name finds no member. A name that is not valid UTF-8 keeps
+    its CP437 decoding.
+
+    Only ``filename`` changes: ``zipfile`` compares ``orig_filename`` with the
+    local file header when a member is opened. A name that ``zipfile`` has
+    already changed is kept, such as one that Python 3.12+ takes from an
+    Info-ZIP Unicode Path extra field.
+    """
+    for info in archive.infolist():
+        if info.flag_bits & _ZIP_UTF8_NAME_FLAG or info.filename != info.orig_filename:
+            continue
+        try:
+            info.filename = info.filename.encode("cp437").decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    archive.NameToInfo = {info.filename: info for info in archive.infolist()}
 
 
 class EpubDocumentBackend(DeclarativeDocumentBackend):
@@ -82,6 +116,7 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
                 self.epub_zip = ZipFile(self.path_or_stream, "r")
             else:
                 raise ValueError("path_or_stream must be BytesIO or Path")
+            _decode_utf8_member_names(self.epub_zip)
 
             # Parse the EPUB structure
             self._parse_epub_structure()
@@ -120,6 +155,11 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
             opf_path = rootfile.get("full-path")
             if not opf_path:
                 raise ValueError("Could not find full-path in rootfile")
+            # full-path is a reference inside the container, so it is a URL,
+            # while the archive stores the literal file name. Some books store
+            # the escaped name as is, so an exact match is used first.
+            if opf_path not in self.epub_zip.namelist():
+                opf_path = unquote(opf_path)
 
             # Parse content.opf to get the reading order
             opf_data = read_member(self.epub_zip, opf_path, max_file_bytes)
@@ -181,14 +221,17 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         if not self.epub_zip:
             return
         names = set(self.epub_zip.namelist())
-        members = [
-            self.epub_zip.getinfo(name)
-            for name in dict.fromkeys(self.content_files)
-            if name in names
+        references = [
+            self.epub_zip.getinfo(name) for name in self.content_files if name in names
         ]
+        limits = ArchiveLimits.from_options(self.options)
         check_archive_limits(
-            self.epub_zip, ArchiveLimits.from_options(self.options), members
+            self.epub_zip,
+            limits,
+            {info.filename: info for info in references}.values(),
         )
+        # convert() reads a content document once for each spine entry.
+        check_referenced_total(limits, references)
 
     def _safe_extract_epub(self, target_dir: Path) -> bool:
         """Safely extract EPUB contents with zip-bomb protection.
@@ -294,15 +337,29 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
             if src.startswith(("data:", "http://", "https://", "/")):
                 return match.group(0)
 
-            # src is a URL; decode percent-escapes to get the archive entry name.
-            image_path = posixpath.normpath(posixpath.join(content_dir, unquote(src)))
-            return 'src="{}"'.format(image_path.replace('"', "&quot;"))
+            # Only a plain relative reference names an archive entry. Leave a
+            # malformed src, or one with a scheme or host, unchanged.
+            try:
+                parts = urlsplit(src)
+            except ValueError:
+                return match.group(0)
+            if parts.scheme or parts.netloc or not parts.path:
+                return match.group(0)
+
+            # Decode after the split: an escaped "#" or "?" belongs to the file name.
+            image_path = posixpath.normpath(
+                posixpath.join(content_dir, unquote(parts.path))
+            )
+            # Encode it again: the HTML backend reads "src" as a URL.
+            return f'src="{quote(image_path)}"'
 
         # Group 1: the opening quote (" or '). Group 2: the value, up to the
         # matching closing quote. The lookbehind skips attributes that only end
         # in "src", such as data-src.
         pattern = r"""(?<![\w-])src=(["'])((?:(?!\1).)+)\1"""
-        return re.sub(pattern, replace_image_src, html_content)
+        return _START_TAG.sub(
+            lambda tag: re.sub(pattern, replace_image_src, tag.group(0)), html_content
+        )
 
     def _fix_internal_links(self, html_content: str) -> str:
         """Reduce a link into another content document to its anchor.
@@ -323,10 +380,19 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         Returns:
             HTML content with fixed internal links
         """
-        pattern = r'href="(?!\w+:|//)([^"]*\.(?:xhtml|xht|html?))(#[^"]*)"'
+        # Group 1: the opening quote (" or '), which single-quoted markup makes
+        # as legal as a double quote. Group 3: the fragment, up to the matching
+        # closing quote.
+        pattern = (
+            r"""href=(["'])(?!\w+:|//)"""
+            r"""((?:(?!\1)[\s\S])*\.(?:xhtml|xht|html?))"""
+            r"""(#(?:(?!\1)[\s\S])*)\1"""
+        )
 
         # Replace with just the anchor part
-        fixed_content = re.sub(pattern, r'href="\2"', html_content)
+        fixed_content = _START_TAG.sub(
+            lambda tag: re.sub(pattern, r"href=\1\3\1", tag.group(0)), html_content
+        )
 
         return fixed_content
 

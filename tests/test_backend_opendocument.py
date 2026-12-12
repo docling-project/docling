@@ -12,9 +12,11 @@ This module includes two types of tests:
 
 from __future__ import annotations
 
+import base64
 import logging
 import sys
 import zipfile
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -40,9 +42,11 @@ from docling.backend.opendocument_backend import (
     OdsDocumentBackend,
     OdtDocumentBackend,
 )
+from docling.datamodel.backend_options import OdsBackendOptions
 from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
-from docling.document_converter import DocumentConverter
+from docling.document_converter import DocumentConverter, OdsFormatOption
+from tests.fakes.image_server import PNG_1X1, SERVER_IP, local_server, use_test_network
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -52,6 +56,7 @@ from odfdo import (
     Bookmark,
     Cell,
     Document as OdfDocument,
+    DrawGroup,
     DrawPage,
     Element,
     Frame,
@@ -301,6 +306,80 @@ def test_odt_hidden_section_goes_to_invisible_layer(tmp_path: Path):
     assert document.tables[0].content_layer == ContentLayer.INVISIBLE
 
 
+def test_odt_hidden_text_is_left_out(tmp_path: Path):
+    """Text with the Hidden font effect (``text:display="none"``) is left out.
+
+    A hidden paragraph or heading goes to ``ContentLayer.INVISIBLE``. A hidden
+    span, and hidden text in a list item or a table cell, is dropped. The
+    setting is inherited from a parent style.
+    """
+    source = OdfDocument("text")
+    source.body.clear()
+    hidden_char = Style("text", name="Hidden")
+    hidden_char.set_properties(area="text", **{"text:display": "none"})
+    source.insert_style(hidden_char)
+    hidden_run = Style("text", name="T1")
+    hidden_run.set_properties(area="text", **{"text:display": "none"})
+    source.insert_style(hidden_run, automatic=True)
+    inherited_run = Style("text", name="T2", parent_style="Hidden")
+    inherited_run.set_properties(area="text", **{"fo:font-weight": "bold"})
+    source.insert_style(inherited_run, automatic=True)
+    hidden_para = Style("paragraph", name="P1", parent_style="Standard")
+    hidden_para.set_properties(area="text", **{"text:display": "none"})
+    source.insert_style(hidden_para, automatic=True)
+
+    paragraph = Paragraph("Shown start.")
+    paragraph.append(Span(" Hidden run.", style="T1"))
+    paragraph.append(Span(" Hidden by parent style.", style="T2"))
+    paragraph.append(" Shown end.")
+    source.body.append(paragraph)
+    source.body.append(Paragraph("Hidden paragraph.", style="P1"))
+    heading = Header(1, "Hidden heading")
+    heading.set_attribute("text:style-name", "P1")
+    source.body.append(heading)
+    item_paragraph = Paragraph("Item")
+    item_paragraph.append(Span(" hidden", style="T1"))
+    item = ListItem()
+    item.append(item_paragraph)
+    odf_list = OdfList()
+    odf_list.append(item)
+    source.body.append(odf_list)
+    run_cell = Cell()
+    cell_paragraph = Paragraph("Shown cell")
+    cell_paragraph.append(Span(" hidden", style="T1"))
+    run_cell.append(cell_paragraph)
+    paragraph_cell = Cell()
+    paragraph_cell.append(Paragraph("Shown paragraph"))
+    paragraph_cell.append(Paragraph("Hidden cell paragraph", style="P1"))
+    row = Row()
+    row.append(run_cell)
+    row.append(paragraph_cell)
+    table = Table("Table1")
+    table.append(row)
+    source.body.append(table)
+
+    document = _convert_odt_source(source, tmp_path / "hidden_text.odt")
+
+    hidden_texts = [
+        item.text
+        for item, _ in document.iterate_items(
+            included_content_layers={ContentLayer.INVISIBLE}
+        )
+        if isinstance(item, TextItem)
+    ]
+    assert hidden_texts == ["Hidden paragraph.", "Hidden heading"]
+    assert [cell.text for cell in document.tables[0].data.table_cells] == [
+        "Shown cell",
+        "Shown paragraph",
+    ]
+    assert document.export_to_markdown(compact_tables=True) == (
+        "Shown start. Shown end.\n\n"
+        "- Item\n\n"
+        "| Shown cell | Shown paragraph |\n"
+        "| - | - |"
+    )
+
+
 def test_ods_conversion(ods_path: Path):
     res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(ods_path)
     doc = res.document
@@ -438,6 +517,39 @@ def test_ods_merged_cells(tmp_path: Path):
     assert anchor.row_span == 2
     assert anchor.col_span == 1
     assert anchor.text == "merged"
+
+
+def test_ods_typed_cells_keep_their_displayed_text(tmp_path: Path):
+    # A typed cell stores its value in office:*-value attributes and the text
+    # the spreadsheet displays in text:p. The table shows the displayed text.
+    path = tmp_path / "typed_cells.ods"
+    doc = OdfDocument("spreadsheet")
+    body = doc.body
+    body.clear()
+    t = Table("S", width=5, height=1)
+    t.set_cell("A1", Cell(1 / 3, text="0.33", cell_type="float"))
+    percentage = Cell(0.125, cell_type="percentage")
+    # odfdo writes its own text for a percentage cell and ignores ``text``.
+    percentage.get_element("text:p").text = "12.50%"
+    t.set_cell("B1", percentage)
+    t.set_cell(
+        "C1", Cell(1234.5, text="$1,234.50", cell_type="currency", currency="USD")
+    )
+    t.set_cell("D1", Cell(True, text="TRUE", cell_type="boolean"))
+    t.set_cell("E1", Cell(datetime(2024, 3, 5), text="03/05/24", cell_type="date"))
+    body.append(t)
+    doc.save(str(path))
+
+    res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path)
+
+    cells = res.document.tables[0].data.table_cells
+    assert [c.text for c in cells] == [
+        "0.33",
+        "12.50%",
+        "$1,234.50",
+        "TRUE",
+        "03/05/24",
+    ]
 
 
 def test_ods_oversized_spans_clamped_to_table_size(tmp_path: Path):
@@ -620,6 +732,81 @@ def test_ods_table_cell_image_creates_rich_cell_picture(tmp_path: Path):
     assert pictures[0].image is not None
 
 
+def _build_ods_with_cell_image_frame(path: Path, frame: Frame) -> Path:
+    doc = OdfDocument("spreadsheet")
+    body = doc.body
+    body.clear()
+    table = Table("ImageCell", width=1, height=1)
+    row = Row()
+    cell = Cell()
+    cell.append(frame)
+    row.append_cell(cell)
+    table.append_row(row)
+    body.append(table)
+    doc.save(str(path))
+    return path
+
+
+def _rich_cell_pictures(result_doc: DoclingDocument) -> list[PictureItem]:
+    table = result_doc.tables[0]
+    cell = table.data.table_cells[0]
+    assert isinstance(cell, RichTableCell)
+    group = cell.ref.resolve(result_doc)
+    child_items = [child.resolve(result_doc) for child in group.children]
+    return [item for item in child_items if isinstance(item, PictureItem)]
+
+
+def test_ods_table_cell_data_uri_image_creates_rich_cell_picture(tmp_path: Path):
+    data_uri = "data:image/png;base64," + base64.b64encode(PNG_1X1).decode("ascii")
+    frame = Frame.image_frame(data_uri, size=("1cm", "1cm"))
+    img_el = frame.get_element("draw:image")
+    assert img_el is not None
+    img_el.set_attribute("draw:mime-type", "image/png")
+
+    path = _build_ods_with_cell_image_frame(tmp_path / "data_uri_cell.ods", frame)
+
+    res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path)
+    pictures = _rich_cell_pictures(res.document)
+    assert len(pictures) == 1
+    assert pictures[0].image is not None
+
+
+def test_ods_table_cell_remote_image_respects_enable_remote_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    use_test_network(monkeypatch, {"images.test": [SERVER_IP]})
+    with local_server() as server:
+        server.files = {"/cell.png": PNG_1X1}
+        frame = Frame.image_frame(
+            server.url("images.test", "/cell.png"), size=("1cm", "1cm")
+        )
+        path = _build_ods_with_cell_image_frame(tmp_path / "remote_cell.ods", frame)
+
+        blocked = DocumentConverter(
+            allowed_formats=[InputFormat.ODS],
+            format_options={
+                InputFormat.ODS: OdsFormatOption(
+                    backend_options=OdsBackendOptions(enable_remote_fetch=False)
+                )
+            },
+        ).convert(path)
+        assert server.paths() == []
+        assert _rich_cell_pictures(blocked.document) == []
+
+        allowed = DocumentConverter(
+            allowed_formats=[InputFormat.ODS],
+            format_options={
+                InputFormat.ODS: OdsFormatOption(
+                    backend_options=OdsBackendOptions(enable_remote_fetch=True)
+                )
+            },
+        ).convert(path)
+        assert server.paths() == ["/cell.png"]
+        pictures = _rich_cell_pictures(allowed.document)
+        assert len(pictures) == 1
+        assert pictures[0].image is not None
+
+
 @pytest.mark.parametrize("kind", ["odt", "odp", "ods"])
 def test_cmyk_picture_is_kept(tmp_path: Path, kind: str):
     # PNG can't store CMYK, so the picture must be converted rather than dropped.
@@ -694,6 +881,130 @@ def test_odt_ordered_nested_list(tmp_path: Path):
     ]
     nested_group = list_items[1].parent.resolve(res.document)
     assert nested_group.parent == list_items[0].get_ref()
+
+
+@pytest.mark.parametrize(
+    ("attributes", "item_count", "expected_markers"),
+    [
+        pytest.param(
+            {"style:num-format": "a", "style:num-suffix": "."},
+            4,
+            ["a.", "b.", "c.", "d."],
+            id="lower_letter",
+        ),
+        pytest.param(
+            {"style:num-format": "a"},
+            4,
+            ["a.", "b.", "c.", "d."],
+            id="letter_default_suffix",
+        ),
+        pytest.param(
+            {"style:num-format": "a", "style:num-prefix": "("},
+            4,
+            ["(a", "(b", "(c", "(d"],
+            id="prefix_without_suffix",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "A",
+                "style:num-prefix": "(",
+                "style:num-suffix": ")",
+            },
+            4,
+            ["(A)", "(B)", "(C)", "(D)"],
+            id="upper_letter_prefix",
+        ),
+        pytest.param(
+            {"style:num-format": "i", "style:num-suffix": "."},
+            4,
+            ["i.", "ii.", "iii.", "iv."],
+            id="lower_roman",
+        ),
+        pytest.param(
+            {"style:num-format": "I", "style:num-suffix": "."},
+            4,
+            ["I.", "II.", "III.", "IV."],
+            id="upper_roman",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "i",
+                "style:num-suffix": ".",
+                "text:start-value": "4",
+            },
+            4,
+            ["iv.", "v.", "vi.", "vii."],
+            id="roman_start_value",
+        ),
+        pytest.param(
+            {"style:num-format": "a", "style:num-suffix": "."},
+            28,
+            [f"{chr(ord('a') + index)}." for index in range(26)] + ["aa.", "ab."],
+            id="letters_past_z",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "a",
+                "style:num-suffix": ".",
+                "style:num-letter-sync": "true",
+            },
+            28,
+            [f"{chr(ord('a') + index)}." for index in range(26)] + ["aa.", "bb."],
+            id="letters_past_z_letter_sync",
+        ),
+        pytest.param(
+            {"fo:num-format": "A", "style:num-suffix": "."},
+            4,
+            ["1.", "2.", "3.", "4."],
+            id="fo_num_format_ignored",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "i",
+                "style:num-suffix": ".",
+                "text:start-value": "9" * 30,
+            },
+            2,
+            [f"{'9' * 30}.", f"{int('9' * 30) + 1}."],
+            id="roman_hostile_start_value",
+        ),
+    ],
+)
+def test_odt_list_marker_follows_num_format(
+    tmp_path: Path,
+    attributes: dict[str, str],
+    item_count: int,
+    expected_markers: list[str],
+):
+    path = tmp_path / "list_marker.odt"
+    doc = OdfDocument("text")
+    doc.body.clear()
+    style = Style("list", name="Numbered")
+    style.set_level_style(1, num_format="1", suffix=".")
+    level_style = style.get_level_style(1)
+    level_style.del_attribute("fo:num-format")
+    level_style.del_attribute("style:num-suffix")
+    for name, value in attributes.items():
+        level_style.set_attribute(name, value)
+    doc.insert_style(style)
+
+    odf_list = OdfList(style="Numbered")
+    for index in range(1, item_count + 1):
+        odf_list.append(ListItem(f"item {index}"))
+    doc.body.append(odf_list)
+    doc.save(str(path))
+
+    result = DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path)
+    list_items = [
+        item
+        for item, _level in result.document.iterate_items()
+        if isinstance(item, TextItem) and item.label == "list_item"
+    ]
+
+    assert [(item.text, item.enumerated, item.marker) for item in list_items] == [
+        (f"item {index}", True, marker)
+        for index, marker in enumerate(expected_markers, start=1)
+    ]
 
 
 def test_odt_text_document_nested_lists():
@@ -848,9 +1159,9 @@ def test_odt_hyperlink_preserved(tmp_path: Path):
         )
         for item in res.document.texts
     ] == [
-        ("Watch", None),
+        ("Watch ", None),
         ("the example talk", "https://example.com/talk"),
-        ("for context.", None),
+        (" for context.", None),
     ]
     assert res.document.export_to_markdown().strip() == (
         "Watch [the example talk](https://example.com/talk) for context."
@@ -899,6 +1210,45 @@ def test_odt_footnote_recovered_not_spliced(tmp_path: Path):
     assert footnote_texts == [
         "This is the footnote body text that should not vanish."
     ], "the footnote body must be recovered, not silently dropped"
+
+
+def test_odt_footnote_in_table_cell_is_not_spliced(tmp_path: Path):
+    """A footnote cited in a table cell stays out of the cell text, as it does in
+    a paragraph. Its body is a footnote item."""
+    path = tmp_path / "table_footnote.odt"
+    source = OdfDocument("text")
+    body = source.body
+    body.clear()
+    body.append(
+        Element.from_tag(
+            '<table:table table:name="T"><table:table-row>'
+            "<table:table-cell><text:p>Year</text:p></table:table-cell>"
+            "<table:table-cell><text:p>Revenue</text:p></table:table-cell>"
+            "</table:table-row><table:table-row>"
+            "<table:table-cell><text:p>2024</text:p></table:table-cell>"
+            "<table:table-cell><text:p>42 EUR"
+            '<text:note text:id="n1" text:note-class="footnote">'
+            "<text:note-citation>1</text:note-citation>"
+            "<text:note-body><text:p>Audited figures.</text:p></text:note-body>"
+            "</text:note></text:p></table:table-cell>"
+            "</table:table-row></table:table>"
+        )
+    )
+    source.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+
+    assert [cell.text for cell in document.tables[0].data.table_cells] == [
+        "Year",
+        "Revenue",
+        "2024",
+        "42 EUR",
+    ]
+    assert [
+        item.text for item in document.texts if item.label == DocItemLabel.FOOTNOTE
+    ] == ["Audited figures."]
 
 
 def test_odt_annotation_becomes_comment_not_body_text(tmp_path: Path):
@@ -1152,7 +1502,7 @@ def test_odt_preserves_hyperlinks_in_block_text(
             str(item.hyperlink) if item.hyperlink is not None else None,
         )
         for item in inline_items
-    ] == [("Read", None), ("details", "#details"), ("now", None)]
+    ] == [("Read ", None), ("details", "#details"), (" now", None)]
     assert result.document.export_to_markdown().strip() == (
         f"{expected_markdown} Read [details](#details) now"
     )
@@ -1608,6 +1958,52 @@ def test_odp_nested_textbox_list(tmp_path: Path):
     assert nested_group.parent == list_items[0].get_ref()
 
 
+def test_odp_grouped_shapes_keep_their_text(tmp_path: Path):
+    path = tmp_path / "grouped_shapes.odp"
+    doc = OdfDocument("presentation")
+    body = doc.body
+    body.clear()
+
+    def shape(text: str) -> Element:
+        return Element.from_tag(
+            '<draw:custom-shape svg:width="6cm" svg:height="2cm">'
+            f"<text:p>{text}</text:p>"
+            '<draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape>'
+        )
+
+    page = DrawPage("page1", name="Slide One")
+    page.append(
+        Frame.text_frame("Before", size=("10cm", "2cm"), position=("1cm", "1cm"))
+    )
+    group = DrawGroup()
+    group.append(shape("Grouped shape"))
+    group.append(
+        Frame.text_frame("Grouped frame", size=("6cm", "2cm"), position=("1cm", "4cm"))
+    )
+    inner = DrawGroup()
+    inner.append(shape("Nested group"))
+    group.append(inner)
+    page.append(group)
+    page.append(shape("After"))
+    body.append(page)
+    doc.save(str(path))
+
+    res = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path)
+    texts = [
+        item.text
+        for item, _level in res.document.iterate_items()
+        if isinstance(item, TextItem) and item.label == "text"
+    ]
+
+    assert texts == [
+        "Before",
+        "Grouped shape",
+        "Grouped frame",
+        "Nested group",
+        "After",
+    ]
+
+
 def test_odp_presentation_with_mixed_slide_content():
     path = Path("tests/data/odf/sources/odf_presentation_02.odp")
 
@@ -1739,6 +2135,57 @@ def _test_e2e_odf_conversions_impl(odf_documents: list[tuple[Path, DoclingDocume
 def test_e2e_odf_conversions(odf_documents):
     """Test end-to-end conversions for all ODF files."""
     _test_e2e_odf_conversions_impl(odf_documents)
+
+
+def test_ods_singleton_with_formatting_or_link_stays_a_table(tmp_path: Path):
+    from docling.datamodel.backend_options import OdsBackendOptions
+    from docling.document_converter import OdsFormatOption
+
+    source = OdfDocument("spreadsheet")
+    source.body.clear()
+    bold_style = Style("text", name="bold_style")
+    bold_style.set_properties(area="text", **{"fo:font-weight": "bold"})
+    source.insert_style(bold_style, automatic=True)
+
+    bold_paragraph = Paragraph()
+    bold_paragraph.append(Span("bold", style="bold_style"))
+    link_paragraph = Paragraph()
+    link_paragraph.append(Link("https://example.com/", text="site"))
+    plain_paragraph = Paragraph()
+    plain_paragraph.append(Span("span", style="no_such_style"))
+
+    sheet = Table("Sheet1", width=1, height=7)
+    for name, paragraph in (
+        ("A1", bold_paragraph),
+        ("A3", link_paragraph),
+        ("A5", plain_paragraph),
+    ):
+        cell = Cell()
+        cell.set_attribute("office:value-type", "string")
+        cell.append(paragraph)
+        sheet.set_cell(name, cell)
+    sheet.set_value("A7", "value")
+    source.body.append(sheet)
+    path = tmp_path / "singletons.ods"
+    source.save(path)
+
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.ODS],
+        format_options={
+            InputFormat.ODS: OdsFormatOption(
+                backend_options=OdsBackendOptions(treat_singleton_as_text=True)
+            )
+        },
+    )
+    document = converter.convert(path).document
+
+    bold, link = (table.data.table_cells[0] for table in document.tables)
+    assert isinstance(bold, RichTableCell)
+    assert bold.ref.resolve(document).children[0].resolve(document).formatting.bold
+    assert isinstance(link, RichTableCell)
+    run = link.ref.resolve(document).children[0].resolve(document)
+    assert (run.text, str(run.hyperlink)) == ("site", "https://example.com/")
+    assert {"span", "value"} <= {item.text for item in document.texts}
 
 
 def test_ods_treat_singleton_as_text(tmp_path: Path):
@@ -2023,6 +2470,93 @@ def test_ods_sheet_padded_to_the_full_grid(tmp_path: Path):
         ["a", "1"],
         ["b", "2"],
     ]
+
+
+@pytest.mark.parametrize("axis", ["rows", "columns"])
+def test_ods_repeated_content_is_limited(
+    tmp_path: Path, axis: str, caplog: pytest.LogCaptureFixture
+):
+    """Test a sheet that repeats a cell with content ten million times.
+
+    The trailing padding is removed, but a repetition with content is not. The
+    backend expanded each copy several times, so a file of less than 1 KB used
+    minutes of CPU time and gigabytes of memory. The copies over
+    ``max_repeated_cells`` are not converted, and the cells written after the
+    repetition are kept.
+    """
+    from docling.datamodel.backend_options import OdsBackendOptions
+    from docling.document_converter import OdsFormatOption
+
+    path = tmp_path / f"repeated_{axis}.ods"
+    doc = OdfDocument("spreadsheet")
+    doc.body.clear()
+    sheet = Table("Sheet1")
+    if axis == "rows":
+        repeated = Row(repeated=10_000_000)
+        repeated.append_cell(Cell("A"))
+        sheet.append_row(repeated)
+        last = Row()
+        last.append_cell(Cell("end"))
+        sheet.append_row(last)
+    else:
+        row = Row()
+        row.append_cell(Cell("A", repeated=10_000_000))
+        row.append_cell(Cell("end"))
+        sheet.append_row(row)
+    doc.body.append(sheet)
+    doc.save(str(path))
+
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.ODS],
+        format_options={
+            InputFormat.ODS: OdsFormatOption(
+                backend_options=OdsBackendOptions(max_repeated_cells=100)
+            )
+        },
+    )
+    with caplog.at_level(logging.WARNING):
+        tables = list(converter.convert(path).document.tables)
+
+    assert len(tables) == 1
+    cells = [cell.text for row in tables[0].data.grid for cell in row]
+    assert cells == ["A"] * 101 + ["end"]
+    assert "max_repeated_cells" in caplog.text
+
+
+@pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
+def test_ods_offset_table_keeps_unclamped_page_size(hidden: bool):
+    """Offset ODS tables preserve their full extent on visible and hidden sheets."""
+    ods = OdfDocument("spreadsheet")
+    ods.body.clear()
+
+    sheet = Table("Sheet")
+    if hidden:
+        sheet.set_attribute("table:display", "false")
+    sheet.set_value("B2", "a")
+    sheet.set_value("C2", "b")
+    sheet.set_value("B3", "1")
+    sheet.set_value("C3", "2")
+    ods.body.append(sheet)
+
+    buf = BytesIO()
+    ods.save(buf)
+    buf.seek(0)
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODS])
+    doc = converter.convert(DocumentStream(name="offset.ods", stream=buf)).document
+
+    assert doc.pages[1].size.width == 3.0
+    assert doc.pages[1].size.height == 3.0
+
+    reloaded = DoclingDocument.model_validate_json(doc.model_dump_json())
+    tables = [
+        item
+        for item, _ in reloaded.iterate_items(included_content_layers=set(ContentLayer))
+        if isinstance(item, TableItem)
+    ]
+    assert len(tables) == 1
+    bbox = tables[0].prov[0].bbox
+    assert (bbox.l, bbox.t, bbox.r, bbox.b) == (1.0, 1.0, 3.0, 3.0)
 
 
 def _build_odt_with_external_image_href(path: Path, href: str) -> Path:
@@ -2426,3 +2960,59 @@ def test_odt_master_variant_order_and_shared_text(tmp_path: Path):
         "page footer"
     ] * 3
     assert [item.text for item in document.texts] == ["Same text"] * 6
+
+
+def test_odt_table_cell_is_rich_only_when_more_than_plain_text(tmp_path: Path):
+    source = OdfDocument("text")
+    source.body.clear()
+    sub_style = Style("text", name="sub_style")
+    sub_style.set_properties(area="text", **{"style:text-position": "sub 58%"})
+    source.insert_style(sub_style, automatic=True)
+    italic_style = Style("text", name="italic_style")
+    italic_style.set_properties(area="text", **{"fo:font-style": "italic"})
+    source.insert_style(italic_style, automatic=True)
+    script_paragraph = Paragraph()
+    script_paragraph.append("H")
+    script_paragraph.append(Span("2", style="sub_style"))
+    script_paragraph.append("O")
+    italic_paragraph = Paragraph()
+    italic_paragraph.append(Span("word", style="italic_style"))
+    link_paragraph = Paragraph()
+    link_paragraph.append(Link("https://example.com/", text="site"))
+    plain_paragraph = Paragraph()
+    plain_paragraph.append(Span("word", style="no_such_style"))
+    row = Row()
+    for paragraph in (
+        script_paragraph,
+        italic_paragraph,
+        link_paragraph,
+        plain_paragraph,
+    ):
+        cell = Cell()
+        # A typed cell has a value, so only its runs can make it rich.
+        cell.set_attribute("office:value-type", "string")
+        cell.append(paragraph)
+        row.append(cell)
+    table = Table("Table1")
+    table.append(row)
+    source.body.append(table)
+
+    document = _convert_odt_source(source, tmp_path / "table_sub.odt")
+
+    rich, italic, link, plain = document.tables[0].data.table_cells
+    assert not isinstance(plain, RichTableCell)
+    assert plain.text == "word"
+    assert isinstance(italic, RichTableCell)
+    assert italic.ref.resolve(document).children[0].resolve(document).formatting.italic
+    assert isinstance(link, RichTableCell)
+    assert (
+        str(link.ref.resolve(document).children[0].resolve(document).hyperlink)
+        == "https://example.com/"
+    )
+    assert isinstance(rich, RichTableCell)
+    inline = rich.ref.resolve(document).children[0].resolve(document)
+    assert inline.label == GroupLabel.INLINE
+    runs = [child.resolve(document) for child in inline.children]
+    assert [run.text for run in runs] == ["H", "2", "O"]
+    assert runs[1].formatting.script == Script.SUB
+    assert "H<sub>2</sub>O" in document.export_to_html()

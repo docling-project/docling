@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union, cast
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, NodeItem
-from docling_core.types.doc.document import Formatting
+from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.latex.constants import MACROS_IGNORED
+from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
@@ -87,15 +88,27 @@ class LatexDocumentBackend(
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
+        self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
+        # The line of a list item that starts with a formula, by item reference.
+        self._list_item_lines: dict[str, InlineGroup] = {}
         self._tectonic_engine: TectonicEngine | None = None
         self._tikz_executor: concurrent.futures.ThreadPoolExecutor | None = None
         self._tikz_futures: list[concurrent.futures.Future] = []
         self._tikz_untrusted_warned = False
+        self._expansion_budget = self._new_expansion_budget()
         self.latex_text = decode_latex_content(self.path_or_stream)
+
+    def _new_expansion_budget(self) -> MacroExpansionBudget:
+        opts = cast(LatexBackendOptions, self.options)
+        return MacroExpansionBudget(
+            max_chars=opts.max_macro_expansion_chars,
+            max_expansions=opts.max_macro_expansions,
+            stop_event=threading.Event(),
+        )
 
     def is_valid(self) -> bool:
         text = self.latex_text.strip()
@@ -158,6 +171,7 @@ class LatexDocumentBackend(
 
         try:
             self._extract_custom_macros(nodes)
+            self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
             doc_node = self._find_document_env(nodes)
@@ -217,6 +231,7 @@ class LatexDocumentBackend(
         doc = DoclingDocument(name=self.file.stem)
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
+        self._expansion_budget = self._new_expansion_budget()
 
         if timeout is None:
             return self._normalize_document_text(self._do_parse_and_process(doc))
@@ -236,6 +251,9 @@ class LatexDocumentBackend(
         thread.join(timeout=timeout)
 
         if thread.is_alive():
+            # Ask the worker to stop at its next checkpoint, so that it does
+            # not keep running after convert() returns.
+            self._expansion_budget.stop_event.set()
             _log.warning(
                 f"LaTeX parsing timed out after {timeout}s for "
                 f"'{self.file.name}'. "
@@ -288,21 +306,6 @@ class LatexDocumentBackend(
         def flush_text_buffer():
             if text_buffer:
                 if any(isinstance(part, InlineFormula) for part in text_buffer):
-                    if heading_level is not None:
-                        paragraph = doc.add_heading(
-                            parent=parent,
-                            text="",
-                            level=heading_level,
-                            formatting=formatting,
-                        )
-                    else:
-                        paragraph = doc.add_text(
-                            parent=parent,
-                            label=text_label or DocItemLabel.TEXT,
-                            text="",
-                            formatting=formatting,
-                        )
-                    inline_group = doc.add_inline_group(parent=paragraph)
                     parts: list[str | InlineFormula] = []
                     for part in text_buffer:
                         if (
@@ -313,7 +316,23 @@ class LatexDocumentBackend(
                             parts[-1] += part
                         else:
                             parts.append(part)
-                    if isinstance(parts[0], str):
+                    if heading_level is not None:
+                        paragraph = doc.add_heading(
+                            parent=parent,
+                            text="",
+                            level=heading_level,
+                            formatting=formatting,
+                        )
+                        inline_group = doc.add_inline_group(parent=paragraph)
+                        continues_line = False
+                    else:
+                        inline_group, continues_line = self._open_inline_group(
+                            doc, parent, text_label or DocItemLabel.TEXT, formatting
+                        )
+                    # Text that continues the line of a list item keeps its
+                    # leading whitespace: serializers join the runs of an
+                    # inline group without a separator.
+                    if isinstance(parts[0], str) and not continues_line:
                         parts[0] = parts[0].lstrip()
                     if isinstance(parts[-1], str):
                         parts[-1] = parts[-1].rstrip()
@@ -342,26 +361,29 @@ class LatexDocumentBackend(
                             text=text_run,
                         )
                 else:
-                    combined_text = "".join(text_buffer).strip()
-                    if combined_text:
+                    combined_text = "".join(text_buffer)
+                    if combined_text.strip():
                         if heading_level is not None:
                             doc.add_heading(
                                 parent=parent,
-                                text=combined_text,
+                                text=combined_text.strip(),
                                 level=heading_level,
                                 formatting=formatting,
                             )
                         else:
-                            doc.add_text(
-                                parent=parent,
-                                label=text_label or DocItemLabel.TEXT,
-                                text=combined_text,
-                                formatting=formatting,
+                            self._add_text(
+                                doc,
+                                parent,
+                                text_label or DocItemLabel.TEXT,
+                                combined_text,
+                                formatting,
                             )
                 text_buffer.clear()
 
         idx = 0
         while idx < len(nodes):
+            if self._expansion_budget.is_stopped():
+                break
             node = nodes[idx]
             consumed_following = 0
             try:
@@ -400,7 +422,8 @@ class LatexDocumentBackend(
                             text_label,
                             text_buffer,
                             flush_text_buffer,
-                            nodes[idx + 1 :],
+                            nodes,
+                            idx + 1,
                         )
 
                 elif isinstance(node, LatexEnvironmentNode):

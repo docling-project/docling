@@ -22,6 +22,7 @@ from docling.backend.latex.constants import (
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_HEADING,
     MACROS_IGNORED,
     MACROS_INLINE_VERBATIM,
@@ -33,11 +34,13 @@ from docling.backend.latex.constants import (
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
 )
+from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
+from docling.utils.image_utils import open_image
 
 if TYPE_CHECKING:
     from typing import Any
@@ -139,6 +142,44 @@ def _strip_latex_comments(text: str) -> str:
     return "".join(parts)
 
 
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split ``text`` at ``separator`` outside braces and escaped characters."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            current.append(text[index : index + 2])
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        if char == separator and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    parts.append("".join(current))
+    return parts
+
+
+def _strip_outer_braces(text: str) -> str:
+    text = text.strip()
+    while (
+        len(text) >= 2
+        and text.startswith("{")
+        and text.endswith("}")
+        and _latex_group_end(text, 0, "{", "}") == len(text)
+    ):
+        text = text[1:-1].strip()
+    return text
+
+
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
     cursor = _skip_latex_space(text, cursor)
     if command == "newif":
@@ -168,8 +209,10 @@ class MacroHandlerMixin:
         _input_stack: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
         _suppress_image_path_caption: bool
+        _expansion_budget: MacroExpansionBudget
         labels: dict[str, bool]
 
         def _process_nodes(
@@ -184,6 +227,56 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
+
+    def _read_input(self, node) -> tuple[str, list] | None:
+        """Parse the file of an ``\\input`` or ``\\include`` macro.
+
+        Returns the resolved path and the parsed nodes, or None when the file is
+        missing, outside the source directory, already being read, or too deep.
+        The caller adds the path to ``_input_stack`` while it uses the nodes.
+        """
+        from pylatexenc.latexwalker import LatexWalker
+
+        filepath = self._extract_macro_arg(node)
+        if not filepath or self._source_dir is None:
+            return None
+        base_dir = self._source_dir.resolve()
+        input_path = self._source_dir / filepath
+        if not input_path.suffix:
+            input_path = input_path.with_suffix(".tex")
+
+        try:
+            if not input_path.resolve().is_relative_to(base_dir):
+                _log.warning(
+                    f"Path traversal attempt blocked for input file: {filepath}"
+                )
+                return None
+        except ValueError:
+            _log.warning(
+                f"Invalid path for input file (different drive or traversal): {filepath}"
+            )
+            return None
+
+        resolved = str(input_path.resolve())
+        if resolved in self._input_stack:
+            _log.warning(f"Circular \\input detected: {filepath}")
+            return None
+        if len(self._input_stack) >= 10:
+            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
+            return None
+        if not input_path.exists():
+            return None
+        try:
+            content = decode_latex_content(input_path)
+            sub_walker = LatexWalker(
+                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
+            )
+            sub_nodes, _, _ = sub_walker.get_latex_nodes()
+        except Exception as e:
+            _log.debug(f"Failed to load input file {filepath}: {e}")
+            return None
+        _log.debug(f"Loaded input file: {input_path}")
+        return resolved, sub_nodes
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
@@ -364,17 +457,158 @@ class MacroHandlerMixin:
             for child_nodes in iter_child_nodelists(node):
                 self._extract_custom_macros(child_nodes, depth + 1)
 
+    def _extract_glossary_entries(self, nodes, depth: int = 0) -> None:
+        """Read glossaries definitions so reference macros can print their text."""
+        if nodes is None or depth > 10:
+            return
+        for node in nodes:
+            if isinstance(node, LatexMacroNode):
+                if node.macroname == "newacronym":
+                    self._register_acronym(node)
+                elif node.macroname == "newglossaryentry":
+                    self._register_glossary_entry(node)
+            for child_nodes in iter_child_nodelists(node):
+                self._extract_glossary_entries(child_nodes, depth + 1)
+
+    def _register_acronym(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 3:
+            return
+        key_arg, short_arg, long_arg = args[-3], args[-2], args[-1]
+        if not all(
+            isinstance(arg, LatexGroupNode) for arg in (key_arg, short_arg, long_arg)
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        short = self._nodes_to_text(short_arg.nodelist or []).strip()
+        long = self._nodes_to_text(long_arg.nodelist or []).strip()
+        option_groups = [arg for arg in args[:-3] if isinstance(arg, LatexGroupNode)]
+        options = (
+            self._parse_glossary_options(option_groups[-1]) if option_groups else {}
+        )
+
+        shortplural = options.get("shortplural") or f"{short}s"
+        longplural = options.get("longplural") or f"{long}s"
+        first = options.get("first") or f"{long} ({short})"
+        firstplural = options.get("firstplural") or f"{longplural} ({shortplural})"
+        self._glossary_entries[key] = {
+            "kind": "acronym",
+            "key": key,
+            "short": short,
+            "shortplural": shortplural,
+            "long": long,
+            "longplural": longplural,
+            "name": options.get("name") or short,
+            "text": options.get("text") or short,
+            "plural": options.get("plural") or shortplural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or long,
+            "descriptionplural": options.get("descriptionplural") or f"{long}s",
+            "symbol": options.get("symbol") or "",
+            "full": f"{long} ({short})",
+            "fullplural": f"{longplural} ({shortplural})",
+        }
+
+    def _register_glossary_entry(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 2:
+            return
+        key_arg, options_arg = args[-2], args[-1]
+        if not isinstance(key_arg, LatexGroupNode) or not isinstance(
+            options_arg, LatexGroupNode
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        options = self._parse_glossary_options(options_arg)
+
+        name = options.get("name") or key
+        plural = options.get("plural") or f"{name}s"
+        text = options.get("text") or name
+        first = options.get("first") or text
+        firstplural = options.get("firstplural") or plural
+        self._glossary_entries[key] = {
+            "kind": "entry",
+            "key": key,
+            "name": name,
+            "text": text,
+            "plural": plural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or "",
+            "descriptionplural": options.get("descriptionplural") or "",
+            "symbol": options.get("symbol") or "",
+            "short": options.get("short") or text,
+            "shortplural": options.get("shortplural") or plural,
+            "long": options.get("long") or name,
+            "longplural": options.get("longplural") or plural,
+            "full": options.get("full") or name,
+            "fullplural": options.get("fullplural") or plural,
+        }
+
+    def _parse_glossary_options(self, group: LatexGroupNode) -> dict[str, str]:
+        raw = group.latex_verbatim().strip()
+        if (
+            raw.startswith("[")
+            and raw.endswith("]")
+            and _latex_group_end(raw, 0, "[", "]") == len(raw)
+        ):
+            raw = raw[1:-1]
+        else:
+            raw = _strip_outer_braces(raw)
+        options: dict[str, str] = {}
+        for part in _split_top_level(raw, ","):
+            key, separator, value = part.partition("=")
+            key = key.strip()
+            if not separator or not key:
+                continue
+            value = _strip_outer_braces(value)
+            options[key] = self._parse_latex_fragment_to_text(value).strip()
+        return options
+
+    def _glossary_macro_to_text(self, node: LatexMacroNode) -> str | None:
+        field_macro = MACROS_GLOSSARY_FIELDS.get(node.macroname)
+        if field_macro is None:
+            return None
+        field, case_transform = field_macro
+        key = self._extract_macro_arg(node)
+        entry = self._glossary_entries.get(key)
+        if entry is None:
+            return key
+        text = entry.get(field)
+        if text is None:
+            text = entry.get("text") or entry.get("name") or key
+        if case_transform == "first":
+            return text[:1].upper() + text[1:]
+        if case_transform == "upper":
+            return text.upper()
+        return text
+
+    def _link_or_glossary_text(self, node: LatexMacroNode) -> str:
+        if node.macroname == "href":
+            return self._href_link_text(node)
+        if node.macroname == "url":
+            return self._extract_macro_arg(node)
+        return self._glossary_macro_to_text(node) or ""
+
     def _process_item_macro_inline(
         self,
         node: LatexMacroNode,
         text_buffer: list[str | InlineFormula],
-        following_nodes=None,
+        siblings: list,
+        next_index: int,
     ) -> None:
         term = self._item_term(node)
         if term:
             text_buffer.append(f"{term}: ")
-            if following_nodes and isinstance(following_nodes[0], LatexCharsNode):
-                following_nodes[0].chars = following_nodes[0].chars.lstrip()
+            if next_index < len(siblings):
+                next_node = siblings[next_index]
+                if isinstance(next_node, LatexCharsNode):
+                    next_node.chars = next_node.chars.lstrip()
 
     def _append_custom_math_expansion(
         self,
@@ -423,8 +657,14 @@ class MacroHandlerMixin:
         text_label: DocItemLabel | None,
         text_buffer: list[str | InlineFormula],
         flush_fn: Callable[[], None],
-        following_nodes=None,
+        siblings: list,
+        next_index: int,
     ) -> int:
+        """Append the inline text of ``node`` and return the sibling count it used.
+
+        ``siblings[next_index:]`` are the nodes after ``node``. The handlers read
+        them in place, without a copy of the list.
+        """
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
             text_buffer.append(char_text)
@@ -443,7 +683,7 @@ class MacroHandlerMixin:
             self._append_ensuremath(node, text_buffer)
         elif node.macroname in self._custom_macros:
             expansion, consumed = self._expand_custom_macro_invocation(
-                node, following_nodes or []
+                node, siblings, next_index
             )
             if expansion:
                 _log.debug(
@@ -470,10 +710,12 @@ class MacroHandlerMixin:
             ref_arg = self._extract_macro_arg(node)
             if ref_arg:
                 text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname == "url":
-            url_text = self._extract_macro_arg(node)
-            if url_text:
-                text_buffer.append(url_text)
+        elif node.macroname in ("url", "href") or node.macroname in (
+            MACROS_GLOSSARY_FIELDS
+        ):
+            link_text = self._link_or_glossary_text(node)
+            if link_text:
+                text_buffer.append(link_text)
         elif node.macroname in MACROS_COLOR:
             pass
         elif node.macroname in MACROS_TEXT_STYLE:
@@ -490,7 +732,7 @@ class MacroHandlerMixin:
                         text_buffer.append(text)
         elif node.macroname == "item":
             flush_fn()
-            self._process_item_macro_inline(node, text_buffer, following_nodes)
+            self._process_item_macro_inline(node, text_buffer, siblings, next_index)
         elif node.macroname == "label":
             self._process_macro(node, doc, parent, formatting, text_label)
         else:
@@ -613,7 +855,7 @@ class MacroHandlerMixin:
                                     f"Rendered PDF image {img_path}: {pil_image.size}"
                                 )
                             else:
-                                pil_image = Image.open(img_full_path)
+                                pil_image = open_image(img_full_path)
                                 dpi = pil_image.info.get("dpi", (72, 72))
                                 if isinstance(dpi, tuple):
                                     dpi = dpi[0]
@@ -645,52 +887,16 @@ class MacroHandlerMixin:
             pass
 
         elif node.macroname in ["input", "include"]:
-            from pylatexenc.latexwalker import LatexWalker
-
-            filepath = self._extract_macro_arg(node)
-            if filepath and self._source_dir is not None:
-                base_dir = self._source_dir.resolve()
-                input_path = self._source_dir / filepath
-                if not input_path.suffix:
-                    input_path = input_path.with_suffix(".tex")
-
+            loaded = self._read_input(node)
+            if loaded is not None:
+                resolved, sub_nodes = loaded
+                self._input_stack.add(resolved)
                 try:
-                    if not input_path.resolve().is_relative_to(base_dir):
-                        _log.warning(
-                            f"Path traversal attempt blocked for input file: {filepath}"
-                        )
-                        return
-                except ValueError:
-                    _log.warning(
-                        f"Invalid path for input file (different drive or traversal): {filepath}"
-                    )
-                    return
-
-                resolved = str(input_path.resolve())
-                if resolved in self._input_stack:
-                    _log.warning(f"Circular \\input detected: {filepath}")
-                elif len(self._input_stack) >= 10:
-                    _log.warning(
-                        f"\\input depth limit (10) reached, skipping: {filepath}"
-                    )
-                elif input_path.exists():
-                    self._input_stack.add(resolved)
-                    try:
-                        content = decode_latex_content(input_path)
-                        sub_walker = LatexWalker(
-                            content,
-                            tolerant_parsing=True,
-                            latex_context=LATEX_CONTEXT_DB,
-                        )
-                        sub_nodes, _, _ = sub_walker.get_latex_nodes()
-                        self._process_nodes(
-                            sub_nodes, doc, parent, formatting, text_label
-                        )
-                        _log.debug(f"Loaded input file: {input_path}")
-                    except Exception as e:
-                        _log.debug(f"Failed to load input file {filepath}: {e}")
-                    finally:
-                        self._input_stack.discard(resolved)
+                    self._process_nodes(sub_nodes, doc, parent, formatting, text_label)
+                except Exception as e:
+                    _log.debug(f"Failed to process input file {resolved}: {e}")
+                finally:
+                    self._input_stack.discard(resolved)
 
         elif node.macroname in MACROS_ESCAPED:
             doc.add_text(
@@ -699,42 +905,6 @@ class MacroHandlerMixin:
                 formatting=formatting,
                 label=(text_label or DocItemLabel.TEXT),
             )
-
-        elif node.macroname == "href":
-            if node.nodeargd and len(node.nodeargd.argnlist) >= 2:
-                url_arg = node.nodeargd.argnlist[0]
-                text_arg = node.nodeargd.argnlist[1]
-
-                url_text = ""
-                if url_arg is not None:
-                    if isinstance(url_arg, LatexGroupNode):
-                        url_text = self._nodes_to_text(url_arg.nodelist)
-                    else:
-                        url_text = url_arg.latex_verbatim().strip("{} ")
-
-                display_text = ""
-                if text_arg is not None:
-                    if isinstance(text_arg, LatexGroupNode):
-                        display_text = self._nodes_to_text(text_arg.nodelist)
-                    else:
-                        display_text = text_arg.latex_verbatim().strip("{} ")
-
-                if url_text and display_text:
-                    link_text = f"[{display_text}]({url_text})"
-                elif url_text:
-                    link_text = url_text
-                elif display_text:
-                    link_text = display_text
-                else:
-                    link_text = ""
-
-                if link_text:
-                    doc.add_text(
-                        parent=parent,
-                        label=DocItemLabel.REFERENCE,
-                        text=link_text,
-                        formatting=formatting,
-                    )
 
         elif node.macroname in MACROS_SPACING:
             if node.macroname == "newline":
@@ -816,6 +986,19 @@ class MacroHandlerMixin:
                     return arg.latex_verbatim().strip("{} ")
         return ""
 
+    def _href_link_text(self, node: LatexMacroNode) -> str:
+        """``[text](url)`` for ``\\href[options]{url}{text}``, or whichever part is set."""
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if not args or len(args) < 2:
+            return ""
+        url_arg = args[-2]
+        # Taken verbatim: characters such as _ and # are not markup in a URL.
+        url = url_arg.latex_verbatim().strip("{} ") if url_arg is not None else ""
+        text = self._extract_macro_arg(node)
+        if url and text:
+            return f"[{text}]({url})"
+        return url or text
+
     def _extract_macro_arg_nodes(self, node: LatexMacroNode, index: int) -> list:
         if node.nodeargd and node.nodeargd.argnlist:
             if 0 <= index < len(node.nodeargd.argnlist):
@@ -836,14 +1019,33 @@ class MacroHandlerMixin:
                     if text:
                         parts.append(text)
                 else:
-                    text = arg.latex_verbatim().strip("{} ")
+                    # A characters argument (\verb's content) is kept as is: its own
+                    # braces and spaces are part of the text.
+                    text = (
+                        arg.chars
+                        if isinstance(arg, LatexCharsNode)
+                        else arg.latex_verbatim().strip("{} ")
+                    )
                     if text:
                         parts.append(text)
 
         return " ".join(parts)
 
     def _expand_macros(self, latex_str: str) -> str:
+        budget = self._expansion_budget
+
+        def replacement(macro_def: str) -> Callable[[re.Match[str]], str]:
+            def replace(match: re.Match[str]) -> str:
+                # Past the budget, the macro stays as written.
+                if budget.spend(len(macro_def)):
+                    return macro_def
+                return match.group()
+
+            return replace
+
         for _ in range(10):
+            if budget.is_exhausted():
+                break
             previous = latex_str
             for macro_name, macro_def in self._custom_macros.items():
                 if self._custom_macro_num_args.get(macro_name, 0) > 0:
@@ -852,7 +1054,7 @@ class MacroHandlerMixin:
                     continue
                 latex_str = re.sub(
                     rf"\\{re.escape(macro_name)}(?![a-zA-Z])",
-                    lambda m: macro_def,
+                    replacement(macro_def),
                     latex_str,
                 )
             if latex_str == previous:
@@ -870,7 +1072,7 @@ class MacroHandlerMixin:
             return 0
 
     def _extract_custom_macro_invocation_args(
-        self, following_nodes, expected_arg_count: int
+        self, siblings: list, next_index: int, expected_arg_count: int
     ) -> tuple[list[str], int]:
         if expected_arg_count <= 0:
             return [], 0
@@ -878,7 +1080,8 @@ class MacroHandlerMixin:
         arg_values: list[str] = []
         consumed = 0
 
-        for next_node in following_nodes:
+        for index in range(next_index, len(siblings)):
+            next_node = siblings[index]
             if len(arg_values) >= expected_arg_count:
                 break
 
@@ -896,14 +1099,31 @@ class MacroHandlerMixin:
         return arg_values, consumed
 
     def _render_custom_macro_expansion(
-        self, macro_name: str, arg_values: list[str]
-    ) -> str:
+        self, macro_name: str, arg_values: list[str], max_length: int
+    ) -> str | None:
+        """Substitute the arguments, or return None past ``max_length`` characters.
+
+        The length of each step is computed before the string is built.
+        """
         expansion = self._custom_macros[macro_name]
         for idx in range(len(arg_values), 0, -1):
-            expansion = expansion.replace(f"#{idx}", arg_values[idx - 1])
+            placeholder = f"#{idx}"
+            value = arg_values[idx - 1]
+            length = len(expansion) + expansion.count(placeholder) * (
+                len(value) - len(placeholder)
+            )
+            if length > max_length:
+                return None
+            expansion = expansion.replace(placeholder, value)
+        if len(expansion) > max_length:
+            return None
         return expansion
 
     def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str:
+        # Past the budget, the fragment is kept as written: parsing it again
+        # would expand its macros again.
+        if self._expansion_budget.is_exhausted():
+            return latex_fragment
         try:
             walker = LatexWalker(
                 latex_fragment, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
@@ -915,19 +1135,36 @@ class MacroHandlerMixin:
         return self._nodes_to_text(parsed_nodes)
 
     def _expand_custom_macro_invocation(
-        self, node: LatexMacroNode, following_nodes
+        self, node: LatexMacroNode, siblings: list, next_index: int
     ) -> tuple[str, int]:
+        """Return the expansion of a custom macro and the arguments it consumes.
+
+        Past the expansion budget, the macro is returned as written and its
+        arguments stay in the following nodes.
+        """
+        budget = self._expansion_budget
         expected_arg_count = self._custom_macro_num_args.get(node.macroname, 0)
-        if expected_arg_count <= 0:
-            return self._custom_macros[node.macroname], 0
+        arg_values: list[str] = []
+        consumed = 0
+        if expected_arg_count > 0:
+            arg_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count
+            )
+        if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
+            definition = self._custom_macros[node.macroname]
+            if not budget.spend(len(definition)):
+                return node.latex_verbatim(), 0
+            return definition, 0
 
-        arg_values, consumed = self._extract_custom_macro_invocation_args(
-            following_nodes, expected_arg_count
+        expansion = self._render_custom_macro_expansion(
+            node.macroname, arg_values, budget.remaining_chars()
         )
-        if len(arg_values) < expected_arg_count:
-            return self._custom_macros[node.macroname], 0
-
-        return self._render_custom_macro_expansion(node.macroname, arg_values), consumed
+        if expansion is None:
+            budget.exceed()
+            return node.latex_verbatim(), 0
+        if not budget.spend(len(expansion)):
+            return node.latex_verbatim(), 0
+        return expansion, consumed
 
     def _get_heading_level(self, macroname: str) -> int:
         levels = {

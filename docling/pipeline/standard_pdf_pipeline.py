@@ -88,6 +88,9 @@ from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderModel,
     ReadingOrderOptions,
 )
+from docling.models.stages.script_position.script_position_model import (
+    ScriptPositionModel,
+)
 from docling.pipeline.base_pipeline import (
     ConvertPipeline,
     get_expected_page_nos,
@@ -98,6 +101,8 @@ from docling.utils.utils import chunkify
 _log = logging.getLogger(__name__)
 
 _MODEL_STAGE_NAMES = ("ocr", "layout", "layout_postprocess", "table", "assemble")
+# Smaller default limits slow conversion down (about 10 % at batch size 1)
+_MIN_DEFAULT_PAGES_IN_FLIGHT = 8
 
 STAGE_FAILURE_CATEGORY = {
     "ocr": FailureCategory.INFERENCE_FAILURE,
@@ -646,6 +651,10 @@ class StandardPdfPipeline(ConvertPipeline):
                 capture_reading_order_separators=(
                     self.pipeline_options.use_reading_order_separators
                 ),
+                detect_broken_text_layer=(
+                    self.pipeline_options.do_ocr
+                    and self.pipeline_options.ocr_options.replace_broken_text_layer
+                ),
             )
         )
         self.ocr_model = self._make_ocr_model(art_path)
@@ -670,7 +679,9 @@ class StandardPdfPipeline(ConvertPipeline):
             )
         )
         self.form_field_model = PdfFormFieldModel(
-            enabled=self.pipeline_options.extract_form_fields
+            enabled=self.pipeline_options.extract_form_fields,
+            keying=self.pipeline_options.form_field_keying,
+            artifacts_path=art_path,
         )
 
         table_factory = get_table_structure_factory(
@@ -691,6 +702,9 @@ class StandardPdfPipeline(ConvertPipeline):
         )
         self.heading_hierarchy_model = HeadingHierarchyModel(
             options=self.pipeline_options.heading_hierarchy_options
+        )
+        self.script_position_model = ScriptPositionModel(
+            options=self.pipeline_options.script_position_options
         )
 
         # --- optional enrichment ------------------------------------------------
@@ -723,6 +737,7 @@ class StandardPdfPipeline(ConvertPipeline):
                 self.pipeline_options.do_picture_classification,
                 self.pipeline_options.do_picture_description,
                 self.pipeline_options.do_chart_extraction,
+                self.pipeline_options.use_embedded_picture_images,
             )
         )
 
@@ -746,6 +761,23 @@ class StandardPdfPipeline(ConvertPipeline):
             **extra,
         )
 
+    def _max_pages_in_flight(self) -> int:
+        opts = self.pipeline_options
+        if opts.max_pages_in_flight is not None:
+            return opts.max_pages_in_flight
+        return max(
+            _MIN_DEFAULT_PAGES_IN_FLIGHT,
+            2 * max(opts.ocr_batch_size, opts.layout_batch_size, opts.table_batch_size),
+        )
+
+    @staticmethod
+    def _acquire_page_slot(slots: threading.Semaphore, queue: ThreadedQueue) -> bool:
+        """Wait for a free in-flight slot. Return False if the queue closed meanwhile."""
+        while not slots.acquire(timeout=0.5):
+            if queue.closed:
+                return False
+        return True
+
     def _release_page_resources(self, item: ThreadedItem) -> None:
         page = item.payload
         if page is None:
@@ -755,8 +787,12 @@ class StandardPdfPipeline(ConvertPipeline):
         if not self.keep_backend and page._backend is not None:
             page._backend.unload()
             page._backend = None
-        if not self.pipeline_options.generate_parsed_pages:
-            page.parsed_page = None
+        self._release_parsed_page(page)
+
+    def _release_parsed_page(self, page: Page) -> None:
+        if page.parsed_page is None or self.pipeline_options.generate_parsed_pages:
+            return
+        page.parsed_page = self.heading_hierarchy_model.retain_parsed_lines(page)
 
     # ────────────────────────────────────────────────────────────────────────
     # Build - thread pipeline
@@ -937,6 +973,8 @@ class StandardPdfPipeline(ConvertPipeline):
             )
         timeout_exceeded = False
         producer_error: list[Exception] = []
+        # Keeps preprocessing from rendering pages far ahead of the models (#4705)
+        pages_in_flight = threading.Semaphore(self._max_pages_in_flight())
 
         def _completed_page_nos() -> set[int]:
             failed_page_nos = {
@@ -951,6 +989,11 @@ class StandardPdfPipeline(ConvertPipeline):
                     if page is None:
                         page_backend.unload()
                         continue
+                    if not self._acquire_page_slot(
+                        pages_in_flight, ctx.first_stage.input_queue
+                    ):
+                        page_backend.unload()
+                        break
                     page._backend = page_backend
                     try:
                         page.size = page_backend.get_size()
@@ -968,6 +1011,7 @@ class StandardPdfPipeline(ConvertPipeline):
                             conv_res=conv_res,
                         )
                     ):
+                        pages_in_flight.release()
                         page_backend.unload()
                         page._backend = None
                         break
@@ -998,6 +1042,7 @@ class StandardPdfPipeline(ConvertPipeline):
                         timeout_exceeded = True
                         ctx.timed_out_run_ids.add(run_id)
                         ctx.first_stage.input_queue.close()
+                        backend.cancel()
                         # Break immediately - don't wait for in-flight work
                         break
 
@@ -1006,6 +1051,7 @@ class StandardPdfPipeline(ConvertPipeline):
                 for itm in out_batch:
                     if itm.run_id != run_id:
                         continue
+                    pages_in_flight.release()
                     if itm.is_failed or itm.error:
                         error = itm.error or RuntimeError("unknown error")
                         proc.failed_pages.append((itm.page_no, error, itm.failure))
@@ -1141,9 +1187,7 @@ class StandardPdfPipeline(ConvertPipeline):
         for p in conv_res.pages:
             if not self.keep_backend and p._backend is not None:
                 p._backend.unload()
-            if not self.pipeline_options.generate_parsed_pages:
-                del p.parsed_page
-                p.parsed_page = None
+            self._release_parsed_page(p)
 
     # ---------------------------------------------------------------- assemble
     def _assemble_document(self, conv_res: ConversionResult) -> ConversionResult:
@@ -1170,6 +1214,10 @@ class StandardPdfPipeline(ConvertPipeline):
                 conv_res, time_budget_s=time_budget_s
             )
             conv_res.document = self.heading_hierarchy_model(conv_res)
+            conv_res.document = self.script_position_model(conv_res)
+            if not self.pipeline_options.generate_parsed_pages:
+                for p in conv_res.pages:
+                    p.parsed_page = None
 
             # Generate page images in the output
             if self.pipeline_options.generate_page_images:
@@ -1207,17 +1255,29 @@ class StandardPdfPipeline(ConvertPipeline):
                             assert page.size is not None
                             assert page.image is not None
 
-                            crop_bbox = (
-                                element.prov[0]
-                                .bbox.scaled(scale=scale)
-                                .to_top_left_origin(
-                                    page_height=page.size.height * scale
+                            cropped_im = None
+                            embedded_image = False
+                            if (
+                                isinstance(element, PictureItem)
+                                and self.pipeline_options.use_embedded_picture_images
+                                and page._backend is not None
+                            ):
+                                cropped_im = page._backend.get_embedded_image(
+                                    element.prov[0].bbox
                                 )
-                            )
-
-                            cropped_im = page.image.crop(crop_bbox.as_tuple())
+                                embedded_image = cropped_im is not None
+                            if cropped_im is None:
+                                crop_bbox = (
+                                    element.prov[0]
+                                    .bbox.scaled(scale=scale)
+                                    .to_top_left_origin(
+                                        page_height=page.size.height * scale
+                                    )
+                                )
+                                cropped_im = page.image.crop(crop_bbox.as_tuple())
                             element.image = ImageRef.from_pil(
-                                cropped_im, dpi=int(72 * scale)
+                                cropped_im,
+                                dpi=(72 if embedded_image else int(72 * scale)),
                             )
 
             # Aggregate confidence values for document:
@@ -1312,5 +1372,6 @@ class StandardPdfPipeline(ConvertPipeline):
         for p in conv_res.pages:
             if p._backend is not None:
                 p._backend.unload()
+                p._backend = None
         if conv_res.input._backend:
             conv_res.input._backend.unload()

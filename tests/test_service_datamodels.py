@@ -10,11 +10,14 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
+from docling.datamodel.service.options import ExtractDocumentsOptions
 from docling.datamodel.service.requests import (
     AnyHttpSourceRequest,
     AzureBlobSourceRequest,
     BatchConvertSourcesRequest,
     ConvertSourcesRequest,
+    ExtractSourcesRequest,
+    FileSourceRequest,
     GenericSourceRequest,
     GenericTargetRequest,
     GoogleCloudStorageSourceRequest,
@@ -114,15 +117,75 @@ def test_s3_coordinates_credential_schema_is_optional_string(
         assert "Optional" in field_schema["description"]
 
 
-def test_http_source_request_rejects_zip_urls() -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/report.zip",
+        "https://example.com/report.zip#download",
+    ],
+)
+def test_http_source_request_rejects_zip_urls(url: str) -> None:
     with pytest.raises(ValidationError, match="ZIP URLs are not accepted"):
-        HttpSourceRequest(url="https://example.com/report.zip")
+        HttpSourceRequest(url=url)
+
+
+def test_http_source_request_allows_zip_suffix_in_fragment() -> None:
+    request = HttpSourceRequest(url="https://example.com/report.pdf#a.zip")
+
+    assert str(request.url) == "https://example.com/report.pdf#a.zip"
 
 
 def test_any_http_source_request_allows_zip_urls() -> None:
     request = AnyHttpSourceRequest(url="https://example.com/report.zip")
 
     assert str(request.url) == "https://example.com/report.zip"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"kind": "file", "base64_string": "", "filename": "bundle.zip"},
+        {"kind": "file", "base64_string": "", "filename": "BUNDLE.ZIP"},
+        {"kind": "http", "url": "https://example.com/bundle.zip"},
+        {"kind": "http", "url": "https://example.com/bundle.ZIP?sig=1"},
+    ],
+)
+def test_extract_request_rejects_zip_sources(source: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="not accepted as extraction sources"):
+        ExtractSourcesRequest.model_validate(
+            {
+                "extraction_spec": {"native_template": {"a": "string"}},
+                "sources": [source],
+            }
+        )
+
+
+def test_extract_request_checks_zip_suffix_in_url_path_only() -> None:
+    request = ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "http", "url": "https://example.com/report.pdf#a.zip"},
+                {"kind": "http", "url": "https://example.com/report.pdf?f=a.zip"},
+            ],
+        }
+    )
+
+    assert len(request.sources) == 2
+
+
+def test_source_requests_accept_office_zip_containers() -> None:
+    assert FileSourceRequest(filename="report.docx", base64_string="").filename
+    assert AnyHttpSourceRequest(url="https://example.com/report.xlsx").url
+    assert ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "file", "base64_string": "", "filename": "report.docx"},
+                {"kind": "http", "url": "https://example.com/report.xlsx"},
+            ],
+        }
+    ).sources
 
 
 def test_convert_sources_request_rejects_s3_sources() -> None:
@@ -407,6 +470,68 @@ def test_docling_task_result_accepts_presigned_artifact_results() -> None:
     )
 
     assert result.result.kind == "PresignedArtifactResult"
+
+
+def test_extract_request_separates_guidance_from_storage() -> None:
+    spec = {"native_template": {"invoice": "verbatim-string"}}
+    request = ExtractSourcesRequest(
+        extraction_spec=spec,
+        sources=[{"kind": "http", "url": "https://example.com/report.pdf"}],
+    )
+    assert request.extraction_spec.native_template == {"invoice": "verbatim-string"}
+    assert request.options == ExtractDocumentsOptions()
+    assert request.target.kind == "inbody"
+    assert (
+        ExtractSourcesRequest.model_validate_json(request.model_dump_json()) == request
+    )
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        ExtractSourcesRequest.model_validate(
+            {**request.model_dump(), "targets": [{"kind": "inbody"}]}
+        )
+
+
+def test_extract_request_accepts_inline_file_sources() -> None:
+    # Extraction accepts ad-hoc file uploads that batch convert rejects.
+    request = ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "file", "base64_string": "ZmFrZQ==", "filename": "report.pdf"}
+            ],
+        }
+    )
+    assert request.sources[0].kind == "file"
+
+
+def test_extract_request_schema_constrained_requires_output_schema() -> None:
+    sources = [{"kind": "http", "url": "https://example.com/report.pdf"}]
+    options = {"extraction_output_mode": "schema_constrained"}
+    with pytest.raises(ValidationError, match=r"requires extraction_spec\.json_schema"):
+        ExtractSourcesRequest(
+            extraction_spec={"native_template": {"a": "string"}},
+            sources=sources,
+            options=options,
+        )
+    request = ExtractSourcesRequest(
+        extraction_spec={"json_schema": {"type": "object"}},
+        sources=sources,
+        options=options,
+    )
+    assert request.options.extraction_output_mode == "schema_constrained"
+
+
+def test_artifact_ref_accepts_chunks_artifact_type() -> None:
+    # Producers upload "{stem}.chunks.jsonl" as a presigned artifact when
+    # "chunks" is requested in to_formats.
+    artifact = ArtifactRef.model_validate(
+        {
+            "artifact_type": "chunks",
+            "mime_type": "application/jsonl",
+            "uri": "https://example.com/converted/input.chunks.jsonl",
+        }
+    )
+
+    assert artifact.artifact_type == "chunks"
 
 
 def test_zip_archive_result_filename_is_optional_on_the_wire() -> None:

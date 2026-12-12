@@ -82,9 +82,13 @@ def _visible_text_cells(cells: Iterable[TextCell]) -> list[TextCell]:
 def _make_docling_parse_decode_config(
     *,
     enforce_same_font: bool = True,
+    do_char_normalization: bool = True,
     release_native_memory_every_n_pages: int | None = None,
 ) -> DecodeConfig:
-    config = DecodeConfig(enforce_same_font=enforce_same_font)
+    config = DecodeConfig(
+        enforce_same_font=enforce_same_font,
+        do_char_normalization=do_char_normalization,
+    )
 
     if release_native_memory_every_n_pages is not None:
         config.release_native_memory_every_n_pages = release_native_memory_every_n_pages
@@ -162,12 +166,17 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
         if self._seg_page is None:
             seg_page = self._result.get_page()
             page_height = seg_page.dimension.height
-            for tc in seg_page.textline_cells:
+            for tc in (
+                *seg_page.textline_cells,
+                *seg_page.char_cells,
+                *seg_page.word_cells,
+            ):
                 tc.to_top_left_origin(page_height)
-            for tc in seg_page.char_cells:
-                tc.to_top_left_origin(page_height)
-            for tc in seg_page.word_cells:
-                tc.to_top_left_origin(page_height)
+                # docling-parse emits U+0000 for a glyph it cannot map to Unicode.
+                # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
+                # and does not truncate text in C-string based storage.
+                tc.text = tc.text.replace("\x00", "\ufffd")
+                tc.orig = tc.orig.replace("\x00", "\ufffd")
             self._seg_page = seg_page
         return self._seg_page
 
@@ -197,6 +206,56 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
             if cropbox.area() > 0:
                 cropboxes.append(cropbox.scaled(scale=scale))
         return cropboxes
+
+    def get_embedded_image(
+        self, bbox: BoundingBox, *, overlap_threshold: float = 0.8
+    ) -> Image.Image | None:
+        segmented_page = self.get_segmented_page()
+        if segmented_page is None:
+            return None
+
+        page_height = self.get_size().height
+        probe = bbox.to_top_left_origin(page_height)
+        resources = [
+            (
+                resource,
+                resource.rect.to_bounding_box().to_top_left_origin(page_height),
+            )
+            for resource in segmented_page.bitmap_resources
+        ]
+        candidates = [
+            (resource, resource_bbox)
+            for resource, resource_bbox in resources
+            if probe.intersection_over_self(resource_bbox) >= overlap_threshold
+            and resource_bbox.intersection_over_self(probe) >= overlap_threshold
+        ]
+        if len(candidates) != 1:
+            return None
+
+        resource, resource_bbox = candidates[0]
+        # Reject text and vector content painted over the candidate image.
+        if self._result.intersects_with(
+            bbox=resource.rect.to_bounding_box(),
+            chars=True,
+            shapes=True,
+            bitmaps=False,
+        ):
+            return None
+        for other_resource, other_bbox in resources:
+            if other_resource is resource:
+                continue
+            # A second overlapping bitmap makes the native image ambiguous.
+            if max(resource_bbox.l, other_bbox.l) < min(
+                resource_bbox.r, other_bbox.r
+            ) and max(resource_bbox.t, other_bbox.t) < min(
+                resource_bbox.b, other_bbox.b
+            ):
+                return None
+
+        image_ref = resource.image
+        if image_ref is None or image_ref.pil_image is None:
+            return None
+        return image_ref.pil_image.copy()
 
     def has_content_in(
         self,
@@ -303,7 +362,6 @@ class ThreadedDoclingParseDocumentBackend(PdfDocumentBackend):
         super().__init__(in_doc, path_or_stream, options)
         self.options: PdfBackendOptions
         self._closed = False
-        self._iterating = False
 
         password = (
             self.options.password.get_secret_value() if self.options.password else None
@@ -325,6 +383,7 @@ class ThreadedDoclingParseDocumentBackend(PdfDocumentBackend):
             render_config.scale = threaded_options.render_scale
         decode_config = _make_docling_parse_decode_config(
             enforce_same_font=self.options.enforce_same_font,
+            do_char_normalization=self.options.do_char_normalization,
             release_native_memory_every_n_pages=(
                 threaded_options.release_native_memory_every_n_pages
             ),
@@ -396,22 +455,25 @@ class ThreadedDoclingParseDocumentBackend(PdfDocumentBackend):
         )
 
     def iter_pages(self) -> Iterator[ThreadedDoclingParsePageBackend]:
-        self._iterating = True
+        if self._closed:
+            return
         for result in self.parser.iterate_results():
+            if self._closed:
+                return
             yield ThreadedDoclingParsePageBackend(result, rendered=self._render_pages)
-        self._iterating = False
+
+    def cancel(self) -> None:
+        self.parser.cancel(self.doc_key)
 
     def unload(self) -> None:
         if self._closed:
             return
         self._closed = True
-        # The parser cannot unload while an iteration is active. Drain the raw
-        # tasks rather than creating page backends for work a consumer abandoned.
-        while self.parser.has_tasks():
-            self.parser.get_task()
-        self._iterating = False
-        self.parser.unload(self.doc_key)
-        super().unload()
+        try:
+            self.cancel()
+            self.parser.unload(self.doc_key)
+        finally:
+            super().unload()
 
 
 class DoclingParseDocumentBackend(ThreadedDoclingParseDocumentBackend):
