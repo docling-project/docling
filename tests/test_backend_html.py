@@ -1692,6 +1692,9 @@ def test_list_item_text_after_nested_block():
         b"After the table.</li>"
         b"<li>Task:<ul><li>Nested.</li></ul><input type='checkbox' checked>Done.</li>"
         b"<li><table><tbody><tr><td>B</td></tr></tbody></table><p>Only after.</p></li>"
+        b"<li>Framed:<div><table><tbody><tr><td>C</td></tr></tbody></table></div>"
+        b"After the frame.</li>"
+        b"<li><div>Wrapped:<ul><li>Nested.</li></ul></div></li>"
         b"</ol><dl><dt>Term</dt>"
         b"<dd>Definition:<ul><li>Nested.</li></ul>After the definition.</dd>"
         b"</dl></body></html>"
@@ -1709,10 +1712,14 @@ def test_list_item_text_after_nested_block():
     for item_text, after_text in [
         ("Intro:", "After the list."),
         ("Table:", "After the table."),
+        ("Framed:", "After the frame."),
         ("Definition:", "After the definition."),
     ]:
         list_item = texts[item_text]
         assert list_item.children[-1].cref == texts[after_text].self_ref
+
+    # A wrapper with text before its nested list keeps that text as item text.
+    assert texts["Wrapped:"].label == DocItemLabel.LIST_ITEM
 
     # Text that only follows the nested block stays after it: the list item has
     # no text of its own.

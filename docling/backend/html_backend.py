@@ -3328,13 +3328,17 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         These are the children before the first nested block (list or table), so
         that the content after the block is not merged into the list item text.
         They hold no text if the text of the list item only follows the block.
-        If the list item has no text outside its nested blocks, all the children
-        are returned.
+        If the list item has no text outside its nested blocks, or the child
+        with the block holds text before it, all the children are returned.
         """
         for index, child in enumerate(tag.contents):
             if isinstance(child, Tag) and (
                 child.name in _LIST_AND_TABLE_TAGS or child.find(_LIST_AND_TABLE_TAGS)
             ):
+                if child.name not in _LIST_AND_TABLE_TAGS and (
+                    self._has_text_before_block(child)
+                ):
+                    break
                 parts = self._extract_text_and_hyperlink_recursively(
                     tag, ignore_list=True
                 )
@@ -3342,6 +3346,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     return tag.contents[:index]
                 break
         return tag.contents
+
+    @staticmethod
+    def _has_text_before_block(tag: Tag) -> bool:
+        """Check whether `tag` has text before its first nested list or table."""
+        for node in tag.descendants:
+            if isinstance(node, Tag) and node.name in _LIST_AND_TABLE_TAGS:
+                return False
+            if isinstance(node, NavigableString) and node.strip():
+                return True
+        return False
 
     @staticmethod
     def _is_in_nodes(node: PageElement, parent: Tag, nodes: list[PageElement]) -> bool:
