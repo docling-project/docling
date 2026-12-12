@@ -54,6 +54,11 @@ Word and PowerPoint equations use LaTeX math notation for symbols such as arrows
 superscript digits, and fractions. For example, Markdown exports an inline
 equation containing x→0 as `$x \rightarrow 0$`.
 
+PowerPoint bubble charts retain three data columns per series: X values, Y values,
+and bubble sizes. Column headers include the series name and axis title, with
+`X` and `Y` as defaults for axes without titles. The chart title remains the
+picture caption.
+
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
 file inside the package, or the link of a linked file. Set `keep_media=True` in the

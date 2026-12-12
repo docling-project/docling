@@ -2172,6 +2172,56 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         date1904 = bool(chart.element.date_1904)
         return [_serial_to_iso(label, date1904) for label in labels]
 
+    def _bubble_chart_columns(
+        self, chart: Any, x_chart: Any, max_rows: int
+    ) -> list[tuple[str, list[str]]]:
+        """Read each bubble series as aligned X, Y and size columns.
+
+        Bubble plots reference two value axes, with the X axis first. Keep
+        their titles in the column headers and the series names on all three
+        columns. Cache indices preserve gaps between points.
+        """
+        axes = {
+            axis.find(qn("c:axId")).get("val"): axis
+            for axis in chart.element.chart.plotArea.xpath("./c:valAx")
+        }
+        titles = []
+        for axis_id in x_chart.iterchildren(qn("c:axId")):
+            axis = axes.get(axis_id.get("val"))
+            titles.append(self._axis_title_text(axis) if axis is not None else "")
+        x_title = titles[0] if titles and titles[0] else "X"
+        y_title = titles[1] if len(titles) > 1 and titles[1] else "Y"
+        columns: list[tuple[str, list[str]]] = []
+        for ser, _ in self._plot_series(x_chart):
+            name = self._cached_series_name(ser)
+            for tag, title in (
+                ("xVal", x_title),
+                ("yVal", y_title),
+                ("bubbleSize", "Bubble size"),
+            ):
+                source = ser.find(qn(f"c:{tag}"))
+                values = []
+                if source is not None:
+                    is_text = (
+                        source.find(qn("c:strRef")) is not None
+                        or source.find(qn("c:strLit")) is not None
+                    )
+                    points: dict[int, str] = {}
+                    for point in source.xpath(".//c:pt"):
+                        value = point.v.text if is_text else point.value
+                        points.setdefault(point.idx, self._cell_text(value))
+                    values = chart_points_to_list(
+                        self._declared_points(source, points), max_rows
+                    )
+                columns.append((f"{name} ({title})" if name else title, values))
+        return columns
+
+    @staticmethod
+    def _cached_series_name(ser: Any) -> str:
+        # python-pptx's series.name reads cached references only, not c:tx/c:v.
+        names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
+        return names[0] if names else ""
+
     def _series_values(self, ser: Any, x_chart: Any, max_rows: int) -> list[str]:
         """Return the cached values of a chart series, one per point index.
 
@@ -2210,7 +2260,8 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         The series of every plot become columns in drawing order, so a
         combination chart keeps its line series next to its column series.
         The categories come from the first plot that has them, and the title of
-        that plot's category axis goes in the top-left cell.
+        that plot's category axis goes in the top-left cell. Bubble series use
+        three columns each to preserve their X, Y and size values.
 
         Args:
             chart: A python-pptx ``Chart`` object.
@@ -2220,13 +2271,20 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             A TableData, or None if the chart exposes no usable series or no
             populated data row.
         """
-        num_series = sum(len(x_chart.findall(qn("c:ser"))) for x_chart in plots)
-        max_rows = max_chart_data_rows(1 + num_series)
+        bubble_tag = qn("c:bubbleChart")
+        num_series_columns = sum(
+            len(x_chart.findall(qn("c:ser"))) * (3 if x_chart.tag == bubble_tag else 1)
+            for x_chart in plots
+        )
+        max_rows = max_chart_data_rows(1 + num_series_columns)
         category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         columns: list[tuple[str, list[str]]] = []
         for x_chart in plots:
+            if x_chart.tag == bubble_tag:
+                columns.extend(self._bubble_chart_columns(chart, x_chart, max_rows))
+                continue
             if not categories and not category_levels:
                 axis = self._category_axis(chart, x_chart)
                 ser = x_chart.find(qn("c:ser"))
@@ -2237,9 +2295,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     categories = self._category_labels(chart, axis, x_chart, max_rows)
                 corner = self._axis_title_text(axis) if axis is not None else ""
             for ser, _ in self._plot_series(x_chart):
-                # python-pptx's series.name reads cached references only, not c:tx/c:v.
-                names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
-                name = names[0] if names else ""
+                name = self._cached_series_name(ser)
                 values = self._series_values(ser, x_chart, max_rows)
                 columns.append((name, values))
 
