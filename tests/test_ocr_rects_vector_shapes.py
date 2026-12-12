@@ -402,3 +402,57 @@ def test_a_caption_does_not_account_for_a_figure(
             assert rects == []
     finally:
         doc_backend.unload()
+
+
+def test_many_non_rule_shapes_vector_matcher_matches_linear_scan(monkeypatch):
+    """Vectorized shape filtering and overlap checks match the linear scan."""
+    doc_backend, page_backend = _load_first_page(
+        ThreadedDoclingParseDocumentBackend, FIGURE_FIXTURE
+    )
+    model = _make_model()
+
+    try:
+        base_shapes = list(page_backend.get_connected_shape_bounding_boxes() or [])
+        extra_disjoint_shapes = [
+            BoundingBox(
+                l=5 + (i % 20) * 14,
+                t=2 + (i // 20) * 6,
+                r=12 + (i % 20) * 14,
+                b=7 + (i // 20) * 6,
+                coord_origin=CoordOrigin.TOPLEFT,
+            )
+            for i in range(60)
+        ]
+        shape_calls = 0
+
+        def counting_shapes():
+            nonlocal shape_calls
+            shape_calls += 1
+            return [*base_shapes, *extra_disjoint_shapes]
+
+        monkeypatch.setattr(
+            page_backend, "get_connected_shape_bounding_boxes", counting_shapes
+        )
+
+        page = Page(page_no=0)
+        page._backend = page_backend
+        page.size = page_backend.get_size()
+        page.predictions.layout = LayoutPrediction(
+            clusters=[
+                Cluster(id=0, label=DocItemLabel.TEXT, bbox=FIGURE_WITH_CAPTION),
+                Cluster(id=1, label=DocItemLabel.TEXT, bbox=SHADED_BAND),
+                Cluster(id=2, label=DocItemLabel.TEXT, bbox=SHADED_SIDEBAR),
+            ]
+        )
+
+        indexed_rects = model._find_pdf_aware_layout_ocr_rects(page)
+        assert shape_calls == 1
+
+        monkeypatch.setattr(model, "SHAPE_SPATIAL_INDEX_THRESHOLD", 10_000)
+        linear_rects = model._find_pdf_aware_layout_ocr_rects(page)
+
+        assert indexed_rects == linear_rects
+        assert len(indexed_rects) == 1
+        assert indexed_rects[0].intersection_over_self(FIGURE_WITH_CAPTION) > 0
+    finally:
+        doc_backend.unload()
