@@ -11,10 +11,20 @@ from docling.backend.abstract_backend import (
     AbstractDocumentBackend,
     PaginatedDocumentBackend,
 )
-from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    DoclingComponentType,
+    DocumentStream,
+    InputFormat,
+)
 from docling.datamodel.document import ConversionResult, InputDocument
-from docling.datamodel.pipeline_options import PipelineOptions
-from docling.document_converter import ConversionError, DocumentConverter, FormatOption
+from docling.datamodel.pipeline_options import PdfPipelineOptions, PipelineOptions
+from docling.document_converter import (
+    ConversionError,
+    DocumentConverter,
+    FormatOption,
+    PdfFormatOption,
+)
 from docling.pipeline.base_pipeline import BasePipeline
 from docling.pipeline.simple_pipeline import SimplePipeline
 
@@ -234,6 +244,34 @@ def test_convert_invalid_pdf_bytes_wout_exception_records_original_error(
     rejection = result.input._rejection
     assert rejection is not None
     assert rejection.original_error is not None
+
+
+def test_convert_all_continues_after_pipeline_initialization_failure(tmp_path):
+    missing_models = tmp_path / "missing-models"
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.PDF, InputFormat.MD],
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_options=PdfPipelineOptions(artifacts_path=missing_models)
+            )
+        },
+    )
+    markdown = DocumentStream(name="next.md", stream=BytesIO(b"# Next document"))
+
+    pdf, following = converter.convert_all(
+        [get_pdf_path(), markdown], raises_on_error=False
+    )
+
+    assert pdf.status == ConversionStatus.FAILURE
+    assert pdf.input.file.name == get_pdf_path().name
+    assert any(
+        error.component_type == DoclingComponentType.PIPELINE
+        and error.module_name == "StandardPdfPipeline"
+        and missing_models.name in error.error_message
+        for error in pdf.errors
+    )
+    assert following.status == ConversionStatus.SUCCESS
+    assert following.document.export_to_markdown().strip() == "# Next document"
 
 
 def test_convert_unloads_input_backend_when_pipeline_initialization_fails():

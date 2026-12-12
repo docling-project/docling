@@ -504,7 +504,8 @@ for result in converter.convert_all(sources, raises_on_error=False):
 ```
 
 - `raises_on_error=True` (default) raises on the first failure — set `False` to
-  collect results for every input instead.
+  collect results for every input. If a pipeline fails to initialize, inspect
+  the failed result’s `errors`. Later inputs can still use their own pipelines.
 - `ConversionStatus` values: `SUCCESS`, `PARTIAL_SUCCESS`, `FAILURE`,
   `SKIPPED`, `PENDING`, `STARTED`.
 - `allowed_formats=` restricts which input formats the converter will accept.
