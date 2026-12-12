@@ -69,6 +69,7 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
+from docling.backend.utils.table_spans import MAX_COLSPAN, clamp_span
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import FormatToMimeType
 from docling.datamodel.document import InputDocument, InputFormat
@@ -207,6 +208,32 @@ _DEFAULT_ARCHIVE_LIMITS: Final[ArchiveLimits] = ArchiveLimits.from_options(
     MsWordBackendOptions()
 )
 """Decompressed size limits for a .docx package, from the ``MsWordBackendOptions`` defaults."""
+
+
+def _clamped_span(value: int) -> int:
+    """Clamp a declared cell span to ``MAX_COLSPAN``.
+
+    Args:
+        value: The span as the document declares it.
+
+    Returns:
+        The value, bounded to the range ``[1, MAX_COLSPAN]``.
+    """
+    return clamp_span(value, MAX_COLSPAN)
+
+
+def _clamped_offset(value: int) -> int:
+    """Clamp a declared grid offset to ``MAX_COLSPAN``.
+
+    Args:
+        value: The offset as the document declares it.
+
+    Returns:
+        The value, bounded to the range ``[0, MAX_COLSPAN]``. A row with no
+        offset keeps its zero.
+    """
+    return min(max(value, 0), MAX_COLSPAN)
+
 
 _STRICT_OOXML_NS_OVERRIDES: Final[dict[str, str]] = {
     "http://purl.oclc.org/ooxml/descriptions/base": "http://descriptions.openxmlformats.org/description/base",
@@ -4531,16 +4558,20 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # Some producers omit the grid or declare fewer columns than the rows use.
         grid = element.find(qn("w:tblGrid"))
         declared_cols = len(grid.findall(qn("w:gridCol"))) if grid is not None else 0
+        row_cells = [self._row_cells(row._tr) for row in rows]
+        # A span or a grid offset that the document declares can be far larger
+        # than the table. Clamp each value before the grid is sized, so that the
+        # table stays bounded instead of being rejected as too large.
         max_row_cols = max(
             (
-                row.grid_cols_before
-                + sum(tc.grid_span for tc in self._row_cells(row._tr))
-                + row.grid_cols_after
-                for row in rows
+                _clamped_offset(row.grid_cols_before)
+                + sum(_clamped_span(tc.grid_span) for tc in cells)
+                + _clamped_offset(row.grid_cols_after)
+                for row, cells in zip(rows, row_cells)
             ),
             default=0,
         )
-        num_cols = max(declared_cols, max_row_cols)
+        num_cols = min(max(declared_cols, max_row_cols), MAX_COLSPAN)
         _log.debug(f"Table grid with {num_rows} rows and {num_cols} columns")
 
         if num_rows == 1 and num_cols == 1:
@@ -4570,12 +4601,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         elem_ref.append(docling_table.get_ref())
 
         open_cells: dict[int, TableCell] = {}
-        for row_idx, row in enumerate(rows):
-            grid_col = row.grid_cols_before
-            for tc in MsWordDocumentBackend._row_cells(row._tr):
+        for row_idx, (row, cells) in enumerate(zip(rows, row_cells)):
+            # A row keeps its cells inside the grid, also when the offset that the
+            # document declares is larger than the table.
+            grid_col = min(
+                _clamped_offset(row.grid_cols_before), max(num_cols - len(cells), 0)
+            )
+            for cell_idx, tc in enumerate(cells):
                 if grid_col >= num_cols:
                     break
-                col_span = tc.grid_span
+                # Leave one column for each cell that is still in the row.
+                room = max(num_cols - grid_col - (len(cells) - cell_idx - 1), 1)
+                col_span = clamp_span(_clamped_span(tc.grid_span), room)
 
                 spanned = open_cells.get(grid_col)
                 if tc.vMerge == ST_Merge.CONTINUE and spanned is not None:
