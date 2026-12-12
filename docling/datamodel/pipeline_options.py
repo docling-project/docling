@@ -722,6 +722,19 @@ class TesseractCliOcrOptions(OcrOptions):
             ),
         ),
     ] = True
+    orientation_min_confidence: Annotated[
+        float,
+        Field(
+            description=(
+                "Minimum confidence of Tesseract's orientation detection for a "
+                "page to be rotated before OCR. Below it the page is read as it "
+                "is. Upright scans have been detected as turned 180 degrees at "
+                "confidences of 0.3 and 1.7; turned pages scored 2.8-3.1 with "
+                "two lines of text and above 10 with dense text. Set 0 to "
+                "rotate on any result."
+            ),
+        ),
+    ] = 2.0
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -766,6 +779,19 @@ class TesseractOcrOptions(OcrOptions):
             )
         ),
     ] = None
+    orientation_min_confidence: Annotated[
+        float,
+        Field(
+            description=(
+                "Minimum confidence of Tesseract's orientation detection for a "
+                "page to be rotated before OCR. Below it the page is read as it "
+                "is. Upright scans have been detected as turned 180 degrees at "
+                "confidences of 0.3 and 1.7; turned pages scored 2.8-3.1 with "
+                "two lines of text and above 10 with dense text. Set 0 to "
+                "rotate on any result."
+            ),
+        ),
+    ] = 2.0
     model_config = ConfigDict(
         extra="forbid",
     )

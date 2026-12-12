@@ -28,10 +28,10 @@ from docling.datamodel.settings import settings
 from docling.exceptions import OcrLanguageNotSupportedError
 from docling.models.base_ocr_model import BaseOcrModel
 from docling.models.stages.ocr.tesseract_utils import (
+    confident_tesseract_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
-    parse_tesseract_orientation,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -356,7 +356,9 @@ class TesseractOcrCliModel(BaseOcrModel):
                             df_osd: Optional[pd.DataFrame] = None
                             try:
                                 df_osd = self._perform_osd(fname)
-                                doc_orientation = _parse_orientation(df_osd)
+                                doc_orientation = _parse_orientation(
+                                    df_osd, self.options.orientation_min_confidence
+                                )
                             except subprocess.CalledProcessError as exc:
                                 _log.error(
                                     "OSD failed (doc %s, page: %s, "
@@ -441,9 +443,12 @@ class TesseractOcrCliModel(BaseOcrModel):
         return TesseractCliOcrOptions
 
 
-def _parse_orientation(df_osd: pd.DataFrame) -> int:
+def _parse_orientation(df_osd: pd.DataFrame, min_confidence: float) -> int:
     # For strictly optimal performance with invariant dataframe format:
-    mask = df_osd["key"].to_numpy() == "Orientation in degrees"
-    orientation_val = df_osd["value"].to_numpy()[mask][0]
-    orientation = parse_tesseract_orientation(orientation_val.strip())
-    return orientation
+    keys = df_osd["key"].to_numpy()
+    values = df_osd["value"].to_numpy()
+    orientation_val = values[keys == "Orientation in degrees"][0]
+    confidence_val = values[keys == "Orientation confidence"][0]
+    return confident_tesseract_orientation(
+        orientation_val.strip(), float(confidence_val), min_confidence
+    )
