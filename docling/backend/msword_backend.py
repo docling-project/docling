@@ -4431,6 +4431,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             parent=docling_table,
             content_layer=content_layer,
         )
+        moved_refs: set[str] = set()
         for prov in provs_in_cell:
             pr_item = prov.resolve(doc)
             item_parent = pr_item.parent.resolve(doc)
@@ -4438,8 +4439,24 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if isinstance(item_parent, InlineGroup):
                 pr_item = item_parent
                 item_parent = pr_item.parent.resolve(doc)
-            if pr_item.get_ref() in group_element.children:
+            if str(pr_item.get_ref()) in moved_refs:
                 continue
+            # A nested group is already inside its parent, which moved into the
+            # cell; moving it again would lift it out of the parent.
+            ancestor = item_parent
+            ancestor_moved = False
+            while ancestor is not None:
+                if str(ancestor.get_ref()) in moved_refs:
+                    ancestor_moved = True
+                    break
+                ancestor = (
+                    ancestor.parent.resolve(doc)
+                    if ancestor.parent is not None
+                    else None
+                )
+            if ancestor_moved:
+                continue
+            moved_refs.add(str(pr_item.get_ref()))
             group_element.children.append(pr_item.get_ref())
             if pr_item.get_ref() in item_parent.children:
                 item_parent.children.remove(pr_item.get_ref())
