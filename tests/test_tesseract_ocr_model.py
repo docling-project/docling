@@ -18,8 +18,19 @@ from docling.models.stages.ocr.tesseract_ocr_model import TesseractOcrModel
 
 
 class _Reader:
+    """Keeps its page segmentation mode as a tesserocr reader does."""
+
+    def __init__(self, psm=3, **kwargs):
+        self._psm = psm
+
     def End(self):
         pass
+
+    def GetPageSegMode(self):
+        return self._psm
+
+    def SetPageSegMode(self, psm):
+        self._psm = psm
 
 
 class _OcrReader(_Reader):
@@ -47,9 +58,9 @@ class _OcrReader(_Reader):
 def _fake_tesserocr(get_languages, reader=_Reader):
     return SimpleNamespace(
         OEM=SimpleNamespace(DEFAULT=0),
-        PSM=SimpleNamespace(AUTO=3, OSD_ONLY=0),
+        PSM=SimpleNamespace(AUTO=3, OSD_ONLY=0, SINGLE_LINE=7),
         RIL=SimpleNamespace(TEXTLINE=2),
-        PyTessBaseAPI=lambda **kwargs: reader(),
+        PyTessBaseAPI=lambda **kwargs: reader(**kwargs),
         get_languages=get_languages,
         tesseract_version=lambda: "test",
     )
@@ -188,3 +199,54 @@ def test_concurrent_calls_read_their_own_page(monkeypatch, tmp_path):
         [cell.text for cell in page.parsed_page.textline_cells] for _, page in inputs
     ]
     assert texts == [["width 600"], ["width 900"]]
+
+
+class _ModeRecordingReader(_OcrReader):
+    """Records the mode in effect when lines are found and when one is read."""
+
+    events: list[tuple[str, int]] = []
+
+    def GetComponentImages(self, level, text_only):
+        self.events.append(("find lines", self._psm))
+        return super().GetComponentImages(level, text_only)
+
+    def GetUTF8Text(self):
+        self.events.append(("read line", self._psm))
+        return super().GetUTF8Text()
+
+
+@pytest.mark.parametrize(("psm", "page_mode"), [(None, 3), (6, 6)])
+def test_lines_are_found_in_page_mode_and_read_as_single_lines(
+    monkeypatch, tmp_path, psm, page_mode
+):
+    # Read in the page mode, a thin line strip is segmented again as if it
+    # were a page, which can drop the line or its first words.
+    monkeypatch.setitem(
+        sys.modules,
+        "tesserocr",
+        _fake_tesserocr(
+            lambda **kwargs: ("/tessdata", ["eng", "osd"]), _ModeRecordingReader
+        ),
+    )
+    monkeypatch.setattr(_ModeRecordingReader, "events", [])
+    model = TesseractOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=TesseractOcrOptions(lang=["eng"], mode=OcrMode.FULL_PAGE, psm=psm),
+        accelerator_options=AcceleratorOptions(),
+    )
+
+    # Two pages: the second must find its lines in the page mode again.
+    for name in ("first", "second"):
+        conv_res, page = _image_page(tmp_path, name, 200)
+        list(model(conv_res, [page]))
+
+    assert (
+        _ModeRecordingReader.events
+        == [
+            ("find lines", page_mode),
+            ("read line", 7),
+        ]
+        * 2
+    )
+    del model
