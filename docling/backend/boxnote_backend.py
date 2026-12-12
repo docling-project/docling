@@ -46,9 +46,21 @@ _SAFE_LINK_SCHEMES = frozenset({"http", "https", "mailto"})
 _Run = tuple[str, Formatting | None, AnyUrl | None]
 
 
+def _node_attrs(node: dict[str, Any]) -> dict[str, Any]:
+    """Return a node's ``attrs`` mapping, or an empty dict when absent or null."""
+    attrs = node.get("attrs")
+    return attrs if isinstance(attrs, dict) else {}
+
+
+def _node_content(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a node's ``content`` list, or an empty list when absent or null."""
+    content = node.get("content")
+    return content if isinstance(content, list) else []
+
+
 def _declared_span(cell: dict[str, Any], key: str, limit: int) -> int:
     """Read a cell's ``rowspan``/``colspan`` attribute, clamped to ``[1, limit]``."""
-    value = (cell.get("attrs") or {}).get(key)
+    value = _node_attrs(cell).get(key)
     return clamp_span(value, limit) if isinstance(value, int) else 1
 
 
@@ -118,7 +130,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         )
         doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
 
-        self._add_blocks(self.data["doc"].get("content", []), doc, None)
+        self._add_blocks(_node_content(self.data["doc"]), doc, None)
         return doc
 
     def _add_blocks(
@@ -131,12 +143,12 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         self, node: dict[str, Any], doc: DoclingDocument, parent: NodeItem | None
     ) -> None:
         node_type = node.get("type")
-        content = node.get("content", [])
+        content = _node_content(node)
 
         if node_type == "heading":
             text, formatting, hyperlink = self._collapse(content)
             if text:
-                level = node.get("attrs", {}).get("level") or 1
+                level = _node_attrs(node).get("level") or 1
                 if level <= 1:
                     doc.add_title(
                         text=text,
@@ -163,7 +175,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         elif node_type == "table":
             self._add_table(content, doc, parent)
         elif node_type == "image":
-            self._add_image(node.get("attrs", {}), doc, parent)
+            self._add_image(_node_attrs(node), doc, parent)
         elif content:
             # blockquote, call_out_box and other wrappers have no dedicated item;
             # keep their inner blocks rather than dropping the text.
@@ -238,7 +250,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         text, formatting, hyperlink, nested = self._split_item(item)
         label = (
             DocItemLabel.CHECKBOX_SELECTED
-            if item.get("attrs", {}).get("checked")
+            if _node_attrs(item).get("checked")
             else DocItemLabel.CHECKBOX_UNSELECTED
         )
         check_item = doc.add_text(
@@ -259,10 +271,10 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         The leading paragraph becomes the item text; everything else (nested
         lists, extra paragraphs) is returned to be added as children.
         """
-        content = item.get("content", [])
+        content = _node_content(item)
         text, formatting, hyperlink = "", None, None
         if content and content[0].get("type") == "paragraph":
-            text, formatting, hyperlink = self._collapse(content[0].get("content", []))
+            text, formatting, hyperlink = self._collapse(_node_content(content[0]))
             content = content[1:]
         nested: list[dict] = list(content)
         return text, formatting, hyperlink, nested
@@ -280,7 +292,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         row_cells = [
             [
                 cell
-                for cell in row.get("content", [])
+                for cell in _node_content(row)
                 if cell.get("type") in ("table_cell", "table_header")
             ]
             for row in rows
@@ -318,7 +330,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
                 )
                 end_row = row_idx + row_span
                 end_col = col_idx + col_span
-                blocks = cell.get("content", [])
+                blocks = _node_content(cell)
                 is_header = cell_type == "table_header"
 
                 if self._cell_is_rich(blocks):
@@ -369,7 +381,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         meaningful = [
             block
             for block in blocks
-            if block.get("type") != "paragraph" or self._runs(block.get("content", []))
+            if block.get("type") != "paragraph" or self._runs(_node_content(block))
         ]
         if len(meaningful) > 1:
             return True
@@ -378,7 +390,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         return any(
             formatting or hyperlink
             for block in meaningful
-            for _, formatting, hyperlink in self._runs(block.get("content", []))
+            for _, formatting, hyperlink in self._runs(_node_content(block))
         )
 
     def _add_image(
@@ -409,8 +421,8 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         for node in content or []:
             node_type = node.get("type")
             if node_type == "text":
-                text = node.get("text", "")
-                if text:
+                text = node.get("text")
+                if isinstance(text, str) and text:
                     formatting, hyperlink = self._marks(node.get("marks", []))
                     runs.append((text, formatting, hyperlink))
             elif node_type == "hard_break":
@@ -435,7 +447,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
                 formatting = formatting or Formatting()
                 formatting.strikethrough = True
             elif mark_type == "link":
-                href = mark.get("attrs", {}).get("href")
+                href = _node_attrs(mark).get("href")
                 if isinstance(href, str) and href:
                     hyperlink = self._as_url(href)
         return formatting, hyperlink
@@ -445,15 +457,17 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         for node in nodes or []:
             node_type = node.get("type")
             if node_type == "text":
-                parts.append(node.get("text", ""))
+                text = node.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
             elif node_type == "hard_break":
                 parts.append("\n")
-            elif node.get("content"):
-                parts.append(self._plain_text(node["content"]))
+            elif content := _node_content(node):
+                parts.append(self._plain_text(content))
         return "".join(parts)
 
     def _cell_text(self, blocks: list[dict]) -> str:
-        texts = (self._plain_text(block.get("content", [])).strip() for block in blocks)
+        texts = (self._plain_text(_node_content(block)).strip() for block in blocks)
         return " ".join(text for text in texts if text)
 
     @staticmethod
