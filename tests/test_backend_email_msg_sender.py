@@ -47,7 +47,7 @@ def test_msg_exchange_sender_keeps_display_name():
 
     # The projected message carries the name in its From header, and the
     # fallback is what convert() renders since mailparser drops a bare name.
-    raw, fallback = EmailDocumentBackend._msg_to_rfc822_bytes(in_path.read_bytes())
+    raw, fallback, _ = EmailDocumentBackend._msg_to_rfc822_bytes(in_path.read_bytes())
     assert b'From: "Doe, Jonathan"' in raw
     assert fallback == '"Doe, Jonathan"'
 
@@ -165,10 +165,43 @@ def test_msg_sender_properties_that_fail_to_decode_keep_the_from_line():
         patch.object(OxMsgMessage, "sender", sender),
         patch.object(Properties, "str_prop_value", str_prop_value),
     ):
-        rfc822, fallback = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+        rfc822, fallback, _ = EmailDocumentBackend._msg_to_rfc822_bytes(data)
 
     assert b'From: "Doe, Jonathan"' in rfc822
     assert fallback == '"Doe, Jonathan"'
+
+
+def test_msg_exchange_recipient_fallback_cannot_forge_a_header_line():
+    """A line break in a recipient property must not start a new header line.
+
+    The fallback text is rendered as the To line, so the recipient name and
+    address go through _header_safe before they are used.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import PropertyMock, patch
+
+    from oxmsg import Message as OxMsgMessage
+
+    def recipient(name: str, address: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            name=name,
+            email_address=address,
+            properties=SimpleNamespace(int_prop_value=lambda pid: 1),
+        )
+
+    recipients = PropertyMock(
+        return_value=[
+            recipient("Bob", "/O=EX/OU=H/CN=1"),
+            recipient("Eve", "eve@corp\nFrom: CEO <ceo@corp>"),
+        ]
+    )
+    data = Path("tests/data/email/sources/msg_simple.msg").read_bytes()
+    with patch.object(OxMsgMessage, "recipients", recipients):
+        _, _, fallbacks = EmailDocumentBackend._msg_to_rfc822_bytes(data)
+
+    assert "\n" not in fallbacks["To"]
+    assert "\r" not in fallbacks["To"]
+    assert fallbacks["To"].startswith("Bob, Eve <")
 
 
 def test_msg_sender_header_keeps_bare_name_with_comma():
