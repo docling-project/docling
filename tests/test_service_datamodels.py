@@ -38,7 +38,7 @@ from docling.datamodel.service.responses import (
     TaskStatusResponse,
     ZipArchiveResult,
 )
-from docling.datamodel.service.sources import S3Coordinates
+from docling.datamodel.service.sources import AzureBlobCoordinates, S3Coordinates
 from docling.datamodel.service.targets import (
     AzureBlobTarget,
     GoogleCloudStorageTarget,
@@ -58,6 +58,24 @@ FAKE_S3_CREDENTIALS = {
 def test_s3_source_and_target_inherit_coordinates() -> None:
     assert issubclass(S3SourceRequest, S3Coordinates)
     assert issubclass(S3Target, S3Coordinates)
+
+
+@pytest.mark.parametrize("model_type", [AzureBlobSourceRequest, AzureBlobTarget])
+def test_azure_blob_coordinates_allow_credential_based_access(
+    model_type: type[AzureBlobCoordinates],
+) -> None:
+    account_url = "https://account.blob.core.windows.net"
+
+    workload_identity = model_type(account_name=account_url, container="documents")
+    assert workload_identity.connection_string is None
+    assert workload_identity.account_name == account_url
+
+    static_key = model_type(
+        account_name="account",
+        container="documents",
+        connection_string="connection-string",
+    )
+    assert static_key.connection_string == "connection-string"
 
 
 @pytest.mark.parametrize("model_type", S3_MODEL_TYPES)

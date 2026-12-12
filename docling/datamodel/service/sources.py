@@ -137,7 +137,14 @@ class S3Coordinates(BaseModel):
 class AzureBlobCoordinates(BaseModel):
     account_name: Annotated[
         str,
-        Field(description="Azure Storage account name"),
+        Field(
+            description=(
+                "Azure Storage account name. When connection_string is omitted, "
+                "this is the account URL (for example "
+                "https://<account>.blob.core.windows.net) and is used with "
+                "credential-based access, such as Azure AD workload identity."
+            ),
+        ),
     ]
 
     container: Annotated[
@@ -146,9 +153,15 @@ class AzureBlobCoordinates(BaseModel):
     ]
 
     connection_string: Annotated[
-        str,
-        Field(description="Azure Storage connection string for authentication"),
-    ]
+        str | None,
+        Field(
+            description=(
+                "Azure Storage connection string for authentication. Optional; "
+                "omit it to use credential-based access (for example Azure AD "
+                "workload identity) with the account URL in account_name."
+            ),
+        ),
+    ] = None
 
     blob_prefix: Annotated[
         str,
