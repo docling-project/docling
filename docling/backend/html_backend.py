@@ -620,26 +620,34 @@ class AnnotatedTextList(list):
             A new list with the normalized runs.
         """
         kept: AnnotatedTextList = AnnotatedTextList()
-        space_pending = False
+        boundary = ""
         for at in self:
             if not at.text:
                 continue
             core = at.text.strip()
             if not core:
                 # A whitespace-only run contributes a boundary, nothing else.
-                space_pending = True
+                boundary += at.text
                 continue
-            if (space_pending or at.text[:1].isspace()) and kept:
+            boundary += at.text[: len(at.text) - len(at.text.lstrip())]
+            if boundary and kept:
+                # Source newlines are already spaces, so a newline here is a <br> tag:
+                # it stays a line break instead of collapsing into a space.
+                separator = "\n" if "\n" in boundary else " "
                 # Keep boundary whitespace outside code and formula delimiters.
                 if not (kept[-1].code or kept[-1].formula):
-                    kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
+                    kept[-1] = kept[-1].model_copy(
+                        update={"text": kept[-1].text + separator}
+                    )
                 elif not (at.code or at.formula):
-                    core = " " + core
+                    core = separator + core
                 else:
-                    kept.append(AnnotatedText(text=" ", source_tag_id=at.source_tag_id))
+                    kept.append(
+                        AnnotatedText(text=separator, source_tag_id=at.source_tag_id)
+                    )
             # A trailing space is only significant if something follows; the loop ending here
             # leaves it dropped, which is the block-edge trim.
-            space_pending = at.text[-1:].isspace()
+            boundary = at.text[len(at.text.rstrip()) :]
             kept.append(at.model_copy(update={"text": core}))
         return kept
 
