@@ -319,6 +319,11 @@ def _link(href: str, label: str, *, allow_relative: bool) -> str:
     return f'<a href="{escape(href, quote=True)}">{label}</a>'
 
 
+def _has_visible_content(part: str) -> bool:
+    """Whether a rendered part shows text or a picture."""
+    return bool(re.sub(r"<[^>]*>", "", part).strip() or "<img" in part)
+
+
 class _Renderer:
     def __init__(
         self,
@@ -468,7 +473,8 @@ class _Renderer:
                 if references:
                     output.extend(["<h2>References</h2>", references])
         # Retain a heading only if its section or one of its subsections has
-        # visible content. Delay emission so chains of empty headings vanish.
+        # visible content, which is text or a picture. Delay emission so
+        # chains of empty headings vanish.
         result: list[str] = []
         pending: list[tuple[int, str]] = []
         pending_markup: list[str] = []
@@ -481,7 +487,7 @@ class _Renderer:
                     pending.pop()
                 pending.append((level, part))
             else:
-                if pending and not re.sub(r"<[^>]*>", "", part).strip():
+                if pending and not _has_visible_content(part):
                     pending_markup.append(part)
                     continue
                 result.extend(text for _, text in pending)
