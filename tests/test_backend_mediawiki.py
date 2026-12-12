@@ -762,3 +762,59 @@ def test_mediawiki_parser_limits_recover_per_page(
     assert ambiguous in texts
     assert "Last paragraph with *emphasis*." in result.document.export_to_markdown()
     assert "Ambiguous markup' exceeded the tokenizer work limit" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<ul><li>a</ul>", "- a"),
+        ("<ul><li>a<li>b</ul>", "- a\n- b"),
+        ("<ul><li>a</li><li>b</ul>", "- a\n- b"),
+        ("<ol><li>x<li>y</ol>", "1. x\n2. y"),
+        ("<ul><li>a <b>x</b></ul>", "- a **x**"),
+        ("<ul><li>a<ul><li>b</ul><li>c</ul>", "- a\n    - b\n- c"),
+        ("<dl><dt>T<dd>D</dl>", "- **T**\n    - D"),
+    ],
+    ids=["one", "two", "closed-then-open", "ordered", "inline", "nested", "dl"],
+)
+def test_mediawiki_html_list_tags_without_end_tags(source, expected):
+    stream = DocumentStream(name="t.wiki", stream=BytesIO(source.encode()))
+    document = _converter().convert(stream).document
+
+    assert document.export_to_markdown() == expected
+
+
+def test_mediawiki_html_table_tags_without_end_tags():
+    source = "<table><tr><td>a<td>b<tr><td>c<th>d</table>"
+    stream = DocumentStream(name="t.wiki", stream=BytesIO(source.encode()))
+    document = _converter().convert(stream).document
+
+    assert len(document.tables) == 1
+    table = document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (2, 2)
+    assert [cell.text for cell in table.table_cells] == ["a", "b", "c", "d"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<ul><li>a<li>b</ul>", "<ul><li>a</li><li>b</li></ul>"),
+        ("<ul><li>a</li> tail</ul>", "<ul><li>a</li> tail</ul>"),
+        (
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        ),
+        ("<dl><dt>T<dd>D<dt>U</dl>", "<dl><dt>T</dt><dd>D</dd><dt>U</dt></dl>"),
+        (
+            "<table><tr><td>a<th>b<tr><td>c</table>",
+            "<table><tr><td>a</td><th>b</th></tr><tr><td>c</td></tr></table>",
+        ),
+        # Outside an HTML element, a stray <li> must not take the rest of the page.
+        ("Use <li> here.\n\nNext paragraph.", "<p>Next paragraph.</p>"),
+    ],
+    ids=["siblings", "closed", "nested-closed", "dl", "table", "stray"],
+)
+def test_mediawiki_render_ends_tags_without_end_tags(source, expected):
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert expected in render_wikitext(source)
