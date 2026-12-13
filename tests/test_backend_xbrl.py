@@ -99,7 +99,9 @@ def test_e2e_xbrl_conversions(documents):
         assert verify_document(doc, str(gt_path) + ".json", GENERATE), "export to json"
 
 
-def _convert_with_taxonomy(report: Path, taxonomy: Path) -> DoclingDocument:
+def _convert_with_taxonomy(
+    report: Path | DocumentStream, taxonomy: Path
+) -> DoclingDocument:
     converter = DocumentConverter(
         allowed_formats=[InputFormat.XML_XBRL],
         format_options={
