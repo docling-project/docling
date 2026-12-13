@@ -136,7 +136,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1."
+      "marker": "1"
     },
     {
       "self_ref": "#/texts/2",
@@ -157,7 +157,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1."
+      "marker": "1.1"
     },
     {
       "self_ref": "#/texts/3",
@@ -209,7 +209,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.2."
+      "marker": "1.2"
     },
     {
       "self_ref": "#/texts/6",
@@ -230,7 +230,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "2."
+      "marker": "2"
     }
   ],
   "pictures": [],
