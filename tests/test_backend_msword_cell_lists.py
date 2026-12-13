@@ -10,7 +10,14 @@ so those files stay under the repository's per-file line limit.
 from pathlib import Path
 from typing import Any
 
-from docling_core.types.doc import DoclingDocument, GroupItem, NodeItem, TableItem
+from docling_core.types.doc import (
+    DocItemLabel,
+    DoclingDocument,
+    GroupItem,
+    NodeItem,
+    TableData,
+    TableItem,
+)
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -213,3 +220,40 @@ def test_multiple_lists_and_paragraphs_in_table_cell_keep_nesting(
     assert _tree_signature(cell_doc, cell_group) == _tree_signature(
         body_doc, body_doc.body
     )
+
+
+def test_group_cell_elements_skips_parentless_inline_group() -> None:
+    """A run whose parent InlineGroup has ``parent is None`` must be skipped
+    during candidate collection without crashing or polluting ``seen_crefs``.
+    """
+    doc = DoclingDocument(name="synthetic_cell")
+    table = doc.add_table(data=TableData(num_rows=1, num_cols=1, table_cells=[]))
+
+    detached_inline = doc.add_inline_group()
+    if detached_inline.parent is not None:
+        old_parent = detached_inline.parent.resolve(doc)
+        if detached_inline.get_ref() in old_parent.children:
+            old_parent.children.remove(detached_inline.get_ref())
+        detached_inline.parent = None
+
+    orphan_run = doc.add_text(
+        label=DocItemLabel.TEXT,
+        text="orphan run",
+        parent=detached_inline,
+    )
+    mid_group = doc.add_group(parent=detached_inline)
+    child_list = doc.add_list_group(parent=mid_group)
+    doc.add_list_item(text="nested under detached", parent=child_list)
+    sibling_text = doc.add_text(label=DocItemLabel.TEXT, text="cell paragraph")
+
+    cell_group_ref = MsWordDocumentBackend._group_cell_elements(
+        "rich_cell_group_0_0_0",
+        doc,
+        [orphan_run.get_ref(), child_list.get_ref(), sibling_text.get_ref()],
+        table,
+    )
+    cell_group = cell_group_ref.resolve(doc)
+
+    assert detached_inline.parent is None
+    assert detached_inline.get_ref() not in cell_group.children
+    assert cell_group.children == [child_list.get_ref(), sibling_text.get_ref()]

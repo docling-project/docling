@@ -4441,6 +4441,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # Runs stay in their inline group, which moves into the cell as a whole.
             if isinstance(item_parent, InlineGroup):
                 pr_item = item_parent
+                if pr_item.parent is None:
+                    continue
             item_ref = pr_item.get_ref()
             if item_ref.cref not in seen_crefs:
                 seen_crefs.add(item_ref.cref)
