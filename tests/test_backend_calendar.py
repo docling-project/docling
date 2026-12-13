@@ -234,6 +234,20 @@ def test_describe_rrule(rule, expected):
 
 
 @pytest.mark.parametrize(
+    "rule",
+    [
+        "FREQ=DAILY;FREQ=WEEKLY",
+        "FREQ=WEEKLY;BYDAY=MO;byday=FR",
+        "FREQ=DAILY;COUNT=3;UNTIL=20261231",
+    ],
+)
+def test_conflicting_recurrence_parts_stay_raw(converter, rule):
+    raw = _calendar("BEGIN:VEVENT", "SUMMARY:E", f"RRULE:{rule}", "END:VEVENT")
+
+    assert f"Repeats: {rule}" in _texts(_convert(converter, raw).document)
+
+
+@pytest.mark.parametrize(
     ("duration", "expected"),
     [
         ("P1W", "1 week"),
