@@ -2790,21 +2790,21 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         Each comment links to the table or text item of the sheet that covers
         its cell. Provenance boxes of ODS items use cell coordinates.
         """
-        items = [ref.resolve(doc) for ref in sheet_group.children]
+        if not annotations:
+            return
+        # Map each covered cell to its item once, so the lookup per comment is
+        # constant time. The first item in document order wins, as before.
+        owners: dict[tuple[int, int], DocItem] = {}
+        for ref in sheet_group.children:
+            item = ref.resolve(doc)
+            if not isinstance(item, DocItem):
+                continue
+            for prov in item.prov:
+                for cell_row in range(int(prov.bbox.t), int(prov.bbox.b)):
+                    for cell_col in range(int(prov.bbox.l), int(prov.bbox.r)):
+                        owners.setdefault((cell_row, cell_col), item)
         for row, col, comments in annotations:
-            target = next(
-                (
-                    item
-                    for item in items
-                    if isinstance(item, DocItem)
-                    and any(
-                        prov.bbox.l <= col < prov.bbox.r
-                        and prov.bbox.t <= row < prov.bbox.b
-                        for prov in item.prov
-                    )
-                ),
-                None,
-            )
+            target = owners.get((row, col))
             column = _odf_letter_counter(col + 1, letter_sync=False).upper()
             group = doc.add_group(
                 label=GroupLabel.COMMENT_SECTION,
