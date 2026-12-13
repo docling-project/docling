@@ -150,6 +150,38 @@ class _OdfComments:
             item.comments.append(FineRef(cref=group.self_ref))
 
 
+def _format_odf_annotation(annotation: Element) -> str | None:
+    """Format an ``office:annotation`` element as a comment string.
+
+    Uses the ``[author: Name (initials), time: date]: text`` form shared with
+    the DOCX and XLSX backends. Returns ``None`` when the annotation carries
+    neither metadata nor body text.
+    """
+    metadata: list[str] = []
+    creator = annotation.get_element("dc:creator")
+    if creator is not None and creator.text:
+        author = f"author: {creator.text}"
+        # LibreOffice writes loext:sender-initials for ODF 1.2.
+        initials = annotation.get_element(
+            "meta:creator-initials | loext:sender-initials"
+        )
+        if initials is not None and initials.text:
+            author += f" ({initials.text})"
+        metadata.append(author)
+    date = annotation.get_element("dc:date")
+    if date is not None and date.text:
+        metadata.append(f"time: {date.text}")
+    prefix = ", ".join(metadata)
+    text = annotation.text_content.strip()
+    if prefix and text:
+        return f"[{prefix}]: {text}"
+    if prefix:
+        return f"[{prefix}]"
+    if text:
+        return text
+    return None
+
+
 @dataclass
 class _OdfListState:
     group: NodeItem
@@ -424,6 +456,15 @@ class _OdfRepeatBudget:
             else:
                 element.set_attribute(attribute, str(kept))
         return (declared, kept)
+
+
+def _odf_repeat_count(element: Element, attribute: str) -> int:
+    """Return the copies that odfdo makes of a row or cell.
+
+    Call it only after ``_OdfRepeatBudget.fit``, which limits the value.
+    """
+    value = element.get_attribute(attribute)
+    return max(int(value), 0) if isinstance(value, str) else 1
 
 
 def _find_true_data_bounds(table: OdfTable) -> tuple[int, int, int, int]:
@@ -2197,35 +2238,13 @@ class OdtDocumentBackend(_OdfBaseBackend):
             anchor = annotation.parent
             while anchor is not None and anchor.tag not in ("text:p", "text:h"):
                 anchor = anchor.parent
-            metadata: list[str] = []
-            creator = annotation.get_element("dc:creator")
-            if creator is not None and creator.text:
-                author = f"author: {creator.text}"
-                # LibreOffice writes loext:sender-initials for ODF 1.2.
-                initials = annotation.get_element(
-                    "meta:creator-initials | loext:sender-initials"
-                )
-                if initials is not None and initials.text:
-                    author += f" ({initials.text})"
-                metadata.append(author)
-            date = annotation.get_element("dc:date")
-            if date is not None and date.text:
-                metadata.append(f"time: {date.text}")
-            prefix = ", ".join(metadata)
-            text = annotation.text_content.strip()
             name = annotation.attributes.get("office:name")
             parent_name = annotation.attributes.get("loext:parent-name")
+            comment = _format_odf_annotation(annotation)
             # Not Annotation.delete(): it searches the whole body for the
             # matching office:annotation-end, once per comment.
             Element.delete(annotation)
-
-            if prefix and text:
-                comment = f"[{prefix}]: {text}"
-            elif prefix:
-                comment = f"[{prefix}]"
-            elif text:
-                comment = text
-            else:
+            if comment is None:
                 continue
             comments.append((name, parent_name, comment))
             anchors.append(anchor)
@@ -2689,6 +2708,8 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 # Remove the new trailing empty cells and refresh odfdo's caches.
                 table.rstrip(aggressive=True)
 
+            annotations = self._detach_sheet_annotations(table)
+
             # Add page for this sheet
             page = doc.add_page(page_no=page_no, size=Size(width=0, height=0))
 
@@ -2704,6 +2725,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
             # Convert table data with provenance
             self._convert_sheet_table(doc, table, sheet_group, page_no, content_layer)
+            self._add_sheet_comments(doc, sheet_group, table.name, annotations)
 
             # Extract images from the sheet
             self._find_images_in_sheet(doc, table, sheet_group, page_no, content_layer)
@@ -2714,6 +2736,87 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
             _log.debug("Processed ODS sheet %s as page %s", table.name, page_no)
         return doc
+
+    @staticmethod
+    def _detach_sheet_annotations(table: OdfTable) -> list[tuple[int, int, list[str]]]:
+        """Remove the cell comments (``office:annotation``) from a sheet.
+
+        Calc stores a cell comment inside its ``table:table-cell``. If the
+        comment stays, its text is read into the cell value, and an empty cell
+        with only a comment is taken as table data. This method reads the XML
+        rows and cells, so it does not expand repeated rows or cells.
+
+        Returns:
+            ``(row, col, comments)`` for each cell with comments. ``row`` and
+            ``col`` are the 0-based position of the cell in ``table.traverse()``.
+        """
+        detached: list[tuple[int, int, list[str]]] = []
+        if table.get_element("descendant::office:annotation") is None:
+            return detached
+        next_row = 0
+        for row in table.get_elements(_ODF_TABLE_ROWS_XPATH):
+            row_idx = next_row
+            next_row += _odf_repeat_count(row, _ODF_ROWS_REPEATED)
+            # odfdo makes no copy of a row or cell that repeats 0 times.
+            if next_row == row_idx:
+                continue
+            if row.get_element("descendant::office:annotation") is None:
+                continue
+            next_col = 0
+            for cell in row.get_elements(_ODF_ROW_CELLS_XPATH):
+                col_idx = next_col
+                next_col += _odf_repeat_count(cell, _ODF_COLUMNS_REPEATED)
+                annotations = cell.get_elements("descendant::office:annotation")
+                comments = [
+                    comment
+                    for annotation in annotations
+                    if (comment := _format_odf_annotation(annotation)) is not None
+                ]
+                for annotation in annotations:
+                    Element.delete(annotation)
+                if comments and next_col > col_idx:
+                    detached.append((row_idx, col_idx, comments))
+        return detached
+
+    @staticmethod
+    def _add_sheet_comments(
+        doc: DoclingDocument,
+        sheet_group: NodeItem,
+        sheet_name: str,
+        annotations: list[tuple[int, int, list[str]]],
+    ) -> None:
+        """Add the cell comments of a sheet to the NOTES layer.
+
+        Each comment links to the table or text item of the sheet that covers
+        its cell. Provenance boxes of ODS items use cell coordinates.
+        """
+        items = [ref.resolve(doc) for ref in sheet_group.children]
+        for row, col, comments in annotations:
+            target = next(
+                (
+                    item
+                    for item in items
+                    if isinstance(item, DocItem)
+                    and any(
+                        prov.bbox.l <= col < prov.bbox.r
+                        and prov.bbox.t <= row < prov.bbox.b
+                        for prov in item.prov
+                    )
+                ),
+                None,
+            )
+            column = _odf_letter_counter(col + 1, letter_sync=False).upper()
+            group = doc.add_group(
+                label=GroupLabel.COMMENT_SECTION,
+                name=f"comment-{sheet_name}-{column}{row + 1}",
+                content_layer=ContentLayer.NOTES,
+            )
+            for comment in comments:
+                doc.add_comment(
+                    text=comment,
+                    targets=[target] if target is not None else None,
+                    parent=group,
+                )
 
     def _convert_sheet_table(
         self,
