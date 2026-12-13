@@ -2130,6 +2130,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if self._mhtml_resources is not None:
             archive_location = loc.strip()
             if archive_location.lower().startswith("cid:"):
+                # A cid URL percent-encodes the MIME Content-ID (RFC 2392).
+                # Decode the image URL once, leaving the header literal.
+                if decode_url_path:
+                    return self._normalize_content_id(unquote(archive_location))
                 archive_location = self._normalize_content_id(archive_location)
             elif self.base_path:
                 archive_location = self._join_mhtml_location(
