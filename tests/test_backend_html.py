@@ -1837,7 +1837,15 @@ def test_description_term_keeps_its_list_table_and_image():
     doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
     items = [item for item in doc.texts if isinstance(item, ListItem)]
-    assert [item.text for item in items] == ["Term", "x", "d", "Sizes", "e", "", "Company"]
+    assert [item.text for item in items] == [
+        "Term",
+        "x",
+        "d",
+        "Sizes",
+        "e",
+        "",
+        "Company",
+    ]
     term, x, _, sizes, _, empty_term, company = items
     # The nested content and the descriptions stay under their term.
     assert x.parent.resolve(doc).parent.cref == term.self_ref
