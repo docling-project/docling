@@ -2699,6 +2699,22 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = True
+    use_ruled_table_grids: Annotated[
+        bool,
+        Field(
+            description=(
+                "Make tables follow the closed grids of rules drawn on the page. "
+                "Before table structure, a grid with text in its cells becomes a "
+                "table region where the layout model found none, also under a "
+                "picture that holds only text and rules, and the table structure "
+                "model reads it. After table structure, a table whose structure "
+                "differs from its grid gets the grid's cells, and one that took in "
+                "a heading above or below its grid is cut to the grid. Needs "
+                "`do_table_structure` and a PDF backend that exposes visible shape "
+                "geometry (docling-parse)."
+            )
+        ),
+    ] = False
     heading_hierarchy_options: Annotated[
         HeadingHierarchyOptions,
         Field(
