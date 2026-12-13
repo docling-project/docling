@@ -2694,6 +2694,9 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             # 1,048,576 rows) with repeated empty cells and rows that only carry a
             # style. odfdo expands each repetition when it traverses the sheet, so
             # remove the trailing padding first. Cells with content are kept.
+            # Detach the cell comments before, so a cell with only a comment
+            # counts as empty.
+            annotations = self._detach_sheet_annotations(table)
             table.rstrip(aggressive=True)
             removed = repeat_budget.fit(table)
             if removed > 0:
@@ -2707,8 +2710,6 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 )
                 # Remove the new trailing empty cells and refresh odfdo's caches.
                 table.rstrip(aggressive=True)
-
-            annotations = self._detach_sheet_annotations(table)
 
             # Add page for this sheet
             page = doc.add_page(page_no=page_no, size=Size(width=0, height=0))
