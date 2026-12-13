@@ -20,6 +20,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     GroupLabel,
     ImageRefMode,
+    ListItem,
     PictureItem,
     RichTableCell,
 )
@@ -1816,6 +1817,61 @@ def test_description_lists():
         assert markdown_output == pair[1], (
             f"Error in case {idx}: expected '{pair[1]}', got '{markdown_output}'"
         )
+
+
+def test_description_term_keeps_its_list_table_and_image():
+    # A <dt> holds flow content. Its text leaves out nested lists, tables and
+    # images, and these were not added anywhere else: "x", the table and the
+    # picture of an image-only term were dropped from the document.
+    src = (
+        b"<dl><dt>Term<ul><li>x</li></ul></dt><dd>d</dd>"
+        b"<dt>Sizes<table><tr><td>S</td><td>M</td></tr></table></dt><dd>e</dd>"
+        b'<dt><img src="logo.png" alt="Logo"></dt><dd>Company</dd></dl>'
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in items] == ["Term", "x", "d", "Sizes", "e", "", "Company"]
+    term, x, _, sizes, _, empty_term, company = items
+    # The nested content and the descriptions stay under their term.
+    assert x.parent.resolve(doc).parent.cref == term.self_ref
+    assert len(doc.tables) == 1
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == ["S", "M"]
+    assert doc.tables[0].parent.cref == sizes.self_ref
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].caption_text(doc) == "Logo"
+    assert doc.pictures[0].parent.cref == empty_term.self_ref
+    assert company.parent.resolve(doc).parent.cref == empty_term.self_ref
+
+
+def test_description_term_with_only_a_nested_list():
+    # A term that only holds a list or a description list gets an empty item, so
+    # the nested items and the term's description stay together under it.
+    src = (
+        b"<dl><dt><ul><li>a</li><li>b</li></ul></dt><dd>first</dd>"
+        b"<dt><dl><dt>In</dt><dd>inner</dd></dl></dt><dd>second</dd></dl>"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    items = {item.text: item for item in doc.texts if isinstance(item, ListItem)}
+    assert set(items) == {"", "a", "b", "first", "In", "inner", "second"}
+    terms = [item for item in doc.texts if isinstance(item, ListItem) and not item.text]
+    assert len(terms) == 2
+    for term, nested, desc in zip(terms, ("a", "In"), ("first", "second")):
+        assert items[nested].parent.resolve(doc).parent.cref == term.self_ref
+        assert items[desc].parent.resolve(doc).parent.cref == term.self_ref
 
 
 def test_heading_inside_list_keeps_content_in_body():
