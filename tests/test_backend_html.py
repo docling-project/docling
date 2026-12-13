@@ -3579,6 +3579,35 @@ def test_html_caption_collapses_whitespace_across_runs():
     assert captions == ["A table caption", "A figure caption"]
 
 
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        (
+            '<select multiple id="key1_value1">'
+            '<optgroup label="Produce"><option selected>Peas</option>'
+            "<option>Carrots</option></optgroup>"
+            '<option selected value="Rye"></option></select>',
+            "Peas, Rye",
+        ),
+        (
+            '<select multiple id="key1_value1"><option>Oats</option></select>',
+            "",
+        ),
+        ('<select id="key1_value1"><option>Oats</option></select>', "Oats"),
+    ],
+)
+def test_form_select_keeps_selected_values(control: str, expected: str):
+    doc = _convert_html(
+        f'<div class="form_region"><span id="key1">Crops</span>{control}</div>'.encode()
+    )
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FIELD_KEY, "Crops"),
+        (DocItemLabel.FIELD_VALUE, expected),
+    ]
+    assert doc.export_to_markdown().strip() == f"Crops\n\n{expected}".strip()
+
+
 def test_gfm_task_list_renders_checkbox_with_text():
     # <li><input type=checkbox>text</li> is the canonical GFM task list. The
     # text belongs to the checkbox item; it used to become a separate list
