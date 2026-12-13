@@ -1452,3 +1452,36 @@ def test_msg_to_rfc822_keeps_attachment_metadata_without_payload():
     for payload in meaningful:
         assert payload not in rfc822
         assert b64encode(payload) not in flat
+
+
+def test_convert_email_stream_without_an_extension():
+    data = Path("tests/data/email/sources/eml_simple.eml").read_bytes()
+    stream = DocumentStream(name="1702034823.M1P2.host:2,S", stream=BytesIO(data))
+
+    result = DocumentConverter().convert(stream)
+
+    markdown = result.document.export_to_markdown()
+    assert "Simple Email" in markdown
+
+
+def test_convert_email_stream_without_an_extension_keeps_an_xhtml_body():
+    message = EmailMessage()
+    message["Subject"] = "XHTML body"
+    message["From"] = "sender@example.com"
+    message["To"] = "recipient@example.com"
+    message.set_content("Plain body")
+    message.add_alternative(
+        "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" "
+        "\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">"
+        "<html><body><p>XHTML body paragraph</p></body></html>",
+        subtype="html",
+    )
+    stream = DocumentStream(name="message", stream=BytesIO(message.as_bytes()))
+
+    result = DocumentConverter().convert(stream)
+
+    markdown = result.document.export_to_markdown()
+    # Read as an email, not as HTML: the subject becomes the heading and the
+    # message headers are part of the body
+    assert markdown.startswith("# XHTML body")
+    assert "Plain body" in markdown
