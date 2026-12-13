@@ -93,6 +93,35 @@ def language_to_tesseract_code(language: OcrLanguage) -> str:
     return langcodes.Language.get(language.bcp47_language).to_alpha3(variant="T")
 
 
+def tesseract_code_for_language(
+    language: OcrLanguage, vocabulary: Sequence[str]
+) -> str | None:
+    """Map a request to an installed traineddata name, or None if there is none.
+
+    The request's own spelling wins when it names an installed traineddata --
+    `mar`, a custom `de`, `script/Latin` all pass through verbatim. Failing
+    that, a bare two-letter token is retried as a BCP 47 primary subtag in
+    ISO 639-2/T form (`mr` -> `mar`, `en` -> `eng`, `de` -> `deu`): the
+    spelling users reach for first, which without this fallback is rejected
+    even though the model is installed and advertised (as `iso:mr`).
+    """
+    name = language_to_tesseract_code(language)
+    if name in vocabulary:
+        return name
+    if (
+        language.native is not None
+        and len(language.native) == 2
+        and language.native.isalpha()
+    ):
+        try:
+            alpha3 = langcodes.Language.get(language.native).to_alpha3(variant="T")
+        except Exception:  # an unknown subtag simply has no fallback
+            return None
+        if alpha3 in vocabulary:
+            return alpha3
+    return None
+
+
 def installed_tesseract_languages(codes: Sequence[str]) -> OcrLanguageSupport:
     """What this install can serve, split into canonical tags and native codes."""
     tags: set[str] = set()
