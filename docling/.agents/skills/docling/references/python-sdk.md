@@ -556,6 +556,11 @@ result = converter.convert("interview.wav")
 print(result.document.export_to_markdown())  # timestamped transcript
 ```
 
+To select a model by its preset ID, use
+`InlineAsrOptions.from_preset("whisper_turbo")` from
+`docling.datamodel.pipeline_options_asr_model`. The preset selects the backend for
+the machine. `InlineAsrOptions.list_preset_ids()` lists the IDs, one per model.
+
 For a Transformers-format Whisper checkpoint, install
 `docling-slim[feat-asr-transformers]` and select an explicit preset such as
 `asr_model_specs.WHISPER_TINY_TRANSFORMERS`. The presets cover tiny, base,

@@ -22,6 +22,7 @@ from docling.backend.latex.constants import (
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_HEADING,
     MACROS_IGNORED,
     MACROS_INLINE_VERBATIM,
@@ -141,6 +142,44 @@ def _strip_latex_comments(text: str) -> str:
     return "".join(parts)
 
 
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split ``text`` at ``separator`` outside braces and escaped characters."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            current.append(text[index : index + 2])
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        if char == separator and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    parts.append("".join(current))
+    return parts
+
+
+def _strip_outer_braces(text: str) -> str:
+    text = text.strip()
+    while (
+        len(text) >= 2
+        and text.startswith("{")
+        and text.endswith("}")
+        and _latex_group_end(text, 0, "{", "}") == len(text)
+    ):
+        text = text[1:-1].strip()
+    return text
+
+
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
     cursor = _skip_latex_space(text, cursor)
     if command == "newif":
@@ -170,6 +209,7 @@ class MacroHandlerMixin:
         _input_stack: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
         _suppress_image_path_caption: bool
         _expansion_budget: MacroExpansionBudget
@@ -417,6 +457,144 @@ class MacroHandlerMixin:
             for child_nodes in iter_child_nodelists(node):
                 self._extract_custom_macros(child_nodes, depth + 1)
 
+    def _extract_glossary_entries(self, nodes, depth: int = 0) -> None:
+        """Read glossaries definitions so reference macros can print their text."""
+        if nodes is None or depth > 10:
+            return
+        for node in nodes:
+            if isinstance(node, LatexMacroNode):
+                if node.macroname == "newacronym":
+                    self._register_acronym(node)
+                elif node.macroname == "newglossaryentry":
+                    self._register_glossary_entry(node)
+            for child_nodes in iter_child_nodelists(node):
+                self._extract_glossary_entries(child_nodes, depth + 1)
+
+    def _register_acronym(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 3:
+            return
+        key_arg, short_arg, long_arg = args[-3], args[-2], args[-1]
+        if not all(
+            isinstance(arg, LatexGroupNode) for arg in (key_arg, short_arg, long_arg)
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        short = self._nodes_to_text(short_arg.nodelist or []).strip()
+        long = self._nodes_to_text(long_arg.nodelist or []).strip()
+        option_groups = [arg for arg in args[:-3] if isinstance(arg, LatexGroupNode)]
+        options = (
+            self._parse_glossary_options(option_groups[-1]) if option_groups else {}
+        )
+
+        shortplural = options.get("shortplural") or f"{short}s"
+        longplural = options.get("longplural") or f"{long}s"
+        first = options.get("first") or f"{long} ({short})"
+        firstplural = options.get("firstplural") or f"{longplural} ({shortplural})"
+        self._glossary_entries[key] = {
+            "kind": "acronym",
+            "key": key,
+            "short": short,
+            "shortplural": shortplural,
+            "long": long,
+            "longplural": longplural,
+            "name": options.get("name") or short,
+            "text": options.get("text") or short,
+            "plural": options.get("plural") or shortplural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or long,
+            "descriptionplural": options.get("descriptionplural") or f"{long}s",
+            "symbol": options.get("symbol") or "",
+            "full": f"{long} ({short})",
+            "fullplural": f"{longplural} ({shortplural})",
+        }
+
+    def _register_glossary_entry(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 2:
+            return
+        key_arg, options_arg = args[-2], args[-1]
+        if not isinstance(key_arg, LatexGroupNode) or not isinstance(
+            options_arg, LatexGroupNode
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        options = self._parse_glossary_options(options_arg)
+
+        name = options.get("name") or key
+        plural = options.get("plural") or f"{name}s"
+        text = options.get("text") or name
+        first = options.get("first") or text
+        firstplural = options.get("firstplural") or plural
+        self._glossary_entries[key] = {
+            "kind": "entry",
+            "key": key,
+            "name": name,
+            "text": text,
+            "plural": plural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or "",
+            "descriptionplural": options.get("descriptionplural") or "",
+            "symbol": options.get("symbol") or "",
+            "short": options.get("short") or text,
+            "shortplural": options.get("shortplural") or plural,
+            "long": options.get("long") or name,
+            "longplural": options.get("longplural") or plural,
+            "full": options.get("full") or name,
+            "fullplural": options.get("fullplural") or plural,
+        }
+
+    def _parse_glossary_options(self, group: LatexGroupNode) -> dict[str, str]:
+        raw = group.latex_verbatim().strip()
+        if (
+            raw.startswith("[")
+            and raw.endswith("]")
+            and _latex_group_end(raw, 0, "[", "]") == len(raw)
+        ):
+            raw = raw[1:-1]
+        else:
+            raw = _strip_outer_braces(raw)
+        options: dict[str, str] = {}
+        for part in _split_top_level(raw, ","):
+            key, separator, value = part.partition("=")
+            key = key.strip()
+            if not separator or not key:
+                continue
+            value = _strip_outer_braces(value)
+            options[key] = self._parse_latex_fragment_to_text(value).strip()
+        return options
+
+    def _glossary_macro_to_text(self, node: LatexMacroNode) -> str | None:
+        field_macro = MACROS_GLOSSARY_FIELDS.get(node.macroname)
+        if field_macro is None:
+            return None
+        field, case_transform = field_macro
+        key = self._extract_macro_arg(node)
+        entry = self._glossary_entries.get(key)
+        if entry is None:
+            return key
+        text = entry.get(field)
+        if text is None:
+            text = entry.get("text") or entry.get("name") or key
+        if case_transform == "first":
+            return text[:1].upper() + text[1:]
+        if case_transform == "upper":
+            return text.upper()
+        return text
+
+    def _link_or_glossary_text(self, node: LatexMacroNode) -> str:
+        if node.macroname == "href":
+            return self._href_link_text(node)
+        if node.macroname == "url":
+            return self._extract_macro_arg(node)
+        return self._glossary_macro_to_text(node) or ""
+
     def _process_item_macro_inline(
         self,
         node: LatexMacroNode,
@@ -532,12 +710,10 @@ class MacroHandlerMixin:
             ref_arg = self._extract_macro_arg(node)
             if ref_arg:
                 text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname in ("url", "href"):
-            link_text = (
-                self._href_link_text(node)
-                if node.macroname == "href"
-                else self._extract_macro_arg(node)
-            )
+        elif node.macroname in ("url", "href") or node.macroname in (
+            MACROS_GLOSSARY_FIELDS
+        ):
+            link_text = self._link_or_glossary_text(node)
             if link_text:
                 text_buffer.append(link_text)
         elif node.macroname in MACROS_COLOR:
