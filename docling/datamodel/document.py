@@ -1087,6 +1087,7 @@ class _DocumentConversionInput(BaseModel):
         if not mime or mime.lower() == "application/octet-stream":
             if detected_afp := _DocumentConversionInput._detect_afp(content):
                 mime = detected_afp
+        mime = mime or _DocumentConversionInput._detect_email(content)
         mime = mime or _DocumentConversionInput._detect_html_xhtml(content)
         mime = mime or _DocumentConversionInput._detect_latex(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_calendar(content, obj_ext)
@@ -1338,6 +1339,33 @@ class _DocumentConversionInput(BaseModel):
         if not 8 <= field_length <= 32767 or content[3] != 0xD3:
             return None
         return FormatToMimeType[InputFormat.AFP][0]
+
+    @staticmethod
+    def _detect_email(content: bytes) -> Optional[str]:
+        """Detect an RFC 822 message from its header block.
+
+        Maildir entries and downloads without an extension carry no hint that the
+        bytes are an email, so the header block is the only evidence available.
+        It is checked before HTML because many HTML emails start with an XHTML
+        doctype inside their body part.
+        """
+        if not content:
+            return None
+        head = content[:_CONTENT_SNIFF_BYTES].replace(b"\r\n", b"\n")
+        header_block, separator, _ = head.partition(b"\n\n")
+        if not separator:
+            return None
+        lines = [line for line in header_block.split(b"\n") if line.strip()]
+        if not lines:
+            return None
+        # Header names start in the first column; folded values continue with whitespace
+        fields = [line for line in lines if not line[:1].isspace() and b":" in line]
+        if not fields or not lines[0][:1].isalpha():
+            return None
+        names = {line.split(b":", 1)[0].strip().lower() for line in fields}
+        if len(names & {b"from", b"to", b"subject", b"date", b"message-id", b"mime-version", b"received"}) < 1:
+            return None
+        return FormatToMimeType[InputFormat.EMAIL][0]
 
     @staticmethod
     def _detect_html_xhtml(
