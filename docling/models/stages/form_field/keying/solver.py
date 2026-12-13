@@ -224,6 +224,19 @@ def abstained(
     return Assignment(values, key_texts, candidates, fixed, status, slots)
 
 
+def over_page_limit(values: list[Value], key_texts: list[KeyText]) -> str | None:
+    """Why free-form keying skips the page (MAX_KEY_TEXTS, MAX_KEY_VALUE_PAIRS), or None.
+
+    Call it before table_fields appends the cell keys to ``key_texts``.
+    """
+    if (
+        len(key_texts) > MAX_KEY_TEXTS
+        or len(values) * len(key_texts) > MAX_KEY_VALUE_PAIRS
+    ):
+        return f"skipped: {len(values)} values x {len(key_texts)} key texts exceed the page limit"
+    return None
+
+
 def _sparse(rows: list[dict[int, float]], columns: int):
     """The constraint matrix, rows and columns in their construction order."""
     # SciPy is optional for converters that do not process PDFs.
@@ -371,18 +384,10 @@ def _solve(
     keyed_in_tables: Callable[[], tuple[list[Candidate], dict[int, TableSlot]]],
     in_blocks: list[Candidate],
 ) -> Assignment:
-    if (
-        len(key_texts) > MAX_KEY_TEXTS
-        or len(values) * len(key_texts) > MAX_KEY_VALUE_PAIRS
-    ):
+    too_big = over_page_limit(values, key_texts)
+    if too_big is not None:
         tables, slots = keyed_in_tables()
-        return abstained(
-            values,
-            key_texts,
-            tables,
-            f"skipped: {len(values)} values x {len(key_texts)} key texts exceed the page limit",
-            slots,
-        )
+        return abstained(values, key_texts, tables, too_big, slots)
     # A checkbox keyed by its block takes part in no other association.
     taken = {c.members[0] for c in in_blocks}
     found = candidates_for(values, key_texts, h)

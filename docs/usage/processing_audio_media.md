@@ -309,7 +309,7 @@ Docling loads a linked media file only when the backend options allow it: `enabl
 
 Each media file is loaded and converted once, also when several slides show it. The containers of older decks are tracks too: `.wmv`, `.asf`, `.mpg`, `.m4v` and `.flv` video, and `.wma` and `.aiff` audio. Their audio is transcribed, but the video pipeline does not read these video containers, so such a video is kept without a transcript or frames. Media in a container that a track does not support (for example `.3gp`) stays a picture of its poster frame or icon, and is neither kept nor converted. A video without an audio track gives only its sampled frames.
 
-If a media file cannot be converted, the track stays, the result status is `PARTIAL_SUCCESS`, and the reason is in `ConversionResult.errors`.
+If a media file cannot be converted or is only partially converted, the track stays (with any transcript or frames), the result status is `PARTIAL_SUCCESS`, and the reason is in `ConversionResult.errors`.
 
 ## Choosing an ASR model and backend
 
@@ -394,6 +394,23 @@ pipeline_options.asr_options = asr_model_specs.GRANITE_SPEECH_5_0_2B_MLX_AUDIO
 ```
 
 The rest of the setup — the `DocumentConverter` from [Basic usage](#basic-usage) — is unchanged.
+
+### Selecting a preset by name
+
+Each model has a preset with an ID, such as `whisper_turbo` or `parakeet_ctc_1_1b`, which is also its name in the CLI `--asr-model` option. A preset selects its backend as described in [Automatic backend selection](#automatic-backend-selection). Use `InlineAsrOptions.list_preset_ids()` to list the IDs, `InlineAsrOptions.get_preset()` to get a preset's name and description, and `InlineAsrOptions.from_preset()` to get a new copy of the options of a preset. Pass `device` to select the backend for a specific accelerator. `whisper_tiny` gives the default options of `AsrPipelineOptions`. For a specific backend, use the SDK constants below; the CLI accepts their lower-case names.
+
+```python
+from docling.datamodel.accelerator_options import AcceleratorDevice
+from docling.datamodel.pipeline_options_asr_model import InlineAsrOptions
+
+print(InlineAsrOptions.list_preset_ids())  # ['granite_speech_5_0_2b', ..., 'whisper_turbo']
+print(InlineAsrOptions.get_preset("parakeet_ctc_1_1b").name)  # Parakeet CTC 1.1B
+
+pipeline_options.asr_options = InlineAsrOptions.from_preset("whisper_turbo")
+pipeline_options.asr_options = InlineAsrOptions.from_preset(
+    "parakeet_ctc_1_1b", device=AcceleratorDevice.CPU
+)
+```
 
 ### Speech models
 

@@ -32,7 +32,7 @@ from docling.backend.iwork.archives import (
     safe_fields,
 )
 from docling.backend.iwork.charts import TSCH_CHART_DRAWABLE, iwa_chart
-from docling.backend.iwork.content import Block, Comment, Geometry, Paragraph
+from docling.backend.iwork.content import Block, Comment, Geometry, Paragraph, titled
 from docling.backend.iwork.iwa import IWAObject
 from docling.backend.iwork.keynote_content import (
     DEFAULT_SLIDE_HEIGHT,
@@ -149,6 +149,7 @@ def read_content(
     container: zipfile.ZipFile,
     data_prefix: str,
     max_file_bytes: int,
+    max_total_bytes: int,
     document_hash: str,
 ) -> Presentation:
     """Read a Keynote 6+ presentation out of its IWA object graph.
@@ -160,6 +161,8 @@ def read_content(
         container: The ``.key`` container, which holds the image data either way.
         data_prefix: What ``container`` puts in front of its ``Data/`` members.
         max_file_bytes: The largest member this is willing to decompress.
+        max_total_bytes: The most bytes all ``.iwa`` streams together may
+            decompress to.
         document_hash: The document's hash, for error messages.
 
     Returns:
@@ -169,7 +172,7 @@ def read_content(
         DocumentLoadError: If a member is too large, or the object graph has no
             document archive or no show.
     """
-    objects = read_objects(index, infos, max_file_bytes, KEYNOTE_KIND)
+    objects = read_objects(index, infos, max_file_bytes, max_total_bytes, KEYNOTE_KIND)
 
     document = next(
         (o for o in objects.values() if o.message_type == KN_DOCUMENT_ARCHIVE),
@@ -202,26 +205,6 @@ def slide_size(show: IWAObject) -> tuple[float, float]:
     if size is None or size[0] <= 0 or size[1] <= 0:
         return DEFAULT_SLIDE_WIDTH, DEFAULT_SLIDE_HEIGHT
     return size
-
-
-def titled(block: Block, label: DocItemLabel) -> Block:
-    """Relabel a paragraph by where it sits on the slide, not by its style name.
-
-    A Keynote theme names its paragraph styles in the language it was written
-    in, so a style called "Title" is not something a reader can rely on seeing.
-    The placeholder is, and it is what decides here; a list item is left alone,
-    since it is already labelled by the marker it carries.
-
-    Args:
-        block: One block read out of a placeholder or a drawable.
-        label: The label to give it, if it is a paragraph.
-
-    Returns:
-        The block, relabelled where that means anything.
-    """
-    if not isinstance(block, Paragraph) or block.list_label is not None:
-        return block
-    return block._replace(label=label, level=None)
 
 
 class KeynoteReader(IWAReader):
