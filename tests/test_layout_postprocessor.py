@@ -42,6 +42,7 @@ class _PageStub:
     def __init__(self, cells: list[TextCell]) -> None:
         self.cells = cells
         self.size = Size(width=400, height=400)
+        self.parsed_page = None
 
 
 def _reference_assignments(
@@ -605,6 +606,42 @@ def test_confident_box_reclaims_an_interior_line_from_a_later_paragraph() -> Non
         1: [0, 1, 2, 3, 4],
         2: [5, 6, 7],
     }
+
+
+def test_reclaimed_quotation_line_leaves_separate_runs_in_source_order() -> None:
+    # The weak box owns the end of the first quotation (0), the end of the
+    # paragraph (3, 4), and a line in the next quotation (6). Once the next
+    # quotation takes back line 6, the paragraph still separates the two runs.
+    cells = [
+        _line_cell(0, 0, right=110),
+        _line_cell(1, 20),
+        _line_cell(2, 40),
+        _line_cell(3, 60, right=120),
+        _line_cell(4, 80, right=100),
+        _line_cell(5, 100),
+        _line_cell(6, 120, right=200.5),
+        _line_cell(7, 140),
+        _line_cell(8, 160),  # Orphan line.
+    ]
+    paragraph = _cluster(1, _bbox(10, 20, 200, 52), confidence=0.80)
+    quotation = _cluster(2, _bbox(10, 100, 200, 152), confidence=0.85)
+    weak = _cluster(3, _bbox(0, 0, 220, 133), confidence=0.55)
+    processor = LayoutPostprocessor(
+        _PageStub(cells), [paragraph, quotation, weak], LayoutPostprocessorOptions()
+    )
+
+    clusters = processor.postprocess()
+
+    assert [[cell.index for cell in cluster.cells] for cluster in clusters] == [
+        [0],
+        [1, 2],
+        [3, 4],
+        [5, 6, 7],
+        [8],
+    ]
+    assert clusters[0].bbox == _bbox(10, 0, 110, 12)
+    assert clusters[2].bbox == _bbox(10, 60, 120, 92)
+    assert len({cluster.id for cluster in clusters}) == len(clusters)
 
 
 def test_alternating_box_keeps_a_line_it_only_partly_covers() -> None:

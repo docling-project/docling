@@ -5,6 +5,7 @@ import itertools
 import logging
 import sys
 from collections import defaultdict
+from collections.abc import Iterator
 
 from docling_core.types.doc import BoundingBox, DocItemLabel, Size
 from docling_core.types.doc.page import TextCell
@@ -244,10 +245,13 @@ class LayoutPostprocessor:
 
         # Conditionally assign cells to clusters
         if not self.options.skip_cell_assignment:
+            new_cluster_ids = itertools.count(
+                max((c.id for c in self.all_clusters), default=0) + 1
+            )
             # Initial cell assignment
             clusters = self._assign_cells_to_clusters(clusters)
             # Near-ties can split one paragraph across two boxes. Put those lines back.
-            clusters = self._reclaim_alternating_lines(clusters)
+            self._reclaim_alternating_lines(clusters, new_cluster_ids)
 
             # Remove clusters with no cells (if keep_empty_clusters is False),
             # but always keep clusters with label DocItemLabel.FORMULA
@@ -262,14 +266,13 @@ class LayoutPostprocessor:
             # only an assembly tie-break; the reading-order stage still orders them.
             unassigned = self._find_unassigned_cells(clusters)
             if unassigned and self.options.create_orphan_clusters:
-                next_id = max((c.id for c in self.all_clusters), default=0) + 1
                 orphan_clusters = []
-                for i, cell in enumerate(unassigned):
+                for cell in unassigned:
                     conf = cell.confidence
 
                     orphan_clusters.append(
                         Cluster(
-                            id=next_id + i,
+                            id=next(new_cluster_ids),
                             label=DocItemLabel.TEXT,
                             bbox=cell.to_bounding_box(),
                             confidence=conf,
@@ -702,7 +705,9 @@ class LayoutPostprocessor:
 
         return clusters
 
-    def _reclaim_alternating_lines(self, clusters: list[Cluster]) -> list[Cluster]:
+    def _reclaim_alternating_lines(
+        self, clusters: list[Cluster], new_cluster_ids: Iterator[int]
+    ) -> None:
         """Give interrupted lines back to the more confident text or list item.
 
         ``_assign_cells_to_clusters`` selects the box that covers the largest
@@ -734,27 +739,54 @@ class LayoutPostprocessor:
                 groups[cluster.label].append(cluster)
 
         for group in groups.values():
-            self._reclaim_alternating_group(group)
-        return clusters
+            clusters.extend(self._reclaim_alternating_group(group, new_cluster_ids))
 
-    def _reclaim_alternating_group(self, group: list[Cluster]) -> None:
+    def _reclaim_alternating_group(
+        self, group: list[Cluster], new_cluster_ids: Iterator[int]
+    ) -> list[Cluster]:
         sequence = self._lines_in_source_order(group)
         if len(sequence) < 3:
-            return
+            return []
 
         claims = self._alternating_line_claims(group, sequence)
         if not claims:
-            return
+            return []
 
-        moved_indexes = set(claims)
+        source_ids = {cluster.id for cell, cluster in sequence if cell.index in claims}
+        reassigned = (
+            claims.get(cell.index, (cell, cluster)) for cell, cluster in sequence
+        )
+        runs_by_owner: dict[int, list[list[TextCell]]] = defaultdict(list)
+        for owner_id, run in itertools.groupby(reassigned, key=lambda item: item[1].id):
+            runs_by_owner[owner_id].append([cell for cell, _ in run])
+
+        # A cluster that gave up lines may still span separate text blocks.
+        # Split its remaining runs so its bbox does not span the text between them.
+        fragments: list[Cluster] = []
         for cluster in group:
-            cluster.cells = [
-                cell for cell in cluster.cells if cell.index not in moved_indexes
+            runs = runs_by_owner[cluster.id]
+            if cluster.id not in source_ids or len(runs) < 2:
+                cluster.cells = self._deduplicate_cells(
+                    [cell for run in runs for cell in run]
+                )
+                continue
+
+            self.regular_index.remove_cluster(cluster)
+            cluster.cells = self._deduplicate_cells(runs[0])
+            split_clusters = [
+                cluster.model_copy(
+                    update={
+                        "id": next(new_cluster_ids),
+                        "cells": self._deduplicate_cells(run),
+                        "children": [],
+                    }
+                )
+                for run in runs[1:]
             ]
-        for cell, destination in claims.values():
-            destination.cells.append(cell)
-        for cluster in group:
-            cluster.cells = self._sort_cells(self._deduplicate_cells(cluster.cells))
+            for fragment in self._adjust_cluster_bboxes([cluster, *split_clusters]):
+                self.regular_index.add_cluster(fragment)
+            fragments.extend(split_clusters)
+        return fragments
 
     def _lines_in_source_order(
         self, group: list[Cluster]
