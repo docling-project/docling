@@ -759,6 +759,18 @@ Relative image paths are resolved against the current working directory. The
 in JSON input; save the document with `ImageRefMode.EMBEDDED` if it has to go
 through the CLI again with its images.
 
+### JATS figure alternative text
+
+JATS figure alternative text is stored in `picture.meta.description.text`, not
+in the caption. A nonblank direct `<fig><alt-text>` takes precedence. If it is
+absent or blank, Docling uses the direct `<graphic><alt-text>` only when the
+figure has one graphic rendition. Multiple alternative texts or graphic
+renditions are not combined or selected arbitrarily. Text inside `<alternatives>`
+and `<long-desc>` is not used for this description.
+
+Descriptions are retained even when image fetching is disabled. Default Markdown
+export includes them; use `blocked_meta_names={"description"}` to exclude them.
+
 ### Load local JATS figure images
 
 JATS figure images require both `fetch_images=True` and

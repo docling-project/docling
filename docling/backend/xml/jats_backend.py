@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 from docling_core.types.doc import (
     ContentLayer,
+    DescriptionMetaField,
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
@@ -40,6 +41,7 @@ from docling_core.types.doc import (
     GroupLabel,
     ImageRef,
     NodeItem,
+    PictureMeta,
     RichTableCell,
     TableCell,
     TableData,
@@ -1115,11 +1117,29 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             else None
         )
 
-        doc.add_picture(
+        picture = doc.add_picture(
             parent=parent,
             caption=fig_caption,
             image=self._load_figure_image(node),
         )
+        if node.tag == "fig":
+            alt_text = node.findall("alt-text")
+            description = self._get_node_text(alt_text[0]) if len(alt_text) == 1 else ""
+            # Do not select an arbitrary language or image rendition.
+            graphics = node.xpath(_GRAPHIC_XPATH)
+            if (
+                not description
+                and len(alt_text) <= 1
+                and len(graphics) == 1
+                and graphics[0].getparent() == node
+            ):
+                alt_text = graphics[0].findall("alt-text")
+                if len(alt_text) == 1:
+                    description = self._get_node_text(alt_text[0])
+            if description:
+                picture.meta = PictureMeta(
+                    description=DescriptionMetaField(text=description)
+                )
 
         return
 
