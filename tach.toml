@@ -390,6 +390,11 @@ layer = "models"
 depends_on = ["docling.datamodel", "docling.utils"]
 
 [[modules]]
+path = "docling.models.stages.ruled_tables"
+layer = "models"
+depends_on = ["docling.datamodel", "docling.models", "docling.utils"]
+
+[[modules]]
 path = "docling.models.stages.script_position"
 layer = "models"
 depends_on = [
