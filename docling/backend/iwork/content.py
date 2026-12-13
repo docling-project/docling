@@ -251,15 +251,19 @@ HEADING_PATTERN = re.compile(r"^heading\s*(\d+)?$", re.IGNORECASE)
 # the text run. There is no text there to emit.
 OBJECT_REPLACEMENT = "￼"
 
+# A line break inside a paragraph (Shift-Return) is stored as U+2028.
+LINE_SEPARATOR = "\u2028"
+
 
 def clean(text: str) -> str:
-    """Drop the placeholders Apple writes where an inline attachment sits.
+    """Drop the placeholders Apple writes where an inline attachment sits, and
+    turn its line breaks into newlines.
 
     Whitespace is deliberately left alone: a run boundary can fall mid-sentence,
     so the space on either side of a formatted phrase belongs to the paragraph
     and is trimmed once, by :func:`trim`, rather than at every boundary.
     """
-    return text.replace(OBJECT_REPLACEMENT, "")
+    return text.replace(OBJECT_REPLACEMENT, "").replace(LINE_SEPARATOR, "\n")
 
 
 def trim(runs: list[Run]) -> tuple[Run, ...]:
