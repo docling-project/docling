@@ -1897,6 +1897,9 @@
           "$ref": "#/texts/398"
         },
         {
+          "$ref": "#/texts/402"
+        },
+        {
           "$ref": "#/texts/458"
         },
         {
@@ -7139,9 +7142,6 @@
       "children": [
         {
           "$ref": "#/groups/43"
-        },
-        {
-          "$ref": "#/texts/402"
         }
       ],
       "content_layer": "body",
@@ -7197,7 +7197,7 @@
     {
       "self_ref": "#/texts/402",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "docling-slim"
-version = "2.156.0"  # DO NOT EDIT, updated automatically
+version = "2.158.0"  # DO NOT EDIT, updated automatically
 description = "Modular version of the Docling package: SDK and CLI for parsing PDF, DOCX, HTML, and more, to a unified document representation for powering downstream workflows such as gen AI applications."
 license = "MIT"
 keywords = [
@@ -85,6 +85,7 @@ convert-core = [
 
 extract-core = [
   'docling-slim[convert-core]',
+  'jsonschema>=4.18.0,<5.0.0',
   'polyfactory>=2.22.2',
 ]
 

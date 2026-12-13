@@ -1,3 +1,63 @@
+## [v2.158.0](https://github.com/docling-project/docling/releases/tag/v2.158.0) - 2026-12-10
+
+### Feature
+
+* **asr:** Add a preset registry and per-request ASR options ([#5546](https://github.com/docling-project/docling/issues/5546)) ([`54bf06c`](https://github.com/docling-project/docling/commit/54bf06cba7bed67b9fdfc5cee71a93a339285f79))
+* **iwork:** Read text boxes and cell comments in Numbers ([#5771](https://github.com/docling-project/docling/issues/5771)) ([`364924e`](https://github.com/docling-project/docling/commit/364924e5766a58c20ec6ac01cf45532c3f4a5f51))
+
+### Fix
+
+* **latex:** Parse \multicolumn and \multirow spans from AST ([#5725](https://github.com/docling-project/docling/issues/5725)) ([`582b59c`](https://github.com/docling-project/docling/commit/582b59c003ac375699246d35eca2566eecedfd12))
+* **latex:** Don't add an empty row after a trailing row break ([#5018](https://github.com/docling-project/docling/issues/5018)) ([`2e82b1c`](https://github.com/docling-project/docling/commit/2e82b1c6aab278082210611e7ce1dbdf6429c854))
+* **dclx:** Load a streamed archive like a file and leave no temp copy ([#5819](https://github.com/docling-project/docling/issues/5819)) ([`e9e63c0`](https://github.com/docling-project/docling/commit/e9e63c0099a39e750161d31b4c1052589c2cb3bb))
+* **docx:** Preserve nested list hierarchy across empty spacer paragraphs ([#4951](https://github.com/docling-project/docling/issues/4951)) ([`6967150`](https://github.com/docling-project/docling/commit/6967150595bb60d67bbca17c5bce398049c23f1f))
+* **pptx:** Preserve run-level hyperlinks and character formatting ([#4443](https://github.com/docling-project/docling/issues/4443)) ([`b72b8a2`](https://github.com/docling-project/docling/commit/b72b8a27e3768638afb13c95e59d53290a588bf1))
+* **html:** Keep the table rows after a row without cells ([#5587](https://github.com/docling-project/docling/issues/5587)) ([`826e1b8`](https://github.com/docling-project/docling/commit/826e1b8bdbb26b2f831939109fb67772f4e982f4))
+* **jats:** Keep the content after a reference list or subsection out of it ([#5642](https://github.com/docling-project/docling/issues/5642)) ([`84b2d2e`](https://github.com/docling-project/docling/commit/84b2d2ecf832e45a16287fbaf7b6f1772b435fb6))
+* **datamodel:** Keep the extension of a stream name that starts with a dot ([#5698](https://github.com/docling-project/docling/issues/5698)) ([`ac4795f`](https://github.com/docling-project/docling/commit/ac4795f333839d2a76098f38a9015b9880d8f097))
+* **odf:** Follow style:num-format, num-prefix and num-letter-sync in list markers ([#5658](https://github.com/docling-project/docling/issues/5658)) ([`df89c47`](https://github.com/docling-project/docling/commit/df89c47a10472178a0f9e7d462ece42bc1102fbf))
+* **csv:** Keep colons in single-column values ([#5671](https://github.com/docling-project/docling/issues/5671)) ([`1e2e0d5`](https://github.com/docling-project/docling/commit/1e2e0d5290f4d8c954b963a4549de15fb8ce3dff))
+* **ocr:** Name the candidates when auto OCR finds no engine ([#5691](https://github.com/docling-project/docling/issues/5691)) ([`ddde075`](https://github.com/docling-project/docling/commit/ddde07545dda4400f621a29db74c14c52d057afd))
+* Sniff the format of a stream from its start ([#5665](https://github.com/docling-project/docling/issues/5665)) ([`9c4ee3b`](https://github.com/docling-project/docling/commit/9c4ee3b5bb11c0a06a4fc3520acf202e7180d54a))
+* **office:** Emit math-mode LaTeX for OMML symbols ([#5667](https://github.com/docling-project/docling/issues/5667)) ([`8acb8df`](https://github.com/docling-project/docling/commit/8acb8dfc0d2a2f4c3f0c437d06a580397ef8ff4a))
+* **utils:** Raise on HTTP error responses in download_url_with_progress ([#5661](https://github.com/docling-project/docling/issues/5661)) ([`00b3efe`](https://github.com/docling-project/docling/commit/00b3efefe1f9b1347237380fd2d5889e9f824ac0))
+* **ods:** Forward image_loader when converting ODS table cells ([#5659](https://github.com/docling-project/docling/issues/5659)) ([`fbd5c85`](https://github.com/docling-project/docling/commit/fbd5c8598b566720690576ac5456640b22094108))
+* **pptx:** Map Symbol font characters to Unicode ([#5655](https://github.com/docling-project/docling/issues/5655)) ([`52c3ecf`](https://github.com/docling-project/docling/commit/52c3ecf989ef950ce5f8cb1d2cf9e0cc1419bb1b))
+* **service:** Check the URL path when rejecting ZIP HTTP sources ([#5648](https://github.com/docling-project/docling/issues/5648)) ([`cf6b309`](https://github.com/docling-project/docling/commit/cf6b30991c65728a2779fc36b29c1c622ba77df9))
+* **backend:** Handle case-insensitive URI schemes in ImageResourceLoader ([#5637](https://github.com/docling-project/docling/issues/5637)) ([`d32ea88`](https://github.com/docling-project/docling/commit/d32ea88e8513cb65f0085fb41b4e3a81da31d17f))
+* **vlm:** Report a repetition stop as a partial success ([#5621](https://github.com/docling-project/docling/issues/5621)) ([`ea65b0b`](https://github.com/docling-project/docling/commit/ea65b0b5e533aa43a2f14dd3bf982e6512b974f0))
+* **epub:** Read file names stored as UTF-8 without the ZIP UTF-8 flag ([#5618](https://github.com/docling-project/docling/issues/5618)) ([`1ff6fd5`](https://github.com/docling-project/docling/commit/1ff6fd5d8b70a36dab8afca67d96290a9a992dea))
+* **pdf:** Keep a line-final hyphen before a capitalized continuation ([#5593](https://github.com/docling-project/docling/issues/5593)) ([`26de123`](https://github.com/docling-project/docling/commit/26de1238b919bc69f842dd7bef09aae5f3f5e982))
+* **xlsx:** Keep quoted and escaped question marks in literal number-format sections ([#5706](https://github.com/docling-project/docling/issues/5706)) ([`50b8491`](https://github.com/docling-project/docling/commit/50b8491645aa0492b131842eeb6b707aef0da769))
+* **nemotron:** Keep dash-only and blank rows in chart data tables ([#5613](https://github.com/docling-project/docling/issues/5613)) ([`1fdad13`](https://github.com/docling-project/docling/commit/1fdad13da2cee75945a4eacd9c6b9c4511e0d268))
+* **media:** Parse URL paths and MIME case in media_kind ([#5596](https://github.com/docling-project/docling/issues/5596)) ([`491856a`](https://github.com/docling-project/docling/commit/491856ad87f6d6c228d4408f176e51bda71dee38))
+* **heading-hierarchy:** Place unnumbered headings on the numbering scale ([#5793](https://github.com/docling-project/docling/issues/5793)) ([`766a034`](https://github.com/docling-project/docling/commit/766a0348c1984c203904365b92ce429149ee1ef3))
+* **email:** Recover .msg bodies in code pages 950 and 874 ([#5624](https://github.com/docling-project/docling/issues/5624)) ([`9afed10`](https://github.com/docling-project/docling/commit/9afed1051714dee31a50572da7742eb73bf4c807))
+* **pptx:** Skip empty paragraphs in lists ([#5668](https://github.com/docling-project/docling/issues/5668)) ([`404cb0c`](https://github.com/docling-project/docling/commit/404cb0cc5d999998f5c4027d012abe041380ea91))
+
+### Documentation
+
+* Fix the EasyOCR options link in the FAQ ([#5651](https://github.com/docling-project/docling/issues/5651)) ([`7d96546`](https://github.com/docling-project/docling/commit/7d96546387081e8fc66987b09aa7f4cdbaf6855b))
+* Fix the stale source links on the plugins page ([#5810](https://github.com/docling-project/docling/issues/5810)) ([`00aa414`](https://github.com/docling-project/docling/commit/00aa414a50498c3cad92f6de75fd81599d2414ab))
+
+## [v2.157.0](https://github.com/docling-project/docling/releases/tag/v2.157.0) - 2026-12-08
+
+### Feature
+
+* **forms:** Key form fields with a trained classifier ([#5712](https://github.com/docling-project/docling/issues/5712)) ([`dd1a6ec`](https://github.com/docling-project/docling/commit/dd1a6ec60074bfedc70b6abf484896bcfc1ae85d))
+* **xml:** Add wikitext xml backend ([#5536](https://github.com/docling-project/docling/issues/5536)) ([`c58d312`](https://github.com/docling-project/docling/commit/c58d312a0eaaecaa94401ed7e566b99141c1c0d8))
+* **xlsx:** Render elapsed-time number formats ([#5647](https://github.com/docling-project/docling/issues/5647)) ([`673cfc7`](https://github.com/docling-project/docling/commit/673cfc7e213a2f84b1be1a135a0b25a79f8c15c4))
+
+### Fix
+
+* **docx,xlsx,pptx:** Keep every level of multi-level chart categories ([#5683](https://github.com/docling-project/docling/issues/5683)) ([`a0bd015`](https://github.com/docling-project/docling/commit/a0bd0155522ad8d058d78a642f65b7fb4335a652))
+* **msword:** Load .docm, .dotx and .dotm instead of failing before extraction ([#5652](https://github.com/docling-project/docling/issues/5652)) ([`63524cc`](https://github.com/docling-project/docling/commit/63524ccd3249a038abb61fbd86f479186bf79795))
+* **csv:** Accept any separator named by the sep= hint ([#5285](https://github.com/docling-project/docling/issues/5285)) ([`9fff493`](https://github.com/docling-project/docling/commit/9fff49337485017edf8d135bfeb1541d26a1c06d))
+
+### Performance
+
+* **pdf:** Bound pages in flight in the threaded pipeline ([#4706](https://github.com/docling-project/docling/issues/4706)) ([`cefbff1`](https://github.com/docling-project/docling/commit/cefbff1b37784ad2df425ef6e3e0fc08d700f564))
+
 ## [v2.156.0](https://github.com/docling-project/docling/releases/tag/v2.156.0) - 2026-12-02
 
 ### Feature

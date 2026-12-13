@@ -90,14 +90,16 @@ def _archive(mode: str, members: dict[str, bytes]) -> bytes:
 
 
 @pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+# mtime=0: the gzip header holds the time, and the test ids hold the bytes, so
+# pytest-xdist workers that collect at different seconds disagree.
 @pytest.mark.parametrize(
     ("name", "contents"),
     [
         ("page.wiki", WIKITEXT.encode()),
         ("page.WIKITEXT", WIKITEXT.encode("utf-16")),
-        ("page.wiki.gz", gzip.compress(WIKITEXT.encode())),
+        ("page.wiki.gz", gzip.compress(WIKITEXT.encode(), mtime=0)),
         ("export.xml", _export()),
-        ("export.xml.gz", gzip.compress(_export())),
+        ("export.xml.gz", gzip.compress(_export(), mtime=0)),
     ],
 )
 def test_mediawiki_preserves_structure(
@@ -297,10 +299,10 @@ def test_mediawiki_rejects_a_dtd() -> None:
 @pytest.mark.parametrize(
     ("name", "contents", "option", "limit"),
     [
-        ("large.wiki.gz", gzip.compress(b"A" * 48), "max_total_bytes", 32),
+        ("large.wiki.gz", gzip.compress(b"A" * 48, mtime=0), "max_total_bytes", 32),
         ("large.wiki", b"A" * 48, "max_file_bytes", 32),
         ("large.wiki", ("é" * 48).encode(), "max_page_chars", 32),
-        ("large.xml.gz", gzip.compress(_export()), "max_total_bytes", 32),
+        ("large.xml.gz", gzip.compress(_export(), mtime=0), "max_total_bytes", 32),
         ("large.xml", _export(), "max_page_chars", 32),
     ],
 )
