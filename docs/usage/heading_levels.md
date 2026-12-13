@@ -210,7 +210,10 @@ The numbered headings keep their levels. For example, a title set between `II. G
 the `1.`, `2.`, `3.` sections that follow it gets the level of `II.`, so the sections nest below it
 and not beside it. This placement needs at least two numbered headings with a known style. A
 single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
-scale for the others.
+scale for the others. If the styles of the numbered headings do not become less prominent as
+their levels grow — for example, introductory `Chapter` headings that use small italic text while
+the real chapters are larger — Docling ignores the anchors that break that order, so the remaining
+unnumbered headings still follow their own style instead of collapsing onto one level.
 
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than

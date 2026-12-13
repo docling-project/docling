@@ -37,9 +37,11 @@ drive the style fallback.
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import pairwise
 from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
@@ -373,12 +375,47 @@ def _infer_from_style(
 _MIN_ANCHOR_HEADINGS = 2
 
 
+def _monotonic_anchors(anchors: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Keep the largest anchor subsequence whose style ranks do not decrease with level.
+
+    ``anchors`` are ``(numbering level, style rank)`` pairs ordered by level. A deeper level is
+    normally set in an equal or less prominent style, so its rank should not be smaller. When the
+    ranks contradict that order -- introductory headings that the numbering lexicon ranks at the
+    top level but that use the least prominent style -- keeping the longest non-decreasing
+    subsequence of the ranks preserves the consistent anchors and drops the outliers.
+    """
+    if all(earlier[1] <= later[1] for earlier, later in pairwise(anchors)):
+        return anchors
+
+    # Longest non-decreasing subsequence, reconstructed from the predecessor chain.
+    tails: list[int] = []
+    tail_indices: list[int] = []
+    previous: list[int | None] = [None] * len(anchors)
+    for index, (_, rank) in enumerate(anchors):
+        position = bisect_right(tails, rank)
+        previous[index] = tail_indices[position - 1] if position else None
+        if position == len(tails):
+            tails.append(rank)
+            tail_indices.append(index)
+        else:
+            tails[position] = rank
+            tail_indices[position] = index
+
+    keep = [False] * len(anchors)
+    cursor = tail_indices[-1]
+    while cursor is not None:
+        keep[cursor] = True
+        cursor = previous[cursor]
+    return [anchor for anchor, kept in zip(anchors, keep) if kept]
+
+
 def _anchored_level(rank: int, anchors: list[tuple[int, int]]) -> int | None:
     """Numbering level for an unnumbered heading of the given style rank.
 
     ``anchors`` are ``(numbering level, style rank)`` pairs, top level first. Returns ``None``
     when the heading is less prominent than every anchor.
     """
+    anchors = _monotonic_anchors(anchors)
     upper = anchors[0][0]
     for level, anchor in anchors:
         if anchor == rank:
@@ -400,7 +437,9 @@ def _align_style_to_numbering(
     headings that share its style. A heading styled between two levels takes the upper one, so
     it holds the numbered headings that follow it, and a heading more prominent than every
     numbered heading takes the top level. Only headings less prominent than every level get new
-    levels, below the deepest one. The numbered headings keep their levels.
+    levels, below the deepest one. The numbered headings keep their levels. When the anchor
+    ranks do not increase with the numbering levels, the inconsistent outliers are dropped, so
+    they cannot collapse the remaining headings onto one level.
     """
     ranks_by_level: dict[int, list[int]] = {}
     for i, level in numbering_levels.items():
@@ -414,6 +453,7 @@ def _align_style_to_numbering(
     anchors = sorted(
         (level, median_low(ranks)) for level, ranks in ranks_by_level.items()
     )
+    anchors = _monotonic_anchors(anchors)
 
     levels = dict(numbering_levels)
     below: dict[int, int] = {}

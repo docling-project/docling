@@ -833,6 +833,39 @@ def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_
     assert levels == [1, 2, 3, 2, 3, 3, 3]
 
 
+def test_non_monotonic_style_anchors_do_not_collapse_unnumbered_headings():
+    # Introductory headings wear the "Chapter" keyword, so numbering ranks them at level 1 even
+    # though they use the least prominent style. The real chapters are more prominent and deeper,
+    # so the style anchors are not monotonic. An unnumbered heading must still follow its own
+    # style instead of collapsing onto the introductory level.
+    rows = [
+        ("Chapter 2: System Architecture", 11, "/Helvetica-Oblique"),
+        ("1. Introduction", 20, "/Helvetica-Bold"),
+        ("1.1 Scope", 16, "/Helvetica-Bold"),
+        ("General overview", 20, "/Helvetica-Bold"),
+        ("Advanced Usage overview", 11, "/Helvetica-Oblique"),
+    ]
+    doc = DoclingDocument(name="t")
+    cells = []
+    for i, (text, height, font_name) in enumerate(rows):
+        top = 40 * i
+        doc.add_heading(
+            text=text,
+            prov=ProvenanceItem(
+                page_no=1,
+                charspan=(0, len(text)),
+                bbox=_bbox(100, top, 500, top + height),
+            ),
+        )
+        cells.append(_cell(text, 100, top, 500, top + height, font_name=font_name))
+
+    HeadingHierarchyModel(
+        options=HeadingHierarchyOptions(enabled=True)
+    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+
+    assert [heading.level for heading in doc.texts] == [1, 2, 3, 2, 4]
+
+
 def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
     # "References" has the style of the numbered sections, so it is their peer and not a child
     # of "2. Results". The title is more prominent than every numbered heading and takes the
