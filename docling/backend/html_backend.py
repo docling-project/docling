@@ -3585,6 +3585,24 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     if has_nested_dl and current_dt_item:
                         # Close current descriptions group before processing nested <dl>
                         dd_group = None
+                        # The text of the <dd> itself, around the nested <dl>, is a
+                        # description of the term and must not be dropped
+                        own_text = "".join(
+                            el.text
+                            for el in self._extract_text_and_hyperlink_recursively(
+                                child, ignore_list=True, find_parent_annotation=True
+                            )
+                        ).strip()
+                        if own_text:
+                            self._add_list_item_with_content(
+                                tag=child,
+                                doc=doc,
+                                parent=doc.add_list_group(
+                                    name="descriptions",
+                                    parent=current_dt_item,
+                                    content_layer=self.content_layer,
+                                ),
+                            )
                         # If <dd> contains a nested <dl>, process it directly under the term item
                         # Don't create a list item for the <dd> itself to avoid double indentation
                         with self._use_list_item_context(current_dt_item):
