@@ -35,6 +35,7 @@ from typing import Any, Final
 import requests
 from docling_core.types.doc import (
     BoundingBox,
+    ContentLayer,
     CoordOrigin,
     DocItemLabel,
     DoclingDocument,
@@ -45,10 +46,10 @@ from docling_core.types.doc import (
     TableCell,
     TableData,
 )
-from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from docling.utils.chandra_utils import _add_html_table
+from docling.backend.utils.image_resource_loader import ImageResourceLoader
+from docling.utils.chandra_utils import _MAX_TABLE_GRID_CELLS, _add_html_table
 from docling.utils.vlm_utils import (
     normalize_section_header_levels,
     strip_math_delimiters,
@@ -60,7 +61,6 @@ __all__ = ["parse_oxr_result", "run_oxr_parse"]
 
 _OXR_PARSE_ENDPOINT: Final[str] = "/parse/sync"
 _DEFAULT_FILENAME: Final[str] = "oxr_result.json"
-_PICTURE_DPI: Final[int] = 72
 
 _TEXT_LABELS: Final[dict[str, DocItemLabel]] = {
     "Text": DocItemLabel.TEXT,
@@ -129,6 +129,16 @@ class _BuildState:
 
 
 def _as_mapping(content: Mapping[str, Any] | str | bytes) -> Mapping[str, Any]:
+    """Return the OXR JSON object from a mapping, JSON text, or JSON bytes.
+
+    Raises:
+        TypeError: If ``content`` is not a mapping, string, or bytes.
+        ValueError: If the JSON is invalid or is not an object.
+    """
+    if isinstance(content, str):
+        content = content.lstrip("\ufeff")
+    elif isinstance(content, bytes) and content.startswith(b"\xef\xbb\xbf"):
+        content = content.decode("utf-8-sig")
     if isinstance(content, (str, bytes)):
         try:
             payload: Any = json.loads(content)
@@ -146,6 +156,7 @@ def _as_mapping(content: Mapping[str, Any] | str | bytes) -> Mapping[str, Any]:
 
 
 def _log_reported_warnings(payload: Mapping[str, Any]) -> None:
+    """Log the warnings that an OXR response reports."""
     warnings = payload.get("warnings")
     if not isinstance(warnings, list):
         return
@@ -168,11 +179,19 @@ def _unwrap_result(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     _log_reported_warnings(data)
     result = data.get("result")
     if not isinstance(result, Mapping):
+        error = data.get("error")
+        if error:
+            raise ValueError(f"OXR task reported an error: {error}")
         raise ValueError("OXR JSON has no parse result; the task may still be running")
     return result
 
 
 def _extract_pages(result: Mapping[str, Any]) -> list[_OxrPage]:
+    """Return the validated pages of an OXR result, sorted by page number.
+
+    Raises:
+        ValueError: If the result has no JSON pages or the page numbers repeat.
+    """
     outputs = result.get("outputs")
     if isinstance(outputs, Mapping):
         json_output = outputs.get("json")
@@ -195,6 +214,7 @@ def _extract_pages(result: Mapping[str, Any]) -> list[_OxrPage]:
 
 
 def _resolve_filename(result: Mapping[str, Any], filename: str | None) -> str:
+    """Return the filename override or the source filename reported by OXR."""
     if filename:
         return filename
     reported = result.get("file_name")
@@ -208,6 +228,11 @@ def _resolve_filename(result: Mapping[str, Any], filename: str | None) -> str:
 def _make_provenance(
     block: _OxrBlock, *, page: _OxrPage, page_no: int
 ) -> ProvenanceItem:
+    """Return provenance clamped to the page canvas.
+
+    Raises:
+        ValueError: If the clamped region has no area.
+    """
     width = page.page_size.w
     height = page.page_size.h
     left, top, right, bottom = block.bbox
@@ -249,29 +274,36 @@ def _image_reference(content: str) -> str | None:
 
 
 def _is_local_reference(target: str) -> bool:
+    """Return whether an image target is a local path and not a URL."""
     return not target.startswith(_IMAGE_URL_PREFIXES)
 
 
 def _load_picture(target: str, state: _BuildState) -> ImageRef | None:
+    """Load one local picture through the shared image-resource loader.
+
+    The target must stay inside ``state.base_dir``. Absolute paths, parent
+    traversal, and image sizes over the pixel limit are rejected.
+    """
     if not state.load_local_images:
         return None
-    path = Path(target)
-    if not path.is_absolute() and state.base_dir is not None:
-        path = state.base_dir / path
-    if not path.is_file():
-        _log.warning("OXR picture file not found: %s", path)
+    if state.base_dir is None:
+        _log.warning("OXR picture has no base directory: %s", target)
         return None
+    # The loader resolves relative paths against the parent of base_path, so
+    # pass a stand-in source file inside the directory to confine the lookup.
+    base_path = str(state.base_dir / _DEFAULT_FILENAME)
+    loader = ImageResourceLoader(enable_local_fetch=True)
     try:
-        with Image.open(path) as image:
-            return ImageRef.from_pil(image.convert("RGB"), dpi=_PICTURE_DPI)
-    except OSError as exc:
-        _log.warning("OXR picture file could not be read: %s (%s)", path, exc)
+        return loader.load_image_ref(target, base_path)
+    except ValueError as exc:
+        _log.warning("OXR picture path is not allowed: %s (%s)", target, exc)
         return None
 
 
 def _add_title(
     doc: DoclingDocument, text: str, prov: ProvenanceItem, state: _BuildState
 ) -> None:
+    """Add the first title as the document title and later titles as headings."""
     if not state.title_added:
         doc.add_title(text=text, prov=prov)
         state.title_added = True
@@ -280,6 +312,7 @@ def _add_title(
 
 
 def _add_formula(doc: DoclingDocument, text: str, prov: ProvenanceItem) -> bool:
+    """Add a formula item after removing math delimiters; return False if empty."""
     latex = strip_math_delimiters(text.strip())
     if not latex:
         return False
@@ -288,14 +321,21 @@ def _add_formula(doc: DoclingDocument, text: str, prov: ProvenanceItem) -> bool:
 
 
 def _code_text(markdown: str) -> str:
+    """Return the code body of a fenced block while keeping its indentation."""
     match = _CODE_FENCE.match(markdown.strip())
     if match is None:
         return markdown.strip()
-    return match.group("body").strip()
+    return re.sub(r"(?:\n[ \t]*)+$", "", match.group("body"))
 
 
 def _markdown_table_cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    """Split one Markdown table row into cells, keeping empty edge cells."""
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in stripped.split("|")]
 
 
 def _markdown_table_data(markdown: str) -> TableData | None:
@@ -322,6 +362,9 @@ def _markdown_table_data(markdown: str) -> TableData | None:
         return None
 
     num_cols = max(len(row) for row in rows)
+    if len(rows) * num_cols > _MAX_TABLE_GRID_CELLS:
+        _log.warning("OXR Markdown table exceeds %d cells", _MAX_TABLE_GRID_CELLS)
+        return None
     table_cells: list[TableCell] = []
     for row_idx, row in enumerate(rows):
         for col_idx in range(num_cols):
@@ -344,6 +387,7 @@ def _markdown_table_data(markdown: str) -> TableData | None:
 def _add_markdown_table(
     doc: DoclingDocument, content: str, prov: ProvenanceItem
 ) -> bool:
+    """Add a Markdown pipe table; return False if it cannot be parsed safely."""
     data = _markdown_table_data(content)
     if data is None:
         return False
@@ -352,17 +396,23 @@ def _add_markdown_table(
 
 
 def _add_table(doc: DoclingDocument, block: _OxrBlock, prov: ProvenanceItem) -> bool:
+    """Add a table block from HTML or Markdown; return False to keep it as text."""
     content = block.content.strip()
     if not content:
         return False
     if block.format == "html" or "<table" in content.casefold():
-        return _add_html_table(doc, content, prov) is not None
+        try:
+            return _add_html_table(doc, content, prov) is not None
+        except ValueError as exc:
+            _log.warning("OXR HTML table could not be parsed: %s", exc)
+            return False
     if block.format == "markdown" or content.startswith("|"):
         return _add_markdown_table(doc, content, prov)
     return False
 
 
 def _add_text(doc: DoclingDocument, text: str, prov: ProvenanceItem) -> None:
+    """Add the non-empty text as a body text item."""
     text = text.strip()
     if text:
         doc.add_text(label=DocItemLabel.TEXT, text=text, prov=prov)
@@ -371,6 +421,7 @@ def _add_text(doc: DoclingDocument, text: str, prov: ProvenanceItem) -> None:
 def _add_picture(
     doc: DoclingDocument, block: _OxrBlock, prov: ProvenanceItem, state: _BuildState
 ) -> None:
+    """Add a picture item and load its local image when the caller allows it."""
     target = _image_reference(block.content)
     image = None
     if target is not None and _is_local_reference(target):
@@ -394,6 +445,7 @@ def _add_block(
     page_no: int,
     state: _BuildState,
 ) -> None:
+    """Map one OXR block to a document item; unknown types fall back to text."""
     # A picture is a visual region even without recognized content. Every other
     # type needs content to produce an item.
     if block.type != "Picture" and not block.content.strip():
@@ -439,7 +491,17 @@ def _add_block(
     if doc_label is None:
         _log.warning("Unsupported OXR block type %r; mapping it to text", kind)
         doc_label = DocItemLabel.TEXT
-    doc.add_text(label=doc_label, text=block.content.strip(), prov=prov)
+    content_layer = (
+        ContentLayer.FURNITURE
+        if doc_label in {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
+        else ContentLayer.BODY
+    )
+    doc.add_text(
+        label=doc_label,
+        text=block.content.strip(),
+        prov=prov,
+        content_layer=content_layer,
+    )
 
 
 def parse_oxr_result(
