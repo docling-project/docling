@@ -788,6 +788,64 @@ def test_merged_cells_are_indexed_once_and_preserve_semantics(tmp_path: Path) ->
     assert comment_map[(3, 3)] == [("Codex", "Synthetic note", None)]
 
 
+def test_blank_merged_separator_row_does_not_join_tables(tmp_path: Path) -> None:
+    """#4965: a blank full-width merged row between stacked tables separates them."""
+    workbook = Workbook()
+    sheet = workbook.active
+    for row in [
+        ["", "2025", "2026"],
+        ["GDP", 1.5, 2],
+        ["CPI", 3.1, 2.9],
+        [],
+        ["", "Q1", "Q2"],
+        ["Profits", 384, 276.9],
+    ]:
+        sheet.append(row)
+    sheet.merge_cells("A4:C4")
+    file_path = tmp_path / "merged-separator.xlsx"
+    workbook.save(file_path)
+
+    in_doc = InputDocument(
+        path_or_stream=file_path,
+        format=InputFormat.XLSX,
+        filename=file_path.stem,
+        backend=MsExcelDocumentBackend,
+    )
+    backend = MsExcelDocumentBackend(in_doc=in_doc, path_or_stream=file_path)
+    tables, _ = backend._find_data_tables(backend.workbook.active)
+
+    assert [(table.anchor, table.num_rows, table.num_cols) for table in tables] == [
+        ((0, 0), 3, 3),
+        ((0, 4), 2, 3),
+    ]
+
+
+def test_blank_merged_cell_in_a_row_with_values_keeps_the_table(
+    tmp_path: Path,
+) -> None:
+    """A blank merged spacer beside other values is not a separator (#4965)."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Revenue", None, None, 100])
+    sheet.append(["Cost", 40, 10, 50])
+    sheet.merge_cells("B1:C1")
+    file_path = tmp_path / "merged-spacer.xlsx"
+    workbook.save(file_path)
+
+    in_doc = InputDocument(
+        path_or_stream=file_path,
+        format=InputFormat.XLSX,
+        filename=file_path.stem,
+        backend=MsExcelDocumentBackend,
+    )
+    backend = MsExcelDocumentBackend(in_doc=in_doc, path_or_stream=file_path)
+    tables, _ = backend._find_data_tables(backend.workbook.active)
+
+    assert [(table.anchor, table.num_rows, table.num_cols) for table in tables] == [
+        ((0, 0), 2, 4)
+    ]
+
+
 def _rewrite_sheet_xml(
     path: Path, old: str, new: str, sheet_part: str = "xl/worksheets/sheet1.xml"
 ) -> None:

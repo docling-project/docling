@@ -839,6 +839,43 @@ class _MergedCellIndex:
             else None
         )
 
+        # A fully blank merged band, with no value in any of its rows, is a
+        # separator between stacked tables. It must not connect them: it needs
+        # content on both sides, since a trailing blank merged cell still
+        # belongs to the table above it.
+        rows_with_values = {
+            cell.row - 1 for cell in sheet._cells.values() if cell.value is not None
+        }
+        min_value_row = min(rows_with_values) if rows_with_values else None
+        max_value_row = max(rows_with_values) if rows_with_values else None
+        self._blank_band_spans: dict[tuple[int, int], tuple[int, int]] = {}
+        for anchor, (row_span, col_span) in self._anchor_spans.items():
+            anchor_cell = sheet._cells.get((anchor[0] + 1, anchor[1] + 1))
+            if anchor_cell is not None and anchor_cell.value is not None:
+                continue
+            if any(
+                row in rows_with_values
+                for row in range(anchor[0], anchor[0] + row_span)
+            ):
+                continue
+            if (
+                min_value_row is None
+                or min_value_row >= anchor[0]
+                or max_value_row < anchor[0] + row_span
+            ):
+                continue
+            self._blank_band_spans[anchor] = (row_span, col_span)
+
+    def is_blank_band_at(self, row: int, col: int) -> bool:
+        """Return whether (row, col) belongs to a blank merged separator band."""
+        return any(
+            anchor_row <= row < anchor_row + row_span
+            and anchor_col <= col < anchor_col + col_span
+            for (anchor_row, anchor_col), (row_span, col_span) in (
+                self._blank_band_spans.items()
+            )
+        )
+
     def contains(self, cell: Cell | MergedCell) -> bool:
         """Return whether a cell is an anchor or shadow of a merged range."""
         return (
@@ -2118,12 +2155,17 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
 
             # 1. Check direct value (avoid sheet.cell(): it creates empty cells)
             cell = sheet._cells.get((r + 1, c + 1))
-            if cell is None:
-                return merged_cell_index.contains_at(r, c)
-            if cell.value is not None:
+            if cell is not None and cell.value is not None:
                 return True
 
-            # 2. Check the worksheet-level merged-cell index.
+            # 2. A blank merged separator band holds no content: it must not
+            # connect the tables above and below it.
+            if merged_cell_index.is_blank_band_at(r, c):
+                return False
+
+            # 3. Check the worksheet-level merged-cell index.
+            if cell is None:
+                return merged_cell_index.contains_at(r, c)
             return merged_cell_index.contains(cell)
 
         # --- Phase 1: Flood Fill (Connectivity Check) ---
