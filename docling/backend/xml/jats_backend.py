@@ -1109,17 +1109,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         # TODO: format label vs caption once styling is supported
         fig_text: str = f"{label}{' ' if label and caption else ''}{caption}"
-        fig_caption: TextItem | None = (
-            doc.add_text(label=DocItemLabel.CAPTION, text=fig_text)
-            if fig_text
-            else None
-        )
 
-        doc.add_picture(
+        picture = doc.add_picture(
             parent=parent,
-            caption=fig_caption,
             image=self._load_figure_image(node),
         )
+        if fig_text:
+            fig_caption = doc.add_text(
+                label=DocItemLabel.CAPTION, text=fig_text, parent=picture
+            )
+            picture.captions.append(fig_caption.get_ref())
 
         return
 
@@ -1431,17 +1430,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         label = table_xml_component["label"]
         caption = table_xml_component["caption"]
         table_text: str = f"{label}{' ' if label and caption else ''}{caption}"
-        table_caption: TextItem | None = (
-            doc.add_text(label=DocItemLabel.CAPTION, text=table_text)
-            if table_text
-            else None
-        )
         # Rich cells hold their runs under the table, so it must exist first.
         table_item = doc.add_table(
             data=TableData(num_rows=0, num_cols=0, table_cells=[]),
             parent=parent,
-            caption=table_caption,
         )
+        if table_text:
+            table_caption = doc.add_text(
+                label=DocItemLabel.CAPTION, text=table_text, parent=table_item
+            )
+            table_item.captions.append(table_caption.get_ref())
         data = JatsDocumentBackend.parse_table_data(table_tag, doc, table_item)
         if data is None:
             doc.delete_items(node_items=[table_item])

@@ -717,14 +717,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         parents: dict[int, GroupItem | None],
     ) -> tuple[list[str], bool, ListItem | None]:
         """Add a picture with its pending caption, if any."""
-        caption: Optional[TextItem] = None
-        if len(caption_data) > 0:
-            text, hyperlink = self._caption_text(caption_data)
-            caption = doc.add_text(
-                text=text, label=DocItemLabel.CAPTION, hyperlink=hyperlink
-            )
-
-        caption_data = []
+        caption_data = list(caption_data)
 
         item = self._parse_picture(line)
 
@@ -736,11 +729,21 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 else None
             )
             image = self._image_loader.load_image_ref(item["uri"], base_path)
-        doc.add_picture(
+        picture = doc.add_picture(
             image=image,
-            caption=caption,
             parent=last_list_item if in_list else self._get_current_parent(parents),
         )
+        if caption_data:
+            text, hyperlink = self._caption_text(caption_data)
+            caption = doc.add_text(
+                text=text,
+                label=DocItemLabel.CAPTION,
+                hyperlink=hyperlink,
+                parent=picture,
+            )
+            picture.captions.append(caption.get_ref())
+
+        caption_data = []
         return caption_data, in_list, last_list_item
 
     def _add_block(
@@ -831,24 +834,26 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             text_data=text_data,
             parent=self._get_current_parent(parents),
         )
-        caption: Optional[TextItem] = None
-        if caption_data:
-            text, hyperlink = self._caption_text(caption_data)
-            caption = doc.add_text(
-                text=text, label=DocItemLabel.CAPTION, hyperlink=hyperlink
-            )
-            caption_data = []
         code_language = (
             detect_code_language(block.text, hint=block.language)
             if block.language is not None
             else None
         )
-        doc.add_code(
+        code = doc.add_code(
             text=block.text,
             code_language=code_language,
-            caption=caption,
             parent=(last_list_item if in_list else self._get_current_parent(parents)),
         )
+        if caption_data:
+            text, hyperlink = self._caption_text(caption_data)
+            caption = doc.add_text(
+                text=text,
+                label=DocItemLabel.CAPTION,
+                hyperlink=hyperlink,
+                parent=code,
+            )
+            code.captions.append(caption.get_ref())
+            caption_data = []
         return text_data, caption_data, in_list, last_list_item, False
 
     @classmethod
@@ -1304,15 +1309,17 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         if not table_data:
             return
 
-        caption = None
+        data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
+        table = doc.add_table(data=data, parent=parent)
         if caption_data:
             text, hyperlink = AsciiDocBackend._caption_text(caption_data)
             caption = doc.add_text(
-                text=text, label=DocItemLabel.CAPTION, hyperlink=hyperlink
+                text=text,
+                label=DocItemLabel.CAPTION,
+                hyperlink=hyperlink,
+                parent=table,
             )
-
-        data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
-        doc.add_table(data=data, parent=parent, caption=caption)
+            table.captions.append(caption.get_ref())
 
     @staticmethod
     def _table_column_count(attribute_line: str) -> int | None:

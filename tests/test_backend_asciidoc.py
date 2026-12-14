@@ -715,6 +715,22 @@ image::next.png[]
     assert code_items[0].captions[0].resolve(doc).text == "Literal example"
 
 
+def test_captions_are_children_of_their_items() -> None:
+    # #5038: a caption stays next to its picture, table or code block.
+    source = (
+        b"= T\n\n== One\n\n.Pic cap\nimage::x.png[]\n\n"
+        b".Tab cap\n|===\n| a | b\n|===\n\n"
+        b".Code cap\n----\nx = 1\n----\n"
+    )
+    doc = _convert_adoc(source)
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [caption.parent.resolve(doc).label for caption in captions] == [
+        DocItemLabel.PICTURE,
+        DocItemLabel.TABLE,
+        DocItemLabel.CODE,
+    ]
+
+
 def test_block_title_before_list_renders_as_bold_paragraph() -> None:
     # A block title preceding a list (GroupItem) has no caption slot; it must
     # be emitted as a bold PARAGRAPH immediately before the list.

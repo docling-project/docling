@@ -2011,6 +2011,24 @@ def test_jats_table_with_an_empty_label_produces_no_caption():
     assert _caption_texts(doc) == []
 
 
+def test_jats_captions_are_children_of_their_items():
+    """#5038: a caption stays next to its picture or table, not under body."""
+    doc = convert_jats_body(
+        """<sec><title>One</title>
+        <fig id="f1"><label>Figure 1.</label><caption><p>Fig cap.</p></caption>
+        <graphic/></fig>
+        <table-wrap id="t1"><label>Table 1.</label><caption><p>Tab cap.</p></caption>
+        <table><tbody><tr><td>a</td><td>b</td></tr></tbody></table></table-wrap>
+        </sec>"""
+    )
+
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [caption.parent.resolve(doc).label for caption in captions] == [
+        DocItemLabel.PICTURE,
+        DocItemLabel.TABLE,
+    ]
+
+
 def test_jats_table_cell_keeps_scripts_and_their_whitespace():
     doc = convert_jats_body(
         """<table-wrap id="t1"><table><tbody>
