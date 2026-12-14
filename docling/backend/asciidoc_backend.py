@@ -569,6 +569,10 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return None
 
     _SOURCE_ATTR_RE = re.compile(r"^\[source(?:,\s*([\w+#.-]+))?[^\]]*\]$")
+    # AsciiDoc delimiter lengths are minimums: four or more dashes open a
+    # listing block, four or more dots a literal block.
+    _LISTING_DELIMITER_RE: Final = re.compile(r"-{4,}")
+    _LITERAL_DELIMITER_RE: Final = re.compile(r"\.{4,}")
     _CONTENT_BLOCK_DELIMITERS = ("====", "****", "____", "--", "++++")
 
     @staticmethod
@@ -657,7 +661,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     yield comment
                 continue
 
-            if stripped in {"....", "----"}:
+            if cls._LISTING_DELIMITER_RE.fullmatch(
+                stripped
+            ) or cls._LITERAL_DELIMITER_RE.fullmatch(stripped):
                 # "...." is a literal block; "----" a listing block. A
                 # "[source,lang]" attribute consumed just before a "----"
                 # labels the listing's language.
@@ -687,9 +693,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 continue
 
             source_attr = cls._SOURCE_ATTR_RE.match(stripped)
-            if source_attr is not None and i + 1 < n and lines[i + 1].strip() == "----":
+            if (
+                source_attr is not None
+                and i + 1 < n
+                and cls._LISTING_DELIMITER_RE.fullmatch(lines[i + 1].strip())
+            ):
                 block_data = []
-                block_delimiter = "----"
+                block_delimiter = lines[i + 1].strip()
                 block_language = source_attr.group(1)
                 i += 2
                 continue

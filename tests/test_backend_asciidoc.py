@@ -381,6 +381,18 @@ def test_listing_block_without_language_stays_code() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+def test_longer_listing_and_literal_delimiters_are_recognized() -> None:
+    # AsciiDoc delimiter lengths are minimums: "-----" opens a listing block
+    # and "....." a literal block. The [source,python] language still applies,
+    # and no delimiter leaks into the text.
+    doc = _convert_adoc(b"[source,python]\n-----\nx = 1\n-----\n\n.....\nraw\n.....\n")
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1", "raw"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    texts = [item.text for item in doc.texts]
+    assert not any("-----" in text or "....." in text for text in texts)
+
+
 def test_content_block_delimiters_do_not_leak() -> None:
     # Example (====), sidebar (****), open (--) blocks carry regular content:
     # the delimiter lines must be consumed, not echoed into the text.
