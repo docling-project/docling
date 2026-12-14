@@ -16,7 +16,7 @@ from email import policy
 from email.message import Message
 from email.parser import BytesParser
 from functools import cache
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
 from itertools import takewhile
 from pathlib import Path, PureWindowsPath
 from typing import Any, Final, Iterator, Literal, NamedTuple, Optional, Union, cast
@@ -56,6 +56,7 @@ from docling_core.types.doc import (
     TextItem,
 )
 from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
+from docling_core.types.doc.webvtt import WebVTTFile
 from docling_core.utils.settings import settings
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import AnyUrl, BaseModel
@@ -73,6 +74,7 @@ from docling.backend.utils.table_spans import (
     clamp_span,
     table_width,
 )
+from docling.backend.webvtt_backend import add_webvtt_track
 from docling.datamodel.backend_options import HTMLBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
 from docling.datamodel.document import InputDocument
@@ -83,6 +85,7 @@ from docling.utils.code_language import (
     normalize_code_language,
 )
 from docling.utils.image_utils import check_image_pixels, open_image
+from docling.utils.text_decoding import UTF8_BOM_ENCODING
 
 _BS4_AVAILABLE: bool = False
 _BS4_IMPORT_ERROR: ImportError | None = None
@@ -2726,6 +2729,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                     keep_newlines=False,
                                 )
                             )
+                elif name in {"video", "audio"}:
+                    _flush_buffer()
+                    added_refs.extend(self._handle_media(node, doc))
                 elif name in _BLOCK_TAGS:
                     if name != "table":
                         for field in self._consume_form_fields_in_subtree(node):
@@ -3898,6 +3904,75 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         num_rows, num_cols, _ = HTMLDocumentBackend._table_grid(tag)
         return num_rows, num_cols
+
+    # Text track kinds that are a text alternative of the media content.
+    _TEXT_TRACK_KINDS: Final = {"captions", "subtitles"}
+
+    def _handle_media(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
+        """Read the WebVTT text tracks of a <video> or <audio> element.
+
+        Captions and subtitles are the text alternatives of the media. One
+        track for each kind is read: the one with the `default` attribute, or
+        else the first one. Descriptions and chapter tracks are not read,
+        because a TrackItem cannot tell them apart from the captions yet.
+        """
+        added_refs: list[RefItem] = []
+        selected: dict[str, Tag] = {}
+        for track_tag in tag.find_all("track", recursive=False):
+            if not isinstance(track_tag, Tag):
+                continue
+            kind = (track_tag.get("kind") or "subtitles").strip().lower()
+            if kind not in self._TEXT_TRACK_KINDS:
+                continue
+            if kind not in selected or track_tag.has_attr("default"):
+                selected[kind] = track_tag
+
+        for track_tag in selected.values():
+            track_ref = self._emit_webvtt_track(track_tag, doc)
+            if track_ref is not None:
+                added_refs.append(track_ref)
+
+        # The fallback content of the element ("Your browser does not support
+        # video.") is still read, as before; only the tracks are read above.
+        added_refs.extend(
+            self._walk(tag, doc, skip_tags=frozenset({"track", "source"}))
+        )
+        return added_refs
+
+    def _emit_webvtt_track(
+        self, track_tag: Tag, doc: DoclingDocument
+    ) -> Optional[RefItem]:
+        """Add a TrackItem for one <track> element, or None when it cannot be read."""
+        src = track_tag.get("src")
+        if not isinstance(src, str) or not src.strip():
+            return None
+        src_url = src.strip()
+        try:
+            src_loc = self._resolve_relative_path(src_url)
+            data = self._load_image_data(src_loc)
+        except (
+            OperationNotAllowed,
+            requests.RequestException,
+            urllib3.exceptions.HTTPError,
+            ValueError,
+            OSError,
+        ) as exc:
+            warnings.warn(f"Could not read the WebVTT track {src_url}: {exc}")
+            return None
+        if not data:
+            return None
+        try:
+            content = TextIOWrapper(BytesIO(data), encoding=UTF8_BOM_ENCODING).read()
+        except UnicodeDecodeError as exc:
+            warnings.warn(f"Could not decode the WebVTT track {src_url}: {exc}")
+            return None
+        if not WebVTTFile.verify_signature(content):
+            warnings.warn(f"The text track {src_url} is not WebVTT: no cues added.")
+            return None
+        track = add_webvtt_track(
+            doc, WebVTTFile.parse(content), parent=self.parents[self.level]
+        )
+        return track.get_ref() if track is not None else None
 
     def _handle_block(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:  # noqa: C901
         added_refs = []

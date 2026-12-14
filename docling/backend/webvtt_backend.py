@@ -12,9 +12,12 @@ from docling_core.types.doc import (
     DoclingDocument,
     DocumentOrigin,
     Formatting,
+    NodeItem,
+    TrackItem,
     TrackSource,
 )
 from docling_core.types.doc.webvtt import (
+    WebVTTCueBlock,
     WebVTTCueBoldSpan,
     WebVTTCueComponent,
     WebVTTCueComponentWithTerminator,
@@ -53,6 +56,117 @@ class AnnotatedText:
 @dataclass
 class AnnotatedPar:
     items: list[AnnotatedText]
+
+
+def _extract_cue_components(
+    payload: list[WebVTTCueComponentWithTerminator],
+    cue_text: list[AnnotatedPar],
+    parents: list[AnnotatedText],
+) -> None:
+    """Append the annotated text of a cue payload to `cue_text`.
+
+    `parents` holds the annotated text of the enclosing spans, outermost first.
+    A line terminator starts a new paragraph.
+    """
+    if not cue_text:
+        cue_text.append(AnnotatedPar(items=[]))
+    for comp in payload:
+        item: AnnotatedText = (
+            parents[-1].copy_meta("") if parents else AnnotatedText(text="")
+        )
+        component: WebVTTCueComponent = comp.component
+        # Ruby text (`<rt>`) is a reading aid for the base text before it,
+        # e.g. furigana. Kept, it would be glued to that base text, as in
+        # "東京とうきょう", so it is left out like in the Word backend.
+        if isinstance(component, WebVTTCueRubyTextSpan):
+            pass
+        elif isinstance(component, WebVTTCueTextSpan):
+            item.text = component.text
+            # a line terminator inside a nested span starts a new paragraph,
+            # so the current paragraph is always the last one
+            cue_text[-1].items.append(item)
+        else:
+            # configure metadata based on span type
+            if isinstance(component, WebVTTCueBoldSpan):
+                item.formatting = item.formatting or Formatting()
+                item.formatting.bold = True
+
+            elif isinstance(component, WebVTTCueItalicSpan):
+                item.formatting = item.formatting or Formatting()
+                item.formatting.italic = True
+
+            elif isinstance(component, WebVTTCueUnderlineSpan):
+                item.formatting = item.formatting or Formatting()
+                item.formatting.underline = True
+
+            elif isinstance(component, WebVTTCueVoiceSpan):
+                # voice spans cannot be embedded
+                item.voice = component.start_tag.annotation
+
+            parents.append(item)
+            _extract_cue_components(
+                component.internal_text.components, cue_text, parents
+            )
+            parents.pop()
+
+        if comp.terminator is not None:
+            cue_text.append(AnnotatedPar(items=[]))
+
+
+def _add_cue_item(
+    doc: DoclingDocument,
+    parent: NodeItem,
+    block: WebVTTCueBlock,
+    identifier: str | None,
+    item: AnnotatedText,
+) -> None:
+    """Add one annotated text of a cue under `parent`."""
+    doc.add_text(
+        label=DocItemLabel.TEXT,
+        text=item.text,
+        content_layer=ContentLayer.BODY,
+        formatting=item.formatting,
+        parent=parent,
+        source=TrackSource(
+            start_time=block.timings.start.seconds,
+            end_time=block.timings.end.seconds,
+            identifier=identifier,
+            voice=item.voice or None,
+        ),
+    )
+
+
+def add_webvtt_track(
+    doc: DoclingDocument,
+    vtt: WebVTTFile,
+    parent: NodeItem | None = None,
+) -> TrackItem | None:
+    """Add the cues of a parsed WebVTT file as a track item under `parent`.
+
+    Returns the track item, or None when the file has no cue.
+    """
+    if not vtt.cue_blocks:
+        return None
+    track = doc.add_track(parent=parent)
+    for block in vtt.cue_blocks:
+        identifier = str(block.identifier) if block.identifier else None
+        cue_text: list[AnnotatedPar] = []
+        parents: list[AnnotatedText] = []
+        _extract_cue_components(block.payload, cue_text, parents)
+        for par in cue_text:
+            if not par.items:
+                continue
+            if len(par.items) == 1:
+                _add_cue_item(doc, track, block, identifier, par.items[0])
+            else:
+                group = doc.add_inline_group(
+                    "WebVTT cue span",
+                    content_layer=ContentLayer.BODY,
+                    parent=track,
+                )
+                for item in par.items:
+                    _add_cue_item(doc, group, block, identifier, item)
+    return track
 
 
 class WebVTTDocumentBackend(DeclarativeDocumentBackend):
@@ -121,108 +235,9 @@ class WebVTTDocumentBackend(DeclarativeDocumentBackend):
         doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
 
         vtt: WebVTTFile = WebVTTFile.parse(self.content)
-        cue_text: list[AnnotatedPar] = []
-        parents: list[AnnotatedText] = []
-
-        def _extract_components(
-            payload: list[WebVTTCueComponentWithTerminator],
-        ) -> None:
-            nonlocal cue_text, parents
-            if not cue_text:
-                cue_text.append(AnnotatedPar(items=[]))
-            for comp in payload:
-                item: AnnotatedText = (
-                    parents[-1].copy_meta("") if parents else AnnotatedText(text="")
-                )
-                component: WebVTTCueComponent = comp.component
-                # Ruby text (`<rt>`) is a reading aid for the base text before it,
-                # e.g. furigana. Kept, it would be glued to that base text, as in
-                # "東京とうきょう", so it is left out like in the Word backend.
-                if isinstance(component, WebVTTCueRubyTextSpan):
-                    pass
-                elif isinstance(component, WebVTTCueTextSpan):
-                    item.text = component.text
-                    # a line terminator inside a nested span starts a new paragraph,
-                    # so the current paragraph is always the last one
-                    cue_text[-1].items.append(item)
-                else:
-                    # configure metadata based on span type
-                    if isinstance(component, WebVTTCueBoldSpan):
-                        item.formatting = item.formatting or Formatting()
-                        item.formatting.bold = True
-
-                    elif isinstance(component, WebVTTCueItalicSpan):
-                        item.formatting = item.formatting or Formatting()
-                        item.formatting.italic = True
-
-                    elif isinstance(component, WebVTTCueUnderlineSpan):
-                        item.formatting = item.formatting or Formatting()
-                        item.formatting.underline = True
-
-                    elif isinstance(component, WebVTTCueVoiceSpan):
-                        # voice spans cannot be embedded
-                        item.voice = component.start_tag.annotation
-
-                    parents.append(item)
-                    _extract_components(component.internal_text.components)
-                    parents.pop()
-
-                if comp.terminator is not None:
-                    cue_text.append(AnnotatedPar(items=[]))
-
-        def _add_text_item(
-            text: str,
-            formatting: Formatting | None,
-            item: AnnotatedText,
-            parent=None,
-        ):
-            track = TrackSource(
-                start_time=block.timings.start.seconds,
-                end_time=block.timings.end.seconds,
-                identifier=identifier,
-                voice=item.voice or None,
-            )
-
-            doc.add_text(
-                label=DocItemLabel.TEXT,
-                text=text,
-                content_layer=ContentLayer.BODY,
-                formatting=formatting,
-                parent=parent,
-                source=track,
-            )
 
         if vtt.title:
             doc.add_title(vtt.title, content_layer=ContentLayer.BODY)
-        track = doc.add_track() if vtt.cue_blocks else None
-        for block in vtt.cue_blocks:
-            cue_text = []
-            parents = []
-            identifier = str(block.identifier) if block.identifier else None
-            _extract_components(block.payload)
-            for par in cue_text:
-                if not par.items:
-                    continue
-                if len(par.items) == 1:
-                    item = par.items[0]
-                    _add_text_item(
-                        text=item.text,
-                        formatting=item.formatting,
-                        item=item,
-                        parent=track,
-                    )
-                else:
-                    group = doc.add_inline_group(
-                        "WebVTT cue span",
-                        content_layer=ContentLayer.BODY,
-                        parent=track,
-                    )
-                    for item in par.items:
-                        _add_text_item(
-                            text=item.text,
-                            formatting=item.formatting,
-                            item=item,
-                            parent=group,
-                        )
+        add_webvtt_track(doc, vtt)
 
         return doc
