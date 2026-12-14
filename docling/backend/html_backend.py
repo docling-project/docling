@@ -2208,6 +2208,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         children = table_cell.find_all(recursive=True)  # all descendants of type Tag
         has_input = any(child.name == "input" for child in children)
         has_image = any(child.name == "img" for child in children)
+        has_media = any(child.name in {"video", "audio"} for child in children)
         has_custom_checkbox = any(
             self._is_custom_checkbox_tag(child) for child in children
         )
@@ -2241,7 +2242,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             ).normalize_whitespace()
             if not annotations:
                 is_rich = bool(
-                    item for item in children if item.name in {"img", "input"}
+                    item
+                    for item in children
+                    if item.name in {"img", "input", "video", "audio"}
                 )
             elif len(annotations) == 1:
                 anno: AnnotatedText = annotations[0]
@@ -2252,6 +2255,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     or anno.formula
                     or has_input
                     or has_image
+                    or has_media
                     or has_custom_checkbox
                 )
 
@@ -2662,15 +2666,21 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     continue
                 # One pass over the subtree instead of three `find()` calls,
                 # which each build a `SoupStrainer` first.
-                has_block_descendants = any(
-                    isinstance(item, Tag)
-                    and (
+                has_block_descendants = False
+                has_media_descendants = False
+                for item in node.descendants:
+                    if not isinstance(item, Tag):
+                        continue
+                    if item.name in {"video", "audio"}:
+                        has_media_descendants = True
+                    if (
                         item.name in _BLOCK_TAGS
                         or item.name == "input"
                         or self._is_custom_checkbox_tag(item)
-                    )
-                    for item in node.descendants
-                )
+                    ):
+                        has_block_descendants = True
+                    if has_block_descendants and has_media_descendants:
+                        break
                 has_pending_form_fields = self._has_pending_form_field_in_subtree(node)
                 if self._is_form_container(node):
                     _flush_buffer()
@@ -2700,7 +2710,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     if input_ref:
                         added_refs.append(input_ref)
                 elif name in _FORMAT_TAG_MAP:
-                    if has_block_descendants or has_pending_form_fields:
+                    if (
+                        has_block_descendants
+                        or has_pending_form_fields
+                        or has_media_descendants
+                    ):
                         _flush_buffer()
                         with self._use_format([name]):
                             wk = self._walk(node, doc)
@@ -2715,7 +2729,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                                 )
                             )
                 elif name == "a":
-                    if has_block_descendants or has_pending_form_fields:
+                    if (
+                        has_block_descendants
+                        or has_pending_form_fields
+                        or has_media_descendants
+                    ):
                         _flush_buffer()
                         with self._use_hyperlink(node):
                             wk2 = self._walk(node, doc)
@@ -2756,6 +2774,12 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     _flush_buffer()
                     wk4 = self._walk(node, doc)
                     added_refs.extend(wk4)
+                elif has_media_descendants:
+                    # Buffering would extract only the fallback text and lose
+                    # the tracks; walk so the media element is handled.
+                    _flush_buffer()
+                    wk_media = self._walk(node, doc)
+                    added_refs.extend(wk_media)
                 elif self._should_buffer_tag_text_inline(node):
                     buffer.extend(
                         self._extract_text_and_hyperlink_recursively(
@@ -3245,6 +3269,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 im_ref = self._emit_image(img_tag, doc)
                 if im_ref:
                     added_ref.append(im_ref)
+        # As in `_handle_block` for `<p>`: a heading's text is extracted, so
+        # a media element inside it is handled here for its tracks only.
+        for media_tag in tag(["video", "audio"]):
+            if isinstance(media_tag, Tag):
+                added_ref.extend(self._emit_text_tracks(media_tag, doc))
         return added_ref
 
     def _has_list_ancestor(self, elem: Tag, boundary: Tag) -> bool:
@@ -3286,6 +3315,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(elem, Tag):
             if elem.name == "img":
                 self._emit_image(elem, doc)
+            elif elem.name in {"video", "audio"}:
+                # The list item text already includes the fallback content;
+                # only the tracks still need to be read.
+                self._emit_text_tracks(elem, doc)
             elif elem.name in _LIST_TAGS:
                 # Only process top-level lists (not nested within other lists)
                 if not self._has_list_ancestor(elem, li):
@@ -3909,12 +3942,28 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
     _TEXT_TRACK_KINDS: Final = {"captions", "subtitles"}
 
     def _handle_media(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
-        """Read the WebVTT text tracks of a <video> or <audio> element.
+        """Read the WebVTT text tracks of a <video> or <audio> element, then its fallback content."""
+        added_refs = self._emit_text_tracks(tag, doc)
+
+        # The fallback content of the element ("Your browser does not support
+        # video.") is still read, as before; only the tracks are read above.
+        added_refs.extend(
+            self._walk(tag, doc, skip_tags=frozenset({"track", "source"}))
+        )
+        return added_refs
+
+    def _emit_text_tracks(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
+        """Add a TrackItem for each readable text track of a media element.
 
         Captions and subtitles are the text alternatives of the media. One
         track for each kind is read: the one with the `default` attribute, or
         else the first one. Descriptions and chapter tracks are not read,
         because a TrackItem cannot tell them apart from the captions yet.
+
+        Only the tracks are emitted, not the element's fallback content:
+        blocks that extract their text (such as `<p>`) call this for media
+        elements inside them, and their fallback text is already part of
+        the extracted block text.
         """
         added_refs: list[RefItem] = []
         selected: dict[str, Tag] = {}
@@ -3931,12 +3980,6 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             track_ref = self._emit_webvtt_track(track_tag, doc)
             if track_ref is not None:
                 added_refs.append(track_ref)
-
-        # The fallback content of the element ("Your browser does not support
-        # video.") is still read, as before; only the tracks are read above.
-        added_refs.extend(
-            self._walk(tag, doc, skip_tags=frozenset({"track", "source"}))
-        )
         return added_refs
 
     def _emit_webvtt_track(
@@ -4080,6 +4123,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     checkbox_ref = self._emit_custom_checkbox(checkbox_tag, doc)
                     if checkbox_ref is not None:
                         added_refs.append(checkbox_ref)
+            # A media element inside the paragraph never reaches `_walk`, so
+            # its tracks would be lost; the fallback text is already above.
+            for media_tag in tag(["video", "audio"]):
+                if isinstance(media_tag, Tag):
+                    added_refs.extend(self._emit_text_tracks(media_tag, doc))
 
         elif tag_name == "table":
             num_rows, num_cols, table_rows = self._table_grid(tag)

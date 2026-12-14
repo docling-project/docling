@@ -2288,6 +2288,74 @@ def test_media_track_captions_are_read(tmp_path: Path):
     assert "A wide hall." not in texts
 
 
+def _media_track_converter(tmp_path: Path, html: str):
+    (tmp_path / "c.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nCue text.\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "page.html"
+    source.write_text(html, encoding="utf-8")
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+    return converter.convert(source).document
+
+
+def test_media_track_inside_paragraph_is_read(tmp_path: Path):
+    """A <video> inside a <p> is read by the block handler, not by _walk."""
+    doc = _media_track_converter(
+        tmp_path,
+        '<p>Before. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video> After.</p>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+    # The fallback text is part of the paragraph, read once.
+    assert any("Fallback." in text.text for text in doc.texts)
+
+
+def test_media_track_inside_list_item_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        '<ul><li>Item. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video></li></ul>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
+def test_media_track_inside_table_cell_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        "<table><tr><td>Cell. <video>"
+        '<track kind="captions" src="c.vtt" default></video></td></tr></table>',
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
+def test_media_track_inside_heading_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        '<h2>Heading. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video></h2>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
 def test_media_track_default_is_selected(tmp_path: Path):
     """One track per kind: the default one, or else the first one."""
     (tmp_path / "first.vtt").write_text(
