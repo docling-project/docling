@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import pytest
-from docling_core.types.doc import DocItemLabel, Size
+from docling_core.types.doc import CoordOrigin, DocItemLabel, Size
 from docling_core.types.doc.page import BoundingRectangle, TextCell
 
 from docling.datamodel.base_models import BoundingBox, Cluster, Page
@@ -11,7 +11,10 @@ from docling.utils.layout_postprocessor import LayoutPostprocessor
 
 
 def _text_cell(
-    index: int, bbox: BoundingBox | None = None, text: str | None = None
+    index: int,
+    bbox: BoundingBox | None = None,
+    text: str | None = None,
+    from_ocr: bool = False,
 ) -> TextCell:
     value = f"cell-{index}" if text is None else text
     bbox = bbox or BoundingBox(l=0, t=0, r=1, b=1)
@@ -20,7 +23,7 @@ def _text_cell(
         rect=BoundingRectangle.from_bounding_box(bbox),
         text=value,
         orig=value,
-        from_ocr=False,
+        from_ocr=from_ocr,
     )
 
 
@@ -147,6 +150,135 @@ def test_assign_cells_to_clusters_indexes_passed_clusters() -> None:
     assigned = postprocessor._assign_cells_to_clusters(current_clusters)
 
     assert [cell.index for cell in assigned[0].cells] == [0]
+
+
+def _positioned_text_cell(
+    index: int,
+    bbox: tuple,
+    *,
+    text: str = "",
+    confidence: float = 1.0,
+    coord_origin: CoordOrigin = CoordOrigin.TOPLEFT,
+) -> TextCell:
+    left, top, right, bottom = bbox
+    return TextCell(
+        index=index,
+        rect=BoundingRectangle.from_bounding_box(
+            BoundingBox(l=left, t=top, r=right, b=bottom, coord_origin=coord_origin)
+        ),
+        text=text or str(index),
+        orig=text or str(index),
+        confidence=confidence,
+        from_ocr=True,
+    )
+
+
+def test_sort_cells_orders_two_ocr_passes_by_position_not_index() -> None:
+    # Reproduces the real bug: a low-confidence-region retry re-OCRs part of a
+    # paragraph, emitting cells indexed independently of the first pass. Pass A
+    # (indices 0-1) only caught two scattered lines; pass B (higher indices,
+    # 18-26) caught the whole paragraph in the correct top-to-bottom order.
+    # Sorting by index alone put pass A's fragment first regardless of where it
+    # physically belongs; sorting by position must interleave/order by row instead.
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(0, (35, 577, 341, 586), text="pass-a-line-2-tail"),
+        _positioned_text_cell(1, (35, 629, 195, 638), text="pass-a-last-line"),
+        _positioned_text_cell(18, (35, 562, 350, 576), text="pass-b-line-1"),
+        _positioned_text_cell(21, (35, 588, 360, 601), text="pass-b-line-3"),
+        _positioned_text_cell(23, (35, 601, 341, 614), text="pass-b-line-4"),
+        _positioned_text_cell(26, (35, 614, 332, 627), text="pass-b-line-5"),
+    ]
+
+    sorted_cells = processor._sort_cells(cells)
+
+    assert [cell.text for cell in sorted_cells] == [
+        "pass-b-line-1",
+        "pass-a-line-2-tail",
+        "pass-b-line-3",
+        "pass-b-line-4",
+        "pass-b-line-5",
+        "pass-a-last-line",
+    ]
+
+
+def test_sort_cells_groups_same_row_by_left_x_despite_top_jitter() -> None:
+    # Real per-word bboxes on one visual line never share the exact same top
+    # coordinate. A naive sort by (top, left) would place "beta" before "alpha"
+    # here since 100.4 < 100.6 even though alpha is to the left of beta.
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(0, (60, 100.6, 100, 110), text="alpha"),
+        _positioned_text_cell(1, (10, 100.4, 55, 110), text="beta"),
+    ]
+
+    sorted_cells = processor._sort_cells(cells)
+
+    assert [cell.text for cell in sorted_cells] == ["beta", "alpha"]
+
+
+def test_sort_cells_orders_rows_top_to_bottom() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(0, (10, 200, 100, 210), text="row-2"),
+        _positioned_text_cell(1, (10, 10, 100, 20), text="row-1"),
+    ]
+
+    sorted_cells = processor._sort_cells(cells)
+
+    assert [cell.text for cell in sorted_cells] == ["row-1", "row-2"]
+
+
+def test_sort_cells_handles_bottomleft_origin() -> None:
+    # BOTTOMLEFT's t grows upward (larger t = higher on the page), the opposite
+    # of TOPLEFT. A sort that assumes TOPLEFT's convention unconditionally would
+    # emit these in reverse.
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(
+            0,
+            (10, 20, 100, 30),
+            text="lower-on-page",
+            coord_origin=CoordOrigin.BOTTOMLEFT,
+        ),
+        _positioned_text_cell(
+            1,
+            (10, 200, 100, 210),
+            text="higher-on-page",
+            coord_origin=CoordOrigin.BOTTOMLEFT,
+        ),
+    ]
+
+    sorted_cells = processor._sort_cells(cells)
+
+    assert [cell.text for cell in sorted_cells] == ["higher-on-page", "lower-on-page"]
+
+
+def test_deduplicate_cells_drops_overlapping_cell_keeping_higher_confidence() -> None:
+    # Two OCR passes detecting the same physical line produce cells with
+    # near-identical, overlapping bboxes but different (independent) indices.
+    # Only cell.index-based dedup can't catch this; overlap-based dedup must.
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(0, (35, 577, 341, 586), text="pass-a", confidence=0.4),
+        _positioned_text_cell(20, (35, 574, 338, 589), text="pass-b", confidence=0.9),
+    ]
+
+    result = processor._deduplicate_cells(cells)
+
+    assert [cell.text for cell in result] == ["pass-b"]
+
+
+def test_deduplicate_cells_keeps_non_overlapping_cells() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(0, (10, 10, 100, 20), text="line-1"),
+        _positioned_text_cell(1, (10, 30, 100, 40), text="line-2"),
+    ]
+
+    result = processor._deduplicate_cells(cells)
+
+    assert [cell.text for cell in result] == ["line-1", "line-2"]
 
 
 def test_cross_type_overlaps_removes_picture_coinciding_with_table() -> None:
@@ -496,3 +628,49 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+@pytest.mark.parametrize("from_ocr, text", [(False, "word"), (True, "שלום")])
+def test_sort_cells_keeps_source_order_for_native_and_rtl_text(
+    from_ocr: bool, text: str
+) -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _text_cell(0, BoundingBox(l=60, t=10, r=100, b=20), text, from_ocr),
+        _text_cell(1, BoundingBox(l=10, t=10, r=50, b=20), text, from_ocr),
+    ]
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [0, 1]
+
+
+def test_sort_cells_keeps_source_order_for_rotated_ocr_text() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _positioned_text_cell(i, (60 - 50 * i, 10, 100 - 50 * i, 20)) for i in (0, 1)
+    ]
+    for cell in cells:
+        r = cell.rect
+        # Turn the rectangle upside down.
+        cell.rect = BoundingRectangle(
+            r_x0=r.r_x2,
+            r_y0=r.r_y2,
+            r_x1=r.r_x3,
+            r_y1=r.r_y3,
+            r_x2=r.r_x0,
+            r_y2=r.r_y0,
+            r_x3=r.r_x1,
+            r_y3=r.r_y1,
+            coord_origin=r.coord_origin,
+        )
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [0, 1]
+
+
+def test_sort_cells_orders_mixed_native_and_ocr_cells_by_position() -> None:
+    processor = object.__new__(LayoutPostprocessor)
+    cells = [
+        _text_cell(0, BoundingBox(l=10, t=30, r=100, b=40), "second line"),
+        _text_cell(9, BoundingBox(l=10, t=10, r=100, b=20), "first line", True),
+    ]
+
+    assert [cell.index for cell in processor._sort_cells(cells)] == [9, 0]
