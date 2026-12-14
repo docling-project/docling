@@ -1576,7 +1576,6 @@ def convert(  # noqa: C901
     from docling.backend.image_backend import ImageDocumentBackend
     from docling.backend.mets_gbs_backend import MetsGbsDocumentBackend
     from docling.backend.pdf_backend import PdfDocumentBackend
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
     from docling.document_converter import (
         AudioFormatOption,
         DocumentConverter,
@@ -1618,6 +1617,8 @@ def convert(  # noqa: C901
                 ),
             )
         if selected_backend == PdfBackend.PYPDFIUM2:
+            from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
             return PyPdfiumDocumentBackend, PdfBackendOptions(password=password)
         raise RuntimeError(f"Unexpected PDF backend type {selected_backend}")
 

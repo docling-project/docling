@@ -232,6 +232,43 @@ def test_service_client_imports_without_pdf_pipeline_dependency() -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_cli_convert_does_not_require_pypdfium2_with_docling_parse(
+    tmp_path: Path,
+) -> None:
+    sample = _PDF_SAMPLE
+    output = tmp_path / "out"
+    body = (
+        "import docling.document_converter as document_converter\n"
+        "from typer.testing import CliRunner\n"
+        "from docling.cli.main import app\n"
+        "class _FakeDocumentConverter:\n"
+        "    def __init__(self, *, allowed_formats, format_options):\n"
+        "        pass\n"
+        "    def convert_all(\n"
+        "        self, input_doc_paths, headers=None, raises_on_error=False,\n"
+        "        page_range=None,\n"
+        "    ):\n"
+        "        return []\n"
+        "document_converter.DocumentConverter = _FakeDocumentConverter\n"
+        "runner = CliRunner()\n"
+        "for extra_args in ([], ['--pdf-backend', 'docling_parse']):\n"
+        "    result = runner.invoke(\n"
+        "        app,\n"
+        "        ['convert', *extra_args, "
+        f"{str(sample)!r}, '--output', {str(output)!r}],\n"
+        "    )\n"
+        "    assert result.exit_code == 0, (\n"
+        "        f'{result.exception!r}\\n{result.output}'\n"
+        "    )\n"
+        "print('conversion-imported-without-pypdfium2')\n"
+    )
+
+    result = _run_with_blocked_module("pypdfium2", body)
+
+    assert result.returncode == 0, result.stderr
+    assert "conversion-imported-without-pypdfium2" in result.stdout
+
+
 def test_docling_parse_backend_operates_without_pypdfium2() -> None:
     sample = _PDF_SAMPLE
     body = (
