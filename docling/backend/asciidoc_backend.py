@@ -50,6 +50,16 @@ _VERBATIM_DELIMITER_RE = re.compile(r"-{4,}|\.{4,}")
 # Only a hyphen run introduces a listing, i.e. a block that takes a
 # "[source,lang]" attribute.
 _LISTING_DELIMITER_RE = re.compile(r"-{4,}")
+# A two-line section title, as Asciidoctor's `setext_section_title?` reads it:
+# a line that holds a letter or digit and does not start with ".", underlined
+# by a run of one character whose length differs from the title by less than 2.
+# Only the hyphen underline (level 1, i.e. "== Title") is read here, because a
+# hyphen run would otherwise open a listing block.
+_SETEXT_TITLE_RE = re.compile(r"(?!\.).*[^\W_].*")
+_SETEXT_LEVEL1_UNDERLINE_RE = re.compile(r"-+")
+# Block metadata (an attribute or anchor line, or a comment) may sit between a
+# block boundary and the section title it applies to.
+_BLOCK_METADATA_RE = re.compile(r"\[.*\]|//.*")
 # The "start" attribute of an ordered list, e.g. "[start=4]" or
 # "[loweralpha,start=4]", sets the number of its first item.
 _LIST_START_ATTR_RE = re.compile(
@@ -539,6 +549,25 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return False
 
     @staticmethod
+    def _is_setext_section_title(lines: list[str], i: int) -> bool:
+        """Do `lines[i]` and `lines[i + 1]` form a hyphen-underlined section title?
+
+        Asciidoctor tests for a section title only where a block starts, so the
+        title line must follow the start of input, a blank line, or block
+        metadata, and must not be metadata itself.
+        """
+        title = lines[i].rstrip()
+        underline = lines[i + 1].rstrip()
+        previous = lines[i - 1].strip() if i > 0 else ""
+        return (
+            (previous == "" or _BLOCK_METADATA_RE.fullmatch(previous) is not None)
+            and _BLOCK_METADATA_RE.fullmatch(title.strip()) is None
+            and _SETEXT_TITLE_RE.fullmatch(title) is not None
+            and _SETEXT_LEVEL1_UNDERLINE_RE.fullmatch(underline) is not None
+            and abs(len(title) - len(underline)) < 2
+        )
+
+    @staticmethod
     def _is_line_comment(line: str) -> bool:
         """Is `line` a // comment line rather than text or a //// block delimiter?"""
         return _LINE_COMMENT_RE.match(line) is not None
@@ -643,6 +672,16 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     # leaving `i` on it loops over the same line forever.
                     yield ""
                 i += 1
+                continue
+
+            if (
+                not open_content_blocks
+                and i + 1 < n
+                and cls._is_setext_section_title(lines, i)
+            ):
+                # Emit the title in its one-line form for the header parser.
+                yield f"== {stripped}"
+                i += 2
                 continue
 
             source_attr = cls._SOURCE_ATTR_RE.match(stripped)

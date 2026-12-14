@@ -269,6 +269,41 @@ def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
+    # A title underlined by hyphens (within one character of its length) is a
+    # level-1 section in Asciidoctor, not a listing delimiter. Read as a
+    # listing, the underline turned the rest of the document into code. An
+    # underline two characters off, a title inside a delimited block, and a
+    # title on the second line of a paragraph stay as Asciidoctor reads them.
+    src = (
+        b"[[install]]\nInstall\n-------\n\nRun the installer.\n\n"
+        b"Usage\n-----\nCall the tool.\n\n"
+        b"Note\n------\nraw\n------\n\n"
+        b"====\nInside\n------\nx\n------\n====\n\n"
+        b"Para line\nTitle\n-----\ny\n-----\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="setext.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Install"),
+        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.SECTION_HEADER, "Usage"),
+        (DocItemLabel.PARAGRAPH, "Call the tool."),
+        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.CODE, "raw"),
+        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.CODE, "x"),
+        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.CODE, "y"),
+    ]
+
+
 def test_listing_block_without_language_stays_code() -> None:
     src = b"----\nplain listing\n----\n"
     in_doc = InputDocument(
