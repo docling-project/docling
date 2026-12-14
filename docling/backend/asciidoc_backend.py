@@ -296,7 +296,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             parents[i] = None
             indents[i] = None
 
-        for block in self._iter_blocks(self.lines):
+        # Attribute entries of the document header apply to the title and to
+        # each other, also when the title line comes first, as in Asciidoctor.
+        attributes = self._header_attributes()
+
+        for block in self._iter_blocks(self.lines, attributes):
             if not isinstance(block, str):
                 pending_list_start = None
                 text_data, caption_data, in_list, last_list_item, list_continuation = (
@@ -330,10 +334,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Block attributes and anchors (e.g. "[cols=\"2,1\"]", "[NOTE]",
             # "[[some-id]]") are metadata that applies to the block that
             # follows; they are never body content, so skip them.
-            if (
-                re.match(r"^\[\[.+\]\]$", stripped_line)
-                or re.match(r"^\[[^\[\]]+\]$", stripped_line)
-                or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
+            if re.match(r"^\[\[.+\]\]$", stripped_line) or re.match(
+                r"^\[[^\[\]]+\]$", stripped_line
             ):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
@@ -552,6 +554,56 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
         return doc
 
+    def _header_attributes(self) -> dict[str, str]:
+        """Return the attribute entries of the document header.
+
+        They apply to the title and to each other, also when the title line
+        comes first, as in Asciidoctor.
+        """
+        attributes: dict[str, str] = {}
+        in_header = False
+        for header_line in self.lines:
+            stripped = header_line.strip()
+            if not stripped:
+                if in_header:
+                    break
+                continue
+            if stripped.startswith("//"):
+                continue
+            if not in_header and self._is_title(header_line):
+                in_header = True
+                continue
+            if in_header:
+                self._update_attributes(header_line, attributes)
+        return attributes
+
+    @classmethod
+    def _update_attributes(cls, line: str, attributes: dict[str, str]) -> bool:
+        """Apply a document attribute entry; return True when the line is one."""
+        stripped = line.strip()
+        entry = cls._ATTRIBUTE_ENTRY_RE.match(stripped)
+        if entry is not None:
+            attributes[entry.group(1)] = (entry.group(2) or "").strip()
+            return True
+        unset = cls._ATTRIBUTE_UNSET_RE.match(stripped)
+        if unset is not None:
+            attributes.pop(unset.group(1) or unset.group(2), None)
+            return True
+        return False
+
+    @classmethod
+    def _substitute_attributes(cls, line: str, attributes: dict[str, str]) -> str:
+        """Replace ``{name}`` references of defined attributes.
+
+        An unknown reference stays as written, as in Asciidoctor. An escaped
+        ``\\{name}`` is not a reference.
+        """
+        if not attributes:
+            return line
+        return cls._ATTRIBUTE_REF_RE.sub(
+            lambda match: attributes.get(match.group(1), match.group(0)), line
+        )
+
     @staticmethod
     def _get_current_level(parents):
         for k, v in parents.items():
@@ -569,6 +621,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return None
 
     _SOURCE_ATTR_RE = re.compile(r"^\[source(?:,\s*([\w+#.-]+))?[^\]]*\]$")
+    # Document attribute entries: `:name: value` sets one, `:name!:` and
+    # `:!name:` unset one. `{name}` references the value.
+    _ATTRIBUTE_ENTRY_RE: Final = re.compile(r"^:([\w.-]+):(?:\s+(.*))?$")
+    _ATTRIBUTE_UNSET_RE: Final = re.compile(r"^:(?:([\w.-]+)!|!([\w.-]+)):$")
+    _ATTRIBUTE_REF_RE: Final = re.compile(r"(?<!\\)\{([\w.-]+)\}")
     _CONTENT_BLOCK_DELIMITERS = ("====", "****", "____", "--", "++++")
 
     @staticmethod
@@ -592,7 +649,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @classmethod
     def _iter_blocks(
-        cls, lines: list[str]
+        cls, lines: list[str], attributes: dict[str, str]
     ) -> Iterator[str | _LiteralBlock | _CommentBlock]:
         block_data: list[str] | None = None
         block_delimiter: str | None = None
@@ -639,6 +696,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     comment_data.append(line.rstrip("\r\n"))
                 i += 1
                 continue
+
+            # Attribute entries set or unset a value and are never content;
+            # {name} references are replaced in the remaining lines.
+            if cls._update_attributes(line, attributes):
+                i += 1
+                continue
+            line = cls._substitute_attributes(line, attributes)
+            stripped = line.strip()
 
             if _COMMENT_BLOCK_DELIMITER_RE.fullmatch(stripped):
                 comment_data = []

@@ -415,6 +415,40 @@ def test_trailing_plus_is_a_hard_line_break() -> None:
     ]
 
 
+def test_attribute_references_are_replaced() -> None:
+    # #5116: header attributes apply to the title, prose, list items and table
+    # cells, also when the title comes first. An unset entry is not content.
+    source = (
+        b"= {product} Guide\n"
+        b":product: Widget\n"
+        b":version: 2.4\n\n"
+        b"Welcome to {product} {version}.\n\n"
+        b"* {product} item\n\n"
+        b"|===\n| {product} | {version}\n|===\n\n"
+        b":version!:\n"
+        b"The version is unset now.\n"
+    )
+    doc = _convert_adoc(source)
+    markdown = doc.export_to_markdown()
+
+    assert "# Widget Guide" in markdown
+    assert "Welcome to Widget 2.4." in markdown
+    assert "Widget item" in markdown
+    assert "The version is unset now." in markdown
+    assert "{product}" not in markdown
+    assert "{version}" not in markdown
+    assert ":version!:" not in markdown
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == ["Widget", "2.4"]
+
+
+def test_attribute_unset_entry_forms_and_unknown_references() -> None:
+    # Both unset spellings are entries, and a reference to an unset or never
+    # defined attribute stays as written, as in Asciidoctor.
+    doc = _convert_adoc(b"= T\n\n:a: 1\n:b: 2\n\n:a!:\n:!b:\nText {a} {b} {c}.\n")
+
+    assert doc.export_to_markdown() == "# T\n\nText {a} {b} {c}."
+
+
 def test_block_attributes_and_anchors_are_not_emitted_as_text() -> None:
     # "[cols=...]", "[[id]]" and admonition names like "[NOTE]" are block
     # metadata for whatever follows; they used to leak into the document body
