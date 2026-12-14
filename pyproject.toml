@@ -325,6 +325,11 @@ cli = [
   'python-dotenv~=1.0',
 ]
 
+# OpenTelemetry tracing of conversions: a no-op without the API.
+otel = [
+  'opentelemetry-api>=1.20.0',
+]
+
 
 # ============================================================================
 # CONVENIENCE BUNDLES
@@ -376,6 +381,8 @@ dev = [
   "pytest-dependency~=0.6",
   "pytest-durations~=1.6",
   "pytest-xdist~=3.3",
+  # The otel tests use the SDK's in-memory exporter; the extra ships only the API.
+  "opentelemetry-sdk>=1.20.0",
   "ipykernel>=6.29,<8",
   "ipywidgets~=8.1",
   "nbqa~=1.9",

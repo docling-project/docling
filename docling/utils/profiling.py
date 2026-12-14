@@ -4,12 +4,13 @@
 import time
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, Any, List
 
 import numpy as np
 from pydantic import BaseModel
 
 from docling.datamodel.settings import settings
+from docling.utils.telemetry import start_span
 
 if TYPE_CHECKING:
     from docling.datamodel.document import ConversionResult
@@ -49,13 +50,24 @@ class TimeRecorder:
         key: str,
         scope: ProfilingScope = ProfilingScope.PAGE,
     ):
+        self.conv_res = conv_res
+        self.key = key
+        self.scope = scope
+        self._span_cm: Any = None
         if settings.debug.profile_pipeline_timings:
             if key not in conv_res.timings:
                 conv_res.timings[key] = ProfilingItem(scope=scope)
-            self.conv_res = conv_res
-            self.key = key
 
     def __enter__(self):
+        # One span per stage, independently of profile_pipeline_timings. The
+        # parent context travels with the input document, because page stages
+        # run on worker threads that do not inherit the OTel context.
+        self._span_cm = start_span(
+            self.key,
+            attributes={"docling.scope": self.scope.value},
+            context=self.conv_res.input._otel_context,
+        )
+        self._span_cm.__enter__()
         if settings.debug.profile_pipeline_timings:
             self.start = time.monotonic()
             self.conv_res.timings[self.key].start_timestamps.append(
@@ -68,6 +80,8 @@ class TimeRecorder:
             elapsed = time.monotonic() - self.start
             self.conv_res.timings[self.key].times.append(elapsed)
             self.conv_res.timings[self.key].count += 1
+        if self._span_cm is not None:
+            self._span_cm.__exit__(*args)
 
 
 class TimeIntervalRecorder:

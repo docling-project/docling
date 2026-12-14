@@ -9,6 +9,8 @@ be inert when profiling is off, and must enforce their interval state machine
 when it is on.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from docling.datamodel.settings import settings
@@ -21,10 +23,12 @@ from docling.utils.profiling import (
 
 
 class _StubConversionResult:
-    """Minimal stand-in exposing the only attribute the recorders touch."""
+    """Minimal stand-in exposing the only attributes the recorders touch."""
 
     def __init__(self) -> None:
         self.timings: dict[str, ProfilingItem] = {}
+        # TimeRecorder reads the OTel context of the input document.
+        self.input = SimpleNamespace(_otel_context=None)
 
 
 @pytest.fixture
