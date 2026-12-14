@@ -1169,6 +1169,40 @@ def test_odt_hyperlink_preserved(tmp_path: Path):
     assert "example.com/talk" in res.document.model_dump_json()
 
 
+def test_odt_ruby_keeps_the_base_text_in_paragraphs_and_cells(tmp_path: Path):
+    path = tmp_path / "ruby.odt"
+    source = OdfDocument("text")
+    source.body.clear()
+    ruby = (
+        "<text:ruby><text:ruby-base>東京</text:ruby-base>"
+        "<text:ruby-text>とうきょう</text:ruby-text></text:ruby>"
+    )
+    source.body.append(Element.from_tag(f"<text:p>Visit {ruby} today.</text:p>"))
+    source.body.append(
+        Element.from_tag(
+            '<table:table table:name="T"><table:table-row>'
+            "<table:table-cell><text:p>City</text:p></table:table-cell>"
+            f"<table:table-cell><text:p>{ruby}駅</text:p></table:table-cell>"
+            "</table:table-row></table:table>"
+        )
+    )
+    source.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+
+    assert [cell.text for cell in document.tables[0].data.table_cells] == [
+        "City",
+        "東京駅",
+    ]
+    assert document.texts[0].text == "Visit 東京 today."
+    markdown = document.export_to_markdown()
+    assert "Visit 東京 today." in markdown
+    assert "東京駅" in markdown
+    assert "とうきょう" not in markdown
+
+
 def test_odt_footnote_recovered_not_spliced(tmp_path: Path):
     """A footnote's body text must not be spliced into the citing sentence, and
     must not be silently dropped either.

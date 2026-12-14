@@ -495,16 +495,16 @@ def _clean_odf_text_lines(text: str) -> list[str]:
 
 
 def _odf_text_without_notes(element: Any) -> str:
-    """Return the recursive text of an element without its footnotes and endnotes.
+    """Skip footnotes, endnotes and ruby readings, as in paragraph text runs.
 
     odfdo reads a ``text:note`` as its citation and body. The body is added as
-    its own footnote item (see ``_OdfBaseBackend._add_footnotes``), and the text
-    runs of a paragraph skip the note, so it is left out here too.
+    its own footnote item (see ``_OdfBaseBackend._add_footnotes``).
     """
-    if element.get_element("descendant::text:note") is None:
+    notes = "descendant::text:note | descendant::text:ruby-text"
+    if element.get_element(notes) is None:
         return element.text_recursive
     clone = element.clone
-    for note in clone.get_elements("descendant::text:note"):
+    for note in clone.get_elements(notes):
         Element.delete(note)
     return clone.text_recursive
 
@@ -654,6 +654,9 @@ def _odf_text_runs(
         ]
     if tag == "text:tab":
         return [_OdfTextRun(text="\t", formatting=formatting, hyperlink=hyperlink)]
+    if tag == "text:ruby-text":
+        # Keep the base text without appending its phonetic reading (東京とうきょう).
+        return []
     if tag == "text:note":
         # A footnote/endnote's citation marker and body live inside this element,
         # but neither belongs in the citing sentence's own text: the body can be
