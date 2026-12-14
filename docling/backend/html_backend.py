@@ -352,6 +352,80 @@ def _parse_ol_start(value: str) -> Optional[int]:
     return start if start <= _OL_START_MAX else None
 
 
+# The counter styles of an ordered list, from the `type` attribute of <ol>.
+_OL_TYPE_STYLE: Final = {
+    "1": "decimal",
+    "a": "lower-alpha",
+    "A": "upper-alpha",
+    "i": "lower-roman",
+    "I": "upper-roman",
+}
+
+# The `list-style-type` keywords that name a counter style, normalized to the
+# names used above. Other keywords fall back to decimal.
+_CSS_LIST_STYLE: Final = {
+    "decimal": "decimal",
+    "decimal-leading-zero": "decimal",
+    "lower-alpha": "lower-alpha",
+    "lower-latin": "lower-alpha",
+    "upper-alpha": "upper-alpha",
+    "upper-latin": "upper-alpha",
+    "lower-roman": "lower-roman",
+    "upper-roman": "upper-roman",
+}
+
+
+def _alpha_counter(value: int) -> str:
+    """Render a number as letters, like a spreadsheet column: 1 -> a, 27 -> aa."""
+    if value <= 0:
+        return str(value)
+    letters: list[str] = []
+    while value:
+        value, remainder = divmod(value - 1, 26)
+        letters.append(chr(ord("a") + remainder))
+    return "".join(reversed(letters))
+
+
+def _roman_counter(value: int) -> str:
+    """Render a number as a lowercase Roman numeral; 0 and below stay decimal."""
+    if value <= 0:
+        return str(value)
+    numerals = (
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    )
+    result: list[str] = []
+    for number, numeral in numerals:
+        while value >= number:
+            result.append(numeral)
+            value -= number
+    return "".join(result)
+
+
+def _format_ol_marker(value: int, style: str) -> str:
+    """Render one marker of an ordered list, e.g. `2.`, `b.` or `iv.`."""
+    if style == "lower-alpha":
+        return f"{_alpha_counter(value)}."
+    if style == "upper-alpha":
+        return f"{_alpha_counter(value).upper()}."
+    if style == "lower-roman":
+        return f"{_roman_counter(value)}."
+    if style == "upper-roman":
+        return f"{_roman_counter(value).upper()}."
+    return f"{value}."
+
+
 class _TableRow(NamedTuple):
     """A row of an HTML table that takes part in the table grid.
 
@@ -3487,6 +3561,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         name: str = ""
         is_ordered = tag_name == "ol"
         is_description = tag_name == "dl"
+        reversed_list = is_ordered and tag.has_attr("reversed")
+        ol_style = "decimal"
 
         if is_description:
             name = "description list"
@@ -3494,6 +3570,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             start_attr = tag.get("start")
             if isinstance(start_attr, str):
                 start = _parse_ol_start(start_attr)
+            ol_style = self._ordered_list_marker_style(tag)
             name = "ordered list" + (f" start {start}" if start is not None else "")
         else:
             name = "list"
@@ -3546,8 +3623,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         list_group: Optional[ListGroup] = open_list_group(start)
 
-        # Track the number of list items added (not all children)
-        list_item_counter: int = 0
+        # The number a browser shows for the next item. A reversed <ol> counts
+        # down from its start, or from its number of items when it has no start.
+        ordinal = 0
+        if is_ordered:
+            if start is not None:
+                ordinal = start
+            elif reversed_list:
+                ordinal = len(tag.find_all("li", recursive=False))
+            else:
+                ordinal = 1
 
         # Handle description lists (<dl> with <dt> and <dd>)
         if is_description:
@@ -3651,19 +3736,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         prev_item = None
 
             else:
+                if is_ordered:
+                    value_attr = li.get("value")
+                    if isinstance(value_attr, str):
+                        explicit_value = _parse_ol_start(value_attr)
+                        if explicit_value is not None:
+                            ordinal = explicit_value
                 if list_group is None:
-                    if is_ordered and start is None:
-                        start = 1
-                    list_group = open_list_group(
-                        start + list_item_counter if start is not None else None
-                    )
+                    list_group = open_list_group(ordinal if is_ordered else None)
 
                 # 1) determine the marker: an explicit marker set on the item
-                # wins, otherwise use the counter
+                # wins, otherwise use the counter of the <ol>
                 marker: str = self._get_list_style_marker(li) or (
-                    f"{start + list_item_counter}."
-                    if is_ordered and start is not None
-                    else ""
+                    _format_ol_marker(ordinal, ol_style) if is_ordered else ""
                 )
 
                 # 2) Find inputs and checkboxes in this <li>
@@ -3715,9 +3800,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                             prov=self._make_text_prov(text="", tag=li),
                         )
 
-                # Increment counter only when a list item is actually added
+                # Move the counter only when a list item is actually added
                 if list_item:
-                    list_item_counter += 1
+                    ordinal += -1 if reversed_list else 1
                     prev_item = list_item
 
                 if list_item or inputs_in_li or custom_checkboxes_in_li:
@@ -3767,6 +3852,24 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             if prop == name:
                 return value
         return None
+
+    @staticmethod
+    def _ordered_list_marker_style(ol: Tag) -> str:
+        """Return the counter style of an <ol>, as a browser renders it.
+
+        The `list-style-type` property of the inline style wins over the `type`
+        attribute, as in CSS. A keyword that is not a counter style falls back
+        to decimal.
+        """
+        style = ol.get("style")
+        if isinstance(style, str):
+            value = HTMLDocumentBackend._inline_css_property(style, "list-style-type")
+            if value is not None:
+                return _CSS_LIST_STYLE.get(value.strip().lower(), "decimal")
+        type_attr = ol.get("type")
+        if isinstance(type_attr, str):
+            return _OL_TYPE_STYLE.get(type_attr, "decimal")
+        return "decimal"
 
     @staticmethod
     def _get_list_style_marker(li: Tag) -> str:

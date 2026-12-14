@@ -1357,6 +1357,67 @@ def test_ordered_lists():
 
 
 @pytest.mark.parametrize(
+    ("list_html", "expected_markers"),
+    [
+        # The `type` attribute selects the counter style
+        ('<ol type="a"><li>one</li><li>two</li></ol>', ["a.", "b."]),
+        ('<ol type="A"><li>one</li><li>two</li></ol>', ["A.", "B."]),
+        (
+            '<ol type="i"><li>one</li><li>two</li><li>three</li><li>four</li></ol>',
+            ["i.", "ii.", "iii.", "iv."],
+        ),
+        ('<ol type="I" start="3"><li>one</li><li>two</li></ol>', ["III.", "IV."]),
+        # A list-style-type keyword in the inline style, which wins over type
+        (
+            '<ol style="list-style-type: lower-alpha"><li>one</li><li>two</li></ol>',
+            ["a.", "b."],
+        ),
+        (
+            '<ol style="list-style-type: upper-roman"><li>one</li><li>two</li></ol>',
+            ["I.", "II."],
+        ),
+        (
+            '<ol type="a" style="list-style-type: upper-roman"><li>one</li></ol>',
+            ["I."],
+        ),
+        # An explicit CSS string marker still wins over the counter style
+        (
+            '<ol type="a"><li style="list-style-type: \'9. \';">nine</li></ol>',
+            ["9."],
+        ),
+        # reversed counts down, from the number of items or from start
+        (
+            "<ol reversed><li>one</li><li>two</li><li>three</li></ol>",
+            ["3.", "2.", "1."],
+        ),
+        ('<ol reversed start="5"><li>one</li><li>two</li></ol>', ["5.", "4."]),
+        (
+            '<ol type="a" reversed><li>one</li><li>two</li><li>three</li></ol>',
+            ["c.", "b.", "a."],
+        ),
+        # value on <li> sets the number of that item and of the next ones
+        ('<ol><li value="7">one</li><li>two</li></ol>', ["7.", "8."]),
+        # Letters continue past z, Roman numerals are not capped at 10
+        ('<ol type="a" start="27"><li>one</li></ol>', ["aa."]),
+        ('<ol type="i" start="1994"><li>one</li></ol>', ["mcmxciv."]),
+    ],
+)
+def test_ordered_list_marker_styles(list_html: str, expected_markers: list[str]):
+    html = f"<html><body>{list_html}</body></html>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    doc = in_doc._backend.convert()
+    markers = [
+        item.marker for item in doc.texts if item.label == DocItemLabel.LIST_ITEM
+    ]
+    assert markers == expected_markers
+
+
+@pytest.mark.parametrize(
     ("items", "expected"),
     [
         # A CSS string sets the marker the browser renders for the item
