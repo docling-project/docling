@@ -127,3 +127,49 @@ def test_outline_preserves_native_destination():
 
     assert item.page_no == 3
     assert item.y_top == 42.5
+
+
+def test_outline_reads_the_pypdfium2_4_namedtuple_shape():
+    """#4160: pypdfium2 4.x get_toc() yields namedtuples, not accessor objects."""
+    from collections import namedtuple
+
+    import pypdfium2.raw as pdfium_c
+
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    PdfOutlineItemV4 = namedtuple(
+        "PdfOutlineItem",
+        "level title is_closed n_kids page_index view_mode view_pos",
+    )
+
+    class _Page:
+        def get_height(self):
+            return 800.0
+
+        def close(self):
+            pass
+
+    class _Pdf:
+        def get_toc(self):
+            return [
+                PdfOutlineItemV4(
+                    0,
+                    "Chapter",
+                    True,
+                    0,
+                    1,
+                    pdfium_c.PDFDEST_VIEW_XYZ,
+                    (10.0, 700.0, 1.0),
+                ),
+                PdfOutlineItemV4(1, "   ", True, 0, 0, pdfium_c.PDFDEST_VIEW_XYZ, None),
+            ]
+
+        def __getitem__(self, index):
+            return _Page()
+
+    items = extract_outline_from_pdfium(_Pdf())
+
+    # The y position is converted to top-left origin with the target page height.
+    assert [(item.title, item.level, item.page_no, item.y_top) for item in items] == [
+        ("Chapter", 0, 2, 100.0)
+    ]

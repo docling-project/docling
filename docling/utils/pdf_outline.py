@@ -92,6 +92,35 @@ def _dest_top_pdf(dest: pdfium.PdfDest) -> tuple[int | None, float | None]:
     return page_index, y_pdf
 
 
+def _outline_bookmark_fields(bm) -> tuple[str, int, int | None, float | None]:
+    """Return title, level, 0-based page index and PDF y of one bookmark.
+
+    pypdfium2 5 returns outline items with accessor methods, while 4.x returns
+    a ``PdfOutlineItem(level, title, is_closed, n_kids, page_index, view_mode,
+    view_pos)`` namedtuple. pyproject supports both major versions, so both
+    shapes are read here.
+    """
+    # lazy import (see module docstring)
+    from pypdfium2._helpers.misc import PdfiumError
+
+    # The presence of the accessor distinguishes the two documented shapes.
+    if hasattr(bm, "get_title"):
+        title = bm.get_title()
+        level = bm.level
+        try:
+            dest = bm.get_dest()
+        except PdfiumError:
+            dest = None
+        page_index, y_pdf = (None, None) if dest is None else _dest_top_pdf(dest)
+        return title, level, page_index, y_pdf
+
+    page_index = bm.page_index
+    pos = bm.view_pos
+    idx = _view_top_index().get(bm.view_mode)
+    y_pdf = pos[idx] if idx is not None and pos is not None and idx < len(pos) else None
+    return bm.title, bm.level, page_index, y_pdf
+
+
 def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineItem]:
     """Extract the outline as a flat, document-ordered list of :class:`_PdfOutlineItem`.
 
@@ -113,30 +142,25 @@ def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineIte
             return []
 
         for bm in toc:
-            title = (bm.get_title() or "").strip()
+            title, level, page_index, y_pdf = _outline_bookmark_fields(bm)
+            title = (title or "").strip()
             if not title:
                 continue
 
             page_no: int | None = None
             y_top: float | None = None
-            try:
-                dest = bm.get_dest()
-            except PdfiumError:
-                dest = None
-            if dest is not None:
-                page_index, y_pdf = _dest_top_pdf(dest)
-                if page_index is not None:
-                    page_no = page_index + 1
-                    if y_pdf is not None:
-                        if page_index not in page_heights:
-                            page = pdoc[page_index]
-                            page_heights[page_index] = page.get_height()
-                            page.close()
-                        y_top = page_heights[page_index] - y_pdf
+            if page_index is not None:
+                page_no = page_index + 1
+                if y_pdf is not None:
+                    if page_index not in page_heights:
+                        page = pdoc[page_index]
+                        page_heights[page_index] = page.get_height()
+                        page.close()
+                    y_top = page_heights[page_index] - y_pdf
 
             items.append(
                 _PdfOutlineItem(
-                    title=title, level=int(bm.level), page_no=page_no, y_top=y_top
+                    title=title, level=int(level), page_no=page_no, y_top=y_top
                 )
             )
 
