@@ -2729,7 +2729,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if self._is_suppressed_tag(tag):
             return AnnotatedTextList()
         if tag.name == "svg":
-            # Title, desc and visual <text> belong to the picture, not body text.
+            # Title, desc and drawn <text> belong to the picture, not body text.
             return AnnotatedTextList()
         if self._is_checkbox_like_tag(tag):
             return AnnotatedTextList()
@@ -5623,6 +5623,30 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 return HTMLDocumentBackend._clean_unicode(raw) if raw else ""
         return ""
 
+    def _svg_rendered_text(self, svg_tag: Tag) -> str:
+        # Text drawn by the SVG (<text>, <tspan>, <textPath>, <foreignObject>),
+        # which used to land in the body text. <title> and <desc> are metadata
+        # and are read separately.
+        parts: list[str] = []
+        for node in svg_tag.descendants:
+            if not isinstance(node, NavigableString) or isinstance(
+                node, PreformattedString
+            ):
+                continue
+            skip = False
+            parent = node.parent
+            while isinstance(parent, Tag) and parent is not svg_tag:
+                if parent.name in {"title", "desc"} or self._is_suppressed_tag(parent):
+                    skip = True
+                    break
+                parent = parent.parent
+            if skip:
+                continue
+            text = " ".join(str(node).split())
+            if text:
+                parts.append(text)
+        return HTMLDocumentBackend._clean_unicode(" ".join(parts))
+
     def _is_nested_svg(self, svg_tag: Tag, boundary: Optional[Tag] = None) -> bool:
         parent = svg_tag.parent
         while parent is not None and parent is not boundary:
@@ -5709,10 +5733,14 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             docling_pic.captions.append(caption_item.get_ref())
 
         desc_text = self._svg_child_text(svg_tag, "desc")
-        if desc_text:
+        rendered_text = self._svg_rendered_text(svg_tag)
+        # Keep <desc> first; add the drawn text so labels of charts and
+        # diagrams are not lost when the SVG becomes a picture.
+        description = " ".join(part for part in (desc_text, rendered_text) if part)
+        if description:
             if docling_pic.meta is None:
                 docling_pic.meta = PictureMeta()
-            docling_pic.meta.description = DescriptionMetaField(text=desc_text)
+            docling_pic.meta.description = DescriptionMetaField(text=description)
 
         return docling_pic.get_ref()
 

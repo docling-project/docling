@@ -3504,6 +3504,39 @@ def test_svg_desc_is_stored_as_picture_description():
     assert _body_texts(doc) == []
 
 
+def test_svg_text_is_kept_as_picture_description():
+    # Drawn SVG text used to be body text. It must not disappear when the
+    # <svg> becomes a picture, including when the SVG has no <title>.
+    html = (
+        b"<html><body>"
+        b'<p>Revenue <svg><text x="0" y="10">Q1: 40%</text></svg></p>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert _body_texts(doc) == ["Revenue"]
+    assert len(doc.pictures) == 1
+    assert not _picture_caption(doc, doc.pictures[0])
+    assert _picture_description(doc.pictures[0]) == "Q1: 40%"
+    assert "Q1: 40%" in doc.export_to_markdown()
+
+
+def test_svg_text_follows_desc_in_picture_description():
+    html = (
+        b"<html><body>"
+        b"<svg><title>Chart</title><desc>Quarterly revenue</desc>"
+        b"<text><tspan>Q1: 40%</tspan><tspan> Q2: 60%</tspan></text>"
+        b'<text style="display:none">hidden</text></svg>'
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.pictures) == 1
+    assert _picture_caption(doc, doc.pictures[0]) == "Chart"
+    assert _picture_description(doc.pictures[0]) == "Quarterly revenue Q1: 40% Q2: 60%"
+    assert _body_texts(doc) == []
+
+
 @pytest.mark.parametrize(
     "attrs",
     [
