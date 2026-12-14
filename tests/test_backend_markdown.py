@@ -1828,3 +1828,19 @@ def test_footnote_definition_in_list_continuation_does_not_hang():
         (DocItemLabel.LIST_ITEM, "a[^1]"),
         (DocItemLabel.FOOTNOTE, "[^1]: note"),
     ]
+
+
+def test_footnote_keeps_link_destinations():
+    markdown = (
+        "Text[^1].\n"
+        "\n"
+        "[^1]: See [the docs](https://example.org/docs), <https://example.org>"
+        " and ![a chart](chart.png).\n"
+    )
+
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.FOOTNOTE] == [
+        "[^1]: See the docs (https://example.org/docs), https://example.org"
+        " and a chart."
+    ]

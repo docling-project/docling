@@ -49,23 +49,37 @@ def starts_footnote(source: Source) -> bool:
     return matched
 
 
+def _children(element: marko.element.Element) -> list[marko.element.Element]:
+    """Return the child elements of a block or inline element."""
+    if isinstance(element, marko.block.BlockElement | marko.inline.InlineElement):
+        children = element.children
+        if isinstance(children, list):
+            return [c for c in children if isinstance(c, marko.element.Element)]
+    return []
+
+
 def replace_footnote_refs(root: marko.element.Element) -> None:
     """Replace each footnote reference in the AST with its marker as text."""
     stack: list[marko.element.Element] = [root]
     while stack:
-        children = getattr(stack.pop(), "children", None)
-        if isinstance(children, list):
-            children[:] = [
+        element = stack.pop()
+        if not isinstance(
+            element, marko.block.BlockElement | marko.inline.InlineElement
+        ):
+            continue
+        if isinstance(element.children, list):
+            element.children = [
                 marko.inline.RawText(c.marker) if isinstance(c, FootnoteRef) else c
-                for c in children
+                for c in element.children
             ]
-            stack.extend(children)
+            stack.extend(_children(element))
 
 
 def footnote_text(element: marko.element.Element) -> str:
     """Return the plain text of a footnote definition.
 
-    Blocks are joined by a line break; inline markup keeps only its text.
+    Blocks are joined by a line break. Inline markup keeps its text, and a
+    link keeps its destination after the text, e.g. ``docs (https://e.org)``.
     """
     if isinstance(
         element, marko.inline.RawText | marko.inline.Literal | marko.inline.CodeSpan
@@ -73,14 +87,17 @@ def footnote_text(element: marko.element.Element) -> str:
         return element.children if isinstance(element.children, str) else ""
     if isinstance(element, marko.inline.LineBreak):
         return " " if element.soft else "\n"
-    children = getattr(element, "children", None)
-    if not isinstance(children, list):
-        return ""
-    parts = [
-        footnote_text(child)
-        for child in children
-        if isinstance(child, marko.element.Element)
-    ]
+    children = _children(element)
+    parts = [footnote_text(child) for child in children]
     if any(isinstance(child, marko.block.BlockElement) for child in children):
         return "\n".join(part for part in parts if part)
-    return "".join(parts)
+    text = "".join(parts)
+    if isinstance(element, marko.inline.Link) and element.dest:
+        return (
+            f"{text} ({element.dest})"
+            if text and text != element.dest
+            else element.dest
+        )
+    if isinstance(element, marko.inline.AutoLink):
+        return text or element.dest
+    return text
