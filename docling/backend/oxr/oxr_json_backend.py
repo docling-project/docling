@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+"""Document backend for a saved SoMark OXR parse result."""
+
 import logging
 from io import BytesIO
 from pathlib import Path
@@ -60,6 +62,7 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
         return {InputFormat.OXR}
 
     def _get_doc_or_err(self) -> Union[DoclingDocument, Exception]:
+        """Return the converted document, or the conversion error."""
         try:
             if isinstance(self.path_or_stream, Path):
                 content = self.path_or_stream.read_bytes()
@@ -79,6 +82,7 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
 
     @override
     def convert(self) -> DoclingDocument:
+        """Return the converted document, or raise the stored error."""
         if isinstance(self._doc_or_err, DoclingDocument):
             return self._doc_or_err
         raise self._doc_or_err

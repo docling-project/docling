@@ -76,7 +76,10 @@ def response(result_object: dict[str, Any]) -> dict[str, Any]:
 
 
 def adapter_document() -> dict[str, Any]:
-    """Return a two-page OXR response that covers every mapped region type."""
+    """Return a two-page OXR response used by the adapter tests.
+
+    ``Caption`` is covered separately in ``tests/test_oxr_utils.py``.
+    """
     first = page(
         [
             block("Page-header", "OXR Adapter Fixture", bbox=(40, 20, 760, 40)),

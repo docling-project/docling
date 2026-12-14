@@ -2,7 +2,7 @@
 
 Two modes:
 
-- Convert one saved OXR result JSON, also through `DocumentConverter`.
+- Convert one saved OXR result JSON into a `DoclingDocument`.
 - Parse one document with a running OXR service, then convert its result.
 
 What this example does:
@@ -84,6 +84,7 @@ def _write_sample(directory: Path) -> Path:
 
 
 def main() -> None:
+    """Parse the command line, convert the input, and write the outputs."""
     parser = argparse.ArgumentParser(
         description=(
             "Convert a saved OXR parse result, or an OXR service response, to "
@@ -129,33 +130,45 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    sample_dir = tempfile.TemporaryDirectory()
-    input_path: Path = (
-        args.input if args.input is not None else _write_sample(Path(sample_dir.name))
-    )
-    if args.base_url is not None:
-        result = run_oxr_parse(input_path, base_url=args.base_url, api_key=args.api_key)
-        document = parse_oxr_result(
-            result,
-            filename=args.filename or input_path.name,
-            page_no=args.page_no,
-        )
-    else:
-        document = parse_oxr_result(
-            input_path.read_bytes(),
-            filename=args.filename,
-            page_no=args.page_no,
-            load_local_images=args.load_local_images,
-            base_dir=input_path.parent,
-        )
+    if args.base_url is not None and args.input is None:
+        parser.error("--base-url requires an input PDF or image file")
+    if args.base_url is not None and args.load_local_images:
+        parser.error("--load-local-images cannot be used with --base-url")
 
-    output_dir: Path = args.output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
-    markdown_path = output_dir / f"{input_path.stem}.md"
-    docling_json_path = output_dir / f"{input_path.stem}.docling.json"
+    input_path = args.input
+    sample_dir: tempfile.TemporaryDirectory | None = None
+    if input_path is None:
+        sample_dir = tempfile.TemporaryDirectory()
+        input_path = _write_sample(Path(sample_dir.name))
+    try:
+        if args.base_url is not None:
+            result = run_oxr_parse(
+                input_path, base_url=args.base_url, api_key=args.api_key
+            )
+            document = parse_oxr_result(
+                result,
+                filename=args.filename or input_path.name,
+                page_no=args.page_no,
+            )
+        else:
+            document = parse_oxr_result(
+                input_path.read_bytes(),
+                filename=args.filename,
+                page_no=args.page_no,
+                load_local_images=args.load_local_images,
+                base_dir=input_path.parent,
+            )
 
-    markdown_path.write_text(document.export_to_markdown(), encoding="utf-8")
-    document.save_as_json(docling_json_path)
+        output_dir: Path = args.output_dir
+        output_dir.mkdir(parents=True, exist_ok=True)
+        markdown_path = output_dir / f"{input_path.stem}.md"
+        docling_json_path = output_dir / f"{input_path.stem}.docling.json"
+
+        markdown_path.write_text(document.export_to_markdown(), encoding="utf-8")
+        document.save_as_json(docling_json_path)
+    finally:
+        if sample_dir is not None:
+            sample_dir.cleanup()
 
     print(f"Markdown: {markdown_path}")
     print(f"Docling JSON: {docling_json_path}")

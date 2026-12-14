@@ -3,8 +3,8 @@
 
 """Contract tests for the OXR parse-result adapter and its HTTP client.
 
-The payloads come from ``tests.oxr_samples`` and are built in code, so the
-tests do not depend on a recorded provider capture.
+Payloads use ``tests.oxr_samples`` where practical. Some tests build minimal
+envelopes locally so the test body shows only the fields it needs.
 """
 
 from __future__ import annotations
@@ -19,7 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from docling_core.types.doc import CoordOrigin, DocItemLabel, DoclingDocument
+import requests
+from docling_core.types.doc import (
+    ContentLayer,
+    CoordOrigin,
+    DocItemLabel,
+    DoclingDocument,
+)
 from PIL import Image
 
 from docling.utils.oxr_utils import parse_oxr_result, run_oxr_parse
@@ -410,9 +416,113 @@ def test_sample_builds_a_multi_page_document() -> None:
         assert expected in labels
 
 
+def test_accepts_json_with_a_utf8_bom() -> None:
+    payload = _response(_result([_page([_block("Text", "hello")])]))
+
+    doc = parse_oxr_result(b"\xef\xbb\xbf" + json.dumps(payload).encode())
+
+    assert [item.text for item in doc.texts] == ["hello"]
+
+
+def test_async_result_error_is_reported() -> None:
+    with pytest.raises(ValueError, match="boom"):
+        parse_oxr_result(
+            {"code": 0, "data": {"task_id": "t", "error": "boom", "result": None}}
+        )
+
+
+def test_page_header_and_footer_are_furniture() -> None:
+    doc = _parse_one(_block("Page-header", "header"))
+
+    assert doc.texts[0].content_layer == ContentLayer.FURNITURE
+
+
+def test_markdown_table_keeps_empty_edge_cells() -> None:
+    markdown = "|| a | b |\n| --- | --- | --- |\n| c | d | e |"
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells[:3]] == [
+        "",
+        "a",
+        "b",
+    ]
+
+
+def test_code_block_keeps_indentation_of_the_first_line() -> None:
+    fence = "    ```python\n    x = 1\n    y = 2\n    ```"
+
+    doc = _parse_one(_block("Code Block", fence, fmt="markdown"))
+
+    assert doc.texts[0].text == "    x = 1\n    y = 2"
+
+
+def test_markdown_table_over_the_grid_limit_is_kept_as_text() -> None:
+    cols = 40
+    header = "| " + " | ".join(f"c{i}" for i in range(cols)) + " |"
+    separator = "| " + " | ".join("---" for _ in range(cols)) + " |"
+    row = "| " + " | ".join("x" for _ in range(cols)) + " |"
+    markdown = "\n".join([header, separator] + [row] * 25)
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert not doc.tables
+    assert [item.text for item in doc.texts] == [markdown]
+
+
+def test_html_table_over_the_grid_limit_is_kept_as_text() -> None:
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{col}</td>" for col in range(60)) + "</tr>"
+        for _ in range(20)
+    )
+    html = f"<table>{rows}</table>"
+
+    doc = _parse_one(_block("Table", html, fmt="html"))
+
+    assert not doc.tables
+    assert [item.text for item in doc.texts] == [html]
+
+
+def test_local_picture_must_stay_in_the_base_directory(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (4, 4), color="white").save(outside)
+    base_dir = tmp_path / "docs"
+    base_dir.mkdir()
+    page = _page([_block("Picture", "![](../outside.png)", fmt="markdown")])
+
+    doc = parse_oxr_result(
+        _response(_result([page])), load_local_images=True, base_dir=base_dir
+    )
+
+    assert doc.pictures[0].image is None
+
+
+def test_local_picture_rejects_absolute_paths(tmp_path: Path) -> None:
+    image_path = tmp_path / "absolute.png"
+    Image.new("RGB", (4, 4), color="white").save(image_path)
+    page = _page([_block("Picture", f"![]({image_path.as_posix()})", fmt="markdown")])
+
+    doc = parse_oxr_result(
+        _response(_result([page])), load_local_images=True, base_dir=tmp_path
+    )
+
+    assert doc.pictures[0].image is None
+
+
+def test_local_picture_requires_a_base_directory(tmp_path: Path) -> None:
+    page = _page([_block("Picture", "![](imgs/0_6.png)", fmt="markdown")])
+
+    doc = parse_oxr_result(_response(_result([page])), load_local_images=True)
+
+    assert doc.pictures[0].image is None
+
+
 @contextmanager
 def _oxr_service(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, Any] | None = None,
+    *,
+    status: int = 200,
+    raw_body: bytes | None = None,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     received: list[dict[str, Any]] = []
 
@@ -426,8 +536,8 @@ def _oxr_service(
                     "content_type": self.headers.get("Content-Type", ""),
                 }
             )
-            encoded = json.dumps(payload).encode()
-            self.send_response(200)
+            encoded = raw_body if raw_body is not None else json.dumps(payload).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(encoded)))
             self.end_headers()
@@ -467,3 +577,21 @@ def test_run_oxr_parse_posts_multipart_and_unwraps_the_result(
     assert b'name="output_formats"' in body
     assert b'filename="doc.pdf"' in body
     assert b'"keep_header_footer": true' in body
+
+
+def test_run_oxr_parse_reports_http_errors(tmp_path: Path) -> None:
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-1.4\n")
+
+    with _oxr_service({"code": 1}, status=500) as (base_url, _received):
+        with pytest.raises(requests.HTTPError):
+            run_oxr_parse(source, base_url=base_url)
+
+
+def test_run_oxr_parse_rejects_a_non_object_json_payload(tmp_path: Path) -> None:
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-1.4\n")
+
+    with _oxr_service(raw_body=b"[]") as (base_url, _received):
+        with pytest.raises(ValueError, match="non-object"):
+            run_oxr_parse(source, base_url=base_url)
