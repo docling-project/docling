@@ -79,7 +79,11 @@ from docling.datamodel.base_models import (
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import DocumentLimits
 from docling.exceptions import DocumentLoadError
-from docling.utils.mediawiki_input import is_wikitext_name, probe_mediawiki_input
+from docling.utils.mediawiki_input import (
+    is_tar_header,
+    is_wikitext_name,
+    probe_mediawiki_input,
+)
 from docling.utils.pdf_outline import _PdfOutlineItem
 from docling.utils.profiling import ProfilingItem
 from docling.utils.utils import create_file_hash, safe_version
@@ -1027,6 +1031,8 @@ class _DocumentConversionInput(BaseModel):
                     "application/octet-stream",
                     "application/xml",
                     "application/xhtml+xml",
+                    # The tar signature is checked against the header checksum.
+                    "application/x-tar",
                 }
             )
             if needs_content_sniff:
@@ -1083,6 +1089,18 @@ class _DocumentConversionInput(BaseModel):
             mime = self._detect_mets_gbs(obj) or mime
         elif probe.mediawiki is not None:
             return InputFormat.MEDIAWIKI
+
+        if (
+            mime is not None
+            and mime.lower() == "application/x-tar"
+            and not is_tar_header(content)
+        ):
+            # `filetype` matches "ustar" at offset 257 alone, and text files
+            # contain that by accident (e.g. the word "Neustart"): the header
+            # checksum shows there is no tar. Let the extension decide instead.
+            mime = _DocumentConversionInput._mime_from_extension(
+                (obj_ext or "").lower()
+            )
 
         if not mime or mime.lower() == "application/octet-stream":
             if detected_afp := _DocumentConversionInput._detect_afp(content):

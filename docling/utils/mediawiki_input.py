@@ -121,7 +121,7 @@ def _source_kind(name: str, head: bytes) -> MediaWikiSourceKind | None:
     return None
 
 
-def _is_tar_header(head: bytes) -> bool:
+def is_tar_header(head: bytes) -> bool:
     try:
         tarfile.TarInfo.frombuf(head[:512], "utf-8", "surrogateescape")
     except tarfile.HeaderError:
@@ -156,7 +156,7 @@ def _probe_gzip(
                 compressed = member.unused_data
     except zlib.error:
         return MediaWikiInputProbe()
-    if _is_tar_header(bytes(head)):
+    if is_tar_header(bytes(head)):
         return MediaWikiInputProbe(is_tar=True)
     if mediawiki_allowed:
         return MediaWikiInputProbe(
@@ -227,7 +227,7 @@ def open_mediawiki_source(
             name = _gzip_payload_name(name)
         else:
             head = raw.read(_HEAD_BYTES)
-            kind = None if _is_tar_header(head) else _source_kind(name, head)
+            kind = None if is_tar_header(head) else _source_kind(name, head)
         if kind is None:
             raise DocumentLoadError(
                 "Expected one MediaWiki XML export or wikitext file."

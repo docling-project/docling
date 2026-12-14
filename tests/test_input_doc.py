@@ -413,6 +413,20 @@ def test_guess_format_markdown_extension(tmp_path):
     assert dci._guess_format(markdown_path) is InputFormat.MD
 
 
+def test_guess_format_text_with_ustar_at_offset_257(tmp_path):
+    """`filetype` reports a tar from "ustar" at offset 257 alone, and a text
+    file can contain that by accident (#5124). The tar header checksum
+    decides, so the .md extension wins."""
+    content = (b"Neustart " * 32)[:257] + b"ustart of the document\n\n# Title\n"
+    markdown_path = tmp_path / "3039.md"
+    markdown_path.write_bytes(content)
+    stream = DocumentStream(name="3039.md", stream=BytesIO(content))
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+
+    assert dci._guess_format(markdown_path) is InputFormat.MD
+    assert dci._guess_format(stream) is InputFormat.MD
+
+
 @pytest.mark.parametrize(
     "name", ["./notes.md", "../docs/notes.md", ".cache/notes.md", ".notes.md"]
 )
