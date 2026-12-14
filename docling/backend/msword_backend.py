@@ -3497,6 +3497,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         return output_text, only_equations
 
+    def _flatten_equation_bookends(self, text: str) -> str:
+        """Drop the equation bookends, keeping the equation text inline.
+
+        A heading or title is one text item and cannot hold a formula child, so
+        ``Heading <eq>y=2</eq>`` becomes ``Heading y=2``.
+        """
+        return text.replace("<eq>", "").replace("</eq>", "")
+
     def _create_or_reuse_parent(
         self,
         *,
@@ -3657,7 +3665,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             te = doc.add_text(
                 parent=None,
                 label=DocItemLabel.TITLE,
-                text=text,
+                text=self._flatten_equation_bookends(text),
                 content_layer=self.content_layer,
             )
             self.parents[0] = te
@@ -3667,7 +3675,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # next list item opens fresh under this heading.
             self.level_at_new_list = None
             is_numbered_style = self._is_numbered_heading(paragraph)
-            h1 = self._add_heading(doc, p_level, text, is_numbered_style, numid, ilevel)
+            h1 = self._add_heading(
+                doc,
+                p_level,
+                self._flatten_equation_bookends(text),
+                is_numbered_style,
+                numid,
+                ilevel,
+            )
             elem_ref.extend(h1)
 
         elif len(equations) > 0:

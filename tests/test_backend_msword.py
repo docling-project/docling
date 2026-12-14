@@ -1752,6 +1752,39 @@ def test_handle_equations_in_text_skips_empty_substrings(backend, monkeypatch):
     assert text == f"{equation}tail"
 
 
+@pytest.mark.parametrize(
+    ("style", "label"),
+    [
+        ("Heading 1", DocItemLabel.SECTION_HEADER),
+        ("Title", DocItemLabel.TITLE),
+    ],
+)
+def test_heading_and_title_flatten_inline_equations(style, label):
+    """#5034: a heading or title is one text item, so its equation text stays
+    inline without the <eq> bookends."""
+    docx_doc = Document()
+    paragraph = docx_doc.add_paragraph("Heading eq ", style=style)
+    paragraph._p.append(
+        parse_xml(
+            '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<m:r><m:t>y=2</m:t></m:r></m:oMath>"
+        )
+    )
+    stream = BytesIO()
+    docx_doc.save(stream)
+
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(stream.getvalue()),
+        format=InputFormat.DOCX,
+        backend=MsWordDocumentBackend,
+        filename="eq-heading.docx",
+    )
+    converted = in_doc._backend.convert()
+
+    item = next(item for item in converted.texts if item.label == label)
+    assert item.text == "Heading eq y=2"
+
+
 def test_handle_text_elements_returns_empty_refs_when_text_is_none(
     backend, monkeypatch
 ):
