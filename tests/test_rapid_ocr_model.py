@@ -1,8 +1,11 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import platform
+import sys
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +21,7 @@ def _capture_params(
     options: RapidOcrOptions,
     artifacts_path: Path,
     resolved_device: str = "cpu",
+    device: str = "cpu",
 ) -> dict[str, object]:
     """Build a RapidOcrModel with real rapidocr resolution but faked inference
     and downloading, returning the params dict handed to RapidOCR.
@@ -51,7 +55,7 @@ def _capture_params(
         enabled=True,
         artifacts_path=artifacts_path,
         options=options,
-        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+        accelerator_options=AcceleratorOptions(device=device, num_threads=4),
     )
     return captured["params"]
 
@@ -106,3 +110,58 @@ def test_rapidocr_pins_explicit_model_paths(
     assert params["Rec.model_path"] is not None
     assert "Det.lang_type" not in params
     assert "Rec.lang_type" not in params
+
+
+def test_rapidocr_onnxruntime_skips_the_cudnn_algorithm_search(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    params = _capture_params(
+        monkeypatch,
+        RapidOcrOptions(backend="onnxruntime"),
+        tmp_path,
+        resolved_device="cuda:0",
+    )
+    # RapidOCR defaults to EXHAUSTIVE, which searches the convolution algorithms
+    # again for every new input shape. Recognition runs one text-line crop at a
+    # time, so the search costs more than the inference (#4167).
+    assert (
+        params["EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search"]
+        == "DEFAULT"
+    )
+
+
+@pytest.mark.parametrize(
+    ("device", "system", "providers", "expected"),
+    [
+        ("auto", "Windows", ["DmlExecutionProvider", "CPUExecutionProvider"], True),
+        ("auto", "Windows", ["CPUExecutionProvider"], False),
+        ("auto", "Linux", ["CPUExecutionProvider"], False),
+        ("auto", "Darwin", ["CoreMLExecutionProvider", "CPUExecutionProvider"], False),
+        ("cpu", "Windows", ["DmlExecutionProvider", "CPUExecutionProvider"], False),
+    ],
+)
+def test_rapidocr_onnxruntime_engine_uses_dml_only_where_available(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    device: str,
+    system: str,
+    providers: list[str],
+    expected: bool,
+):
+    monkeypatch.setattr(platform, "system", lambda: system)
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        SimpleNamespace(get_available_providers=lambda: providers),
+    )
+    params = _capture_params(
+        monkeypatch,
+        RapidOcrOptions(backend="onnxruntime"),
+        tmp_path,
+        device=device,
+    )
+    # The onnxruntime engine reads use_dml from EngineConfig, not from the
+    # per-model entries. Requesting it where DirectML cannot load only makes
+    # RapidOCR log warnings for every session.
+    assert params["EngineConfig.onnxruntime.use_dml"] is expected
+    assert params["Det.use_dml"] is expected
