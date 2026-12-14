@@ -1281,6 +1281,46 @@ class ExcelTable(BaseModel):
     data: list[ExcelCell]
 
 
+def _table_rect(table: ExcelTable) -> tuple[int, int, int, int]:
+    """Return the 0-based (min_row, min_col, max_row, max_col) of a table."""
+    col, row = table.anchor
+    return row, col, row + table.num_rows - 1, col + table.num_cols - 1
+
+
+def _drop_contained_tables(tables: list[ExcelTable]) -> list[ExcelTable]:
+    """Drop each table whose rectangle is covered by another table.
+
+    A flood fill can find a small fragment before the larger table that
+    contains it, for example a label column before the item table that joins
+    it. Emitting both repeats the fragment's cells. Equal rectangles keep the
+    first table.
+    """
+    rects = [_table_rect(table) for table in tables]
+    kept: list[ExcelTable] = []
+    for idx, table in enumerate(tables):
+        row_min, col_min, row_max, col_max = rects[idx]
+        covered = False
+        for jdx, other in enumerate(rects):
+            if idx == jdx:
+                continue
+            o_row_min, o_col_min, o_row_max, o_col_max = other
+            if not (
+                o_row_min <= row_min
+                and o_col_min <= col_min
+                and o_row_max >= row_max
+                and o_col_max >= col_max
+            ):
+                continue
+            if other == rects[idx] and jdx > idx:
+                # Equal rectangles: keep only the first table.
+                continue
+            covered = True
+            break
+        if not covered:
+            kept.append(table)
+    return kept
+
+
 class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBackend):
     """Backend for parsing Excel workbooks (XLSX and XLS files).
 
@@ -2051,7 +2091,9 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 visited.update(_value_cells_in(value_cols, table))
             tables.extend(found)
 
-        return tables, comment_map
+        # A fragment found before the table that contains it would be emitted
+        # twice: keep only the containing table.
+        return _drop_contained_tables(tables), comment_map
 
     def _find_table_bounds(
         self,

@@ -867,6 +867,36 @@ def test_find_data_tables_does_not_materialize_empty_cells(tmp_path: Path) -> No
     assert peak < 50 * 1024 * 1024
 
 
+def test_fragment_found_before_its_table_is_dropped(tmp_path: Path) -> None:
+    """#4618: a label fragment found before the table that contains it is not
+    emitted twice."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Date:", None, "2025-02-25"])
+    sheet.append(["Customer:", None, "Acme"])
+    sheet.append([None, None, "PO-123"])
+    sheet.append(["UPC", "Qty", "Description"])
+    sheet.append(["00001", 10, "Orange juice"])
+    sheet.append(["00002", 20, "Apple juice"])
+    file_path = tmp_path / "duplicate-fragment.xlsx"
+    workbook.save(file_path)
+
+    in_doc = InputDocument(
+        path_or_stream=file_path,
+        format=InputFormat.XLSX,
+        filename=file_path.stem,
+        backend=MsExcelDocumentBackend,
+    )
+    backend = MsExcelDocumentBackend(in_doc=in_doc, path_or_stream=file_path)
+    tables, _ = backend._find_data_tables(backend.workbook.active)
+
+    assert [(table.anchor, table.num_rows, table.num_cols) for table in tables] == [
+        ((0, 0), 6, 3)
+    ]
+    texts = [cell.text for table in tables for cell in table.data if cell.text]
+    assert texts.count("Date:") == 1
+
+
 def test_sparse_merged_anchor_and_comment_only_cell_tables(tmp_path: Path) -> None:
     # Coverage test: passes on main too, pins output for merges and comments.
     workbook = Workbook()
