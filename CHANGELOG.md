@@ -1,3 +1,17 @@
+## [v2.159.0](https://github.com/docling-project/docling/releases/tag/v2.159.0) - 2026-12-14
+
+### Feature
+
+* **service:** Create service models for extraction APIs ([#4218](https://github.com/docling-project/docling/issues/4218)) ([`a6f2a91`](https://github.com/docling-project/docling/commit/a6f2a9112d9590cdb10d144b4aa8c32acb533d88))
+
+### Fix
+
+* **latex:** Keep ties, dashes and quotes typed as ~ -- --- `` '' ([#5578](https://github.com/docling-project/docling/issues/5578)) ([`8020a63`](https://github.com/docling-project/docling/commit/8020a63ab69d73335a8f2d50ff5a58f24eca3fb4))
+* **latex:** Decode a source with a byte-order mark in its encoding ([#5859](https://github.com/docling-project/docling/issues/5859)) ([`0f18def`](https://github.com/docling-project/docling/commit/0f18deff0c952840a599b8718a646b95865d2171))
+* **latex:** Drop index entries and resolve glossary macros ([#5750](https://github.com/docling-project/docling/issues/5750)) ([`ea2a13c`](https://github.com/docling-project/docling/commit/ea2a13c35b219d83a1c5ace80a8130b4c81b0f37))
+* **latex:** Keep an escaped ampersand inside its table cell ([#5809](https://github.com/docling-project/docling/issues/5809)) ([`6a9013c`](https://github.com/docling-project/docling/commit/6a9013c858c825190bacc0cf7232c986c2e77562))
+* **latex:** Do not read `\index` entries as body text ([#5748](https://github.com/docling-project/docling/issues/5748)) ([`27fbcfa`](https://github.com/docling-project/docling/commit/27fbcfafd24032e2bd590a81239a9858584abff5))
+
 ## [v2.158.0](https://github.com/docling-project/docling/releases/tag/v2.158.0) - 2026-12-10
 
 ### Feature
