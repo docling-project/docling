@@ -130,6 +130,32 @@ def test_rapidocr_onnxruntime_skips_the_cudnn_algorithm_search(
     )
 
 
+def test_rapidocr_onnxruntime_engine_keeps_cuda_ahead_of_dml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        SimpleNamespace(
+            get_available_providers=lambda: [
+                "DmlExecutionProvider",
+                "CUDAExecutionProvider",
+                "CPUExecutionProvider",
+            ]
+        ),
+    )
+    params = _capture_params(
+        monkeypatch,
+        RapidOcrOptions(backend="onnxruntime"),
+        tmp_path,
+        resolved_device="cuda:0",
+        device="auto",
+    )
+    assert params["EngineConfig.onnxruntime.use_cuda"] is True
+    assert params["EngineConfig.onnxruntime.use_dml"] is False
+
+
 @pytest.mark.parametrize(
     ("device", "system", "providers", "expected"),
     [

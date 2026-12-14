@@ -538,8 +538,10 @@ class RapidOcrModel(BaseOcrModel):
             # Decide the accelerator devices
             device = decide_device(accelerator_options.device)
             use_cuda = str(AcceleratorDevice.CUDA.value).lower() in device
+            # RapidOCR puts DirectML ahead of CUDA, so only ask for it when CUDA was not selected.
             use_dml = (
                 accelerator_options.device == AcceleratorDevice.AUTO
+                and not use_cuda
                 and self.options.backend == "onnxruntime"
                 and _onnxruntime_dml_available()
             )
