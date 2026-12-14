@@ -589,6 +589,19 @@ class ConvertDocumentsOptions(BaseModel):
         ),
     ] = False
 
+    md_traverse_pictures: Annotated[
+        bool,
+        Field(
+            description=(
+                "Whether to include the text items inside pictures (e.g. chart "
+                "labels or OCR text of a page detected as one picture) in the "
+                "markdown output. When False (default), text inside pictures is "
+                "left out."
+            ),
+            examples=[False],
+        ),
+    ] = False
+
     chunking_options: Annotated[
         Optional[ChunkingOptionType],
         Field(
