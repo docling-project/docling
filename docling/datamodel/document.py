@@ -1322,6 +1322,8 @@ class _DocumentConversionInput(BaseModel):
             )
         elif ext in FormatToExtensions[InputFormat.CALENDAR]:
             mime = FormatToMimeType[InputFormat.CALENDAR][0]
+        elif ext in FormatToExtensions[InputFormat.IPYNB]:
+            mime = FormatToMimeType[InputFormat.IPYNB][0]
         return mime
 
     @staticmethod

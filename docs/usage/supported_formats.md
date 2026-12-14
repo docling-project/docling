@@ -32,6 +32,7 @@ Below you can find a listing of all supported input and output formats.
 | Email | MIME (`.eml`) and Outlook (`.msg`) email messages; attachment names can optionally be listed via `EmailBackendOptions` |
 | AFP | IBM Advanced Function Presentation / MO:DCA |
 | iCalendar | Calendar files |
+| Jupyter notebook | `.ipynb` notebooks (nbformat 4 and later) with Markdown, code and raw cells and their stored outputs; requires the `format-web` extra in Docling Slim |
 
 For Markdown, CSV, and AsciiDoc, a byte-order mark (BOM) selects the text encoding
 unless the backend's `encoding` option is set. If the bytes are not valid in the
@@ -72,6 +73,58 @@ a "Calendar" heading after the body, with the same fields as iCalendar input. An
 event that the message carries both inline and as an attachment is added once. An
 event description that repeats the body text, as Outlook writes it, is left out. Set
 `EmailBackendOptions.parse_calendar_invitations` to `False` to leave them out.
+
+### Jupyter notebooks
+
+Use `InputFormat.IPYNB` in the SDK or `--from ipynb` in the CLI. The notebook is
+read as JSON and nothing in it is executed. Docling maps the cells as follows:
+
+| Notebook content | Docling item |
+|------------------|--------------|
+| Markdown cells | Parsed with the Markdown backend. Consecutive cells are parsed together, so a list or a section can continue in the next cell |
+| Markdown cell attachments (`![](attachment:plot.png)`) | Picture with the embedded image |
+| Code cells | Code item in the kernel language. A cell magic such as `%%bash` or `%%sql` sets the language of its cell |
+| Image outputs (PNG, JPEG, GIF, WebP) | Picture |
+| HTML outputs, such as a pandas DataFrame | Parsed with the HTML backend, so a table becomes a table item |
+| Markdown and LaTeX outputs | Parsed with the Markdown backend, and a formula item |
+| Text outputs, streams and errors | Code item without a language. ANSI color codes are removed |
+| Raw cells | Text item |
+
+A display output with several representations contributes the first one that
+gives content, in the order of the table. An image that cannot be decoded, or an
+HTML output that renders nothing (such as a widget), falls back to the next
+representation, usually `text/plain`.
+
+Set the options in `JupyterNotebookBackendOptions`:
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `include_outputs` | `True` | Add the stored outputs after each code cell |
+| `include_raw_cells` | `True` | Add the content of raw cells |
+| `max_image_data_base64_bytes` | 20 MB | Largest decoded embedded image; larger images are skipped |
+| `max_image_pixels` | 89,478,485 | Largest embedded image in pixels; larger images are skipped |
+| `max_output_chars` | 100,000 | Characters kept from one text output; the rest is marked as truncated |
+
+Embedded images are always decoded within these limits. A Markdown cell image
+with a remote URL is fetched only when `enable_remote_fetch` is set. Local image
+paths are not read. Notebooks in nbformat 3 or older fail with an error that
+asks to upgrade them.
+
+```python
+from docling.datamodel.backend_options import JupyterNotebookBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, JupyterNotebookFormatOption
+
+converter = DocumentConverter(
+    format_options={
+        InputFormat.IPYNB: JupyterNotebookFormatOption(
+            backend_options=JupyterNotebookBackendOptions(include_outputs=False)
+        )
+    }
+)
+result = converter.convert("analysis.ipynb")
+print(result.document.export_to_markdown())
+```
 
 For LaTeX input, front matter such as authors, affiliations, institutes, email
 addresses, and dates is stored as text items. Inline formulas remain formula
