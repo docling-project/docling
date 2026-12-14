@@ -118,7 +118,7 @@ def test_an_empty_value_is_not_an_engine_code_either(value: str) -> None:
         OcrLanguageResolver.canonicalize_ocr_language(value)
 
 
-@pytest.mark.parametrize("value", ["mul", "MUL", "  mul  "])
+@pytest.mark.parametrize("value", ["mul", "MUL", "  mul  ", "mul-Latn"])
 def test_multiple_languages_is_not_a_tag_docling_accepts(value: str) -> None:
     """`mul` names "multiple languages", which is a fact about a document rather
     than a recognizer. An engine that ships a multilingual model names it in its
@@ -131,7 +131,7 @@ def test_multiple_languages_is_not_a_tag_docling_accepts(value: str) -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["zxx", "ZXX", "  zxx  "])
+@pytest.mark.parametrize("value", ["zxx", "ZXX", "  zxx  ", "zxx-Latn"])
 def test_no_linguistic_content_is_not_an_ocr_language(value: str) -> None:
     """`zxx` used to disable the engine; skipping OCR is a pipeline switch, not a
     language, and langcodes would otherwise read the tag as `zxx-Latn`."""
