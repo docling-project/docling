@@ -3,9 +3,10 @@
 
 """Tests for the provenance boxes of PowerPoint shapes in groups and placeholders."""
 
+import warnings
 from pathlib import Path
 
-from docling_core.types.doc import TextItem
+from docling_core.types.doc import DoclingDocument, TextItem
 from pptx import Presentation
 from pptx.util import Emu, Inches
 
@@ -127,3 +128,52 @@ def test_pptx_placeholder_paragraphs_get_the_inherited_box(tmp_path: Path):
             expected[f"{title} {word}"] = body_box
 
     assert _boxes_by_text(path) == expected
+
+
+def test_pptx_provenance_boxes_are_clamped_to_the_slide(tmp_path: Path):
+    """Bleed shapes and shapes fully off the slide get boxes on the slide.
+
+    An unclamped box makes docling-core warn on reload, and a box clamped to
+    zero area fails its positive-size validation (#5062).
+    """
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_text(
+        slide.shapes, "bleed", Emu(-190500), Emu(100000), Emu(2000000), Emu(500000)
+    )
+    _add_text(
+        slide.shapes, "off-canvas", Emu(23654728), Emu(100000), Emu(89746), Emu(500000)
+    )
+    _add_text(slide.shapes, "below", Emu(0), Emu(7000000), Emu(500000), Emu(500000))
+
+    path = tmp_path / "off-slide.pptx"
+    prs.save(path)
+    doc = get_converter().convert(path).document
+
+    slide_size = doc.pages[1].size
+    boxes = {
+        item.text: item.prov[0].bbox
+        for item, _ in doc.iterate_items()
+        if isinstance(item, TextItem)
+    }
+    assert set(boxes) == {"bleed", "off-canvas", "below"}
+    for bbox in boxes.values():
+        assert 0 <= bbox.l < bbox.r <= slide_size.width
+        assert 0 <= bbox.t < bbox.b <= slide_size.height
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        reloaded = DoclingDocument.model_validate_json(doc.model_dump_json())
+    assert [
+        str(warning.message)
+        for warning in caught
+        if "outside page bounds" in str(warning.message)
+    ] == []
+    reloaded_boxes = {
+        item.text: item.prov[0].bbox
+        for item, _ in reloaded.iterate_items()
+        if isinstance(item, TextItem)
+    }
+    assert {text: bbox.model_dump() for text, bbox in boxes.items()} == {
+        text: bbox.model_dump() for text, bbox in reloaded_boxes.items()
+    }

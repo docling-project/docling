@@ -811,11 +811,44 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         # page_height - t and mirrors the box. html_backend and msexcel_backend
         # tag their own top-left coordinates TOPLEFT for the same reason.
         shape_bbox = BoundingBox.from_tuple(shape_bbox, origin=CoordOrigin.TOPLEFT)
+        shape_bbox = self._clamp_bbox_to_slide(shape_bbox, slide_size)
         prov = ProvenanceItem(
             page_no=slide_ind + 1, charspan=[0, len(text)], bbox=shape_bbox
         )
 
         return prov
+
+    @staticmethod
+    def _clamp_bbox_to_slide(bbox: BoundingBox, slide_size: Size) -> BoundingBox:
+        """Clamp a shape box to the slide, keeping a positive extent.
+
+        PowerPoint files often hold bleed shapes that extend past the slide
+        edge and scratchpad shapes placed completely outside it. An unclamped
+        box makes docling-core warn on reload, and a box clamped to zero area
+        fails its positive-size validation.
+        """
+        left = min(max(bbox.l, 0), slide_size.width)
+        right = min(max(bbox.r, 0), slide_size.width)
+        top = min(max(bbox.t, 0), slide_size.height)
+        bottom = min(max(bbox.b, 0), slide_size.height)
+        # A shape that lies completely outside the slide keeps one EMU of
+        # extent at the nearest edge. A thin shape inside the slide keeps its
+        # own extent.
+        if bbox.r <= 0:
+            left, right = 0, min(1, slide_size.width)
+        elif bbox.l >= slide_size.width:
+            left, right = max(slide_size.width - 1, 0), slide_size.width
+        if bbox.b <= 0:
+            top, bottom = 0, min(1, slide_size.height)
+        elif bbox.t >= slide_size.height:
+            top, bottom = max(slide_size.height - 1, 0), slide_size.height
+        return BoundingBox(
+            l=left,
+            t=top,
+            r=right,
+            b=bottom,
+            coord_origin=bbox.coord_origin,
+        )
 
     @staticmethod
     def _to_slide_coordinates(shape, bbox: list) -> list:
