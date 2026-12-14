@@ -120,9 +120,11 @@ Hernando Bedoya is a Senior IT Specialist at STG Lab Services and Training in Ro
 
 <!-- image -->
 
+Chapter 1.
+
 ## 1
 
-## Chapter 1. Securing and protecting IBM DB2 data
+## Securing and protecting IBM DB2 data
 
 Recent news headlines are filled with reports of data breaches and cyber-attacks impacting global businesses of all sizes. The Identity Theft Resource Center 1 reports that almost 5000 data breaches have occurred since 2005, exposing over 600 million records of data. The financial cost of these data breaches is skyrocketing. Studies from the Ponemon Institute 2 revealed that the average cost of a data breach increased in 2013 by 15% globally and resulted in a brand equity loss of $9.4 million per attack. The average cost that is incurred for each lost record containing sensitive information increased more than 9% to $145 per record.
 

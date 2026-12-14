@@ -124,12 +124,12 @@
           },
           "charspan": [
             0,
-            44
+            42
           ]
         }
       ],
-      "orig": "\u0627\u0645\u064a\u062f \u0646\u0627\u0645\u0647 \u067e\u0630\u064a\u0631\u0634 \u062f\u0631 \u0628\u0627\u0632\u0627\u0631 \u0627\u0635\u0644\u06cc - \u06a9\u0627\u0644\u0627 \u06cc \u062f\u0627\u062e\u0644\u06cc",
-      "text": "\u0627\u0645\u064a\u062f \u0646\u0627\u0645\u0647 \u067e\u0630\u064a\u0631\u0634 \u062f\u0631 \u0628\u0627\u0632\u0627\u0631 \u0627\u0635\u0644\u06cc - \u06a9\u0627\u0644\u0627 \u06cc \u062f\u0627\u062e\u0644\u06cc",
+      "orig": "\u0627\u0645\u064a\u062f\u0646\u0627\u0645\u0647 \u067e\u0630\u064a\u0631\u0634 \u062f\u0631 \u0628\u0627\u0632\u0627\u0631 \u0627\u0635\u0644\u06cc - \u06a9\u0627\u0644\u0627\u06cc \u062f\u0627\u062e\u0644\u06cc",
+      "text": "\u0627\u0645\u064a\u062f\u0646\u0627\u0645\u0647 \u067e\u0630\u064a\u0631\u0634 \u062f\u0631 \u0628\u0627\u0632\u0627\u0631 \u0627\u0635\u0644\u06cc - \u06a9\u0627\u0644\u0627\u06cc \u062f\u0627\u062e\u0644\u06cc",
       "level": 1
     },
     {
@@ -180,12 +180,12 @@
           },
           "charspan": [
             0,
-            21
+            20
           ]
         }
       ],
-      "orig": "2-5 - \u0627\u0633\u062a\u0627\u0646\u062f\u0627\u0631\u062f \u06a9 \u0627\u0644\u0627",
-      "text": "2-5 - \u0627\u0633\u062a\u0627\u0646\u062f\u0627\u0631\u062f \u06a9 \u0627\u0644\u0627",
+      "orig": "2-5 - \u0627\u0633\u062a\u0627\u0646\u062f\u0627\u0631\u062f \u06a9\u0627\u0644\u0627",
+      "text": "2-5 - \u0627\u0633\u062a\u0627\u0646\u062f\u0627\u0631\u062f \u06a9\u0627\u0644\u0627",
       "level": 1
     },
     {
@@ -283,7 +283,7 @@
           "bbox": {
             "l": 197.33,
             "t": 605.36,
-            "r": 228.06,
+            "r": 228.07,
             "b": 590.59,
             "coord_origin": "BOTTOMLEFT"
           },
@@ -560,10 +560,10 @@
         {
           "page_no": 1,
           "bbox": {
-            "l": 389.06,
-            "t": 805.64,
-            "r": 482.37,
-            "b": 739.6,
+            "l": 389.07,
+            "t": 805.58,
+            "r": 482.38,
+            "b": 739.59,
             "coord_origin": "BOTTOMLEFT"
           },
           "charspan": [
@@ -592,9 +592,9 @@
           "page_no": 1,
           "bbox": {
             "l": 71.0,
-            "t": 475.83,
-            "r": 501.09,
-            "b": 244.37,
+            "t": 475.76,
+            "r": 501.1,
+            "b": 244.36,
             "coord_origin": "BOTTOMLEFT"
           },
           "charspan": [
@@ -702,7 +702,7 @@
             "end_row_offset_idx": 3,
             "start_col_offset_idx": 1,
             "end_col_offset_idx": 2,
-            "text": "\u062c\u0644\u0633\u0647 \u0634\u0645\u0627\u0631\u0647 \u0639\u0631\u0636\u0647 \u06a9\u0645\u064a\u062a\u0647",
+            "text": "\u0639\u0631\u0636\u0647 \u06a9\u0645\u064a\u062a\u0647 \u062c\u0644\u0633\u0647 \u0634\u0645\u0627\u0631\u0647",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -802,7 +802,7 @@
             "end_row_offset_idx": 5,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "\u06a9\u0627\u0631\u06af\u0632\u0627\u0631\u06cc \u0622 \u0631\u0645\u0648\u0646 \u0628\u0648\u0631\u0633",
+            "text": "\u0628\u0648\u0631\u0633 \u0622\u0631\u0645\u0648\u0646 \u06a9\u0627\u0631\u06af\u0632\u0627\u0631\u06cc",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -842,7 +842,7 @@
             "end_row_offset_idx": 6,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "\u0628\u0631 \u0642\u064a\u0645\u062a \u0627\u0633\u0627\u0633 \u0647\u0627\u06cc \u062c\u0647\u0627\u0646\u06cc",
+            "text": "\u062c\u0647\u0627\u0646\u06cc \u0647\u0627\u06cc \u0642\u064a\u0645\u062a \u0627\u0633\u0627\u0633 \u0628\u0631",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -862,7 +862,7 @@
             "end_row_offset_idx": 7,
             "start_col_offset_idx": 1,
             "end_col_offset_idx": 2,
-            "text": "\u062a\u0648\u0644\u064a\u062f \u0627\u0632 \u0639\u0631\u0636\u0647 \u062f\u0631\u0635\u062f \u062d\u062f\u0627\u0642\u0644 / \u06a9\u0644 \u0641\u0631\u0648\u0634 / \u0641\u0631\u0648\u0634 \u062f\u0627\u062e\u0644\u06cc",
+            "text": "\u0641\u0631\u0648\u0634 \u0641\u0631\u0648\u0634/ \u06a9\u0644 \u062a\u0648\u0644\u064a\u062f/ \u0627\u0632 \u0639\u0631\u0636\u0647 \u062f\u0631\u0635\u062f \u062d\u062f\u0627\u0642\u0644 \u062f\u0627\u062e\u0644\u06cc",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -882,7 +882,7 @@
             "end_row_offset_idx": 7,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "\u062d\u062f\u0627\u0642\u0644 50 % \u064a\u0627 \u0633\u0627\u0644\u064a\u0627\u0646\u0647 \u062a\u0648\u0644\u064a\u062f \u0627\u0632 47.500 \u062a\u0646",
+            "text": "\u062a\u0646 47.500 \u064a\u0627 \u0633\u0627\u0644\u064a\u0627\u0646\u0647 \u062a\u0648\u0644\u064a\u062f \u0627\u0632 %50 \u062d\u062f\u0627\u0642\u0644",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -922,7 +922,7 @@
             "end_row_offset_idx": 8,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "5% \u062a\u062d\u0648\u064a\u0644 \u0642\u0627\u0628\u0644 \u0645\u062d\u0645\u0648\u0644\u0647 \u0622\u062e\u0631\u064a\u0646",
+            "text": "\u062a\u062d\u0648\u064a\u0644 \u0642\u0627\u0628\u0644 \u0645\u062d\u0645\u0648\u0644\u0647 \u0622\u062e\u0631\u064a\u0646 5%",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -1052,7 +1052,7 @@
               "end_row_offset_idx": 3,
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
-              "text": "\u062c\u0644\u0633\u0647 \u0634\u0645\u0627\u0631\u0647 \u0639\u0631\u0636\u0647 \u06a9\u0645\u064a\u062a\u0647",
+              "text": "\u0639\u0631\u0636\u0647 \u06a9\u0645\u064a\u062a\u0647 \u062c\u0644\u0633\u0647 \u0634\u0645\u0627\u0631\u0647",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -1116,7 +1116,7 @@
               "end_row_offset_idx": 5,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "\u06a9\u0627\u0631\u06af\u0632\u0627\u0631\u06cc \u0622 \u0631\u0645\u0648\u0646 \u0628\u0648\u0631\u0633",
+              "text": "\u0628\u0648\u0631\u0633 \u0622\u0631\u0645\u0648\u0646 \u06a9\u0627\u0631\u06af\u0632\u0627\u0631\u06cc",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -1158,7 +1158,7 @@
               "end_row_offset_idx": 6,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "\u0628\u0631 \u0642\u064a\u0645\u062a \u0627\u0633\u0627\u0633 \u0647\u0627\u06cc \u062c\u0647\u0627\u0646\u06cc",
+              "text": "\u062c\u0647\u0627\u0646\u06cc \u0647\u0627\u06cc \u0642\u064a\u0645\u062a \u0627\u0633\u0627\u0633 \u0628\u0631",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -1200,7 +1200,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "\u062d\u062f\u0627\u0642\u0644 50 % \u064a\u0627 \u0633\u0627\u0644\u064a\u0627\u0646\u0647 \u062a\u0648\u0644\u064a\u062f \u0627\u0632 47.500 \u062a\u0646",
+              "text": "\u062a\u0646 47.500 \u064a\u0627 \u0633\u0627\u0644\u064a\u0627\u0646\u0647 \u062a\u0648\u0644\u064a\u062f \u0627\u0632 %50 \u062d\u062f\u0627\u0642\u0644",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -1220,7 +1220,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
-              "text": "\u062a\u0648\u0644\u064a\u062f \u0627\u0632 \u0639\u0631\u0636\u0647 \u062f\u0631\u0635\u062f \u062d\u062f\u0627\u0642\u0644 / \u06a9\u0644 \u0641\u0631\u0648\u0634 / \u0641\u0631\u0648\u0634 \u062f\u0627\u062e\u0644\u06cc",
+              "text": "\u0641\u0631\u0648\u0634 \u0641\u0631\u0648\u0634/ \u06a9\u0644 \u062a\u0648\u0644\u064a\u062f/ \u0627\u0632 \u0639\u0631\u0636\u0647 \u062f\u0631\u0635\u062f \u062d\u062f\u0627\u0642\u0644 \u062f\u0627\u062e\u0644\u06cc",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -1242,7 +1242,7 @@
               "end_row_offset_idx": 8,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "5% \u062a\u062d\u0648\u064a\u0644 \u0642\u0627\u0628\u0644 \u0645\u062d\u0645\u0648\u0644\u0647 \u0622\u062e\u0631\u064a\u0646",
+              "text": "\u062a\u062d\u0648\u064a\u0644 \u0642\u0627\u0628\u0644 \u0645\u062d\u0645\u0648\u0644\u0647 \u0622\u062e\u0631\u064a\u0646 5%",
               "column_header": false,
               "row_header": false,
               "row_section": false,

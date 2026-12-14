@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""PDF backend on docling-pdf, the parser of docling-parse 8.
+"""PDF backend on docling-pdf, the successor of docling-parse.
 
 The text cells stay in docling-pdf's native columns. A page's cell lists are
 `TextCellSequence`s over those columns, so a cell becomes a `PdfTextCell` only

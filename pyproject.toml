@@ -107,7 +107,7 @@ format-pdf = [
 # Optional docling-pdf backend (DoclingPdfDocumentBackend); not part of format-pdf,
 # so the default backend stays docling-parse. docling-pdf needs Python 3.11 or later.
 format-pdf-docling-pdf = [
-  'docling-pdf>=8.0.0,<9.0.0 ; python_version >= "3.11"',
+  'docling-pdf>=0.1.0,<0.2.0 ; python_version >= "3.11"',
 ]
 
 # --- Office Formats ---
@@ -430,7 +430,7 @@ docling = { workspace = true }
 # Provisional: unreleased docling-core (TextCellSequence) and docling-pdf. Replace both
 # with released versions before merge.
 docling-core = { git = "https://github.com/docling-project/docling-core.git", rev = "0dcc0520447924251d36ab37f9e549245797cbee" }
-docling-pdf = { git = "https://github.com/cau-git/docling-parse.git", rev = "14b2b8bd787d295c6a2f0c2f5a120843351833a6" }
+docling-pdf = { git = "https://github.com/cau-git/docling-parse.git", rev = "125b4290945c1246125502b80fd54c81f63d0a2a" }
 # docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", branch = "main" }
 
 [tool.uv]

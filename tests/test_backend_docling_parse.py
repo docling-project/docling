@@ -963,9 +963,12 @@ def test_invisible_text_cells_report_rendering_mode():
         visible = cells["Visible heading line"]
         invisible = cells["Invisible OCR text layer"]
 
-        # No `Tr` operator precedes the first line, so it keeps the UNKNOWN default, which
-        # means the PDF default mode 0 (fill).
-        assert visible.rendering_mode is PdfCellRenderingMode.UNKNOWN
+        # No `Tr` operator precedes the first line: docling-parse 7.29 reports the PDF
+        # default mode 0 (fill), earlier versions the UNKNOWN default.
+        assert visible.rendering_mode in (
+            PdfCellRenderingMode.FILL_TEXT,
+            PdfCellRenderingMode.UNKNOWN,
+        )
         assert invisible.rendering_mode is PdfCellRenderingMode.INVISIBLE
 
         visible_texts = {

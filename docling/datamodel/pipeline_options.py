@@ -1429,7 +1429,7 @@ class PdfBackend(str, Enum):
         THREADED_DOCLING_PARSE: Threaded Docling Parse backend optimized for
             concurrent page parsing in the standard PDF pipeline. This is the
             default and recommended backend for most use cases.
-        DOCLING_PDF: Backend on docling-pdf, the parser of docling-parse 8.
+        DOCLING_PDF: Backend on docling-pdf, the successor of docling-parse.
             Needs the `format-pdf-docling-pdf` extra.
         DLPARSE_V1: Deprecated. Maps to `THREADED_DOCLING_PARSE`.
         DLPARSE_V2: Deprecated. Maps to `THREADED_DOCLING_PARSE`.
