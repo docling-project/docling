@@ -251,6 +251,22 @@ def test_embedded_cid_image_decodes_the_url_once():
     assert second.get_image(doc).getpixel((0, 0)) == (0, 0, 255)
 
 
+def test_embedded_cid_image_falls_back_to_literal_percent_escape():
+    red = base64.b64encode(_red_png()).decode()
+    parts = (
+        "--B\r\nContent-Type: image/png\r\n"
+        "Content-ID: <logo%20small@example>\r\n"
+        f"Content-Transfer-Encoding: base64\r\n\r\n{red}\r\n"
+    )
+    html = '<img src="cid:logo%20small@example">'
+    doc = _convert_stream(
+        _archive(html, parts), options=HTMLBackendOptions(fetch_images=True)
+    )
+
+    (picture,) = doc.pictures
+    assert picture.get_image(doc).getpixel((0, 0)) == (255, 0, 0)
+
+
 def test_embedded_image_with_zero_dpi_defaults_to_72_dpi():
     buffer = BytesIO()
     Image.new("RGB", (1, 1)).save(buffer, format="PNG", dpi=(0, 0))

@@ -2133,7 +2133,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 # A cid URL percent-encodes the MIME Content-ID (RFC 2392).
                 # Decode the image URL once, leaving the header literal.
                 if decode_url_path:
-                    return self._normalize_content_id(unquote(archive_location))
+                    decoded = self._normalize_content_id(unquote(archive_location))
+                    if decoded in self._mhtml_resources:
+                        return decoded
+                # Some writers use the literal ID in both the URL and header.
                 archive_location = self._normalize_content_id(archive_location)
             elif self.base_path:
                 archive_location = self._join_mhtml_location(
