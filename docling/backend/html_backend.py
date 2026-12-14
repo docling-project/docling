@@ -736,6 +736,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self._generated_html_id_counter: int = 0
         self._render_visibility_cache: dict[int, bool] = {}
         self._captioned_figure_ids: set[int] = set()
+        self._link_base: Optional[str] = None
 
         try:
             raw = (
@@ -755,6 +756,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 self.base_path = root_location or configured_base_path
             self._raw_html_bytes = raw
             self.soup = _parse_html(raw)
+            self._link_base = self._get_link_base()
         except DocumentLoadError:
             raise
         except Exception as e:
@@ -2126,6 +2128,43 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             for n in reversed(new_nodes):
                 parent.insert(idx, n)
 
+    def _get_link_base(self) -> Optional[str]:
+        """Return the base URL that the document declares for its links.
+
+        A browser resolves a relative link against the first ``<base href>``
+        of the document, which is itself resolved against the document URL.
+        Only an absolute http(s) result is used. Image and resource fetches
+        do not use it: they keep the confinement rules of ``base_path``.
+
+        Returns:
+            The base URL for hyperlinks, or ``None`` if the document has no
+            usable ``<base href>``.
+        """
+        if self.soup is None or self._mhtml_resources is not None:
+            return None
+        base_tag = self.soup.find("base", href=True)
+        if not isinstance(base_tag, Tag):
+            return None
+        href = base_tag.get("href")
+        if not isinstance(href, str) or not href.strip():
+            return None
+        link_base = href.strip()
+        if self.base_path and urlparse(self.base_path).scheme in ("http", "https"):
+            link_base = urljoin(self.base_path, link_base)
+        if urlparse(link_base).scheme.lower() not in ("http", "https"):
+            return None
+        return link_base
+
+    def _resolve_link(self, href: str) -> str:
+        """Resolve a hyperlink target as a browser does.
+
+        The ``<base href>`` of the document applies when it is usable.
+        A fragment-only link stays a link inside the document.
+        """
+        if self._link_base is not None and not href.strip().startswith("#"):
+            return urljoin(self._link_base, href.strip())
+        return self._resolve_relative_path(href)
+
     def _resolve_relative_path(self, loc: str, *, decode_url_path: bool = False) -> str:
         if self._mhtml_resources is not None:
             archive_location = loc.strip()
@@ -2960,7 +2999,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             old_hyperlink: Union[AnyUrl, Path, None] = self.hyperlink
             if isinstance(this_href, str) and this_href:
                 try:
-                    this_href = self._resolve_relative_path(this_href)
+                    this_href = self._resolve_link(this_href)
                 except ValueError:
                     # A link is not fetched: a target outside the base
                     # directory (e.g. "/about" or "../index.html") is kept
