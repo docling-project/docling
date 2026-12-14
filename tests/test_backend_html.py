@@ -3017,6 +3017,16 @@ def test_links_resolve_against_base_href(source_uri):
     }
 
 
+def test_malformed_base_href_with_source_uri_keeps_conversion():
+    """A malformed <base href> does not fail the conversion."""
+    targets = _link_targets(
+        _BASE_HREF_HTML.format(base="http://["), "https://example.org/blog/post.html"
+    )
+
+    assert targets["Install"] == "https://example.org/blog/install.html"
+    assert targets["Top"] == "#top"
+
+
 def test_relative_base_href_resolves_against_source_uri():
     """A relative <base href>, such as Angular's "/", uses the document URL."""
     html = _BASE_HREF_HTML.format(base="/")
@@ -3028,9 +3038,11 @@ def test_relative_base_href_resolves_against_source_uri():
     assert targets["Top"] == "#top"
 
 
-@pytest.mark.parametrize("base", ["/", "javascript:void(0)", "file:///etc/"])
+@pytest.mark.parametrize(
+    "base", ["/", "javascript:void(0)", "file:///etc/", "http://[", "//["]
+)
 def test_unusable_base_href_keeps_links_as_written(base):
-    """A <base href> that does not give an http(s) URL is ignored."""
+    """A <base href> that does not give an http(s) URL, or is malformed, is ignored."""
     targets = _link_targets(_BASE_HREF_HTML.format(base=base))
 
     assert targets["Install"] == "install.html"

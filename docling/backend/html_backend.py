@@ -2149,9 +2149,14 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if not isinstance(href, str) or not href.strip():
             return None
         link_base = href.strip()
-        if self.base_path and urlparse(self.base_path).scheme in ("http", "https"):
-            link_base = urljoin(self.base_path, link_base)
-        if urlparse(link_base).scheme.lower() not in ("http", "https"):
+        try:
+            if self.base_path and urlparse(self.base_path).scheme in ("http", "https"):
+                link_base = urljoin(self.base_path, link_base)
+            if urlparse(link_base).scheme.lower() not in ("http", "https"):
+                return None
+        except ValueError:
+            # A malformed value, such as "http://[", is ignored like any
+            # other unusable base.
             return None
         return link_base
 
