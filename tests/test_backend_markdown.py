@@ -1100,6 +1100,54 @@ def test_standard_ordered_list_still_starts_at_one():
     assert exported == "1. alpha\n2. beta\n3. gamma"
 
 
+@pytest.mark.parametrize(
+    ("markdown", "expected_labels", "expected_export"),
+    [
+        (
+            "- [x] done item\n- [ ] open item\n",
+            [
+                DocItemLabel.CHECKBOX_SELECTED,
+                DocItemLabel.CHECKBOX_UNSELECTED,
+            ],
+            "- [x] done item\n- [ ] open item",
+        ),
+        (
+            "- [x] done *now*\n",
+            [DocItemLabel.CHECKBOX_SELECTED],
+            "- [x] done *now*",
+        ),
+    ],
+)
+def test_task_list_items_keep_their_checkbox_state(
+    markdown: str, expected_labels: list[DocItemLabel], expected_export: str
+):
+    """#4930: a GFM task item becomes a checkbox item, not a plain list item."""
+    conv_result = get_converter().convert_string(markdown, format=InputFormat.MD)
+    assert conv_result.status == ConversionStatus.SUCCESS
+
+    checkbox_labels = [
+        item.label
+        for item in conv_result.document.texts
+        if item.label
+        in (DocItemLabel.CHECKBOX_SELECTED, DocItemLabel.CHECKBOX_UNSELECTED)
+    ]
+    assert checkbox_labels == expected_labels
+    assert conv_result.document.export_to_markdown() == expected_export
+
+
+def test_task_marker_outside_a_list_item_keeps_its_text():
+    """#4930: GFM defines task markers only in list items, so a paragraph keeps
+    the marker that marko removes."""
+    markdown = "[x] I accept the terms\n\n[ ] not yet\n"
+    conv_result = get_converter().convert_string(markdown, format=InputFormat.MD)
+    assert conv_result.status == ConversionStatus.SUCCESS
+
+    assert [item.text for item in conv_result.document.texts] == [
+        "[x] I accept the terms",
+        "[ ] not yet",
+    ]
+
+
 def test_convert_table_cell_whitespace_around_inline_emphasis():
     """Verify that whitespace around inline emphasis inside table cells is preserved.
 

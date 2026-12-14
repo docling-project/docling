@@ -136,6 +136,8 @@ class _ListItemCreationPayload(BaseModel):
     kind: Literal["list_item"] = "list_item"
     enumerated: bool
     marker: str = ""
+    # Set for a GFM task item: the item is a checkbox text item, not a ListItem.
+    label: DocItemLabel | None = None
 
 
 _CreationPayload = Annotated[
@@ -150,6 +152,15 @@ def _is_inline_html_break(element: marko.element.Element) -> bool:
         isinstance(element, marko.inline.InlineHTML)
         and re.match(r"<br(?=[\s/>])", element.children, re.IGNORECASE) is not None
     )
+
+
+def _task_list_state(paragraph: marko.block.Paragraph) -> bool | None:
+    """Return the GFM task state of a paragraph, or None when it is not one.
+
+    marko's GFM extension sets ``checked`` on a Paragraph only when it starts
+    with a ``[x]`` / ``[ ]`` marker, and it removes that marker from the text.
+    """
+    return getattr(paragraph, "checked", None)
 
 
 def _only_plain_line_breaks(children: list) -> bool:
@@ -402,6 +413,11 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
 
         self._pending_hard_line_breaks = 0
         self._pending_soft_line_break = False
+        # The GFM task marker that marko removed from a paragraph outside a list
+        # item, put back in front of its first text run.
+        self._pending_task_marker = ""
+        # Paragraphs whose task marker was already used as a checkbox label.
+        self._consumed_task_paragraphs: set[int] = set()
         self._html_blocks: int = 0
         self._image_loader: ImageResourceLoader | None = None
 
@@ -805,20 +821,29 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             to_create = creation_stack.pop()
             if isinstance(to_create, _ListItemCreationPayload):
                 parent_ref = parent_item.self_ref if parent_item else None
-                parent_item = self._create_list_item(
-                    doc=doc,
-                    parent_item=parent_item,
-                    text=snippet_text,
-                    enumerated=to_create.enumerated,
-                    marker=to_create.marker,
-                    formatting=formatting,
-                    hyperlink=hyperlink,
-                )
-                if parent_ref:
-                    list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
-                    list_item_counter_by_ref[parent_ref] = (
-                        list_item_counter_by_ref.get(parent_ref, 0) + 1
+                if to_create.label is not None:
+                    parent_item = doc.add_text(
+                        label=to_create.label,
+                        text=snippet_text,
+                        parent=parent_item,
+                        formatting=formatting,
+                        hyperlink=hyperlink,
                     )
+                else:
+                    parent_item = self._create_list_item(
+                        doc=doc,
+                        parent_item=parent_item,
+                        text=snippet_text,
+                        enumerated=to_create.enumerated,
+                        marker=to_create.marker,
+                        formatting=formatting,
+                        hyperlink=hyperlink,
+                    )
+                    if parent_ref:
+                        list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
+                        list_item_counter_by_ref[parent_ref] = (
+                            list_item_counter_by_ref.get(parent_ref, 0) + 1
+                        )
 
             elif isinstance(to_create, _HeadingCreationPayload):
                 # Not keeping as parent_item as logic for correctly tracking
@@ -867,6 +892,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(element, marko.block.BlockElement):
             self._pending_hard_line_breaks = 0
             self._pending_soft_line_break = False
+            self._pending_task_marker = ""
 
         # Iterates over all elements in the AST
         # Check for different element types and process relevant details
@@ -916,6 +942,21 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         ):
             _log.debug(" - List item")
 
+            # GFM task item: marko removed the `[x] ` / `[ ] ` marker from the
+            # first paragraph and recorded its state in `checked`.
+            checked = _task_list_state(child)
+            checkbox_label = (
+                (
+                    DocItemLabel.CHECKBOX_SELECTED
+                    if checked
+                    else DocItemLabel.CHECKBOX_UNSELECTED
+                )
+                if checked is not None
+                else None
+            )
+            if checkbox_label is not None:
+                self._consumed_task_paragraphs.add(id(child))
+
             enumerated = (
                 list_ordered_flag_by_ref.get(parent_item.self_ref, False)
                 if parent_item
@@ -939,24 +980,45 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 non_list_children
             ):  # inline group will be created further down
                 parent_ref: str | None = parent_item.self_ref if parent_item else None
-                parent_item = self._create_list_item(
-                    doc=doc,
-                    parent_item=parent_item,
-                    text="",
-                    enumerated=enumerated,
-                    marker=marker,
-                    formatting=formatting,
-                    hyperlink=hyperlink,
-                )
-                if parent_ref:
-                    list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
-                    list_item_counter_by_ref[parent_ref] = (
-                        list_item_counter_by_ref.get(parent_ref, 0) + 1
+                if checkbox_label is not None:
+                    parent_item = doc.add_text(
+                        label=checkbox_label,
+                        text="",
+                        parent=parent_item,
+                        formatting=formatting,
+                        hyperlink=hyperlink,
                     )
+                else:
+                    parent_item = self._create_list_item(
+                        doc=doc,
+                        parent_item=parent_item,
+                        text="",
+                        enumerated=enumerated,
+                        marker=marker,
+                        formatting=formatting,
+                        hyperlink=hyperlink,
+                    )
+                    if parent_ref:
+                        list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
+                        list_item_counter_by_ref[parent_ref] = (
+                            list_item_counter_by_ref.get(parent_ref, 0) + 1
+                        )
             else:
                 creation_stack.append(
-                    _ListItemCreationPayload(enumerated=enumerated, marker=marker)
+                    _ListItemCreationPayload(
+                        enumerated=enumerated, marker=marker, label=checkbox_label
+                    )
                 )
+
+        elif isinstance(element, marko.block.Paragraph):
+            checked = _task_list_state(element)
+            if (
+                checked is not None
+                and id(element) not in self._consumed_task_paragraphs
+            ):
+                # GFM defines task markers only in list items. marko removes the
+                # marker from any paragraph: put it back in front of the text.
+                self._pending_task_marker = "[x] " if checked else "[ ] "
 
         elif isinstance(element, marko.inline.Image):
             _log.debug(" - Image with alt: %s, url: %s", element.title, element.dest)
@@ -1029,6 +1091,10 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             original_text = (
                 element.children if isinstance(element.children, str) else ""
             )
+            if self._pending_task_marker:
+                # The space after the marker is still at the front of the run.
+                original_text = self._pending_task_marker + original_text.lstrip()
+                self._pending_task_marker = ""
             # Keep the raw fragment: whitespace at a `RawText` edge is the boundary between
             # inline runs (`Foo *emph* bar` -> `"Foo "`, `"emph"`, `" bar"`) and the serializers
             # concatenate faithfully. Marko has already trimmed the block edges for us.
