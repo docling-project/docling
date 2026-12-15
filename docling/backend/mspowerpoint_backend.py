@@ -658,6 +658,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
         "commentAuthors"
     )
+    MODERN_COMMENT_REL = (
+        "http://schemas.microsoft.com/office/2018/10/relationships/comments"
+    )
+    MODERN_AUTHORS_REL = (
+        "http://schemas.microsoft.com/office/2018/10/relationships/authors"
+    )
+    MODERN_COMMENT_NS = "http://schemas.microsoft.com/office/powerpoint/2018/8/main"
 
     def __init__(
         self,
@@ -2928,18 +2935,21 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         try:
             for rel in pptx_obj.part.rels.values():
                 if rel.reltype == self.COMMENT_AUTHORS_REL:
-                    root = etree.fromstring(
-                        rel.target_part.blob, parser=_SAFE_XML_PARSER
-                    )
-                    author_map = {
+                    author_tag = f"{{{self.NAMESPACES['p']}}}cmAuthor"
+                elif rel.reltype == self.MODERN_AUTHORS_REL:
+                    author_tag = f"{{{self.MODERN_COMMENT_NS}}}author"
+                else:
+                    continue
+                root = etree.fromstring(rel.target_part.blob, parser=_SAFE_XML_PARSER)
+                author_map.update(
+                    {
                         author_el.get("id", ""): (
                             author_el.get("name", ""),
                             author_el.get("initials", ""),
                         )
-                        for author_el in root.findall(
-                            "p:cmAuthor", namespaces=self.NAMESPACES
-                        )
+                        for author_el in root.iter(author_tag)
                     }
+                )
         except Exception as e:
             _log.debug(f"Could not parse PPTX comment authors: {e}")
         return author_map
@@ -2971,45 +2981,102 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return
 
         for rel in slide_part.rels.values():
-            if rel.reltype != self.COMMENT_REL:
+            if rel.reltype == self.COMMENT_REL:
+                parse_threads = self._parse_legacy_comments
+            elif rel.reltype == self.MODERN_COMMENT_REL:
+                parse_threads = self._parse_modern_comments
+            else:
                 continue
             try:
                 root = etree.fromstring(rel.target_part.blob, parser=_SAFE_XML_PARSER)
-                for cm in root.findall("p:cm", namespaces=self.NAMESPACES):
-                    author_id = cm.get("authorId", "")
-                    dt = cm.get("dt", "")
-                    text_el = cm.find("p:text", namespaces=self.NAMESPACES)
-                    raw_text = (
-                        (text_el.text or "").strip() if text_el is not None else ""
-                    )
-                    if not raw_text:
-                        continue
-
-                    name, initials = author_map.get(author_id, ("", ""))
-                    metadata_parts = []
-                    if name:
-                        author_str = f"author: {name}"
-                        if initials:
-                            author_str += f" ({initials})"
-                        metadata_parts.append(author_str)
-                    if dt:
-                        metadata_parts.append(f"time: {dt}")
-                    prefix = ", ".join(metadata_parts)
-                    full_text = f"[{prefix}]: {raw_text}" if prefix else raw_text
-
-                    comment_idx = cm.get("idx", str(slide_idx))
+                for comment_idx, thread in parse_threads(root, slide_idx):
                     comment_group = doc.add_group(
                         label=GroupLabel.COMMENT_SECTION,
                         name=f"comment-slide{slide_idx + 1}-{comment_idx}",
                         content_layer=ContentLayer.NOTES,
                     )
-                    doc.add_comment(
-                        text=full_text,
-                        targets=None,
-                        parent=comment_group,
-                    )
+                    for author_id, dt, raw_text in thread:
+                        doc.add_comment(
+                            text=self._format_comment(
+                                author_map, author_id, dt, raw_text
+                            ),
+                            targets=None,
+                            parent=comment_group,
+                        )
                     _log.debug(
                         f"Added PPTX comment slide {slide_idx + 1} idx={comment_idx}"
                     )
             except Exception as e:
                 _log.debug(f"Could not parse comments for slide {slide_idx}: {e}")
+
+    def _parse_legacy_comments(
+        self, root: etree._Element, slide_idx: int
+    ) -> list[tuple[str, list[tuple[str, str, str]]]]:
+        """Read the comments of a PowerPoint 2007 comment part.
+
+        Returns:
+            One ``(index, [(author_id, time, text)])`` entry per comment.
+        """
+        threads: list[tuple[str, list[tuple[str, str, str]]]] = []
+        for cm in root.findall("p:cm", namespaces=self.NAMESPACES):
+            text_el = cm.find("p:text", namespaces=self.NAMESPACES)
+            raw_text = (text_el.text or "").strip() if text_el is not None else ""
+            if not raw_text:
+                continue
+            threads.append(
+                (
+                    cm.get("idx", str(slide_idx)),
+                    [(cm.get("authorId", ""), cm.get("dt", ""), raw_text)],
+                )
+            )
+        return threads
+
+    def _parse_modern_comments(
+        self, root: etree._Element, slide_idx: int
+    ) -> list[tuple[str, list[tuple[str, str, str]]]]:
+        """Read the comment threads of an Office 365 modern comment part.
+
+        Each ``p188:cm`` thread holds the comment and its ``p188:reply`` entries.
+
+        Returns:
+            One ``(index, [(author_id, time, text)])`` entry per thread.
+        """
+        ns = {"p188": self.MODERN_COMMENT_NS, "a": self.NAMESPACES["a"]}
+
+        def entry(el: etree._Element) -> Optional[tuple[str, str, str]]:
+            paragraphs = [
+                "".join(t.text or "" for t in p.iter(f"{{{ns['a']}}}t"))
+                for p in el.findall("p188:txBody/a:p", namespaces=ns)
+            ]
+            raw_text = "\n".join(paragraphs).strip()
+            if not raw_text:
+                return None
+            return (el.get("authorId", ""), el.get("created", ""), raw_text)
+
+        threads: list[tuple[str, list[tuple[str, str, str]]]] = []
+        for cm in root.findall("p188:cm", namespaces=ns):
+            entries = [entry(cm)] + [
+                entry(reply)
+                for reply in cm.findall("p188:replyLst/p188:reply", namespaces=ns)
+            ]
+            thread = [e for e in entries if e is not None]
+            if thread:
+                threads.append((str(len(threads) + 1), thread))
+        return threads
+
+    @staticmethod
+    def _format_comment(
+        author_map: dict[str, tuple[str, str]], author_id: str, dt: str, text: str
+    ) -> str:
+        """Prefix a comment text with its author and time, when known."""
+        name, initials = author_map.get(author_id, ("", ""))
+        metadata_parts = []
+        if name:
+            author_str = f"author: {name}"
+            if initials:
+                author_str += f" ({initials})"
+            metadata_parts.append(author_str)
+        if dt:
+            metadata_parts.append(f"time: {dt}")
+        prefix = ", ".join(metadata_parts)
+        return f"[{prefix}]: {text}" if prefix else text
