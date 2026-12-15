@@ -733,6 +733,27 @@ def test_weak_box_returns_trailing_lines_to_their_paragraphs() -> None:
     ]
 
 
+def test_raised_character_keeps_its_line_with_the_more_confident_box() -> None:
+    # tests/data/pdf/fixtures/script_position.pdf with the pypdfium2 backend.
+    # The raised "2" of "mc2" lies fully in the tight line box and goes there on
+    # the tie. The text around it sticks out of that box by half a point and goes
+    # to the weak box over the paragraph. Interleaving gives it back, so the line
+    # stays whole and script recovery has a baseline for the "2".
+    cells = [
+        _text_cell(1, _bbox(90.5, 75.4, 201.6, 83.5), "Einstein wrote E = mc"),
+        _text_cell(2, _bbox(202.5, 74.0, 205.5, 78.7), "2"),
+        _text_cell(3, _bbox(205.9, 75.3, 249.6, 83.5), " in 1905."),
+        _text_cell(4, _bbox(90.3, 101.5, 143.6, 109.7), "Water is H"),
+        _text_cell(5, _bbox(144.4, 106.0, 147.3, 110.7), "2"),
+        _text_cell(6, _bbox(148.4, 101.2, 284.1, 109.6), "O and carbon dioxide is CO"),
+        _text_cell(7, _bbox(285.3, 106.0, 290.5, 110.7), "2."),
+    ]
+    line = _cluster(4, _bbox(89.4, 71.3, 250.2, 83.0), confidence=0.768)
+    weak = _cluster(5, _bbox(89.2, 71.4, 327.9, 187.8), confidence=0.538)
+
+    assert _assigned_lines(cells, line, weak) == {4: [1, 2, 3], 5: [4, 5, 6, 7]}
+
+
 def test_alternating_box_keeps_a_line_it_only_partly_covers() -> None:
     # The same turn-taking as #5824, but the tight box covers only 0.4 of line 3.
     # Line 1, which it does cover, comes back. Line 3 stays with the wide box.
