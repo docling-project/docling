@@ -4,7 +4,7 @@
 import itertools
 import logging
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 
 from docling_core.types.doc import BoundingBox, DocItemLabel, Size
@@ -734,23 +734,23 @@ class LayoutPostprocessor:
         confidence. Two predictions of one paragraph can therefore take its
         lines in turns, and each prediction becomes its own item.
 
-        A line moves only under one of two rules. Being in an interleaving
-        does not let a box take a line from a third box that it meets at a
-        single boundary.
-
         1. Interleaving. In source order, two successive lines of one box
            with another box of the same label between them form a bracket.
            The lines involved are those two lines and the interrupting lines
            between them. The less confident box of that pair gives up its
-           involved lines that the other box still covers. Lines past the
-           bracket stay put. One handoff between two contiguous blocks has
-           no line between it, so the boundary line stays as assigned.
+           involved lines that the other box still covers. These claims stop
+           at the bracket. One handoff between two contiguous blocks has no
+           line between it, so it makes no interleaving claim.
 
         2. Distant tails. A weak box that owns only isolated lines gives each
            line to a different, more confident box when the lines are farther
            apart than normal line spacing and the box between them overlaps
            the weak box. A neighbor that only separates the lines in source
            order does not qualify, so one real paragraph keeps its first line.
+
+        3. Trailing runs. Before splitting the remaining runs of a box that
+           gave up lines, join a run to the preceding, stronger box when it
+           continues that box's last line near the bottom of the prediction.
         """
         groups: dict[DocItemLabel, list[Cluster]] = defaultdict(list)
         for cluster in clusters:
@@ -775,9 +775,13 @@ class LayoutPostprocessor:
         reassigned = (
             claims.get(cell.index, (cell, cluster)) for cell, cluster in sequence
         )
-        runs_by_owner: dict[int, list[list[TextCell]]] = defaultdict(list)
-        for owner_id, run in itertools.groupby(reassigned, key=lambda item: item[1].id):
-            runs_by_owner[owner_id].append([cell for cell, _ in run])
+        ordered_runs: list[tuple[Cluster, list[TextCell]]] = []
+        for _, run in itertools.groupby(reassigned, key=lambda item: item[1].id):
+            first_cell, owner = next(run)
+            cells = [first_cell]
+            cells.extend(cell for cell, _ in run)
+            ordered_runs.append((owner, cells))
+        runs_by_owner = self._join_trailing_runs(ordered_runs, source_ids)
 
         # A cluster that gave up lines may still span separate text blocks.
         # Split its remaining runs so its bbox does not span the text between them.
@@ -806,6 +810,72 @@ class LayoutPostprocessor:
                 self.regular_index.add_cluster(fragment)
             fragments.extend(split_clusters)
         return fragments
+
+    def _join_trailing_runs(
+        self, runs: list[tuple[Cluster, list[TextCell]]], source_ids: set[int]
+    ) -> dict[int, list[list[TextCell]]]:
+        """Keep a trailing run with its paragraph when the weak box would split."""
+        run_counts = Counter(owner.id for owner, _ in runs)
+        split_ids = {owner_id for owner_id in source_ids if run_counts[owner_id] > 1}
+        preceding_indexes: dict[int, int] = {}
+        if split_ids:
+            page_cells = self._sort_cells(
+                [cell for cell in self.cells if cell.text.strip()]
+            )
+            preceding_indexes = {
+                cell.index: prev.index for prev, cell in itertools.pairwise(page_cells)
+            }
+
+        runs_by_owner: dict[int, list[list[TextCell]]] = defaultdict(list)
+        previous: tuple[Cluster, list[TextCell]] | None = None
+        for owner, cells in runs:
+            if previous is not None and owner.id in split_ids:
+                destination, preceding_run = previous
+                preceding = preceding_run[-1]
+                pairs = itertools.pairwise(itertools.chain((preceding,), cells))
+                is_adjacent = all(
+                    preceding_indexes.get(cell.index) == prev.index
+                    for prev, cell in pairs
+                )
+                if is_adjacent and self._continues_paragraph(
+                    owner, destination, preceding, cells
+                ):
+                    preceding_run.extend(cells)
+                    continue
+            runs_by_owner[owner.id].append(cells)
+            previous = owner, cells
+        return runs_by_owner
+
+    def _continues_paragraph(
+        self,
+        source: Cluster,
+        destination: Cluster,
+        preceding: TextCell,
+        cells: list[TextCell],
+    ) -> bool:
+        if destination.confidence <= source.confidence:
+            return False
+
+        box = ordered_bounding_box(destination.bbox)
+        if box.intersection_over_self(ordered_bounding_box(source.bbox)) <= 0.5:
+            return False
+
+        previous = ordered_bounding_box(preceding.to_bounding_box())
+        line_boxes = [ordered_bounding_box(cell.to_bounding_box()) for cell in cells]
+        pitch = line_boxes[0].t - previous.t
+        # The run must end within one line pitch of the predicted bottom.
+        if abs(line_boxes[-1].b - box.b) > pitch:
+            return False
+
+        for line in line_boxes:
+            if not (box.l <= line.l < line.r <= box.r):
+                return False
+            # A following line starts below the last one, with at most a line
+            # height of whitespace between them.
+            if not (0 <= line.t - previous.b <= previous.b - previous.t):
+                return False
+            previous = line
+        return True
 
     def _lines_in_source_order(
         self, group: list[Cluster]

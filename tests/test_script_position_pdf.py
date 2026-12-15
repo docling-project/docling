@@ -88,14 +88,21 @@ def test_marks_superscript_and_subscript_runs():
 
 def test_marks_scripts_with_the_pypdfium2_backend():
     document = _convert(PyPdfiumDocumentBackend, enabled=True)
-    # This backend puts the "2" of "mc2" in a text item of its own, so it has no line to
-    # be measured against.
-    assert _scripts(_runs(document)) == [
+    runs = _runs(document)
+    # Layout reunites the surrounding text with the raised "2" so script
+    # recovery can compare it with the baseline of its own line.
+    assert _scripts(runs) == [
+        ("2", Script.SUPER),
         ("2", Script.SUB),
         ("2", Script.SUB),
         ("st", Script.SUPER),
         ("rd", Script.SUPER),
         ("[12]", Script.SUPER),
+    ]
+    assert runs[0] == [
+        ("Einstein wrote E = mc", Script.BASELINE),
+        ("2", Script.SUPER),
+        (" in 1905.", Script.BASELINE),
     ]
 
 

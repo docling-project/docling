@@ -686,6 +686,53 @@ def test_reclaimed_quotation_line_leaves_separate_runs_in_source_order() -> None
     assert len({cluster.id for cluster in clusters}) == len(clusters)
 
 
+def test_weak_box_returns_trailing_lines_to_their_paragraphs() -> None:
+    # Page 7. Box 13 takes two short final lines, the preceding paragraph line
+    # that extends past box 4, and an interior line from the second quotation.
+    line_boxes = [
+        (125.4, 74.5, 497.0, 84.5),
+        (125.4, 85.6, 489.0, 95.6),
+        (125.4, 96.8, 495.0, 106.8),
+        (125.4, 107.9, 491.0, 117.9),
+        (125.4, 119.0, 493.0, 129.0),
+        (125.4, 132.0, 377.4, 140.6),
+        (90.0, 150.0, 503.3, 160.3),
+        (90.0, 163.8, 499.5, 174.1),
+        (90.0, 177.6, 501.0, 187.9),
+        (90.0, 191.4, 503.4, 201.7),
+        (90.0, 205.2, 312.9, 215.5),
+        (125.4, 224.5, 500.0, 234.5),
+        (125.4, 235.8, 501.8, 245.8),
+        (125.4, 247.1, 498.5, 257.1),
+        (125.4, 258.4, 499.0, 268.4),
+        (125.4, 269.7, 501.0, 279.7),
+        (125.4, 281.0, 499.5, 291.0),
+        (125.4, 292.3, 500.5, 302.3),
+        (125.4, 303.6, 390.0, 313.6),
+    ]
+    cells = [_text_cell(index, _bbox(*box)) for index, box in enumerate(line_boxes)]
+    first_quotation = _cluster(2, _bbox(124.3, 71.1, 497.4, 138.4), confidence=0.719)
+    paragraph = _cluster(4, _bbox(88.9, 146.6, 503.3, 214.6), confidence=0.707)
+    second_quotation = _cluster(5, _bbox(124.4, 220.9, 501.7, 311.9), confidence=0.701)
+    weak = _cluster(13, _bbox(88.6, 70.7, 503.6, 311.4), confidence=0.609)
+    processor = LayoutPostprocessor(
+        _PageStub(cells),
+        [first_quotation, paragraph, second_quotation, weak],
+        LayoutPostprocessorOptions(),
+    )
+
+    clusters = processor.postprocess()
+
+    assigned = [
+        (cluster.id, [cell.index for cell in cluster.cells]) for cluster in clusters
+    ]
+    assert assigned == [
+        (2, list(range(6))),
+        (4, list(range(6, 11))),
+        (5, list(range(11, 19))),
+    ]
+
+
 def test_alternating_box_keeps_a_line_it_only_partly_covers() -> None:
     # The same turn-taking as #5824, but the tight box covers only 0.4 of line 3.
     # Line 1, which it does cover, comes back. Line 3 stays with the wide box.
