@@ -32,6 +32,7 @@ from docling.models.stages.ocr.tesseract_utils import (
     installed_tesseract_languages,
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
+    parse_tesseract_orientation,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -448,7 +449,10 @@ def _parse_orientation(df_osd: pd.DataFrame, min_confidence: float) -> int:
     keys = df_osd["key"].to_numpy()
     values = df_osd["value"].to_numpy()
     orientation_val = values[keys == "Orientation in degrees"][0]
-    confidence_val = values[keys == "Orientation confidence"][0]
+    confidence_vals = values[keys == "Orientation confidence"]
+    if len(confidence_vals) == 0:
+        # No confidence reported: rotate as before the threshold existed.
+        return parse_tesseract_orientation(orientation_val.strip())
     return confident_tesseract_orientation(
-        orientation_val.strip(), float(confidence_val), min_confidence
+        orientation_val.strip(), float(confidence_vals[0]), min_confidence
     )

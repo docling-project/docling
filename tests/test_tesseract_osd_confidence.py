@@ -81,7 +81,6 @@ def test_real_osd_on_a_turned_page_passes_the_default() -> None:
     assert _parse_orientation(df, default) == 180
 
 
-@pytest.mark.xfail(strict=True, reason="IndexError without a confidence line")
 def test_missing_confidence_keeps_the_old_behaviour() -> None:
     # OSD output with no "Orientation confidence" line, as
     # test_tesseract_ocr_cli_dpi.py fakes it, rotates as it did before.
