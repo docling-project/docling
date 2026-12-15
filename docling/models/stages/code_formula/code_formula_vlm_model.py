@@ -35,6 +35,8 @@ from docling.models.inference_engines.vlm import (
     VlmEngineType,
     create_vlm_engine,
 )
+from docling.models.inference_engines.vlm._utils import normalize_image_to_pil
+from docling.models.inference_engines.vlm.auto_inline_engine import AutoInlineVlmEngine
 from docling.models.utils.generation_utils import TailRepetitionStopper
 
 _log = logging.getLogger(__name__)
@@ -230,6 +232,19 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
 
         return [clean_text(t) for t in texts]
 
+    def _resolve_runtime_engine_type(self) -> VlmEngineType:
+        if (
+            isinstance(self.engine, AutoInlineVlmEngine)
+            and self.engine.selected_engine_type is not None
+        ):
+            return self.engine.selected_engine_type
+        if (
+            self.engine is not None
+            and self.engine.options.engine_type != VlmEngineType.AUTO_INLINE
+        ):
+            return self.engine.options.engine_type
+        return self.options.engine_options.engine_type
+
     def __call__(
         self,
         doc: DoclingDocument,
@@ -262,13 +277,16 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
             labels.append(el.item.label)
             images.append(el.image)
 
-        extra_generation_config: dict = {
-            "skip_special_tokens": False,  # Keep special tokens for post-processing
-        }
+        runtime_engine_type = self._resolve_runtime_engine_type()
+        extra_generation_config = (
+            self.options.model_spec.get_runtime_input_extra_config(runtime_engine_type)
+        )
+        # Keep special tokens for post-processing.
+        extra_generation_config.setdefault("skip_special_tokens", False)
         # API engines switch to streaming when given a stopper, so they only get
         # the repeated tail removed from their output below.
         if self._repetition_stopper is not None and not VlmEngineType.is_api_variant(
-            self.options.engine_options.engine_type
+            runtime_engine_type
         ):
             extra_generation_config["custom_stopping_criteria"] = [
                 self._repetition_stopper
@@ -279,13 +297,11 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
             # Prepare batch of engine inputs
             engine_inputs = [
                 VlmEngineInput(
-                    image=image
-                    if isinstance(image, Image.Image)
-                    else Image.fromarray(image),
+                    image=normalize_image_to_pil(image),
                     prompt=self._get_prompt(label),
                     temperature=0.0,
                     max_new_tokens=2048,
-                    extra_generation_config=extra_generation_config,
+                    extra_generation_config=dict(extra_generation_config),
                 )
                 for image, label in zip(images, labels)
             ]
