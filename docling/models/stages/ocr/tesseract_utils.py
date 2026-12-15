@@ -147,8 +147,9 @@ def choose_orientation(reported: int, upright_score: float, turned_score: float)
 
     OSD's confidence is not calibrated across text density, so instead of
     trusting it, the region is read both as it is and turned, and the reading
-    that scores higher (see `reading_score`) wins. A tie keeps OSD's answer.
+    that scores higher (see `reading_score`) wins. A tie keeps the region as it
+    is: rotating on a coin flip would only transform it.
     """
     if reported == 0:
         return 0
-    return reported if turned_score >= upright_score else 0
+    return reported if turned_score > upright_score else 0

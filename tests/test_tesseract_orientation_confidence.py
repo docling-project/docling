@@ -89,7 +89,6 @@ def test_turned_reading_wins_when_it_scores_higher() -> None:
     assert choose_orientation(270, upright_score=0.0, turned_score=1.0) == 270
 
 
-@pytest.mark.xfail(strict=True, reason="a tie still keeps OSD's answer")
 def test_a_tie_keeps_the_region_as_it_is() -> None:
     # Rotating on a coin flip only transforms the region. Real ties: a region
     # with no text, and a page turned 270 degrees, whose vertical lines
