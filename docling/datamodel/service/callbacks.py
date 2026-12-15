@@ -4,7 +4,7 @@
 import enum
 from typing import Annotated, Literal
 
-from pydantic import AnyUrl, BaseModel, Field
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field, field_validator
 
 from docling.datamodel.base_models import ConversionStatus, InputFormat
 from docling.datamodel.service.responses import PublicFailureInfo
@@ -50,8 +50,43 @@ class ProgressUpdateProcessed(BaseProgress):
     docs: list[ProcessedDocsItem]
 
 
+class ModelUsageStep(str, enum.Enum):
+    """Processing steps that report model usage.
+
+    The service uses this enum to name a step. The callback payload carries the
+    value as a plain string (see ``ModelUsageItem.step``).
+    """
+
+    EXTRACTION = "extraction"
+
+
+class ModelUsageItem(BaseModel):
+    """Usage of one model in one processing step of a document."""
+
+    # A plain string, not ModelUsageStep: a receiver with an older model must
+    # still parse a payload that names a step added later.
+    step: str
+    model: str | None = None
+    # Model predictions that ran for the document, including the failed ones.
+    num_predictions: int = Field(ge=0)
+    num_failed_predictions: int = Field(default=0, ge=0)
+    # Sums over the predictions that report the count. None when none does.
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+
+    @field_validator("step", mode="before")
+    @classmethod
+    def _step_value(cls, value: object) -> object:
+        if isinstance(value, ModelUsageStep):
+            return value.value
+        return value
+
+
 class DocumentCompletedItem(BaseModel):
     """Detailed information about a completed document conversion."""
+
+    # ``model_usage`` is in the namespace that older Pydantic 2 releases protect.
+    model_config = ConfigDict(protected_namespaces=())
 
     source: str
     status: ConversionStatus
@@ -63,6 +98,9 @@ class DocumentCompletedItem(BaseModel):
     processing_time: float | None = None  # in seconds
     doc_hash: str | None = None
     error: str | None = None
+    # One entry for each model step that ran for the document. None when the
+    # task type does not report model usage.
+    model_usage: list[ModelUsageItem] | None = None
 
 
 class ProgressDocumentCompleted(BaseProgress):
