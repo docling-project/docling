@@ -865,6 +865,47 @@ class Tokenizer:
         self._emit_text(tag)
         self._emit(tokens.TagCloseClose())
 
+    def _parse_style_to_eol(self, context):
+        """Parse an unclosed style up to the end of its line.
+
+        MediaWiki closes an italic or bold quote that has no closer on its line
+        at the end of that line. Returns the parsed stack, or None if the style
+        is inside markup with its own closer or the route fails.
+        """
+        if any(ctx & contexts.NO_STYLE_TO_EOL for _, ctx, _, _ in self._stacks):
+            return None
+        reset = self._head
+        try:
+            return self._parse(context | contexts.STYLE_TO_EOL)
+        except BadRoute:
+            self._head = reset
+            return None
+
+    def _line_has_odd_bold_and_italics(self):
+        """Return whether the head's line has an odd number of both quote kinds.
+
+        MediaWiki only reads a bold quote as an apostrophe followed by italics
+        in that case. Runs are counted as it counts them: four ticks are bold
+        (after a literal apostrophe), and five or more are bold and italics.
+        """
+        start = 0
+        while self._read(start - 1) not in ("\n", START):
+            start -= 1
+        italics = bold = ticks = 0
+        while True:
+            segment = self._read(start)
+            if segment == "'":
+                ticks += 1
+            else:
+                if ticks >= 3:
+                    bold += 1
+                if ticks == 2 or ticks >= 5:
+                    italics += 1
+                ticks = 0
+                if segment in ("\n", END):
+                    return bool(italics % 2 and bold % 2)
+            start += 1
+
     def _parse_italics(self):
         """Parse wiki-style italics."""
         reset = self._head
@@ -872,15 +913,16 @@ class Tokenizer:
             stack = self._parse(contexts.STYLE_ITALICS)
         except BadRoute as route:
             self._head = reset
+            stack = None
             if route.context & contexts.STYLE_PASS_AGAIN:
                 new_ctx = contexts.STYLE_ITALICS | contexts.STYLE_SECOND_PASS
                 try:
                     stack = self._parse(new_ctx)
                 except BadRoute:
                     self._head = reset
-                    self._emit_text("''")
-                    return
-            else:
+            if stack is None:
+                stack = self._parse_style_to_eol(contexts.STYLE_ITALICS)
+            if stack is None:
                 self._emit_text("''")
                 return
         self._emit_style_tag("i", "''", stack)
@@ -898,9 +940,17 @@ class Tokenizer:
             if self._context & contexts.STYLE_ITALICS:
                 self._context |= contexts.STYLE_PASS_AGAIN
                 self._emit_text("'''")
-            else:
-                self._emit_text("'")
-                self._parse_italics()
+                return False
+            # Only an odd number of both bold and italic quotes on the line makes
+            # MediaWiki read this as an apostrophe and italics. Otherwise the bold
+            # runs to the end of the line.
+            if not self._line_has_odd_bold_and_italics():
+                stack = self._parse_style_to_eol(contexts.STYLE_BOLD)
+                if stack is not None:
+                    self._emit_style_tag("b", "'''", stack)
+                    return False
+            self._emit_text("'")
+            self._parse_italics()
         else:
             self._emit_style_tag("b", "'''", stack)
         return False
@@ -916,13 +966,21 @@ class Tokenizer:
                 stack = self._parse(contexts.STYLE_ITALICS)
             except BadRoute:
                 self._head = reset
-                self._emit_text("'''''")
+                stack = self._parse_style_to_eol(contexts.STYLE_ITALICS)
+                if stack is None:
+                    self._emit_text("'''''")
+                else:
+                    self._push()
+                    self._emit_style_tag("i", "''", stack)
+                    self._emit_style_tag("b", "'''", self._pop())
             else:
                 reset = self._head
                 try:
                     stack2 = self._parse(contexts.STYLE_BOLD)
                 except BadRoute:
                     self._head = reset
+                    stack2 = self._parse_style_to_eol(contexts.STYLE_BOLD)
+                if stack2 is None:
                     self._emit_text("'''")
                     self._emit_style_tag("i", "''", stack)
                 else:
@@ -936,6 +994,8 @@ class Tokenizer:
                 stack2 = self._parse(contexts.STYLE_ITALICS)
             except BadRoute:
                 self._head = reset
+                stack2 = self._parse_style_to_eol(contexts.STYLE_ITALICS)
+            if stack2 is None:
                 self._emit_text("''")
                 self._emit_style_tag("b", "'''", stack)
             else:
@@ -1199,6 +1259,8 @@ class Tokenizer:
 
     def _handle_end(self):
         """Handle the end of the stream of wikitext."""
+        if self._context & contexts.STYLE_TO_EOL:
+            return self._pop()
         if self._context & contexts.FAIL:
             if self._context & contexts.TAG_BODY:
                 if is_single(self._stack[1]["text"]):
@@ -1346,6 +1408,8 @@ class Tokenizer:
             elif this == "\n" and self._context & (contexts.HEADING | contexts.STYLE):
                 # Wiki quote formatting is line-scoped. An unmatched opener must
                 # not consume headings or paragraphs on subsequent lines.
+                if self._context & contexts.STYLE_TO_EOL:
+                    return self._pop()
                 self._fail_route()
             elif this == "&":
                 self._parse_entity()
