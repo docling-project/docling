@@ -1038,6 +1038,10 @@ def test_line_break_keeps_the_words_apart():
     \\begin{document}
     \\section{Attention Is\\\\All You Need}
     First\\\\Second
+
+    Third\\\\[1.5ex]Fourth
+
+    Fifth\\\\*Sixth
     \\begin{figure}\\caption{Left panel\\\\right panel}\\end{figure}
     \\end{document}
     """
@@ -1053,4 +1057,6 @@ def test_line_break_keeps_the_words_apart():
     texts = [t.text for t in doc.texts]
     assert "Attention Is All You Need" in texts
     assert "First Second" in texts
+    assert "Third Fourth" in texts
+    assert "Fifth Sixth" in texts
     assert "Left panel right panel" in texts
