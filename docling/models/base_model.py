@@ -242,15 +242,9 @@ class BaseItemAndImageEnrichmentModel(
         page_ix = element_prov.page_no - conv_res.pages[0].page_no
         if page_ix < 0 or page_ix >= len(conv_res.pages):
             return None
-        try:
-            cropped_image = conv_res.pages[page_ix].get_image(
-                scale=self.images_scale, cropbox=expanded_bbox
-            )
-        except ValueError as exc:
-            logging.getLogger(__name__).debug(
-                "Skipping enrichment crop outside page bounds: %s", exc
-            )
-            cropped_image = None
+        cropped_image = conv_res.pages[page_ix].get_image(
+            scale=self.images_scale, cropbox=expanded_bbox
+        )
 
         # Allow for images being embedded without the page backend or page images
         if cropped_image is None and isinstance(element, PictureItem):

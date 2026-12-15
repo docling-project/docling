@@ -283,6 +283,15 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
         )
         # Keep special tokens for post-processing.
         extra_generation_config.setdefault("skip_special_tokens", False)
+        if runtime_engine_type == VlmEngineType.TRANSFORMERS:
+            # Crops are normalized to 3-channel RGB PIL images below; explicitly
+            # mark channels_last so narrow crops (e.g. 1px or 3px) do not trigger
+            # ambiguous channel-dimension inference in Transformers image processors.
+            extra_processor_kwargs = dict(
+                extra_generation_config.get("extra_processor_kwargs") or {}
+            )
+            extra_processor_kwargs.setdefault("input_data_format", "channels_last")
+            extra_generation_config["extra_processor_kwargs"] = extra_processor_kwargs
         # API engines switch to streaming when given a stopper, so they only get
         # the repeated tail removed from their output below.
         if self._repetition_stopper is not None and not VlmEngineType.is_api_variant(
@@ -301,7 +310,18 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
                     prompt=self._get_prompt(label),
                     temperature=0.0,
                     max_new_tokens=2048,
-                    extra_generation_config=dict(extra_generation_config),
+                    extra_generation_config={
+                        **extra_generation_config,
+                        **(
+                            {
+                                "extra_processor_kwargs": dict(
+                                    extra_generation_config["extra_processor_kwargs"]
+                                )
+                            }
+                            if "extra_processor_kwargs" in extra_generation_config
+                            else {}
+                        ),
+                    },
                 )
                 for image, label in zip(images, labels)
             ]

@@ -208,13 +208,16 @@ def test_the_crop_margin_follows_the_option(tmp_path, expansion_factor):
     assert height == pytest.approx(50 * (1 + 2 * expansion_factor) * scale, abs=2)
 
 
-def test_transformers_preset_forwards_channels_last_for_narrow_crop_batches(caplog):
+@pytest.mark.parametrize("preset", ["codeformulav2", "granite_docling"])
+def test_transformers_preset_forwards_channels_last_for_narrow_crop_batches(
+    preset, caplog
+):
     from transformers.models.idefics3.image_processing_idefics3 import (
         Idefics3ImageProcessor,
     )
 
     options = CodeFormulaVlmOptions.from_preset(
-        "codeformulav2",
+        preset,
         engine_options=TransformersVlmEngineOptions(),
     )
     model = CodeFormulaVlmModel(
@@ -485,37 +488,18 @@ def test_legacy_code_formula_model_normalizes_images_and_passes_channels_last():
     assert all(img.mode == "RGB" for img in processor.calls[0]["images"])
 
 
-def test_prepare_element_skips_page_crop_value_error(tmp_path):
-    page_path = tmp_path / "page.png"
-    Image.new("RGB", (600, 400), "white").save(page_path)
-    in_doc = InputDocument(
-        path_or_stream=page_path,
-        format=InputFormat.IMAGE,
-        backend=ImageDocumentBackend,
+def test_code_formula_vlm_preserves_explicit_input_data_format_and_skips_api_engine():
+    from docling.datamodel.vlm_engine_options import ApiVlmEngineOptions
+
+    options = CodeFormulaVlmOptions.from_preset(
+        "granite_docling",
+        engine_options=TransformersVlmEngineOptions(),
     )
-    conv_res = ConversionResult(input=in_doc)
-    page_backend = in_doc._backend.load_page(0)
-    page = Page(page_no=1, size=page_backend.get_size())
-
-    class _RaisingBackend:
-        def get_page_image(self, scale: float = 1.0, cropbox=None):
-            raise ValueError("Crop exceeds page dimensions")
-
-    page._backend = _RaisingBackend()
-    conv_res.pages = [page]
-
-    formula = conv_res.document.add_text(
-        label=DocItemLabel.FORMULA,
-        text="x",
-        prov=ProvenanceItem(
-            page_no=1,
-            bbox=BoundingBox(
-                l=100, t=300, r=300, b=250, coord_origin=CoordOrigin.BOTTOMLEFT
-            ),
-            charspan=(0, 1),
-        ),
-    )
-    options = CodeFormulaVlmOptions.from_preset("codeformulav2")
+    override = options.model_spec.engine_overrides.get(VlmEngineType.TRANSFORMERS)
+    assert override is not None
+    override.extra_config["extra_processor_kwargs"] = {
+        "input_data_format": "channels_first"
+    }
     model = CodeFormulaVlmModel(
         enabled=False,
         enable_remote_services=False,
@@ -524,5 +508,45 @@ def test_prepare_element_skips_page_crop_value_error(tmp_path):
         accelerator_options=AcceleratorOptions(),
     )
     model.enabled = True
+    engine = _ScriptedEngine(options.engine_options, ["ok"])
+    model.engine = engine
 
-    assert model.prepare_element(conv_res, formula) is None
+    doc = DoclingDocument(name="explicit-override")
+    item = doc.add_text(label=DocItemLabel.FORMULA, text="1")
+    list(
+        model(
+            doc,
+            [ItemAndImageEnrichmentElement(item=item, image=Image.new("RGB", (10, 1)))],
+        )
+    )
+    assert (
+        engine.inputs[0].extra_generation_config["extra_processor_kwargs"][
+            "input_data_format"
+        ]
+        == "channels_first"
+    )
+
+    api_options = CodeFormulaVlmOptions.from_preset(
+        "codeformulav2",
+        engine_options=ApiVlmEngineOptions(
+            runtime_type=VlmEngineType.API,
+            url="http://localhost:8000/v1/chat/completions",
+        ),
+    )
+    api_model = CodeFormulaVlmModel(
+        enabled=False,
+        enable_remote_services=True,
+        artifacts_path=None,
+        options=api_options,
+        accelerator_options=AcceleratorOptions(),
+    )
+    api_model.enabled = True
+    api_engine = _ScriptedEngine(api_options.engine_options, ["api-ok"])
+    api_model.engine = api_engine
+    list(
+        api_model(
+            doc,
+            [ItemAndImageEnrichmentElement(item=item, image=Image.new("RGB", (10, 1)))],
+        )
+    )
+    assert "extra_processor_kwargs" not in api_engine.inputs[0].extra_generation_config
