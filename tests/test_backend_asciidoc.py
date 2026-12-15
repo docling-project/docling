@@ -373,6 +373,62 @@ def test_source_listing_block_becomes_code_item() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
+    # A listing block opens on four or more hyphens and a literal block on four
+    # or more dots, so a valid marker is not always exactly four characters
+    # long. Only "----" and "...." opened a block, so a longer marker stayed in
+    # the body as a paragraph and its code became prose.
+    src = b"[source,python]\n-----\nx = 1\n-----\n\n.....\nraw\n.....\n"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="long-delimiter.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1", "raw"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    # no marker or attribute text may leak into the body
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
+    # A title underlined by hyphens (within one character of its length) is a
+    # level-1 section in Asciidoctor, not a listing delimiter. Read as a
+    # listing, the underline turned the rest of the document into code. An
+    # underline two characters off, a title inside a delimited block, and a
+    # title on the second line of a paragraph stay as Asciidoctor reads them.
+    src = (
+        b"[[install]]\nInstall\n-------\n\nRun the installer.\n\n"
+        b"Usage\n-----\nCall the tool.\n\n"
+        b"Note\n------\nraw\n------\n\n"
+        b"====\nInside\n------\nx\n------\n====\n\n"
+        b"Para line\nTitle\n-----\ny\n-----\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="setext.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Install"),
+        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.SECTION_HEADER, "Usage"),
+        (DocItemLabel.PARAGRAPH, "Call the tool."),
+        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.CODE, "raw"),
+        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.CODE, "x"),
+        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.CODE, "y"),
+    ]
+
+
 def test_listing_block_without_language_stays_code() -> None:
     doc = _convert_adoc(b"----\nplain listing\n----\n")
     code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]

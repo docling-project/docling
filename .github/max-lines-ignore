@@ -12,6 +12,7 @@ tests/data/**
 [warn]
 .plans/active/docling-slim.md
 CHANGELOG.md
+docling/backend/asciidoc_backend.py
 docling/backend/html_backend.py
 docling/backend/msexcel_backend.py
 docling/backend/mspowerpoint_backend.py
