@@ -8,6 +8,7 @@ The scoring and choice tests need no Tesseract binary and live in
 """
 
 import io
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
+from docling_core.types.doc import Orientation
 from PIL import Image, ImageDraw, ImageFont
 
 from docling.datamodel.base_models import ConversionStatus, InputFormat
@@ -122,3 +124,85 @@ def test_blank_page_osd_calls_turned_converts_without_text(tmp_path: Path) -> No
 
     assert result.status == ConversionStatus.SUCCESS
     assert result.document.export_to_text().strip() == ""
+
+
+# The record of the orientation decision, in the converted document.
+
+
+def _text_page(upright: bool) -> Image.Image:
+    image = Image.new("RGB", (900, 300), "white")
+    ImageDraw.Draw(image).multiline_text(
+        (40, 40),
+        "\n".join(_LINES),
+        fill="black",
+        font=ImageFont.load_default(size=40),
+        spacing=20,
+    )
+    return image if upright else image.rotate(180)
+
+
+def _convert_with_osd_180(source: Path):
+    options = PdfPipelineOptions(do_ocr=True, do_table_structure=False)
+    options.ocr_options = TesseractCliOcrOptions(lang=["eng"], mode=OcrMode.FULL_PAGE)
+    converter = DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
+    with patch.object(
+        TesseractOcrCliModel, "_perform_osd", autospec=True, side_effect=_osd_180
+    ):
+        result = converter.convert(source)
+    assert result.status == ConversionStatus.SUCCESS
+    return result
+
+
+_RECORD_XFAIL = pytest.mark.xfail(
+    strict=True, reason="OCR orientation record not implemented yet"
+)
+
+
+@_RECORD_XFAIL
+@pytest.mark.parametrize(
+    "upright, applied, outcome",
+    [
+        pytest.param(True, Orientation.ROT_0, "upright_won", id="upright"),
+        pytest.param(False, Orientation.ROT_180, "turned_won", id="turned"),
+    ],
+)
+def test_converted_document_records_the_decision(
+    tmp_path: Path, upright: bool, applied: Orientation, outcome: str
+) -> None:
+    source = tmp_path / "page.pdf"
+    _text_page(upright).save(source)
+
+    result = _convert_with_osd_180(source)
+
+    [page] = result.document.pages.values()
+    assert page.ocr_orientation is not None and len(page.ocr_orientation) == 1
+    decision = page.ocr_orientation[0]
+    assert decision.engine == "tesseract"
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?\S*", decision.engine_version or "")
+    assert decision.reported_angle == Orientation.ROT_180
+    assert decision.reported_confidence == 0.30
+    assert [s.angle for s in decision.scores] == [
+        Orientation.ROT_0,
+        Orientation.ROT_180,
+    ]
+    assert decision.applied_angle == applied
+    assert decision.outcome == outcome
+    # The record survives export and reload.
+    exported = result.document.export_to_dict()["pages"]
+    assert next(iter(exported.values()))["ocr_orientation"][0]["outcome"] == outcome
+
+
+@_RECORD_XFAIL
+def test_converted_blank_page_records_a_tie(tmp_path: Path) -> None:
+    source = tmp_path / "blank.pdf"
+    Image.new("RGB", (900, 300), "white").save(source)
+
+    result = _convert_with_osd_180(source)
+
+    [page] = result.document.pages.values()
+    assert page.ocr_orientation is not None and len(page.ocr_orientation) == 1
+    decision = page.ocr_orientation[0]
+    assert [s.score for s in decision.scores] == [0.0, 0.0]
+    assert decision.outcome == "tie"

@@ -11,6 +11,7 @@ Tesseract itself rather than about either front-end lives here.
 from collections.abc import Iterable, Sequence
 
 import langcodes
+from docling_core.types.doc import BoundingBox, OcrOrientationDecision
 
 from docling.utils.ocr_language import (
     OcrLanguage,
@@ -153,3 +154,23 @@ def choose_orientation(reported: int, upright_score: float, turned_score: float)
     if reported == 0:
         return 0
     return reported if turned_score > upright_score else 0
+
+
+def parse_tesseract_version(text: str) -> str | None:
+    """The version number in Tesseract's version text (skeleton)."""
+    raise NotImplementedError
+
+
+def orientation_decision(
+    *,
+    engine: str,
+    engine_version: str | None,
+    region: BoundingBox,
+    reported_angle: int | None,
+    reported_confidence: float | None,
+    upright_score: float | None,
+    turned_score: float | None,
+    applied_angle: int,
+) -> OcrOrientationDecision:
+    """The record of the orientation chosen for one OCR region (skeleton)."""
+    raise NotImplementedError

@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from docling_core.types.doc import BoundingBox, Orientation
 from PIL import Image
 
 from docling.backend.image_backend import ImageDocumentBackend
@@ -44,14 +45,14 @@ class _OcrReader(_Reader):
         return 42
 
 
-def _fake_tesserocr(get_languages, reader=_Reader):
+def _fake_tesserocr(get_languages, reader=_Reader, version="test"):
     return SimpleNamespace(
         OEM=SimpleNamespace(DEFAULT=0),
         PSM=SimpleNamespace(AUTO=3, OSD_ONLY=0),
         RIL=SimpleNamespace(TEXTLINE=2),
         PyTessBaseAPI=lambda **kwargs: reader(),
         get_languages=get_languages,
-        tesseract_version=lambda: "test",
+        tesseract_version=lambda: version,
     )
 
 
@@ -315,4 +316,124 @@ def test_blank_region_osd_calls_turned_reads_nothing(monkeypatch, tmp_path):
 
     assert _MarkedPageReader.reads == ["blank", "blank"]
     assert page.parsed_page.textline_cells == []
+    del model
+
+
+# The record of each region's orientation decision.
+
+_VERSION_TEXT = "tesseract 5.5.4\n leptonica-1.87.0\n  libjpeg 6b"
+
+
+def _recording_model(monkeypatch, reader, osd_degrees=180):
+    monkeypatch.setattr(_MarkedPageReader, "osd_degrees", osd_degrees)
+    monkeypatch.setattr(_MarkedPageReader, "reads", [])
+    monkeypatch.setitem(
+        sys.modules,
+        "tesserocr",
+        _fake_tesserocr(
+            lambda **kwargs: ("/tessdata", ["eng", "osd"]), reader, _VERSION_TEXT
+        ),
+    )
+    return TesseractOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=TesseractOcrOptions(lang=["eng"], mode=OcrMode.FULL_PAGE),
+        accelerator_options=AcceleratorOptions(),
+    )
+
+
+def _only_decision(page):
+    decisions = page.predictions.ocr_orientation
+    assert decisions is not None and len(decisions) == 1
+    return decisions[0]
+
+
+_RECORD_XFAIL = pytest.mark.xfail(
+    strict=True, reason="OCR orientation record not implemented yet"
+)
+
+
+@_RECORD_XFAIL
+@pytest.mark.parametrize(
+    "upright, applied, outcome",
+    [
+        pytest.param(True, Orientation.ROT_0, "upright_won", id="upright"),
+        pytest.param(False, Orientation.ROT_180, "turned_won", id="turned"),
+    ],
+)
+def test_region_osd_calls_turned_records_both_readings(
+    monkeypatch, tmp_path, upright, applied, outcome
+):
+    model = _recording_model(monkeypatch, _MarkedPageReader)
+    conv_res, page = _marked_page(tmp_path, upright)
+
+    list(model(conv_res, [page]))
+
+    decision = _only_decision(page)
+    assert (decision.engine, decision.engine_version) == ("tesserocr", "5.5.4")
+    assert decision.region == BoundingBox(
+        l=0, t=0, r=page.size.width, b=page.size.height
+    )
+    assert decision.reported_angle == Orientation.ROT_180
+    assert decision.reported_confidence == 0.30
+    upright_score, turned_score = (s.score for s in decision.scores)
+    assert [s.angle for s in decision.scores] == [
+        Orientation.ROT_0,
+        Orientation.ROT_180,
+    ]
+    assert (upright_score > turned_score) == upright
+    assert decision.applied_angle == applied
+    assert decision.outcome == outcome
+    del model
+
+
+@_RECORD_XFAIL
+def test_region_osd_calls_upright_records_one_reading(monkeypatch, tmp_path):
+    model = _recording_model(monkeypatch, _MarkedPageReader, osd_degrees=0)
+    conv_res, page = _marked_page(tmp_path, upright=True)
+
+    list(model(conv_res, [page]))
+
+    decision = _only_decision(page)
+    assert decision.reported_angle == Orientation.ROT_0
+    assert decision.scores == []
+    assert decision.applied_angle == Orientation.ROT_0
+    assert decision.outcome == "read_once"
+    del model
+
+
+@_RECORD_XFAIL
+def test_blank_region_osd_calls_turned_records_a_tie(monkeypatch, tmp_path):
+    """Neither reading finds text, so neither wins and the region is kept."""
+    model = _recording_model(monkeypatch, _BlankRegionReader)
+    conv_res, page = _marked_page(tmp_path, upright=True)
+
+    list(model(conv_res, [page]))
+
+    decision = _only_decision(page)
+    assert [s.score for s in decision.scores] == [0.0, 0.0]
+    assert decision.applied_angle == Orientation.ROT_0
+    assert decision.outcome == "tie"
+    del model
+
+
+class _NoOsdReader(_MarkedPageReader):
+    """OSD finds too little text to answer, as tesserocr reports with None."""
+
+    def DetectOrientationScript(self):
+        return None
+
+
+@_RECORD_XFAIL
+def test_region_osd_fails_records_no_report(monkeypatch, tmp_path):
+    model = _recording_model(monkeypatch, _NoOsdReader)
+    conv_res, page = _marked_page(tmp_path, upright=True)
+
+    list(model(conv_res, [page]))
+
+    decision = _only_decision(page)
+    assert decision.reported_angle is None
+    assert decision.reported_confidence is None
+    assert decision.scores == []
+    assert decision.outcome == "read_once"
     del model
