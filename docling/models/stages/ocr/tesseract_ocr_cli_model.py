@@ -28,11 +28,12 @@ from docling.datamodel.settings import settings
 from docling.exceptions import OcrLanguageNotSupportedError
 from docling.models.base_ocr_model import BaseOcrModel
 from docling.models.stages.ocr.tesseract_utils import (
-    confident_tesseract_orientation,
+    choose_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
     parse_tesseract_orientation,
+    reading_score,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -354,12 +355,11 @@ class TesseractOcrCliModel(BaseOcrModel):
                                 fname = image_file.name
                                 high_res_image.save(image_file, dpi=image_dpi)
                             doc_orientation = 0
+                            reported_orientation = 0
                             df_osd: Optional[pd.DataFrame] = None
                             try:
                                 df_osd = self._perform_osd(fname)
-                                doc_orientation = _parse_orientation(
-                                    df_osd, self.options.orientation_min_confidence
-                                )
+                                reported_orientation = _parse_orientation(df_osd)
                             except subprocess.CalledProcessError as exc:
                                 _log.error(
                                     "OSD failed (doc %s, page: %s, "
@@ -374,13 +374,25 @@ class TesseractOcrCliModel(BaseOcrModel):
                                 # to OCR in the hope OCR will succeed while OSD failed
                                 if self._auto_script:
                                     continue
-                            if doc_orientation != 0:
-                                high_res_image = high_res_image.rotate(
-                                    -doc_orientation, expand=True
-                                )
-                                high_res_image.save(fname, dpi=image_dpi)
                             try:
                                 df_result = self._run_tesseract(fname, df_osd)
+                                if reported_orientation != 0:
+                                    # OSD's confidence is not calibrated across
+                                    # text density, so read the region turned as
+                                    # well and keep the better reading.
+                                    turned_image = high_res_image.rotate(
+                                        -reported_orientation, expand=True
+                                    )
+                                    turned_image.save(fname, dpi=image_dpi)
+                                    df_turned = self._run_tesseract(fname, df_osd)
+                                    doc_orientation = choose_orientation(
+                                        reported_orientation,
+                                        _tsv_score(df_result),
+                                        _tsv_score(df_turned),
+                                    )
+                                    if doc_orientation != 0:
+                                        high_res_image = turned_image
+                                        df_result = df_turned
                             except subprocess.CalledProcessError as exc:
                                 _log.error(
                                     "tesseract OCR failed (doc %s, page: %s, "
@@ -444,15 +456,19 @@ class TesseractOcrCliModel(BaseOcrModel):
         return TesseractCliOcrOptions
 
 
-def _parse_orientation(df_osd: pd.DataFrame, min_confidence: float) -> int:
-    # For strictly optimal performance with invariant dataframe format:
+def _parse_orientation(df_osd: pd.DataFrame) -> int:
+    """The rotation OSD reports, at any confidence.
+
+    Whether to apply it is decided by reading the region both ways.
+    """
     keys = df_osd["key"].to_numpy()
     values = df_osd["value"].to_numpy()
     orientation_val = values[keys == "Orientation in degrees"][0]
-    confidence_vals = values[keys == "Orientation confidence"]
-    if len(confidence_vals) == 0:
-        # No confidence reported: rotate as before the threshold existed.
-        return parse_tesseract_orientation(orientation_val.strip())
-    return confident_tesseract_orientation(
-        orientation_val.strip(), float(confidence_vals[0]), min_confidence
+    return parse_tesseract_orientation(orientation_val.strip())
+
+
+def _tsv_score(df_result: pd.DataFrame) -> float:
+    """`reading_score` of Tesseract's TSV words; their confidences are 0-100."""
+    return reading_score(
+        zip(df_result["text"].astype(str), df_result["conf"].astype(float) / 100.0)
     )

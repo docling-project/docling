@@ -128,26 +128,27 @@ def parse_tesseract_orientation(orientation: str) -> int:
     return parsed
 
 
-def confident_tesseract_orientation(
-    orientation: str, confidence: float, min_confidence: float
-) -> int:
-    """The page rotation to apply for an OSD result, or 0 when the result is unsure.
-
-    Tesseract's orientation detection also answers for pages with little text,
-    and can then report 180 degrees for an upright page at a confidence near 0.
-    Rotating on such a result turns a readable page upside down, so a result
-    below `min_confidence` keeps the page as it is.
-    """
-    if confidence < min_confidence:
-        return 0
-    return parse_tesseract_orientation(orientation)
-
-
 def reading_score(cells: Iterable[tuple[str, float]]) -> float:
-    """Characters read, each weighted by its word's or line's confidence (0-1)."""
-    raise NotImplementedError
+    """Characters read, each weighted by its word's or line's confidence (0-1).
+
+    Used to compare readings of one region at two orientations: text read the
+    wrong way up comes out as fewer characters at lower confidence. On upright
+    journal scans that OSD called turned, the turned reading scored half the
+    upright one or less.
+
+    Blank text and Tesseract's negative confidence (rows that are not words)
+    count for nothing.
+    """
+    return sum(len(text.strip()) * max(confidence, 0.0) for text, confidence in cells)
 
 
 def choose_orientation(reported: int, upright_score: float, turned_score: float) -> int:
-    """The orientation to keep for a region OSD reported as turned by `reported`."""
-    raise NotImplementedError
+    """The orientation to keep for a region OSD reported as turned by `reported`.
+
+    OSD's confidence is not calibrated across text density, so instead of
+    trusting it, the region is read both as it is and turned, and the reading
+    that scores higher (see `reading_score`) wins. A tie keeps OSD's answer.
+    """
+    if reported == 0:
+        return 0
+    return reported if turned_score >= upright_score else 0

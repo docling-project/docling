@@ -31,12 +31,7 @@ pytestmark = [
     "orientation",
     [
         0,
-        pytest.param(
-            90,
-            marks=pytest.mark.xfail(
-                strict=True, reason="both-ways reading not implemented yet"
-            ),
-        ),
+        90,
     ],
 )
 @pytest.mark.parametrize(

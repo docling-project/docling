@@ -11,8 +11,9 @@ across text density: the two-line `ocr_test_rotated_*.pdf` pages, which are
 really turned, score only 2.8-3.1. So no threshold on it separates the two.
 
 Instead, when OSD reports a non-zero angle, the region is read both as it is
-and turned, and the reading with more confidently read text is kept. Text read
-upside down scores near zero, so the two readings are far apart.
+and turned, and the reading with more confidently read text is kept. On
+upright journal scans that OSD called turned (at confidences from 0.30 to 2.95),
+the turned reading scored half the upright one or less.
 
 These tests need no Tesseract binary; `test_tesseract_osd_confidence.py` runs
 the real one.
@@ -31,11 +32,6 @@ from docling.models.stages.ocr.tesseract_ocr_cli_model import _parse_orientation
 from docling.models.stages.ocr.tesseract_utils import (
     choose_orientation,
     reading_score,
-)
-
-# Until the both-ways reading lands.
-pytestmark = pytest.mark.xfail(
-    strict=True, reason="both-ways reading not implemented yet"
 )
 
 

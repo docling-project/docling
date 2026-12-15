@@ -22,10 +22,12 @@ from docling.datamodel.settings import settings
 from docling.exceptions import OcrLanguageNotSupportedError
 from docling.models.base_ocr_model import BaseOcrModel
 from docling.models.stages.ocr.tesseract_utils import (
-    confident_tesseract_orientation,
+    choose_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
+    parse_tesseract_orientation,
+    reading_score,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -198,6 +200,7 @@ class TesseractOcrModel(BaseOcrModel):
                         self._osd_reader.SetImage(high_res_image)
 
                         doc_orientation = 0
+                        reported_orientation = 0
                         osd = self._osd_reader.DetectOrientationScript()
 
                         # No text, or Orientation and Script detection failure
@@ -214,15 +217,9 @@ class TesseractOcrModel(BaseOcrModel):
                             if self._auto_script:
                                 continue
                         else:
-                            doc_orientation = confident_tesseract_orientation(
-                                osd["orient_deg"],
-                                osd["orient_conf"],
-                                self.options.orientation_min_confidence,
+                            reported_orientation = parse_tesseract_orientation(
+                                osd["orient_deg"]
                             )
-                            if doc_orientation != 0:
-                                high_res_image = high_res_image.rotate(
-                                    -doc_orientation, expand=True
-                                )
                         if self._auto_script:
                             script = osd["script_name"]
                             lang = osd_script_to_tesseract_code(script)
@@ -249,22 +246,28 @@ class TesseractOcrModel(BaseOcrModel):
                                     )
                                 local_reader = self._script_readers[lang]
 
-                        local_reader.SetImage(high_res_image)
-                        boxes = local_reader.GetComponentImages(
-                            self._reader_RIL.TEXTLINE, True
-                        )
+                        lines = self._read_lines(local_reader, high_res_image)
+                        if reported_orientation != 0:
+                            # OSD's confidence is not calibrated across text
+                            # density, so read the region turned as well and
+                            # keep the better reading.
+                            turned_image = high_res_image.rotate(
+                                -reported_orientation, expand=True
+                            )
+                            turned_lines = self._read_lines(local_reader, turned_image)
+                            doc_orientation = choose_orientation(
+                                reported_orientation,
+                                reading_score((text, conf) for _, text, conf in lines),
+                                reading_score(
+                                    (text, conf) for _, text, conf in turned_lines
+                                ),
+                            )
+                            if doc_orientation != 0:
+                                high_res_image = turned_image
+                                lines = turned_lines
 
                         cells = []
-                        for ix, (im, box, _, _) in enumerate(boxes):
-                            # Set the area of interest. Tesseract uses Bottom-Left for the origin
-                            local_reader.SetRectangle(
-                                box["x"], box["y"], box["w"], box["h"]
-                            )
-
-                            # Extract text within the bounding box
-                            text = local_reader.GetUTF8Text().strip()
-                            # tesserocr reports 0-100; cell confidences are 0-1
-                            confidence = local_reader.MeanTextConf() / 100.0
+                        for ix, (box, text, confidence) in enumerate(lines):
                             left, top = box["x"], box["y"]
                             right = left + box["w"]
                             bottom = top + box["h"]
@@ -304,6 +307,20 @@ class TesseractOcrModel(BaseOcrModel):
                     self.draw_ocr_rects_and_cells(conv_res, page, ocr_rects)
 
                 yield page
+
+    def _read_lines(self, reader, image) -> list[tuple[dict, str, float]]:
+        """Each text line of `image`: its box, its text and its confidence (0-1)."""
+        reader.SetImage(image)
+        boxes = reader.GetComponentImages(self._reader_RIL.TEXTLINE, True)
+        lines = []
+        for _, box, _, _ in boxes:
+            # Set the area of interest. Tesseract uses Bottom-Left for the origin
+            reader.SetRectangle(box["x"], box["y"], box["w"], box["h"])
+            # Extract text within the bounding box
+            text = reader.GetUTF8Text().strip()
+            # tesserocr reports 0-100; cell confidences are 0-1
+            lines.append((box, text, reader.MeanTextConf() / 100.0))
+        return lines
 
     @classmethod
     def get_options_type(cls) -> Type[OcrOptions]:

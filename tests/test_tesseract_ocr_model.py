@@ -258,7 +258,6 @@ def _marked_reader_model(monkeypatch, osd_degrees):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="both-ways reading not implemented yet")
 @pytest.mark.parametrize("upright", [True, False], ids=["upright", "turned"])
 def test_region_osd_calls_turned_is_read_both_ways(monkeypatch, tmp_path, upright):
     # OSD reports 180 degrees for both pages; only the turned one is.
