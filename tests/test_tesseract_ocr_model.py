@@ -348,12 +348,6 @@ def _only_decision(page):
     return decisions[0]
 
 
-_RECORD_XFAIL = pytest.mark.xfail(
-    strict=True, reason="OCR orientation record not implemented yet"
-)
-
-
-@_RECORD_XFAIL
 @pytest.mark.parametrize(
     "upright, applied, outcome",
     [
@@ -387,7 +381,6 @@ def test_region_osd_calls_turned_records_both_readings(
     del model
 
 
-@_RECORD_XFAIL
 def test_region_osd_calls_upright_records_one_reading(monkeypatch, tmp_path):
     model = _recording_model(monkeypatch, _MarkedPageReader, osd_degrees=0)
     conv_res, page = _marked_page(tmp_path, upright=True)
@@ -402,7 +395,6 @@ def test_region_osd_calls_upright_records_one_reading(monkeypatch, tmp_path):
     del model
 
 
-@_RECORD_XFAIL
 def test_blank_region_osd_calls_turned_records_a_tie(monkeypatch, tmp_path):
     """Neither reading finds text, so neither wins and the region is kept."""
     model = _recording_model(monkeypatch, _BlankRegionReader)
@@ -424,7 +416,6 @@ class _NoOsdReader(_MarkedPageReader):
         return None
 
 
-@_RECORD_XFAIL
 def test_region_osd_fails_records_no_report(monkeypatch, tmp_path):
     model = _recording_model(monkeypatch, _NoOsdReader)
     conv_res, page = _marked_page(tmp_path, upright=True)

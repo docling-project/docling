@@ -15,10 +15,6 @@ from docling.models.stages.ocr.tesseract_utils import (
     parse_tesseract_version,
 )
 
-pytestmark = pytest.mark.xfail(
-    strict=True, reason="OCR orientation record not implemented yet"
-)
-
 _REGION = BoundingBox(l=0, t=0, r=612, b=792)
 
 

@@ -14,7 +14,7 @@ from subprocess import DEVNULL, PIPE, Popen
 from typing import List, Optional, Tuple, Type
 
 import pandas as pd
-from docling_core.types.doc import BoundingBox, CoordOrigin
+from docling_core.types.doc import BoundingBox, CoordOrigin, OcrOrientationDecision
 from docling_core.types.doc.page import TextCell
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
@@ -31,8 +31,10 @@ from docling.models.stages.ocr.tesseract_utils import (
     choose_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
+    orientation_decision,
     osd_script_to_tesseract_code,
     parse_tesseract_orientation,
+    parse_tesseract_version,
     reading_score,
     tesseract_vocabulary,
 )
@@ -341,6 +343,7 @@ class TesseractOcrCliModel(BaseOcrModel):
                     ocr_rects = self.get_ocr_rects(page)
 
                     all_ocr_cells = []
+                    decisions: list[OcrOrientationDecision] = []
                     for ocr_rect_i, ocr_rect in enumerate(ocr_rects):
                         # Skip zero area boxes
                         if ocr_rect.area() == 0:
@@ -356,10 +359,18 @@ class TesseractOcrCliModel(BaseOcrModel):
                                 high_res_image.save(image_file, dpi=image_dpi)
                             doc_orientation = 0
                             reported_orientation = 0
+                            reported_angle: int | None = None
+                            reported_confidence: float | None = None
+                            upright_score: float | None = None
+                            turned_score: float | None = None
                             df_osd: Optional[pd.DataFrame] = None
                             try:
                                 df_osd = self._perform_osd(fname)
                                 reported_orientation = _parse_orientation(df_osd)
+                                reported_angle = reported_orientation
+                                reported_confidence = _parse_orientation_confidence(
+                                    df_osd
+                                )
                             except subprocess.CalledProcessError as exc:
                                 _log.error(
                                     "OSD failed (doc %s, page: %s, "
@@ -385,10 +396,12 @@ class TesseractOcrCliModel(BaseOcrModel):
                                     )
                                     turned_image.save(fname, dpi=image_dpi)
                                     df_turned = self._run_tesseract(fname, df_osd)
+                                    upright_score = _tsv_score(df_result)
+                                    turned_score = _tsv_score(df_turned)
                                     doc_orientation = choose_orientation(
                                         reported_orientation,
-                                        _tsv_score(df_result),
-                                        _tsv_score(df_turned),
+                                        upright_score,
+                                        turned_score,
                                     )
                                     if doc_orientation != 0:
                                         high_res_image = turned_image
@@ -407,6 +420,22 @@ class TesseractOcrCliModel(BaseOcrModel):
                         finally:
                             if os.path.exists(fname):
                                 os.remove(fname)
+
+                        name, version = self._get_name_and_version()
+                        decisions.append(
+                            orientation_decision(
+                                engine="tesseract",
+                                engine_version=parse_tesseract_version(
+                                    f"{name} {version}"
+                                ),
+                                region=ocr_rect,
+                                reported_angle=reported_angle,
+                                reported_confidence=reported_confidence,
+                                upright_score=upright_score,
+                                turned_score=turned_score,
+                                applied_angle=doc_orientation,
+                            )
+                        )
 
                         # _log.info(df_result)
 
@@ -442,6 +471,9 @@ class TesseractOcrCliModel(BaseOcrModel):
                             )
                             all_ocr_cells.append(cell)
 
+                    if decisions:
+                        page.predictions.ocr_orientation = decisions
+
                     # Post-process the cells
                     self.post_process_cells(all_ocr_cells, page, conv_res)
 
@@ -465,6 +497,17 @@ def _parse_orientation(df_osd: pd.DataFrame) -> int:
     values = df_osd["value"].to_numpy()
     orientation_val = values[keys == "Orientation in degrees"][0]
     return parse_tesseract_orientation(orientation_val.strip())
+
+
+def _parse_orientation_confidence(df_osd: pd.DataFrame) -> float | None:
+    """OSD's confidence in its orientation, or None if it gave none."""
+    values = df_osd.loc[df_osd["key"] == "Orientation confidence", "value"]
+    if values.empty:
+        return None
+    try:
+        return float(str(values.iloc[0]).strip())
+    except ValueError:
+        return None
 
 
 def _tsv_score(df_result: pd.DataFrame) -> float:

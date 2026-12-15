@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from typing import Iterable, Optional, Type
 
-from docling_core.types.doc import BoundingBox, CoordOrigin
+from docling_core.types.doc import BoundingBox, CoordOrigin, OcrOrientationDecision
 from docling_core.types.doc.page import TextCell
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
@@ -25,8 +25,10 @@ from docling.models.stages.ocr.tesseract_utils import (
     choose_orientation,
     installed_tesseract_languages,
     language_to_tesseract_code,
+    orientation_decision,
     osd_script_to_tesseract_code,
     parse_tesseract_orientation,
+    parse_tesseract_version,
     reading_score,
     tesseract_vocabulary,
 )
@@ -63,6 +65,7 @@ class TesseractOcrModel(BaseOcrModel):
         # multiplier for 72 dpi; the default 3.0 == 216 dpi.
         self.scale = self.options.scale
         self._reader = None
+        self._engine_version: str | None = None
         self._script_readers: dict[str, tesserocr.PyTessBaseAPI] = {}
         # Conversions that run at the same time share this model. A tesserocr
         # reader is not thread-safe, so only one page uses the readers at a time.
@@ -106,6 +109,7 @@ class TesseractOcrModel(BaseOcrModel):
 
             # Initialize the tesseractAPI
             _log.debug("Initializing TesserOCR: %s", tesseract_version)
+            self._engine_version = parse_tesseract_version(tesseract_version)
 
             if self._auto_script and "osd" not in self._tesseract_vocabulary:
                 raise ImportError(
@@ -188,6 +192,7 @@ class TesseractOcrModel(BaseOcrModel):
                     ocr_rects = self.get_ocr_rects(page)
 
                     all_ocr_cells = []
+                    decisions: list[OcrOrientationDecision] = []
                     for ocr_rect_i, ocr_rect in enumerate(ocr_rects):
                         # Skip zero area boxes
                         if ocr_rect.area() == 0:
@@ -201,6 +206,10 @@ class TesseractOcrModel(BaseOcrModel):
 
                         doc_orientation = 0
                         reported_orientation = 0
+                        reported_angle: int | None = None
+                        reported_confidence: float | None = None
+                        upright_score: float | None = None
+                        turned_score: float | None = None
                         osd = self._osd_reader.DetectOrientationScript()
 
                         # No text, or Orientation and Script detection failure
@@ -220,6 +229,10 @@ class TesseractOcrModel(BaseOcrModel):
                             reported_orientation = parse_tesseract_orientation(
                                 osd["orient_deg"]
                             )
+                            reported_angle = reported_orientation
+                            orient_conf = osd.get("orient_conf")
+                            if orient_conf is not None:
+                                reported_confidence = float(orient_conf)
                         if self._auto_script:
                             script = osd["script_name"]
                             lang = osd_script_to_tesseract_code(script)
@@ -255,16 +268,30 @@ class TesseractOcrModel(BaseOcrModel):
                                 -reported_orientation, expand=True
                             )
                             turned_lines = self._read_lines(local_reader, turned_image)
+                            upright_score = reading_score(
+                                (text, conf) for _, text, conf in lines
+                            )
+                            turned_score = reading_score(
+                                (text, conf) for _, text, conf in turned_lines
+                            )
                             doc_orientation = choose_orientation(
-                                reported_orientation,
-                                reading_score((text, conf) for _, text, conf in lines),
-                                reading_score(
-                                    (text, conf) for _, text, conf in turned_lines
-                                ),
+                                reported_orientation, upright_score, turned_score
                             )
                             if doc_orientation != 0:
                                 high_res_image = turned_image
                                 lines = turned_lines
+                        decisions.append(
+                            orientation_decision(
+                                engine="tesserocr",
+                                engine_version=self._engine_version,
+                                region=ocr_rect,
+                                reported_angle=reported_angle,
+                                reported_confidence=reported_confidence,
+                                upright_score=upright_score,
+                                turned_score=turned_score,
+                                applied_angle=doc_orientation,
+                            )
+                        )
 
                         cells = []
                         for ix, (box, text, confidence) in enumerate(lines):
@@ -298,6 +325,9 @@ class TesseractOcrModel(BaseOcrModel):
 
                         # del high_res_image
                         all_ocr_cells.extend(cells)
+
+                    if decisions:
+                        page.predictions.ocr_orientation = decisions
 
                     # Post-process the cells
                     self.post_process_cells(all_ocr_cells, page, conv_res)

@@ -155,12 +155,6 @@ def _convert_with_osd_180(source: Path):
     return result
 
 
-_RECORD_XFAIL = pytest.mark.xfail(
-    strict=True, reason="OCR orientation record not implemented yet"
-)
-
-
-@_RECORD_XFAIL
 @pytest.mark.parametrize(
     "upright, applied, outcome",
     [
@@ -194,7 +188,6 @@ def test_converted_document_records_the_decision(
     assert next(iter(exported.values()))["ocr_orientation"][0]["outcome"] == outcome
 
 
-@_RECORD_XFAIL
 def test_converted_blank_page_records_a_tie(tmp_path: Path) -> None:
     source = tmp_path / "blank.pdf"
     Image.new("RGB", (900, 300), "white").save(source)

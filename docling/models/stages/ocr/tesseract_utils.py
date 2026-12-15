@@ -11,7 +11,13 @@ Tesseract itself rather than about either front-end lives here.
 from collections.abc import Iterable, Sequence
 
 import langcodes
-from docling_core.types.doc import BoundingBox, OcrOrientationDecision
+from docling_core.types.doc import (
+    BoundingBox,
+    OcrOrientationDecision,
+    OcrOrientationOutcome,
+    OcrOrientationScore,
+    Orientation,
+)
 
 from docling.utils.ocr_language import (
     OcrLanguage,
@@ -157,8 +163,19 @@ def choose_orientation(reported: int, upright_score: float, turned_score: float)
 
 
 def parse_tesseract_version(text: str) -> str | None:
-    """The version number in Tesseract's version text (skeleton)."""
-    raise NotImplementedError
+    """The version number in Tesseract's version text, or None if it has none.
+
+    Both front-ends report a first line such as ``tesseract 5.5.4``; tesserocr
+    adds its libraries' versions on the lines after it.
+    """
+    first_line = text.splitlines()[0].split() if text.strip() else []
+    if len(first_line) < 2 or not first_line[1][:1].isdigit():
+        return None
+    return first_line[1]
+
+
+def _orientation(angle: int) -> Orientation:
+    return Orientation(f"rot_{angle % 360}")
 
 
 def orientation_decision(
@@ -172,5 +189,39 @@ def orientation_decision(
     turned_score: float | None,
     applied_angle: int,
 ) -> OcrOrientationDecision:
-    """The record of the orientation chosen for one OCR region (skeleton)."""
-    raise NotImplementedError
+    """The record of the orientation chosen for one OCR region.
+
+    Angles are counterclockwise degrees, as `parse_tesseract_orientation`
+    returns them. The scores are None when the region was read once; otherwise
+    `turned_score` is the reading at `reported_angle`, and the outcome follows
+    from which reading `choose_orientation` kept.
+    """
+    if (
+        upright_score is None
+        or turned_score is None
+        or reported_angle is None
+        or reported_angle == 0
+    ):
+        scores: list[OcrOrientationScore] = []
+        outcome = OcrOrientationOutcome.READ_ONCE
+    else:
+        scores = [
+            OcrOrientationScore(angle=Orientation.ROT_0, score=upright_score),
+            OcrOrientationScore(angle=_orientation(reported_angle), score=turned_score),
+        ]
+        if applied_angle != 0:
+            outcome = OcrOrientationOutcome.TURNED_WON
+        elif upright_score > turned_score:
+            outcome = OcrOrientationOutcome.UPRIGHT_WON
+        else:
+            outcome = OcrOrientationOutcome.TIE
+    return OcrOrientationDecision(
+        engine=engine,
+        engine_version=engine_version,
+        region=region.model_copy(),
+        reported_angle=None if reported_angle is None else _orientation(reported_angle),
+        reported_confidence=reported_confidence,
+        scores=scores,
+        applied_angle=_orientation(applied_angle),
+        outcome=outcome,
+    )
