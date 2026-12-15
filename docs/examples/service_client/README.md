@@ -14,6 +14,12 @@ DOCLING_SERVICE_URL=https://your-docling-service.example.com
 DOCLING_SERVICE_API_KEY=your-api-key   # omit if the service is unauthenticated
 ```
 
+`docling convert-remote` reads these variables from the environment. It reads
+a `.env` file only on request: `--env-file PATH` reads that file, and
+`--dotenv` reads `.env` in the working directory (not in a parent). It takes
+only these two keys from the file, without `${VAR}` expansion, and a flag or a
+real environment variable wins. Other `docling` commands do not read `.env`.
+
 Install docling-slim with the `service-client` extra :
 
 ```
@@ -51,6 +57,11 @@ for result in client.convert_all(
 
 Defaults (OCR, table structure, Markdown output) match that of docling's `DocumentConverter`. Pass
 `options=ConvertDocumentsOptions(...)` only when you need to override them.
+
+With `submit_and_retrieve_each()`, a conversion error is returned with its input
+item. An error raised by the input iterable itself, such as a failed manifest
+read, is raised to the caller and stops iteration. This applies to both the
+sync and async clients, with or without ordered results.
 
 ## Examples
 

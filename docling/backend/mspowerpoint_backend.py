@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+import posixpath
 import re
 import shutil
 import warnings
@@ -23,8 +24,10 @@ from typing import (
     Optional,
     Sequence,
     Union,
+    cast,
 )
 from urllib.parse import urlparse
+from zipfile import ZipFile, ZipInfo
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -37,6 +40,7 @@ from docling_core.types.doc import (
     ImageRef,
     ListGroup,
     ListItem,
+    MediaRef,
     PictureClassificationLabel,
     PictureClassificationMetaField,
     PictureClassificationPrediction,
@@ -48,10 +52,10 @@ from docling_core.types.doc import (
     TabularChartMetaField,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer
+from docling_core.types.doc.document import ContentLayer, Formatting
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
-from pydantic import AnyUrl, ValidationError
+from pydantic import AnyUrl
 from typing_extensions import override
 
 from docling.backend.abstract_backend import (
@@ -62,15 +66,41 @@ from docling.backend.docx.drawingml.utils import (
     convert_to_modern_format,
     crop_whitespace,
     get_docx_to_pdf_converter,
+    render_pdf_page_as_pil,
 )
 from docling.backend.docx.latex.omml import oMath2Latex
-from docling.backend.utils.charts import build_chart_table, datetime_to_iso
+from docling.backend.utils.archive_limits import (
+    ArchiveLimitError,
+    ArchiveLimits,
+    check_archive_limits,
+    check_referenced_total,
+    read_member,
+)
+from docling.backend.utils.chartex import CHARTEX_NAMESPACE, read_chartex
+from docling.backend.utils.charts import (
+    ChartContent,
+    build_chart_grid,
+    build_chart_table,
+    chart_points_to_list,
+    datetime_to_iso,
+    max_chart_data_rows,
+    read_chart_category_levels,
+)
 from docling.backend.utils.image import normalize_image_for_png
+from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
+from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
 from docling.utils._inline_runs import trim_run_edges
+from docling.utils.image_utils import (
+    PICTURE_IMAGE_FORMATS,
+    WMF_PLACEABLE_MAGIC,
+    is_metafile,
+    open_image,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -78,29 +108,23 @@ _PPTX_AVAILABLE: bool = False
 _PPTX_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from pptx import Presentation, presentation
+    from pptx.action import ActionSetting
     from pptx.chart.series import BarSeries, XySeries
     from pptx.enum.action import PP_ACTION
     from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
     from pptx.exc import InvalidXmlError
+    from pptx.oxml import parse_xml
     from pptx.oxml.ns import qn
     from pptx.oxml.text import CT_TextLineBreak
     from pptx.shapes.autoshape import Shape
     from pptx.shapes.base import BaseShape
-    from pptx.shapes.picture import Picture
+    from pptx.shapes.graphfrm import GraphicFrame
+    from pptx.shapes.picture import Movie, Picture
+    from pptx.text.text import _Paragraph, _Run
 
     _PPTX_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
     _PPTX_IMPORT_ERROR = e
-
-# pypdfium2 ships with the PDF extras, not with format-pptx, and is only reached
-# after `get_docx_to_pdf_converter` returns a converter. That shared factory
-# returns None when pypdfium2 is missing, so the rendering paths already degrade
-# to "no image"; this guard only keeps the module itself importable.
-# See https://github.com/docling-project/docling/issues/3613.
-try:  # pragma: no cover - import-time guard
-    import pypdfium2
-except ImportError:  # pragma: no cover - import-time guard
-    pass
 
 _INSTALL_HINT = (
     "The 'python-pptx' package is required to process PowerPoint files. "
@@ -149,13 +173,6 @@ _NUMBER_FORMAT_LITERALS: Final = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|[_*].')
 """Parts of an Excel number format that are not format codes: quoted text,
 escaped characters, bracketed colours, locales and conditions, and padding."""
 
-# Windows metafile signatures. A placeable WMF opens with the Aldus magic and an
-# EMF carries " EMF" in the dSignature field of its EMR_HEADER, 40 bytes in.
-# These are the two Pillow itself identifies, so a bare WMF never reaches here.
-_WMF_PLACEABLE_MAGIC: Final = b"\xd7\xcd\xc6\x9a"
-_EMF_SIGNATURE: Final = b" EMF"
-_EMF_SIGNATURE_OFFSET: Final = 40
-
 
 # The markup-compatibility namespace. python-pptx registers this URI under the
 # ``ve`` prefix rather than the ``mc`` prefix files actually use, so the tag is
@@ -166,10 +183,54 @@ _MC_ALTERNATE_CONTENT: Final = (
 _MATH_NAMESPACE: Final = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 _DRAWING_2010_NAMESPACE: Final = "http://schemas.microsoft.com/office/drawing/2010/main"
 _MC_NAMESPACE: Final = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_MC_CHOICE: Final = f"{{{_MC_NAMESPACE}}}Choice"
+_DRAWINGML_NAMESPACE: Final = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_CHARTEX_CHART_PATH: Final = (
+    f"{{{_DRAWINGML_NAMESPACE}}}graphic/{{{_DRAWINGML_NAMESPACE}}}graphicData"
+    f"/{{{CHARTEX_NAMESPACE}}}chart"
+)
+"""Path from a ``p:graphicFrame`` to the ``cx:chart`` of an Office 2016 chart."""
+
+
+def _shape_parent(element: etree._Element) -> Optional[etree._Element]:
+    """Return the parent of a shape, past an ``mc:AlternateContent`` around it."""
+    parent = element.getparent()
+    while parent is not None and parent.tag in (_MC_CHOICE, _MC_ALTERNATE_CONTENT):
+        parent = parent.getparent()
+    return parent
+
+
+def _chartex_frame(alternate_content: etree._Element) -> Optional[etree._Element]:
+    """Return the graphic frame of an Office 2016 chart in ``mc:AlternateContent``.
+
+    Returns:
+        The ``p:graphicFrame`` of the ``mc:Choice`` that holds a ``cx:chart``,
+        or None when the element holds no such chart.
+    """
+    for frame in alternate_content.iterfind(f"{_MC_CHOICE}/{qn('p:graphicFrame')}"):
+        if frame.find(_CHARTEX_CHART_PATH) is not None:
+            return frame
+    return None
+
+
+# The media elements that turn a picture shape into a video or audio shape.
+# ``a:audioCd`` is left out: it names CD tracks, not a file.
+_MEDIA_FILE_KINDS: Final[dict[str, MediaKind]] = {
+    "videoFile": "video",
+    "quickTimeFile": "video",
+    "audioFile": "audio",
+    "wavAudioFile": "audio",
+}
+# PowerPoint 2010 and later also point at the media file from this extension.
+_P14_MEDIA: Final = "{http://schemas.microsoft.com/office/powerpoint/2010/main}media"
 
 
 def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element]:
-    """Read text and OMML in order, selecting one markup-compatibility branch."""
+    """Read text and OMML in order, selecting one markup-compatibility branch.
+
+    A link under `a:endParaRPr` is not read: the paragraph-end mark has no text of
+    its own, so no text item can carry its target.
+    """
     for child in element:
         if child.tag == _MC_ALTERNATE_CONTENT:
             branch = child.find(f"{{{_MC_NAMESPACE}}}Fallback")
@@ -198,40 +259,110 @@ def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element
             yield child
 
 
-def _paragraph_fragments(element: etree._Element) -> list[tuple[DocItemLabel, str]]:
-    """Coalesce adjacent text runs while keeping equations as separate fragments."""
-    fragments: list[tuple[DocItemLabel, str]] = []
-    text = ""
-    for child in _iter_paragraph_elements(element):
-        if child.tag == f"{{{_MATH_NAMESPACE}}}oMath":
-            if text:
-                fragments.append((DocItemLabel.TEXT, text))
-                text = ""
-            equation = str(oMath2Latex(child)).strip()
-            if equation:
-                fragments.append((DocItemLabel.FORMULA, equation))
-        elif isinstance(child, CT_TextLineBreak):
-            text += " "
-        else:
-            run_text = child.find(qn("a:t"))
-            if run_text is not None:
-                text += run_text.text or ""
-    if text:
-        fragments.append((DocItemLabel.TEXT, text))
-    return fragments
+def _run_text(run: etree._Element) -> str:
+    """Return the text of an ``a:r`` or ``a:fld`` with Symbol font characters mapped.
 
-
-def _trim_fragment_edges(
-    fragments: list[tuple[DocItemLabel, str]],
-) -> list[tuple[DocItemLabel, str]]:
-    """Trim the outer edges of a fragment sequence; formulas are already stripped."""
-    return trim_run_edges(
-        fragments,
-        get_text=lambda fragment: fragment[1],
-        with_text=lambda fragment, text: (fragment[0], text),
-        is_trimmable=lambda fragment: fragment[0] != DocItemLabel.FORMULA,
+    PowerPoint stores a character inserted from a symbol font as a private-use
+    code point (U+F000-U+F0FF) and draws it in the ``a:sym`` font of the run.
+    """
+    text_element = run.find(qn("a:t"))
+    if text_element is None or not text_element.text:
+        return ""
+    text = text_element.text
+    sym = run.find(f"{qn('a:rPr')}/{qn('a:sym')}")
+    if sym is None or sym.get("typeface", "").strip().lower() != "symbol":
+        return text
+    return "".join(
+        SYMBOL_FONT_TO_UNICODE.get(ord(char) - 0xF000, char)
+        if 0xF000 <= ord(char) <= 0xF0FF
+        else char
+        for char in text
     )
 
+
+def _text_frame_text(text_frame) -> str:
+    """Return ``text_frame.text`` with the Symbol font characters in Unicode."""
+    return "\n".join(
+        "".join(
+            child.text if isinstance(child, CT_TextLineBreak) else _run_text(child)
+            for child in paragraph._p.content_children
+        )
+        for paragraph in text_frame.paragraphs
+    )
+
+
+_ParagraphRun = tuple[
+    DocItemLabel, str, Optional[Formatting], Optional[Union[AnyUrl, Path]]
+]
+
+
+def _trim_fragment_edges(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
+    """Trim the outer edges of a run sequence; formulas are already stripped."""
+    return trim_run_edges(
+        runs,
+        get_text=lambda run: run[1],
+        with_text=lambda run, text: (run[0], text, run[2], run[3]),
+        is_trimmable=lambda run: run[0] != DocItemLabel.FORMULA,
+    )
+
+
+def _block_runs(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
+    """Return the runs to emit for one paragraph.
+
+    Runs keep their source whitespace, including a whitespace-only run between two
+    others, because the serializers join the runs of an inline group verbatim. Only
+    the outer edges of a block that holds several runs or an equation are trimmed.
+    A lone text run is kept as it is.
+    """
+    non_empty = [run for run in runs if run[1]]
+    if len(non_empty) > 1 or any(run[0] == DocItemLabel.FORMULA for run in non_empty):
+        return _trim_fragment_edges(non_empty)
+    return non_empty
+
+
+def _shared_hyperlink(runs: list[_ParagraphRun]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the link that every text run of a block shares, or `None`.
+
+    Args:
+        runs: The runs of one block, after trimming.
+
+    Returns:
+        The shared link, or `None` when there is no text run, or when the text
+        runs do not all carry the same link.
+    """
+    links = [run[3] for run in runs if run[1].strip()]
+    if not links:
+        return None
+    return links[0] if all(link == links[0] for link in links) else None
+
+
+def _hyperlink_target(address: Optional[str]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the target of a hyperlink address, or `None`.
+
+    An address without a URL scheme is a (relative) filesystem path, as in the
+    DOCX backend. `urlparse` raises ValueError for a bracketed host that is not
+    IPv6, before Pydantic gets a chance to reject the address; such an address is
+    dropped with a warning.
+
+    Args:
+        address: The target reference of the hyperlink, or `None`.
+
+    Returns:
+        An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+        address, or `None` when there is no address or it is malformed.
+    """
+    if not address:
+        return None
+    try:
+        if not urlparse(address).scheme:
+            return Path(address)
+        return AnyUrl(address)
+    except ValueError:
+        _log.warning("Skipping malformed hyperlink address: %r", address)
+        return None
+
+
+_NS_PACKAGE_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 _SAFE_XML_PARSER: Final = etree.XMLParser(
     resolve_entities=False,
@@ -240,6 +371,74 @@ _SAFE_XML_PARSER: Final = etree.XMLParser(
     dtd_validation=False,
 )
 """Safe XML parser to prevent XXE, DTD-over-network and entity-expansion attacks."""
+
+
+def _relationship_targets(
+    zip_file: ZipFile, source: str, max_bytes: int
+) -> dict[str, tuple[str, str]]:
+    """Return the internal relationships of a part, as id to (type, member).
+
+    Args:
+        zip_file: The open archive.
+        source: The member name of the source part, or "" for the package.
+        max_bytes: The largest decompressed size accepted for the rels part.
+    """
+    folder, name = posixpath.split(source)
+    rels_path = posixpath.join(folder, "_rels", f"{name}.rels")
+    if rels_path not in zip_file.NameToInfo:
+        return {}
+    root = etree.fromstring(
+        read_member(zip_file, rels_path, max_bytes), parser=_SAFE_XML_PARSER
+    )
+    targets: dict[str, tuple[str, str]] = {}
+    for rel in root.iterfind(f"{{{_NS_PACKAGE_RELS}}}Relationship"):
+        rel_id = rel.get("Id")
+        target = rel.get("Target")
+        if rel_id is None or target is None or rel.get("TargetMode") == "External":
+            continue
+        member = (
+            target.lstrip("/")
+            if target.startswith("/")
+            else posixpath.normpath(posixpath.join(folder, target))
+        )
+        targets[rel_id] = (rel.get("Type", ""), member)
+    return targets
+
+
+def _slide_references(zip_file: ZipFile, max_bytes: int) -> list[ZipInfo]:
+    """Return the archive member of each entry of the slide list, in order.
+
+    Several entries of ``p:sldIdLst`` can refer to the same slide part.
+
+    Args:
+        zip_file: The open archive.
+        max_bytes: The largest decompressed size accepted for each XML part.
+    """
+    main_parts = [
+        member
+        for rel_type, member in _relationship_targets(zip_file, "", max_bytes).values()
+        if rel_type.endswith("/officeDocument") and member in zip_file.NameToInfo
+    ]
+    if not main_parts:
+        return []
+    main_part = main_parts[0]
+    targets = _relationship_targets(zip_file, main_part, max_bytes)
+    root = etree.fromstring(
+        read_member(zip_file, main_part, max_bytes), parser=_SAFE_XML_PARSER
+    )
+    references: list[ZipInfo] = []
+    for slide_id in root.iterfind(".//{*}sldIdLst/{*}sldId"):
+        # The relationship namespace of r:id differs between Transitional and
+        # Strict files, so any namespaced "id" attribute is taken.
+        rel_ids = [
+            value
+            for key, value in slide_id.attrib.items()
+            if (name := etree.QName(key)).namespace and name.localname == "id"
+        ]
+        target = targets.get(rel_ids[0]) if rel_ids else None
+        if target is not None and (info := zip_file.NameToInfo.get(target[1])):
+            references.append(info)
+    return references
 
 
 @dataclass
@@ -326,6 +525,28 @@ allows. A larger value is invalid and would build very long letter or Roman
 markers."""
 
 
+def _declared_span(value: str | None, limit: int) -> int:
+    """Return a cell's ``gridSpan`` or ``rowSpan`` value, clamped to ``[1, limit]``.
+
+    Args:
+        value: The raw attribute value, or ``None`` when the cell has none.
+        limit: The largest span the cell can have at its place in the table.
+
+    Returns:
+        The span. A missing or non-integer value gives 1.
+    """
+    if value is None:
+        return 1
+    digits = value.strip()
+    if not (digits.isascii() and digits.isdigit()):
+        return 1
+    # Any value this long is above the limit; skip converting very long digit
+    # strings to int.
+    if len(digits.lstrip("0")) > len(str(limit)):
+        return max(limit, 1)
+    return clamp_span(int(digits), limit)
+
+
 def _auto_number_marker(value: int, scheme: Optional[str]) -> str:
     """Return the marker that PowerPoint shows for an auto-numbered paragraph.
 
@@ -344,25 +565,6 @@ def _auto_number_marker(value: int, scheme: Optional[str]) -> str:
         return f"{value}."
     prefix, suffix = _AUTO_NUMBER_PUNCTUATION[match["punctuation"]]
     return prefix + _AUTO_NUMBER_COUNTERS[match["counter"]](value) + suffix
-
-
-def _is_metafile(image_bytes: bytes) -> bool:
-    """Return True when the bytes are a Windows metafile (WMF or EMF).
-
-    Pillow renders metafiles only on Windows, where it delegates to the GDI
-    ``PlayEnhMetaFile`` API; the wheels for every other platform carry a stub
-    that raises on load. Telling a metafile apart from a genuinely broken
-    image decides whether a picture is worth rasterizing externally.
-
-    Args:
-        image_bytes: Raw bytes of an embedded picture.
-
-    Returns:
-        True when the bytes carry a placeable WMF or an EMF signature.
-    """
-    return image_bytes[:4] == _WMF_PLACEABLE_MAGIC or (
-        image_bytes[_EMF_SIGNATURE_OFFSET : _EMF_SIGNATURE_OFFSET + 4] == _EMF_SIGNATURE
-    )
 
 
 def _is_date_format(format_code: str) -> bool:
@@ -465,6 +667,11 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
     ) -> None:
         if not _PPTX_AVAILABLE:
             raise ImportError(_INSTALL_HINT) from _PPTX_IMPORT_ERROR
+        # Linked media is resolved against the file the user gave, not against
+        # the PPTX that a legacy PPT is converted to.
+        self._base_path: Optional[str] = (
+            str(path_or_stream) if isinstance(path_or_stream, Path) else None
+        )
         if in_doc.format == InputFormat.PPT:
             path_or_stream = convert_to_modern_format(path_or_stream, "ppt", "pptx")
         if options is None:
@@ -472,6 +679,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         super().__init__(in_doc, path_or_stream, options)
         self.path_or_stream: Union[BytesIO, Path] = path_or_stream
         self.page_range = in_doc.limits.page_range
+        self._archive_limits = ArchiveLimits.from_options(options)
 
         self.pptx_to_pdf_converter: Optional[Callable] = None
         self.pptx_to_pdf_converter_init: bool = False
@@ -481,18 +689,43 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.pptx_obj: Optional[presentation.Presentation] = None
         self.valid: bool = False
         try:
+            self._check_archive_limits()
             if isinstance(self.path_or_stream, BytesIO):
                 self.pptx_obj = Presentation(self.path_or_stream)
             elif isinstance(self.path_or_stream, Path):
                 self.pptx_obj = Presentation(str(self.path_or_stream))
 
             self.valid = True
+        except ArchiveLimitError:
+            self.valid = False
+            raise
         except Exception as e:
             raise DocumentLoadError(
                 f"MsPowerpointDocumentBackend could not load document with hash {self.document_hash}"
             ) from e
 
         return
+
+    def _check_archive_limits(self) -> None:
+        """Check the decompressed sizes the PPTX archive declares.
+
+        python-pptx decompresses the presentation members while it loads them,
+        so the check runs before Presentation is read.
+
+        Raises:
+            ArchiveLimitError: If the archive exceeds the configured limits.
+        """
+        with ZipFile(self.path_or_stream, "r") as zip_file:
+            check_archive_limits(zip_file, self._archive_limits)
+            # python-pptx returns a slide part once for each entry of the slide
+            # list, and the conversion emits the slide content each time.
+            check_referenced_total(
+                self._archive_limits,
+                _slide_references(zip_file, self._archive_limits.max_file_bytes),
+                zip_file.infolist(),
+            )
+        if isinstance(self.path_or_stream, BytesIO):
+            self.path_or_stream.seek(0)
 
     def page_count(self) -> int:
         if self.is_valid():
@@ -547,6 +780,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
         return doc
 
+    @override
+    def load_media(self, location: str) -> Optional[bytes]:
+        if self.pptx_obj is not None:
+            for part in self.pptx_obj.part.package.iter_parts():
+                if part.partname.membername == location:
+                    return part.blob
+        return load_linked_media(location, self.options, self._base_path)
+
     def _generate_prov(
         self, shape, slide_ind, text="", slide_size=Size(width=1, height=1)
     ):
@@ -597,7 +838,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             The box as ``[left, top, right, bottom]`` in slide coordinates.
         """
         left, top, right, bottom = bbox
-        parent = shape._element.getparent()
+        parent = _shape_parent(shape._element)
         while parent is not None and parent.tag == qn("p:grpSp"):
             xfrm = parent.find(f"{qn('p:grpSpPr')}/{qn('a:xfrm')}")
             parts = (
@@ -634,7 +875,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                             2 * off_y + ext_y - bottom,
                             2 * off_y + ext_y - top,
                         )
-            parent = parent.getparent()
+            parent = _shape_parent(parent)
         return [left, top, right, bottom]
 
     def _get_paragraph_level(self, paragraph) -> int:
@@ -1104,8 +1345,184 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             for si in sorted(row, key=lambda si: (si.left, si.index)):
                 yield si.shape
 
+    def _get_run_format(self, run: _Run) -> Formatting:
+        """Build a `Formatting` object from the properties that a run sets itself.
+
+        `font.bold`, `font.italic` and `font.underline` are `None` when the run does
+        not set them, because PowerPoint can inherit the value from the paragraph,
+        the placeholder, the layout or the theme. Such a value is reported as
+        `False`, so a run that inherits bold is not reported as bold. Strikethrough
+        and script are not read: the public `Font` API of python-pptx does not
+        expose them, so they keep the `Formatting` defaults.
+
+        Args:
+            run: The run to read.
+
+        Returns:
+            The bold, italic and underline state as set on the run.
+        """
+        font = run.font
+        return Formatting(
+            bold=bool(font.bold),
+            italic=bool(font.italic),
+            underline=bool(font.underline),
+        )
+
+    def _get_run_hyperlink_target(self, run: _Run) -> Optional[Union[AnyUrl, Path]]:
+        """Resolve a run's hyperlink to a URL or local path, or `None`.
+
+        Only a link to a URL or a file is kept. Other click actions, such as a
+        jump to another slide, also carry a relationship target (`slide2.xml`),
+        but it is not something a reader can follow.
+
+        Args:
+            run: The run whose click action is read.
+
+        Returns:
+            An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+            address, or `None` when the run has no link, the action is not a
+            link, the relationship is gone, or the address is malformed.
+        """
+        try:
+            # `ActionSetting` reads the click action of a shape or a run; its
+            # annotation names `BaseShape`, but only `part` is used.
+            click_action = ActionSetting(
+                run._r.get_or_add_rPr(), cast("BaseShape", run)
+            )
+            if click_action.action not in (PP_ACTION.HYPERLINK, PP_ACTION.OPEN_FILE):
+                return None
+            address = click_action.hyperlink.address
+        except (AttributeError, KeyError):
+            # No click action on this run kind, or its relationship is gone.
+            return None
+        return _hyperlink_target(address)
+
+    def _iter_paragraph_runs(self, paragraph: _Paragraph) -> list[_ParagraphRun]:
+        """Split a paragraph into `(label, text, formatting, hyperlink)` units.
+
+        Adjacent text runs that carry the same formatting and the same link merge
+        into one unit, because PowerPoint often splits a word across runs, for
+        example for spell check. An equation becomes a `FORMULA` unit.
+
+        Args:
+            paragraph: The paragraph to read.
+
+        Returns:
+            The runs and equations of the paragraph, in document order, with
+            adjacent equal runs merged. A unit that holds an equation has no
+            formatting and no link.
+        """
+        elements: list[_ParagraphRun] = []
+        for e in _iter_paragraph_elements(paragraph._element):
+            if e.tag == f"{{{_MATH_NAMESPACE}}}oMath":
+                equation = str(oMath2Latex(e)).strip()
+                if equation:
+                    elements.append((DocItemLabel.FORMULA, equation, None, None))
+            elif isinstance(e, CT_TextLineBreak):
+                elements.append((DocItemLabel.TEXT, " ", None, None))
+            else:
+                run = _Run(e, paragraph)
+                elements.append(
+                    (
+                        DocItemLabel.TEXT,
+                        _run_text(e),
+                        self._get_run_format(run),
+                        self._get_run_hyperlink_target(run),
+                    )
+                )
+
+        # Merge adjacent text runs that share formatting and hyperlink, so a word
+        # split across runs doesn't get a spurious space between its parts.
+        coalesced: list[_ParagraphRun] = []
+        for label, text, format, hyperlink in elements:
+            if (
+                coalesced
+                and label == DocItemLabel.TEXT
+                and coalesced[-1][0] == DocItemLabel.TEXT
+                and coalesced[-1][2] == format
+                and coalesced[-1][3] == hyperlink
+            ):
+                prev_text = coalesced[-1][1]
+                coalesced[-1] = (label, prev_text + text, format, hyperlink)
+            else:
+                coalesced.append((label, text, format, hyperlink))
+        return coalesced
+
+    def _add_list_item_with_formatting(
+        self,
+        doc: DoclingDocument,
+        elements: list[_ParagraphRun],
+        marker: str,
+        enumerated: bool,
+        parent: ListGroup,
+        make_prov: Callable[[str], ProvenanceItem],
+        content_layer: Optional[ContentLayer] = None,
+    ) -> ListItem:
+        """Add one list item and keep the formatting and links of its runs.
+
+        A paragraph with one run gives the item its text, formatting and link.
+        Several runs, or an equation, go into an inline group under the item,
+        which then has empty text.
+
+        Args:
+            doc: The document to add the item to.
+            elements: The runs of the paragraph, as `_iter_paragraph_runs`
+                returns them.
+            marker: The bullet or number to show, or an empty string.
+            enumerated: Whether the item belongs to a numbered list.
+            parent: The list group that holds the item.
+            make_prov: Build the provenance of a text from the shape's box.
+            content_layer: The layer of the item and of its inline children.
+
+        Returns:
+            The new list item.
+        """
+        non_empty = _block_runs(elements)
+        has_equations = any(label == DocItemLabel.FORMULA for label, *_ in non_empty)
+        if len(non_empty) <= 1 and not has_equations:
+            _, text, format, hyperlink = (
+                non_empty[0] if non_empty else (DocItemLabel.TEXT, "", None, None)
+            )
+            return doc.add_list_item(
+                marker=marker,
+                enumerated=enumerated,
+                parent=parent,
+                text=text,
+                prov=make_prov(text),
+                formatting=format,
+                hyperlink=hyperlink,
+                content_layer=content_layer,
+            )
+
+        item = doc.add_list_item(
+            marker=marker,
+            enumerated=enumerated,
+            parent=parent,
+            text="",
+            prov=make_prov(""),
+            content_layer=content_layer,
+        )
+        inline_parent = doc.add_inline_group(parent=item, content_layer=content_layer)
+        for label, text, format, hyperlink in non_empty:
+            doc.add_text(
+                label=label,
+                parent=inline_parent,
+                text=text,
+                prov=make_prov(text),
+                formatting=format,
+                hyperlink=hyperlink,
+                content_layer=content_layer,
+            )
+        return item
+
     def _handle_text_elements(
-        self, shape, parent_slide, slide_ind, doc: DoclingDocument, slide_size
+        self,
+        shape,
+        parent_slide,
+        slide_ind,
+        doc: DoclingDocument,
+        slide_size,
+        paragraph_runs: list[list[_ParagraphRun]],
     ):
         # Lists that are open, outermost first; a deeper paragraph level opens a
         # list nested under the last item of the enclosing one.
@@ -1135,13 +1552,16 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
 
         # Iterate through paragraphs to build up text
-        for paragraph in shape.text_frame.paragraphs:
+        for paragraph, paragraph_elements in zip(
+            shape.text_frame.paragraphs, paragraph_runs, strict=True
+        ):
             is_a_list, bullet_type, auto_number_scheme = self._is_list_item(paragraph)
             p = paragraph._element
 
-            fragments = _paragraph_fragments(p)
-            p_text = "".join(text for _, text in fragments)
-            has_equations = any(label == DocItemLabel.FORMULA for label, _ in fragments)
+            has_equations = any(
+                label == DocItemLabel.FORMULA for label, *_ in paragraph_elements
+            )
+            p_text = "".join(text for _, text, _, _ in paragraph_elements)
 
             prov = make_prov(p_text)
 
@@ -1152,6 +1572,10 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
                 while len(open_lists) > 1 and open_lists[-1].level > level:
                     open_lists.pop()
+                # PowerPoint shows no bullet or number on an empty paragraph and
+                # does not count it, but it still ends the lists nested deeper.
+                if not any(run[1] for run in paragraph_elements):
+                    continue
                 if not open_lists:
                     open_lists.append(
                         _OpenList(
@@ -1184,31 +1608,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         current.counter, auto_number_scheme
                     )
 
-                current.last_item = doc.add_list_item(
+                current.last_item = self._add_list_item_with_formatting(
+                    doc=doc,
+                    elements=paragraph_elements,
                     marker=enum_marker,
                     enumerated=enumerated,
                     parent=current.group,
-                    text="" if has_equations else p_text,
-                    prov=prov,
+                    make_prov=make_prov,
                     content_layer=content_layer,
                 )
-                if has_equations:
-                    inline_group = doc.add_inline_group(
-                        parent=current.last_item, content_layer=content_layer
-                    )
-                    for label, text in _trim_fragment_edges(fragments):
-                        doc.add_text(
-                            label=label,
-                            parent=inline_group,
-                            text=text,
-                            prov=make_prov(text),
-                            content_layer=content_layer,
-                        )
             else:  # is paragraph not a list item
                 open_lists.clear()
-                # Assign proper label to the text, depending if it's a Title or Section Header
-                # For other types of text, assign - PARAGRAPH
-                doc_label = DocItemLabel.PARAGRAPH
+                # A title placeholder gives a TITLE item; the other text is TEXT.
+                doc_label = DocItemLabel.TEXT
                 if shape.is_placeholder:
                     placeholder_type = shape.placeholder_format.type
                     if placeholder_type in [
@@ -1221,12 +1633,15 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 if has_equations:
                     has_text = any(
                         label != DocItemLabel.FORMULA and text.strip()
-                        for label, text in fragments
+                        for label, text, _, _ in paragraph_elements
                     )
                     fragment_parent = parent_slide
                     if has_text and doc_label == DocItemLabel.TITLE:
                         fragment_parent = doc.add_text(
-                            label=doc_label, parent=parent_slide, text="", prov=prov
+                            label=doc_label,
+                            parent=parent_slide,
+                            text="",
+                            prov=prov,
                         )
                     parent = (
                         doc.add_inline_group(
@@ -1235,7 +1650,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         if has_text
                         else fragment_parent
                     )
-                    for label, text in _trim_fragment_edges(fragments):
+                    for label, text, format, hyperlink in _trim_fragment_edges(
+                        paragraph_elements
+                    ):
                         # Without an inline group the formulas are separate blocks.
                         if has_text or label == DocItemLabel.FORMULA:
                             doc.add_text(
@@ -1244,15 +1661,41 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                                 text=text,
                                 prov=make_prov(text),
                                 content_layer=content_layer,
+                                formatting=format,
+                                hyperlink=hyperlink,
                             )
-                else:
+                elif doc_label == DocItemLabel.TITLE:
+                    # A title is one outline-level item: it keeps a link that all
+                    # its runs share, but not run formatting, which comes from the
+                    # theme.
                     doc.add_text(
                         label=doc_label,
                         parent=parent_slide,
                         text=p_text,
                         prov=prov,
+                        hyperlink=_shared_hyperlink(_block_runs(paragraph_elements)),
                         content_layer=content_layer,
                     )
+                else:
+                    # One item per run, in an inline group when there are several.
+                    non_empty = _block_runs(paragraph_elements)
+                    text_parent = (
+                        doc.add_inline_group(
+                            parent=parent_slide, content_layer=content_layer
+                        )
+                        if len(non_empty) > 1
+                        else parent_slide
+                    )
+                    for _, text, format, hyperlink in non_empty:
+                        doc.add_text(
+                            label=doc_label,
+                            parent=text_parent,
+                            text=text,
+                            prov=make_prov(text),
+                            formatting=format,
+                            hyperlink=hyperlink,
+                            content_layer=content_layer,
+                        )
         return
 
     def _rasterize_metafile(self, image_bytes: bytes) -> Optional[Image.Image]:
@@ -1260,8 +1703,8 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
         LibreOffice converts a standalone ``.emf``/``.wmf`` to PDF directly, so
         no wrapper document is needed; the first page is then rendered with
-        pypdfium2. This is the same route ``_render_chart_image`` already takes
-        for native charts.
+        docling-parse. This is the same route ``_render_chart_image`` already
+        takes for native charts.
 
         Args:
             image_bytes: Raw metafile data.
@@ -1277,7 +1720,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 _log.warning(_IMAGE_RENDER_HINT)
             return None
 
-        suffix = ".wmf" if image_bytes[:4] == _WMF_PLACEABLE_MAGIC else ".emf"
+        suffix = ".wmf" if image_bytes[:4] == WMF_PLACEABLE_MAGIC else ".emf"
         temp_dir = Path(mkdtemp())
         try:
             input_path = temp_dir / f"image{suffix}"
@@ -1287,11 +1730,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if not output_path.exists():
                 _log.debug("LibreOffice produced no PDF output for %s", input_path.name)
                 return None
-            pdf = pypdfium2.PdfDocument(str(output_path))
-            page = pdf[0]
-            pil_image = crop_whitespace(page.render(scale=2).to_pil())
-            page.close()
-            pdf.close()
+            pil_image = crop_whitespace(render_pdf_page_as_pil(output_path, scale=2))
             return pil_image
         except Exception as exc:
             _log.debug("EMF/WMF rasterization via LibreOffice failed: %s", exc)
@@ -1332,12 +1771,17 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         # Read the picture out of the package. A shape that slips past other
         # tools' parsers can still fail here, and there is nothing to record.
         try:
-            if fill_rid is None:
-                image = shape.image
-            else:
+            if fill_rid is not None:
                 # The picture fill of an ordinary shape lives in the image part
                 # its a:blip references.
                 image = shape.part.related_part(fill_rid).image
+            elif isinstance(shape, Movie):
+                # A video shows its poster frame where a picture shows its image.
+                image = shape.poster_frame
+                if image is None:
+                    raise ValueError("video has no poster frame")
+            else:
+                image = shape.image
             image_bytes = image.blob
             im_dpi, _ = image.dpi
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
@@ -1356,30 +1800,32 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
             return
 
-        # Open it with PIL
-        image_ref: Optional[ImageRef] = None
         try:
-            pil_image = normalize_image_for_png(Image.open(BytesIO(image_bytes)))
-            image_ref = ImageRef.from_pil(image=pil_image, dpi=im_dpi)
-        except (UnidentifiedImageError, OSError, ValueError) as e:
-            if not _is_metafile(image_bytes):
-                warnings.warn(
-                    f"Skipping malformed picture shape: {e}",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                return
-            # A metafile Pillow cannot draw on this platform. Rasterize it
-            # externally when possible, and otherwise still record the picture
-            # so its place on the slide survives -- only the pixels are lost.
-            _log.debug("Pillow cannot render this metafile: %s", e)
-            rasterized = self._rasterize_metafile(image_bytes)
-            if rasterized is not None:
-                # Rendered from a PDF rather than decoded from the original
-                # picture, so the metafile's own dpi no longer describes it;
-                # 72 matches the other LibreOffice-rendered images.
-                image_ref = ImageRef.from_pil(image=rasterized, dpi=72)
+            image_ref = self._decode_picture(image_bytes, im_dpi)
+        except (
+            Image.DecompressionBombError,
+            UnidentifiedImageError,
+            OSError,
+            ValueError,
+        ) as e:
+            warnings.warn(
+                f"Skipping malformed picture shape: {e}",
+                UserWarning,
+                stacklevel=2,
+            )
+            return
 
+        if (media := self._media_of(shape)) is not None:
+            # A video or audio object: a track, with its picture as the cover.
+            kind, ref = media
+            doc.add_track(
+                parent=parent_slide,
+                image=image_ref,
+                prov=prov,
+                audio=ref if kind == "audio" else None,
+                video=ref if kind == "video" else None,
+            )
+            return
         doc.add_picture(
             parent=parent_slide,
             image=image_ref,
@@ -1388,48 +1834,104 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         )
         return
 
+    @staticmethod
+    def _media_of(shape) -> Optional[tuple[MediaKind, MediaRef]]:
+        """Return the video or audio file that a picture shape plays.
+
+        PowerPoint draws a video or audio object as a picture: its poster frame
+        or a speaker icon. A media element in the shape's ``p:nvPr`` gives the
+        kind, and its relationship (or the ``p14:media`` one) gives the file:
+        a part inside the package, or an external link.
+        """
+        media_files = [
+            element
+            for element in shape._element.xpath("./p:nvPicPr/p:nvPr/a:*")
+            if etree.QName(element).localname in _MEDIA_FILE_KINDS
+        ]
+        if not media_files:
+            return None
+        kind = _MEDIA_FILE_KINDS[etree.QName(media_files[0]).localname]
+
+        rels = shape.part.rels
+        r_ids = [
+            r_id
+            for element in (*shape._element.iter(_P14_MEDIA), media_files[0])
+            for attribute in (qn("r:embed"), qn("r:link"))
+            if (r_id := element.get(attribute)) is not None and r_id in rels
+        ]
+        if not r_ids:
+            return None
+        rel = rels[r_ids[0]]
+        location = (
+            rel.target_ref if rel.is_external else rel.target_part.partname.membername
+        )
+        if (ref := media_ref(kind, location)) is None:
+            return None
+        return kind, ref
+
+    def _decode_picture(self, image_bytes: bytes, dpi: int) -> Optional[ImageRef]:
+        """Open the bytes of a picture as an image.
+
+        Args:
+            image_bytes: The picture as stored in the package.
+            dpi: The resolution the picture declares.
+
+        Returns:
+            The image. A metafile that Pillow cannot draw is rasterized with
+            LibreOffice, and gives None when that is not possible.
+
+        Raises:
+            UnidentifiedImageError, OSError, ValueError: The bytes are neither
+                a supported raster image nor a metafile.
+        """
+        try:
+            pil_image = normalize_image_for_png(
+                open_image(image_bytes, PICTURE_IMAGE_FORMATS)
+            )
+            return ImageRef.from_pil(image=pil_image, dpi=dpi)
+        except (UnidentifiedImageError, OSError, ValueError) as e:
+            if not is_metafile(image_bytes):
+                raise
+            # A metafile Pillow cannot draw on this platform. Rasterize it
+            # externally when possible, and otherwise still record the picture
+            # so its place on the slide survives -- only the pixels are lost.
+            _log.debug("Pillow cannot render this metafile: %s", e)
+        rasterized = self._rasterize_metafile(image_bytes)
+        if rasterized is None:
+            return None
+        # Rendered from a PDF rather than decoded from the original picture, so
+        # the metafile's own dpi no longer describes it; 72 matches the other
+        # LibreOffice-rendered images.
+        return ImageRef.from_pil(image=rasterized, dpi=72)
+
     def _handle_tables(self, shape, parent_slide, slide_ind, doc, slide_size):
         # Handling tables, images, charts
         if shape.has_table:
             table = shape.table
-            table_xml = shape._element
 
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
 
-            num_cols = 0
-            num_rows = len(table.rows)
+            rows = [list(row.cells) for row in table.rows]
+            num_rows = len(rows)
+            num_cols = max((len(cells) for cells in rows), default=0)
             tcells = []
-            # Access the XML element for the shape that contains the table
-            table_xml = shape._element
 
-            for row_idx, row in enumerate(table.rows):
-                if len(row.cells) > num_cols:
-                    num_cols = len(row.cells)
-                for col_idx, cell in enumerate(row.cells):
-                    # Access the XML of the cell (this is the 'tc' element in table XML)
-                    cell_xml = table_xml.xpath(
-                        f".//a:tbl/a:tr[{row_idx + 1}]/a:tc[{col_idx + 1}]"
+            for row_idx, cells in enumerate(rows):
+                for col_idx, cell in enumerate(cells):
+                    # The cell's own a:tc element: the col_idx-th a:tc child of
+                    # the row_idx-th a:tr. Looking it up with an XPath per cell
+                    # scans the table each time.
+                    cell_xml = cell._tc
+                    row_span = _declared_span(
+                        cell_xml.get("rowSpan"), min(MAX_ROWSPAN, num_rows - row_idx)
+                    )
+                    col_span = _declared_span(
+                        cell_xml.get("gridSpan"), min(MAX_COLSPAN, num_cols - col_idx)
                     )
 
-                    if not cell_xml:
-                        continue  # If no cell XML is found, skip
-
-                    cell_xml = cell_xml[0]  # Get the first matching XML node
-                    row_span = cell_xml.get("rowSpan")  # Vertical span
-                    col_span = cell_xml.get("gridSpan")  # Horizontal span
-
-                    if row_span is None:
-                        row_span = 1
-                    else:
-                        row_span = int(row_span)
-
-                    if col_span is None:
-                        col_span = 1
-                    else:
-                        col_span = int(col_span)
-
+                    cell_text = _text_frame_text(cell.text_frame).strip()
                     icell = TableCell(
-                        text=cell.text.strip(),
+                        text=cell_text,
                         row_span=row_span,
                         col_span=col_span,
                         start_row_offset_idx=row_idx,
@@ -1439,7 +1941,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         column_header=row_idx == 0,
                         row_header=False,
                     )
-                    if len(cell.text.strip()) > 0:
+                    if len(cell_text) > 0:
                         tcells.append(icell)
             # Initialize Docling TableData
             data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
@@ -1477,7 +1979,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return labels or [PictureClassificationLabel.OTHER_CHART]
 
     @staticmethod
-    def _plot_series(x_chart: Any) -> list[Any]:
+    def _plot_series(x_chart: Any) -> list[tuple[Any, Any]]:
         """Return the series of a plot, in the order of their ``c:order``.
 
         python-pptx has no plot class for some plot types (3-D bar, line and
@@ -1489,7 +1991,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             x_chart: The plot element, such as ``c:bar3DChart``.
 
         Returns:
-            One python-pptx series per ``c:ser`` element.
+            One ``(c:ser element, python-pptx series)`` pair per series.
         """
         series_class = (
             XySeries
@@ -1497,7 +1999,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             else BarSeries
         )
         sers = sorted(x_chart.iterchildren(qn("c:ser")), key=lambda ser: ser.order.val)
-        return [series_class(ser) for ser in sers]
+        return [(ser, series_class(ser)) for ser in sers]
 
     @staticmethod
     def _chart_title_text(chart: Any) -> Optional[str]:
@@ -1511,7 +2013,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         if not chart.has_title:
             return None
-        text = chart.chart_title.text_frame.text.strip()
+        title = chart.chart_title
+        # text_frame would replace a title linked to a cell with empty rich text.
+        text = title.text_frame.text.strip() if title.has_text_frame else ""
+        if not text:
+            text = "".join(
+                chart.element.chart.xpath("./c:title/c:tx/c:strRef//c:v/text()")
+            ).strip()
         return text or None
 
     @staticmethod
@@ -1609,7 +2117,31 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             text = "".join(axis.xpath("./c:title/c:tx/c:strRef//c:v/text()"))
         return text.strip()
 
-    def _category_labels(self, chart: Any, axis: Any, x_chart: Any) -> list[str]:
+    @staticmethod
+    def _declared_points(source: Any, texts: dict[int, str]) -> dict[int, str]:
+        """Keep the cached points below the declared ``c:ptCount``.
+
+        python-pptx reads the indexes below the declared ``c:ptCount``, and
+        none when the count is missing. The same rule applies here, but the
+        count only filters the points that are present. It never sizes a list,
+        so a large declared count cannot use much memory.
+
+        Args:
+            source: A ``c:cat``, ``c:val`` or ``c:yVal`` element.
+            texts: The text of each cached point, keyed by its ``idx``.
+
+        Returns:
+            The points with an index below the declared count.
+        """
+        counts = source.xpath(".//c:ptCount/@val")
+        if not counts:
+            return {}
+        count = int(counts[0])
+        return {idx: text for idx, text in texts.items() if idx < count}
+
+    def _category_labels(
+        self, chart: Any, axis: Any, x_chart: Any, max_rows: int
+    ) -> list[str]:
         """Return the category labels of a plot, with dates in ISO 8601.
 
         The labels are read from the first series, as python-pptx's
@@ -1621,28 +2153,59 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             chart: A python-pptx ``Chart`` object.
             axis: The plot's category axis, or None.
             x_chart: The plot element, such as ``c:barChart``.
+            max_rows: The most data rows that the chart table keeps.
 
         Returns:
-            One label per category.
+            One label per category, up to the last cached label.
         """
         ser = x_chart.find(qn("c:ser"))
         if ser is None:
             return []
-        points = ser.xpath("./c:cat//c:lvl[1]/c:pt") or ser.xpath("./c:cat//c:pt")
+        cat = ser.find(qn("c:cat"))
+        if cat is None:
+            return []
+        points = cat.xpath(".//c:lvl[1]/c:pt") or cat.xpath(".//c:pt")
         texts = {point.idx: point.v.text or "" for point in points}
-        labels = [texts.get(idx, "") for idx in range(ser.cat_ptCount_val)]
+        labels = chart_points_to_list(self._declared_points(cat, texts), max_rows)
         if axis is None or not self._categories_are_dates(axis, ser):
             return labels
         date1904 = bool(chart.element.date_1904)
         return [_serial_to_iso(label, date1904) for label in labels]
 
+    def _series_values(self, ser: Any, x_chart: Any, max_rows: int) -> list[str]:
+        """Return the cached values of a chart series, one per point index.
+
+        python-pptx's ``series.values`` runs one XPath query for each index
+        below the declared ``c:ptCount``. Here the ``c:pt`` elements that are
+        present are read once, so the time and the memory follow the size of
+        the chart part. As in python-pptx, the first point with a given index
+        gives the value, and an index without a point gives "".
+
+        Args:
+            ser: A ``c:ser`` element.
+            x_chart: The plot element that holds the series.
+            max_rows: The most data rows that the chart table keeps.
+
+        Returns:
+            One value per index, up to the last cached value.
+        """
+        is_xy = etree.QName(x_chart).localname in _XY_PLOT_TAGNAMES
+        source = ser.find(qn("c:yVal" if is_xy else "c:val"))
+        if source is None:
+            return []
+        texts: dict[int, str] = {}
+        for point in source.xpath(".//c:pt"):
+            texts.setdefault(point.idx, self._cell_text(point.value))
+        return chart_points_to_list(self._declared_points(source, texts), max_rows)
+
     def _chart_to_table_data(self, chart: Any, plots: list[Any]) -> Optional[TableData]:
         """Reconstruct a chart's underlying data grid as a TableData.
 
-        Unlike the Excel backend, python-pptx exposes the plotted numbers
-        directly on each series (``series.values``), and the chart caches the
-        category labels with the first series — no workbook reference
-        resolution is needed. ``build_chart_table`` lays the table out.
+        Unlike the Excel backend, the chart caches the plotted numbers on each
+        series and the category labels with the first series — no workbook
+        reference resolution is needed. ``build_chart_table`` lays the table
+        out. The lists are limited to the rows that the table can keep before
+        they are made, so a large declared point count uses no memory.
 
         The series of every plot become columns in drawing order, so a
         combination chart keeps its line series next to its column series.
@@ -1657,21 +2220,39 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             A TableData, or None if the chart exposes no usable series or no
             populated data row.
         """
+        num_series = sum(len(x_chart.findall(qn("c:ser"))) for x_chart in plots)
+        max_rows = max_chart_data_rows(1 + num_series)
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         columns: list[tuple[str, list[str]]] = []
         for x_chart in plots:
-            if not categories:
+            if not categories and not category_levels:
                 axis = self._category_axis(chart, x_chart)
-                categories = self._category_labels(chart, axis, x_chart)
+                ser = x_chart.find(qn("c:ser"))
+                category_levels = read_chart_category_levels(
+                    ser.find(qn("c:cat")) if ser is not None else None, max_rows
+                )
+                if not category_levels:
+                    categories = self._category_labels(chart, axis, x_chart, max_rows)
                 corner = self._axis_title_text(axis) if axis is not None else ""
-            for series in self._plot_series(x_chart):
-                name = self._cell_text(series.name) if series.name is not None else ""
-                values = [self._cell_text(v) for v in series.values]
+            for ser, _ in self._plot_series(x_chart):
+                # python-pptx's series.name reads cached references only, not c:tx/c:v.
+                names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
+                name = names[0] if names else ""
+                values = self._series_values(ser, x_chart, max_rows)
                 columns.append((name, values))
 
         if not columns:
             return None
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     def _handle_chart(self, shape, parent_slide, slide_ind, doc, slide_size):
@@ -1715,8 +2296,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         except (AttributeError, ValueError, KeyError, InvalidXmlError) as exc:
             _log.warning("Could not extract chart data: %s", exc)
             table_data = None
-
-        prov = self._generate_prov(shape, slide_ind, "", slide_size)
+        content = ChartContent(labels=labels, title=caption_text, table=table_data)
 
         image_ref = None
         if self._render_charts:
@@ -1730,14 +2310,42 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     exc_info=True,
                 )
 
+        self._add_chart_picture(
+            shape, content, image_ref, parent_slide, slide_ind, doc, slide_size
+        )
+
+    def _add_chart_picture(
+        self,
+        shape,
+        content: ChartContent,
+        image_ref: Optional[ImageRef],
+        parent_slide,
+        slide_ind,
+        doc,
+        slide_size,
+    ) -> None:
+        """Add a chart as a PictureItem with its classification and data.
+
+        The chart title, if any, becomes the picture caption.
+
+        Args:
+            shape: The graphic-frame shape holding the chart.
+            content: The chart's classification labels, title and data.
+            image_ref: The chart's image, or None.
+            parent_slide: The parent slide group.
+            slide_ind: Zero-based slide index.
+            doc: The DoclingDocument to update.
+            slide_size: The slide size, used for provenance.
+        """
+        prov = self._generate_prov(shape, slide_ind, "", slide_size)
         caption_item = (
             doc.add_text(
                 label=DocItemLabel.CAPTION,
-                text=caption_text,
+                text=content.title,
                 parent=parent_slide,
-                prov=self._generate_prov(shape, slide_ind, caption_text, slide_size),
+                prov=self._generate_prov(shape, slide_ind, content.title, slide_size),
             )
-            if caption_text
+            if content.title
             else None
         )
 
@@ -1751,16 +2359,85 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             classification=PictureClassificationMetaField(
                 predictions=[
                     PictureClassificationPrediction(class_name=label)
-                    for label in labels
+                    for label in content.labels
                 ]
             ),
             tabular_chart=(
-                TabularChartMetaField(chart_data=table_data)
-                if table_data is not None
+                TabularChartMetaField(chart_data=content.table)
+                if content.table is not None
                 else None
             ),
         )
-        return
+
+    def _handle_chartex(self, shape, parent_slide, slide_ind, doc, slide_size):
+        """Add an Office 2016 chart, such as a waterfall or treemap, as a picture.
+
+        The chart is a ``cx:chart`` in the graphic frame, which PowerPoint puts
+        in the ``mc:Choice`` of an ``mc:AlternateContent``. Its classification,
+        title and data come from the chartex part (see ``read_chartex``). The
+        image is the picture that PowerPoint keeps in ``mc:Fallback`` for
+        applications that cannot draw the chart, when there is one. LibreOffice
+        does not draw these charts, so ``render_chart_images`` does not apply.
+        A part that cannot be read still gives a picture, with no data.
+
+        Args:
+            shape: The graphic-frame shape holding the chart.
+            parent_slide: The parent slide group.
+            slide_ind: Zero-based slide index.
+            doc: The DoclingDocument to update.
+            slide_size: The slide size, used for provenance.
+        """
+        rid = shape._element.find(_CHARTEX_CHART_PATH).get(qn("r:id"), "")
+        try:
+            content = read_chartex(parse_xml(shape.part.related_part(rid).blob))
+        except (KeyError, ValueError, etree.XMLSyntaxError) as exc:
+            _log.warning("Could not read an Office 2016 chart: %s", exc)
+            content = ChartContent(
+                labels=[PictureClassificationLabel.OTHER_CHART], title=None, table=None
+            )
+
+        self._add_chart_picture(
+            shape,
+            content,
+            self._chartex_fallback_image(shape),
+            parent_slide,
+            slide_ind,
+            doc,
+            slide_size,
+        )
+
+    def _chartex_fallback_image(self, shape) -> Optional[ImageRef]:
+        """Return the picture PowerPoint keeps for a chartex chart, if any.
+
+        Args:
+            shape: The graphic frame of the chart.
+
+        Returns:
+            The image of the ``p:pic`` in the ``mc:Fallback`` next to the
+            frame's ``mc:Choice``, or None when there is no such picture or it
+            cannot be read.
+        """
+        choice = shape._element.getparent()
+        if choice is None or choice.tag != _MC_CHOICE:
+            return None
+        blip = choice.getparent().find(
+            f"{{{_MC_NAMESPACE}}}Fallback/{qn('p:pic')}/{qn('p:blipFill')}/{qn('a:blip')}"
+        )
+        if blip is None or not blip.get(qn("r:embed")):
+            return None
+        try:
+            image = shape.part.related_part(blip.get(qn("r:embed"))).image
+            return self._decode_picture(image.blob, image.dpi[0])
+        except (
+            UnidentifiedImageError,
+            InvalidXmlError,
+            KeyError,
+            AttributeError,
+            ValueError,
+            OSError,
+        ) as exc:
+            _log.warning("Could not read the fallback image of a chart: %s", exc)
+            return None
 
     def _get_libreoffice_converter(self) -> Optional[Callable]:
         """Lazily initialize and return a LibreOffice converter callable.
@@ -1769,8 +2446,8 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         input file to PDF.
 
         Returns:
-            A converter callable, or None when LibreOffice or pypdfium2 is not
-            available; `get_docx_to_pdf_converter` checks for both.
+            A converter callable, or None when LibreOffice or docling-parse is
+            not available; `get_docx_to_pdf_converter` checks for both.
         """
         if self.pptx_to_pdf_converter_init:
             return self.pptx_to_pdf_converter
@@ -1913,7 +2590,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         obtain a picture we isolate the chart onto a throwaway single-slide
         presentation, convert that to PDF with LibreOffice — the same external
         tool already used for EMF/WMF images — and rasterize the first page with
-        pypdfium2, trimming the surrounding whitespace.
+        docling-parse, trimming the surrounding whitespace.
 
         Args:
             slide_ind: Zero-based index of the slide holding the chart.
@@ -1939,11 +2616,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if not output_path.exists():
                 _log.debug("LibreOffice produced no PDF output for a chart")
                 return None
-            pdf = pypdfium2.PdfDocument(str(output_path))
-            page = pdf[0]
-            pil_image = crop_whitespace(page.render(scale=2).to_pil())
-            page.close()
-            pdf.close()
+            pil_image = crop_whitespace(render_pdf_page_as_pil(output_path, scale=2))
             return pil_image
         except Exception as exc:
             _log.debug("Chart rendering via LibreOffice failed: %s", exc)
@@ -2019,8 +2692,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     self._handle_tables(shape, parent_slide, slide_ind, doc, slide_size)
                 if shape.has_chart:
                     self._handle_chart(shape, parent_slide, slide_ind, doc, slide_size)
-                if isinstance(shape, Picture):
-                    # Handle Pictures, including those inserted into a picture placeholder
+                if shape._element.find(_CHARTEX_CHART_PATH) is not None:
+                    self._handle_chartex(
+                        shape, parent_slide, slide_ind, doc, slide_size
+                    )
+                if isinstance(shape, (Picture, Movie)):
+                    # Handle Pictures, including those inserted into a picture
+                    # placeholder, and video shapes, shown by their poster frame
                     self._handle_pictures(
                         shape, parent_slide, slide_ind, doc, slide_size
                     )
@@ -2045,39 +2723,47 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     _log.warning("Warning: shape has text but not text_frame")
                     return
                 # Skip shapes without visible content. A whitespace-only run
-                # is still a fragment, so only count an equation or a fragment
-                # with non-blank text.
+                # is still a run, so only count an equation or a run with
+                # non-blank text.
+                paragraph_runs = [
+                    self._iter_paragraph_runs(paragraph)
+                    for paragraph in shape.text_frame.paragraphs
+                ]
                 if not shape.text.strip() and not any(
                     label == DocItemLabel.FORMULA or text.strip()
-                    for paragraph in shape.text_frame.paragraphs
-                    for label, text in _paragraph_fragments(paragraph._element)
+                    for runs in paragraph_runs
+                    for label, text, _, _ in runs
                 ):
                     return
                 # Handle other text elements, including lists (bullet lists, numbered
                 # lists)
                 first_new_text = len(doc.texts)
                 self._handle_text_elements(
-                    shape, parent_slide, slide_ind, doc, slide_size
+                    shape, parent_slide, slide_ind, doc, slide_size, paragraph_runs
                 )
                 self._apply_shape_hyperlink(shape, doc.texts[first_new_text:])
                 return
 
             def handle_groups(shape, parent_slide, slide_ind, doc, slide_size):
                 if _safe_shape_type(shape) == MSO_SHAPE_TYPE.GROUP:
-                    for groupedshape in self._iter_shapes_by_position(shape.shapes):
+                    for groupedshape in self._iter_shapes_by_position(
+                        self._with_chartex_frames(shape.shapes, shape._element)
+                    ):
                         handle_shapes(
                             groupedshape, parent_slide, slide_ind, doc, slide_size
                         )
 
             # Loop through each shape in the slide
-            for shape in self._iter_shapes_by_position(slide.shapes):
+            for shape in self._iter_shapes_by_position(
+                self._with_chartex_frames(slide.shapes, slide._element.cSld.spTree)
+            ):
                 handle_shapes(shape, parent_slide, slide_ind, doc, slide_size)
 
             # Handle notes slide
             if slide.has_notes_slide:
                 notes_slide = slide.notes_slide
                 if notes_slide.notes_text_frame is not None:
-                    notes_text = notes_slide.notes_text_frame.text.strip()
+                    notes_text = _text_frame_text(notes_slide.notes_text_frame).strip()
                     if notes_text:
                         bbox = BoundingBox(l=0, t=0, r=0, b=0)
                         prov = ProvenanceItem(
@@ -2102,6 +2788,34 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 self._hide_slide(doc, parent_slide)
 
         return doc
+
+    @staticmethod
+    def _with_chartex_frames(shapes, container: etree._Element) -> list[BaseShape]:
+        """Return the shapes of a slide or group, with its Office 2016 charts.
+
+        python-pptx skips the ``mc:AlternateContent`` elements of a shape tree.
+        PowerPoint puts each Office 2016 chart, such as a waterfall or treemap,
+        in one: the chart frame is in ``mc:Choice``, and ``mc:Fallback`` holds a
+        picture of the chart or nothing. Each such chart frame is added as a
+        ``GraphicFrame``. Other ``mc:AlternateContent`` elements stay skipped.
+
+        Args:
+            shapes: The python-pptx shape collection of the slide or group.
+            container: The ``p:spTree`` or ``p:grpSp`` element of ``shapes``.
+
+        Returns:
+            The shapes in the order of the shape tree.
+        """
+        by_element = {shape._element: shape for shape in shapes}
+        result: list[BaseShape] = []
+        for child in container.iterchildren():
+            if child in by_element:
+                result.append(by_element[child])
+            elif child.tag == _MC_ALTERNATE_CONTENT:
+                frame = _chartex_frame(child)
+                if frame is not None:
+                    result.append(GraphicFrame(frame, shapes))
+        return result
 
     @staticmethod
     def _is_hidden_shape(shape) -> bool:
@@ -2131,15 +2845,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         except (AttributeError, KeyError):
             # No click action on this shape kind, or its relationship is gone.
             return None
-        if not address:
-            return None
-        if not urlparse(address).scheme:
-            return Path(address)
-        try:
-            return AnyUrl(address)
-        except ValidationError:
-            _log.warning("Skipping malformed hyperlink address: %r", address)
-            return None
+        return _hyperlink_target(address)
 
     @classmethod
     def _apply_shape_hyperlink(cls, shape, items: Sequence[TextItem]) -> None:
