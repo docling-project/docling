@@ -27,7 +27,18 @@ pytestmark = [
 
 
 @pytest.mark.parametrize("scale", [3.0, 4.0])
-@pytest.mark.parametrize("orientation", [0, 90])
+@pytest.mark.parametrize(
+    "orientation",
+    [
+        0,
+        pytest.param(
+            90,
+            marks=pytest.mark.xfail(
+                strict=True, reason="both-ways reading not implemented yet"
+            ),
+        ),
+    ],
+)
 @pytest.mark.parametrize(
     ("ocr_overrides", "expected_embed_dpi"),
     [
@@ -76,7 +87,7 @@ def test_rendered_images_use_configured_dpi(
             seen_dpi.append(rendered.info.get("dpi"))
         return run_tesseract(model, filename, osd)
 
-    # Select the rotation path without depending on OSD accuracy.
+    # Select the rotation path (orientation 90) without depending on OSD accuracy.
     with (
         patch.object(
             TesseractOcrCliModel, "_perform_osd", autospec=True, side_effect=perform_osd
@@ -93,4 +104,6 @@ def test_rendered_images_use_configured_dpi(
         if expected_embed_dpi
         else None
     )
-    assert seen_dpi == [expected_dpi, expected_dpi]
+    # OSD sees one image. A region it calls turned is then read both ways.
+    reads = 2 if orientation else 1
+    assert seen_dpi == [expected_dpi] * (1 + reads)

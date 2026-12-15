@@ -8,7 +8,7 @@ drive the same engine through different front-ends, so everything that is about
 Tesseract itself rather than about either front-end lives here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import langcodes
 
@@ -141,3 +141,13 @@ def confident_tesseract_orientation(
     if confidence < min_confidence:
         return 0
     return parse_tesseract_orientation(orientation)
+
+
+def reading_score(cells: Iterable[tuple[str, float]]) -> float:
+    """Characters read, each weighted by its word's or line's confidence (0-1)."""
+    raise NotImplementedError
+
+
+def choose_orientation(reported: int, upright_score: float, turned_score: float) -> int:
+    """The orientation to keep for a region OSD reported as turned by `reported`."""
+    raise NotImplementedError

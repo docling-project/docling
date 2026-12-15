@@ -1,17 +1,21 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Tesseract's orientation result is applied only when it is confident.
+"""A region that Tesseract's orientation check calls turned is read both ways.
 
 On upright scans with little or degraded text, Tesseract's orientation and
 script detection (OSD) can report 180 degrees at a confidence near 0. Both
-Tesseract engines used to rotate the page on any result, so such a page was
-read upside down and came out as garbage. A turned page with a full line of
-text scores above 10 (the rotated PNG fixtures here score 10.7-11.1), and the
-two-line `ocr_test_rotated_*.pdf` pages score 2.8-3.1 at Docling's render.
+Tesseract engines used to rotate the region on any result, so such a page was
+read upside down and came out as garbage. OSD's confidence is not calibrated
+across text density: the two-line `ocr_test_rotated_*.pdf` pages, which are
+really turned, score only 2.8-3.1. So no threshold on it separates the two.
 
-These tests parse OSD output exactly as `tesseract --psm 0` prints it and need
-no Tesseract binary; `test_tesseract_osd_confidence.py` runs the real OSD.
+Instead, when OSD reports a non-zero angle, the region is read both as it is
+and turned, and the reading with more confidently read text is kept. Text read
+upside down scores near zero, so the two readings are far apart.
+
+These tests need no Tesseract binary; `test_tesseract_osd_confidence.py` runs
+the real one.
 """
 
 import io
@@ -24,7 +28,15 @@ from docling.datamodel.pipeline_options import (
     TesseractOcrOptions,
 )
 from docling.models.stages.ocr.tesseract_ocr_cli_model import _parse_orientation
-from docling.models.stages.ocr.tesseract_utils import confident_tesseract_orientation
+from docling.models.stages.ocr.tesseract_utils import (
+    choose_orientation,
+    reading_score,
+)
+
+# Until the both-ways reading lands.
+pytestmark = pytest.mark.xfail(
+    strict=True, reason="both-ways reading not implemented yet"
+)
 
 
 def _osd(degrees: int, confidence: float) -> pd.DataFrame:
@@ -40,30 +52,51 @@ def _osd(degrees: int, confidence: float) -> pd.DataFrame:
     return pd.read_csv(io.StringIO(text), sep=":", header=None, names=["key", "value"])
 
 
-def test_default_threshold_is_shared_by_both_engines() -> None:
-    cli = TesseractCliOcrOptions().orientation_min_confidence
-    assert cli == TesseractOcrOptions().orientation_min_confidence
-    assert 1.68 < cli < 2.83
+@pytest.mark.parametrize("options", [TesseractCliOcrOptions, TesseractOcrOptions])
+def test_no_confidence_threshold_option(options: type) -> None:
+    assert "orientation_min_confidence" not in options.model_fields
 
 
-@pytest.mark.parametrize("confidence", [0.30, 1.68])
-def test_unsure_180_keeps_an_upright_page(confidence: float) -> None:
-    # Confidences measured on upright scanned pages that OSD called 180.
-    assert _parse_orientation(_osd(180, confidence), 2.0) == 0
-    assert confident_tesseract_orientation("180", confidence, 2.0) == 0
+@pytest.mark.parametrize(("degrees", "expected"), [(0, 0), (90, 270), (180, 180)])
+@pytest.mark.parametrize("confidence", [0.30, 1.68, 10.95])
+def test_osd_answer_is_reported_at_any_confidence(
+    degrees: int, expected: int, confidence: float
+) -> None:
+    # Whether to act on it is decided by reading the region both ways.
+    assert _parse_orientation(_osd(degrees, confidence)) == expected
 
 
-@pytest.mark.parametrize(("degrees", "expected"), [(90, 270), (180, 180), (270, 90)])
-def test_confident_result_still_rotates(degrees: int, expected: int) -> None:
-    assert _parse_orientation(_osd(degrees, 2.83), 2.0) == expected
-
-
-def test_threshold_zero_restores_the_old_behaviour() -> None:
-    assert _parse_orientation(_osd(180, 0.30), 0.0) == 180
-
-
-def test_missing_confidence_keeps_the_old_behaviour() -> None:
+def test_missing_confidence_line_is_read_too() -> None:
     # OSD output with no "Orientation confidence" line, as
-    # test_tesseract_ocr_cli_dpi.py fakes it, rotates as it did before.
+    # test_tesseract_ocr_cli_dpi.py fakes it.
     df = pd.DataFrame({"key": ["Orientation in degrees"], "value": ["90"]})
-    assert _parse_orientation(df, 2.0) == 270
+    assert _parse_orientation(df) == 270
+
+
+def test_score_counts_characters_weighted_by_confidence() -> None:
+    assert reading_score([("Agaricus", 1.0), ("sp.", 0.5)]) == pytest.approx(9.5)
+
+
+def test_score_ignores_blanks_and_negative_confidence() -> None:
+    # Tesseract's TSV gives -1 for rows that are not words.
+    assert reading_score([]) == 0.0
+    assert reading_score([("   ", 1.0), ("word", -0.01)]) == 0.0
+    assert reading_score([("  ab ", 1.0)]) == pytest.approx(2.0)
+
+
+def test_upright_reading_wins_when_it_scores_higher() -> None:
+    assert choose_orientation(180, upright_score=40.0, turned_score=3.0) == 0
+
+
+def test_turned_reading_wins_when_it_scores_higher() -> None:
+    assert choose_orientation(180, upright_score=3.0, turned_score=40.0) == 180
+    assert choose_orientation(270, upright_score=0.0, turned_score=1.0) == 270
+
+
+def test_a_tie_keeps_the_reported_orientation() -> None:
+    # Nothing read either way: behave as before.
+    assert choose_orientation(90, upright_score=0.0, turned_score=0.0) == 90
+
+
+def test_no_reported_turn_means_no_rotation() -> None:
+    assert choose_orientation(0, upright_score=0.0, turned_score=50.0) == 0
