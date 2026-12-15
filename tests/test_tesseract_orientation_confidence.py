@@ -89,9 +89,14 @@ def test_turned_reading_wins_when_it_scores_higher() -> None:
     assert choose_orientation(270, upright_score=0.0, turned_score=1.0) == 270
 
 
-def test_a_tie_keeps_the_reported_orientation() -> None:
-    # Nothing read either way: behave as before.
-    assert choose_orientation(90, upright_score=0.0, turned_score=0.0) == 90
+@pytest.mark.xfail(strict=True, reason="a tie still keeps OSD's answer")
+def test_a_tie_keeps_the_region_as_it_is() -> None:
+    # Rotating on a coin flip only transforms the region. Real ties: a region
+    # with no text, and a page turned 270 degrees, whose vertical lines
+    # Tesseract reads equally well either way (the `*_rotated_270` fixtures
+    # score exactly the same both ways).
+    assert choose_orientation(90, upright_score=0.0, turned_score=0.0) == 0
+    assert choose_orientation(90, upright_score=76.0, turned_score=76.0) == 0
 
 
 def test_no_reported_turn_means_no_rotation() -> None:

@@ -284,3 +284,35 @@ def test_region_osd_calls_upright_is_read_once(monkeypatch, tmp_path):
         "Agaricus campestris"
     ]
     del model
+
+
+class _BlankRegionReader(_MarkedPageReader):
+    """A region with no text, such as a figure or a stamp, that OSD calls turned."""
+
+    def GetComponentImages(self, level, text_only):
+        _MarkedPageReader.reads.append("blank")
+        return []
+
+
+def test_blank_region_osd_calls_turned_reads_nothing(monkeypatch, tmp_path):
+    monkeypatch.setattr(_MarkedPageReader, "reads", [])
+    monkeypatch.setitem(
+        sys.modules,
+        "tesserocr",
+        _fake_tesserocr(
+            lambda **kwargs: ("/tessdata", ["eng", "osd"]), _BlankRegionReader
+        ),
+    )
+    model = TesseractOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=TesseractOcrOptions(lang=["eng"], mode=OcrMode.FULL_PAGE),
+        accelerator_options=AcceleratorOptions(),
+    )
+    conv_res, page = _marked_page(tmp_path, upright=True)
+
+    list(model(conv_res, [page]))
+
+    assert _MarkedPageReader.reads == ["blank", "blank"]
+    assert page.parsed_page.textline_cells == []
+    del model

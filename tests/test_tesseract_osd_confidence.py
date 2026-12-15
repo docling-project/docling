@@ -104,3 +104,21 @@ def test_region_osd_calls_turned_is_read_the_right_way_up(
     # split its lines differently; every word must be read the right way up.
     for word in " ".join(_LINES).split():
         assert word in text
+
+
+def test_blank_page_osd_calls_turned_converts_without_text(tmp_path: Path) -> None:
+    source = tmp_path / "blank.pdf"
+    Image.new("RGB", (900, 300), "white").save(source)
+
+    options = PdfPipelineOptions(do_ocr=True, do_table_structure=False)
+    options.ocr_options = TesseractCliOcrOptions(lang=["eng"], mode=OcrMode.FULL_PAGE)
+    converter = DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
+    with patch.object(
+        TesseractOcrCliModel, "_perform_osd", autospec=True, side_effect=_osd_180
+    ):
+        result = converter.convert(source)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.document.export_to_text().strip() == ""
