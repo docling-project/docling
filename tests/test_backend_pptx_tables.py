@@ -6,8 +6,10 @@
 from pathlib import Path
 
 import pytest
+from docling_core.types.doc import RichTableCell, TextItem
 from pptx import Presentation
 from pptx.util import Inches
+from pydantic import AnyUrl
 
 from .test_backend_pptx import get_converter
 
@@ -71,3 +73,70 @@ def test_pptx_table_declared_spans_are_clamped(
     assert (cell.row_span, cell.col_span) == expected
     assert cell.end_row_offset_idx == expected[0]
     assert cell.end_col_offset_idx == expected[1]
+
+
+def test_pptx_table_cells_keep_hyperlink_and_run_formatting(tmp_path: Path):
+    """A table cell with links or formatted runs is a RichTableCell.
+
+    Plain cells stay TableCell. The cell text remains the plain rendition, while
+    the referenced group holds the runs with their links and formatting.
+    """
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(2, 2, 0, 0, Inches(6), Inches(2)).table
+    table.cell(0, 0).text = "Asset"
+    link_paragraph = table.cell(0, 1).text_frame.paragraphs[0]
+    link_paragraph.add_run().text = "Open "
+    link_run = link_paragraph.add_run()
+    link_run.text = "Pitch Deck"
+    link_run.hyperlink.address = "https://example.com/pitch-deck"
+
+    bold_paragraph = table.cell(1, 0).text_frame.paragraphs[0]
+    bold_run = bold_paragraph.add_run()
+    bold_run.text = "Bold"
+    bold_run.font.bold = True
+    table.cell(1, 1).text = "Plain"
+
+    pptx_path = tmp_path / "rich_cells.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+    table_item = doc.tables[0]
+    cells = {
+        (cell.start_row_offset_idx, cell.start_col_offset_idx): cell
+        for cell in table_item.data.table_cells
+    }
+
+    assert not isinstance(cells[(0, 0)], RichTableCell)
+    assert not isinstance(cells[(1, 1)], RichTableCell)
+
+    link_cell = cells[(0, 1)]
+    assert isinstance(link_cell, RichTableCell)
+    assert link_cell.text == "Open Pitch Deck"
+    link_group = link_cell.ref.resolve(doc)
+    assert link_group.parent.cref == table_item.self_ref
+    link_runs = [
+        (item.text, item.hyperlink)
+        for item, _ in doc.iterate_items(root=link_group)
+        if isinstance(item, TextItem) and item.text
+    ]
+    assert link_runs == [
+        ("Open ", None),
+        ("Pitch Deck", AnyUrl("https://example.com/pitch-deck")),
+    ]
+
+    bold_cell = cells[(1, 0)]
+    assert isinstance(bold_cell, RichTableCell)
+    assert bold_cell.text == "Bold"
+    bold_group = bold_cell.ref.resolve(doc)
+    (bold_item,) = [
+        item
+        for item, _ in doc.iterate_items(root=bold_group)
+        if isinstance(item, TextItem) and item.text
+    ]
+    assert bold_item.formatting is not None
+    assert bold_item.formatting.bold is True
+
+    markdown = doc.export_to_markdown()
+    assert "[Pitch Deck](https://example.com/pitch-deck)" in markdown
+    assert "**Bold**" in markdown
