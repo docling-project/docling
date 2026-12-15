@@ -451,6 +451,60 @@ def test_wiki_quote_state_does_not_consume_following_sections() -> None:
     assert "Normal text and *real italics*." in markdown
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("'''bold to end of line\nplain", "<p><b>bold to end of line</b>\nplain</p>"),
+        ("''italic to end\nplain", "<p><i>italic to end</i>\nplain</p>"),
+        ("'''''both to end\nplain", "<p><b><i>both to end</i></b>\nplain</p>"),
+        ("Text ''italic to the end", "<p>Text <i>italic to the end</i></p>"),
+        ("'''bold start\nnext line'''", "<p><b>bold start</b>\nnext line</p>"),
+        (
+            "* '''term to end\n* next",
+            "<ul><li><b>term to end</b></li><li>next</li></ul>",
+        ),
+        ("'''a ''b'' c", "<p><b>a <i>b</i> c</b></p>"),
+        ("'''''a'' b", "<p><b><i>a</i> b</b></p>"),
+        # With an odd number of both kinds, a bold quote is an apostrophe and
+        # italics, as before.
+        ("L'''amour'' est", "<p>L'<i>amour</i> est</p>"),
+    ],
+)
+def test_unclosed_wiki_quote_ends_at_line_end(source: str, expected: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected
+
+
+def test_unclosed_wiki_quote_keeps_enclosing_markup() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(
+        "[[Target|''label]] after\n\n== '''Heading ==\n\n"
+        "{|\n| '''one || two\n|}\n\n; '''term : definition"
+    )
+    assert '<a href="Target">' in html
+    assert "</a> after" in html
+    assert "</h2>" in html
+    assert html.count("<td>") == 2
+    assert "<dd>definition</dd>" in html
+
+
+def test_unclosed_wiki_quote_formats_document_text() -> None:
+    converter = DocumentConverter()
+
+    def texts(source: str) -> list[tuple[str, bool]]:
+        doc = converter.convert_string(source, format=InputFormat.MEDIAWIKI).document
+        return [
+            (item.text, bool(item.formatting and item.formatting.bold))
+            for item in doc.texts
+        ]
+
+    unclosed = texts("'''Bold to the end\nplain")
+    assert unclosed == texts("'''Bold to the end'''\nplain")
+    assert ("plain", False) in unclosed
+
+
 def test_reference_groups_and_forward_definitions() -> None:
     from docling.backend.xml.mediawiki.render import render_wikitext
 
