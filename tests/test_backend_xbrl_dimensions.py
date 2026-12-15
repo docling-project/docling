@@ -321,3 +321,116 @@ def test_incomplete_context_does_not_leak_dimensions(
         "dimension: {urn:docling:dimensions}RegionAxis = {urn:docling:dimensions}South",
         "dimension: {urn:docling:dimensions}ChannelAxis = {urn:docling:dimensions}Retail",
     ]
+
+
+@pytest.fixture
+def date_text_report(dimensional_report: tuple[Path, Path]) -> tuple[Path, Path]:
+    report, taxonomy = dimensional_report
+    schema = taxonomy / "dimensions.xsd"
+    # Both xs:date and xs:string derive from anySimpleType, so xsi:type can
+    # distinguish equal lexical values on the same typed dimension legally.
+    schema.write_text(
+        schema.read_text(encoding="utf-8").replace(
+            'name="Code" id="Code" type="xs:string"',
+            'name="Code" id="Code" type="xs:anySimpleType"',
+        ),
+        encoding="utf-8",
+    )
+    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+    document = etree.parse(report, parser)
+    for member, type_name in zip(
+        document.findall(".//{urn:docling:dimensions}Code"), ("date", "string")
+    ):
+        replacement = etree.Element(
+            member.tag,
+            nsmap={"xs": "http://www.w3.org/2001/XMLSchema"},
+        )
+        replacement.set(
+            "{http://www.w3.org/2001/XMLSchema-instance}type", f"xs:{type_name}"
+        )
+        replacement.text = "2026-01-01"
+        member.getparent().replace(member, replacement)
+        container = replacement.getparent().getparent()
+        if etree.QName(container).localname == "scenario":
+            context = container.getparent()
+            context.remove(container)
+            container.tag = "{http://www.xbrl.org/2003/instance}segment"
+            context.find("{http://www.xbrl.org/2003/instance}entity").append(container)
+    report.write_bytes(etree.tostring(document, encoding="utf-8", xml_declaration=True))
+    return report, taxonomy
+
+
+def test_date_text_dimensions_are_valid(date_text_report: tuple[Path, Path]) -> None:
+    _assert_valid_dimensions(*date_text_report)
+    # Check xsi:type derivation and lexical validity with an XML Schema validator
+    # too: Arelle's instance validator uses the declared domain's base type.
+    report, taxonomy = date_text_report
+    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+    schema = etree.parse(taxonomy / "dimensions.xsd", parser)
+    for declaration in list(schema.getroot()):
+        if declaration.get("name") != "Code":
+            schema.getroot().remove(declaration)
+    domain_schema = etree.XMLSchema(schema)
+    members = etree.parse(report, parser).findall(".//{urn:docling:dimensions}Code")
+    assert len(members) == 2
+    for member in members:
+        domain_schema.assertValid(member)
+
+
+@pytest.mark.parametrize("source_kind", ["path", "stream"])
+def test_date_text_dimensions_keep_type(
+    date_text_report: tuple[Path, Path],
+    *,
+    source_kind: str,
+    tmp_path: Path,
+) -> None:
+    report, taxonomy = date_text_report
+    source = (
+        report
+        if source_kind == "path"
+        else DocumentStream(name=report.name, stream=BytesIO(report.read_bytes()))
+    )
+    document = _convert_with_taxonomy(source, taxonomy)
+    saved = tmp_path / "date-text.json"
+    document.save_as_json(saved)
+    for doc in (document, DoclingDocument.load_from_json(saved)):
+        rows = _fact_rows(doc)
+        assert len(rows) == 7
+        assert {row[1] for row in rows} == {"d:Revenue"}
+        assert all(
+            row[2][:4]
+            == ["value: 123", "period: 2026-01-01", "currency: USD", "decimals: 0"]
+            for row in rows
+        )
+        graph = doc.key_value_items[0].graph
+        cells = {cell.cell_id: cell for cell in graph.cells}
+        links = [link for link in graph.links if link.label == GraphLinkLabel.TO_VALUE]
+        prefix = "dimension: {urn:docling:dimensions}CodeAxis = "
+        dimensions = [cell for cell in graph.cells if cell.text.startswith(prefix)]
+        assert len(dimensions) == 2
+        owners = {}
+        for cell in dimensions:
+            assert cell.label == GraphCellLabel.VALUE and cell.orig == "dimension"
+            owner_links = [
+                link for link in links if link.target_cell_id == cell.cell_id
+            ]
+            assert len(owner_links) == 1
+            owner = cells[owner_links[0].source_cell_id]
+            assert owner.label == GraphCellLabel.KEY and owner.orig == "d:Revenue"
+            member = etree.fromstring(
+                cell.text.removeprefix(prefix).encode(),
+                etree.XMLParser(
+                    resolve_entities=False, load_dtd=False, no_network=True
+                ),
+            )
+            assert member.tag == "{urn:docling:dimensions}Code"
+            assert member.text == "2026-01-01"
+            type_name = member.get("{http://www.w3.org/2001/XMLSchema-instance}type")
+            assert type_name is not None
+            type_prefix, local_name = type_name.split(":")
+            assert member.nsmap[type_prefix] == "http://www.w3.org/2001/XMLSchema"
+            assert local_name not in owners
+            owners[local_name] = owner.cell_id
+        assert set(owners) == {"date", "string"}
+        assert len(set(owners.values())) == 2
+        assert dimensions[0].text != dimensions[1].text
