@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     FieldRegionItem,
     GroupItem,
     GroupLabel,
+    InlineGroup,
     NodeItem,
     PictureItem,
     ProvenanceItem,
@@ -46,6 +47,7 @@ from docling.datamodel.base_models import (
     Table,
     TableFieldPrediction,
     TextElement,
+    TextRun,
 )
 from docling.datamodel.document import ConversionResult
 from docling.models.postprocessing.list_marker_processor import (
@@ -191,6 +193,13 @@ class ReadingOrderModel:
                 field_cells=element.field_cells,
                 doc=out_doc,
                 page_no=element.page_no,
+                page_height=out_doc.pages[element.page_no].size.height,
+            )
+        if element.hyperlink_cells:
+            self._add_rich_table_hyperlinks(
+                table_item=table_item,
+                hyperlink_cells=element.hyperlink_cells,
+                doc=out_doc,
                 page_height=out_doc.pages[element.page_no].size.height,
             )
         if element.num_rows == 0 and element.num_cols == 0 and element.cluster.children:
@@ -522,6 +531,65 @@ class ReadingOrderModel:
                 ref=group.get_ref(),
             )
 
+    def _add_rich_table_hyperlinks(
+        self,
+        *,
+        table_item: TableItem,
+        hyperlink_cells,
+        doc: DoclingDocument,
+        page_height: float,
+    ) -> None:
+        """Replace hyperlinked table cells with rich cells holding inline runs."""
+        for cell_runs in hyperlink_cells:
+            index = cell_runs.cell_index
+            if not 0 <= index < len(table_item.data.table_cells):
+                continue
+            cell = table_item.data.table_cells[index]
+            if isinstance(cell, RichTableCell):
+                parent = cell.ref.resolve(doc)
+                target = None
+                if isinstance(parent, GroupItem):
+                    for child_ref in parent.children:
+                        child = child_ref.resolve(doc)
+                        if (
+                            isinstance(child, TextItem)
+                            and child.hyperlink is None
+                            and child.text == cell.text
+                        ):
+                            target = child
+                            break
+                if target is not None:
+                    target.text = ""
+                    target.orig = ""
+                    group_parent = target
+                else:
+                    group_parent = parent
+                group = doc.add_inline_group(parent=group_parent)
+                for run in cell_runs.runs:
+                    if run.text:
+                        doc.add_text(
+                            label=DocItemLabel.TEXT,
+                            text=run.text,
+                            orig=run.text,
+                            parent=group,
+                            hyperlink=run.hyperlink,
+                        )
+                continue
+
+            group = doc.add_inline_group(parent=table_item)
+            for run in cell_runs.runs:
+                if run.text:
+                    doc.add_text(
+                        label=DocItemLabel.TEXT,
+                        text=run.text,
+                        orig=run.text,
+                        parent=group,
+                        hyperlink=run.hyperlink,
+                    )
+            table_item.data.table_cells[index] = RichTableCell(
+                **cell.model_dump(exclude={"ref"}), ref=group.get_ref()
+            )
+
     def _add_rich_table_fields(
         self,
         *,
@@ -785,7 +853,11 @@ class ReadingOrderModel:
                         for merged_cid in el_merges_mapping.get(rel.cid, []):
                             merged_elem = id_to_elem[cid_to_rels[merged_cid].ref.cref]
                             self._merge_elements(
-                                element, merged_elem, new_item, page_height
+                                element,
+                                merged_elem,
+                                new_item,
+                                page_height,
+                                out_doc=out_doc,
                             )
 
                 elif isinstance(element, Table):
@@ -855,6 +927,15 @@ class ReadingOrderModel:
             charspan=(0, len(text)),
             bbox=elem.cluster.bbox.to_bottom_left_origin(page_height),
         )
+        if elem.runs:
+            new_item = out_doc.add_text(
+                label=elem.label,
+                text="",
+                prov=prov,
+                parent=parent,
+            )
+            self._add_inline_runs(new_item, elem.runs, out_doc)
+            return new_item
         new_item = out_doc.add_text(
             label=elem.label,
             text=text,
@@ -942,6 +1023,48 @@ class ReadingOrderModel:
             out_doc.add_text(label=value.checkbox, text="", parent=field_value)
         return field_value
 
+    @staticmethod
+    def _trim_runs(runs: list[TextRun], prefix_len: int) -> list[TextRun]:
+        if prefix_len <= 0:
+            return runs
+        trimmed: list[TextRun] = []
+        remaining = prefix_len
+        for run in runs:
+            text = run.text
+            if remaining > 0:
+                if len(text) <= remaining:
+                    remaining -= len(text)
+                    continue
+                text = text[remaining:]
+                remaining = 0
+            trimmed.append(TextRun(text=text, hyperlink=run.hyperlink))
+        return trimmed
+
+    def _add_inline_runs(
+        self,
+        item: NodeItem,
+        runs: list[TextRun],
+        out_doc: DoclingDocument,
+        *,
+        content_layer: ContentLayer | None = None,
+        prefix_len: int = 0,
+    ) -> None:
+        trimmed = self._trim_runs(runs, prefix_len)
+        if not trimmed:
+            return
+        group = out_doc.add_inline_group(parent=item, content_layer=content_layer)
+        for run in trimmed:
+            if not run.text:
+                continue
+            out_doc.add_text(
+                label=DocItemLabel.TEXT,
+                text=run.text,
+                orig=run.text,
+                parent=group,
+                hyperlink=run.hyperlink,
+                content_layer=content_layer,
+            )
+
     def _handle_text_element(
         self,
         element: TextElement,
@@ -1020,16 +1143,37 @@ class ReadingOrderModel:
                 hyperlink=element.hyperlink,
             )
             self.list_item_processor.process_list_item(new_item)
+            if element.runs:
+                content_text = new_item.text
+                prefix_len = (
+                    len(cap_text) - len(content_text)
+                    if content_text and cap_text.endswith(content_text)
+                    else 0
+                )
+                new_item.text = ""
+                new_item.orig = ""
+                self._add_inline_runs(
+                    new_item, element.runs, out_doc, prefix_len=prefix_len
+                )
 
         elif label == DocItemLabel.SECTION_HEADER:
             current_list = None
 
-            new_item = out_doc.add_heading(
-                text=cap_text,
-                prov=prov,
-                parent=parent,
-                hyperlink=element.hyperlink,
-            )
+            if element.runs:
+                new_item = out_doc.add_heading(
+                    text="",
+                    prov=prov,
+                    parent=parent,
+                    hyperlink=element.hyperlink,
+                )
+                self._add_inline_runs(new_item, element.runs, out_doc)
+            else:
+                new_item = out_doc.add_heading(
+                    text=cap_text,
+                    prov=prov,
+                    parent=parent,
+                    hyperlink=element.hyperlink,
+                )
         elif label == DocItemLabel.FORMULA:
             current_list = None
 
@@ -1047,23 +1191,115 @@ class ReadingOrderModel:
             if element.label in [DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER]:
                 content_layer = ContentLayer.FURNITURE
 
-            new_item = out_doc.add_text(
-                label=element.label,
-                text=cap_text,
-                prov=prov,
-                parent=parent,
-                content_layer=content_layer,
-                hyperlink=element.hyperlink,
-            )
+            if element.runs:
+                new_item = out_doc.add_text(
+                    label=element.label,
+                    text="",
+                    prov=prov,
+                    parent=parent,
+                    content_layer=content_layer,
+                )
+                self._add_inline_runs(
+                    new_item,
+                    element.runs,
+                    out_doc,
+                    content_layer=content_layer,
+                )
+            else:
+                new_item = out_doc.add_text(
+                    label=element.label,
+                    text=cap_text,
+                    prov=prov,
+                    parent=parent,
+                    content_layer=content_layer,
+                    hyperlink=element.hyperlink,
+                )
         return new_item, current_list
 
-    def _merge_elements(self, element, merged_elem, new_item, page_height):
+    def _merge_inline_runs(
+        self,
+        new_item,
+        group: InlineGroup,
+        merged_elem,
+        *,
+        page_height: float,
+        out_doc: DoclingDocument,
+    ) -> None:
+        runs = [
+            child.resolve(out_doc)
+            for child in group.children
+            if isinstance(child.resolve(out_doc), TextItem)
+        ]
+        current_text = "".join(run.text for run in runs)
+        prov = ProvenanceItem(
+            page_no=merged_elem.page_no,
+            charspan=(
+                len(current_text) + 1,
+                len(current_text) + 1 + len(merged_elem.text),
+            ),
+            bbox=merged_elem.cluster.bbox.to_bottom_left_origin(page_height),
+        )
+        continuation_text = merged_elem.text.lstrip()
+        token_before_hyphen = self._TOKEN_BEFORE_HYPHEN_RE.search(current_text)
+        token = token_before_hyphen.group(1) if token_before_hyphen else ""
+        hyphen_belongs_to_word = token_before_hyphen is not None and (
+            len(token) == 1
+            or continuation_text[:1].isdigit()
+            or (token[-1].isupper() and continuation_text[:1].islower())
+        )
+        if current_text.endswith("\u00ad") or (
+            current_text.endswith("-")
+            and not hyphen_belongs_to_word
+            and continuation_text
+            and continuation_text[0].islower()
+        ):
+            if runs and runs[-1].text:
+                runs[-1].text = runs[-1].text[:-1]
+            addition = merged_elem.text
+        elif hyphen_belongs_to_word:
+            addition = continuation_text
+        else:
+            addition = f" {merged_elem.text}"
+
+        if (
+            runs
+            and runs[-1].hyperlink == merged_elem.hyperlink
+            and runs[-1].hyperlink is not None
+        ):
+            runs[-1].text += addition
+        elif runs and runs[-1].hyperlink is None and merged_elem.hyperlink is None:
+            runs[-1].text += addition
+        else:
+            out_doc.add_text(
+                label=runs[-1].label if runs else DocItemLabel.TEXT,
+                text=addition,
+                orig=addition,
+                parent=group,
+                hyperlink=merged_elem.hyperlink,
+                content_layer=group.content_layer,
+            )
+        new_item.prov.append(prov)
+
+    def _merge_elements(
+        self, element, merged_elem, new_item, page_height, *, out_doc=None
+    ):
         assert isinstance(merged_elem, type(element)), (
             "Merged element must be of same type as element."
         )
         assert merged_elem.label == new_item.label, (
             "Labels of merged elements must match."
         )
+        if out_doc is not None and not new_item.text and new_item.children:
+            first_child = new_item.children[0].resolve(out_doc)
+            if isinstance(first_child, InlineGroup):
+                self._merge_inline_runs(
+                    new_item,
+                    first_child,
+                    merged_elem,
+                    page_height=page_height,
+                    out_doc=out_doc,
+                )
+                return
         prov = ProvenanceItem(
             page_no=merged_elem.page_no,
             charspan=(
