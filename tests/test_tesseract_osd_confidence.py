@@ -79,3 +79,11 @@ def test_real_osd_on_a_turned_page_passes_the_default() -> None:
     df = pd.read_csv(io.StringIO(out), sep=":", header=None, names=["key", "value"])
     default = TesseractCliOcrOptions().orientation_min_confidence
     assert _parse_orientation(df, default) == 180
+
+
+@pytest.mark.xfail(strict=True, reason="IndexError without a confidence line")
+def test_missing_confidence_keeps_the_old_behaviour() -> None:
+    # OSD output with no "Orientation confidence" line, as
+    # test_tesseract_ocr_cli_dpi.py fakes it, rotates as it did before.
+    df = pd.DataFrame({"key": ["Orientation in degrees"], "value": ["90"]})
+    assert _parse_orientation(df, 2.0) == 270
