@@ -816,3 +816,37 @@ def test_mediawiki_parser_limits_recover_per_page(
     assert ambiguous in texts
     assert "Last paragraph with *emphasis*." in result.document.export_to_markdown()
     assert "Ambiguous markup' exceeded the tokenizer work limit" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "target", "link"),
+    [
+        ("#REDIRECT [[Other page]]\n", "Other page", "Other_page"),
+        (
+            "  #redirect:[[Other page#Section|shown]]\n\n[[Category:Redirects]]\n",
+            "Other page#Section",
+            "Other_page#Section",
+        ),
+    ],
+)
+def test_redirect_page_links_to_its_target(wikitext: str, target: str, link: str):
+    # Before, the leading "#" made the directive a numbered list item.
+    stream = DocumentStream(name="redirect.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Redirect to: "),
+        (DocItemLabel.TEXT, target),
+    ]
+    assert str(doc.texts[1].hyperlink) == link
+
+
+def test_redirect_directive_after_the_start_stays_a_list_item():
+    stream = DocumentStream(
+        name="list.wiki", stream=BytesIO(b"Text\n#REDIRECT [[B]]\n")
+    )
+
+    doc = _converter().convert(stream).document
+
+    assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
