@@ -4,7 +4,7 @@
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel
+from docling_core.types.doc import ContentLayer, DocItemLabel
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
@@ -80,6 +80,34 @@ def test_pptx_preserves_run_level_formatting_and_hyperlinks(tmp_path: Path):
         (" plain ", False, None),
         ("link", False, "https://example.com/docs"),
     ]
+
+
+def test_pptx_notes_preserve_run_level_formatting_and_hyperlinks(tmp_path: Path):
+    """Speaker notes keep the formatting and hyperlinks of each run."""
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_runs(
+        slide.notes_slide.notes_text_frame.paragraphs[0],
+        [
+            ("See the ", False, None),
+            ("Reference Guide", True, "https://example.com/reference-guide"),
+            (" tomorrow", False, None),
+        ],
+    )
+
+    doc = _convert(prs, tmp_path / "notes_runs.pptx")
+
+    assert _runs(doc) == [
+        ("See the ", False, None),
+        (
+            "Reference Guide",
+            True,
+            "https://example.com/reference-guide",
+        ),
+        (" tomorrow", False, None),
+    ]
+    assert {item.content_layer for item in doc.texts} == {ContentLayer.NOTES}
 
 
 @pytest.mark.parametrize("listed", [False, True])
