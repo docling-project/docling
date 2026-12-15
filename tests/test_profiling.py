@@ -90,6 +90,17 @@ def test_time_recorder_defaults_to_page_scope(profiling_enabled):
     assert conv_res.timings["assemble"].scope == ProfilingScope.PAGE
 
 
+def test_time_recorder_tolerates_stub_without_input(profiling_enabled):
+    # Existing tests pass SimpleNamespace(timings={}) as conv_res; the
+    # recorder must not require conv_res.input._otel_context to exist.
+    conv_res = SimpleNamespace(timings={})
+
+    with TimeRecorder(conv_res, "layout"):
+        pass
+
+    assert conv_res.timings["layout"].count == 1
+
+
 def test_time_recorder_is_inert_when_profiling_is_disabled(profiling_disabled):
     conv_res = _StubConversionResult()
 

@@ -58,6 +58,12 @@ class TimeRecorder:
             if key not in conv_res.timings:
                 conv_res.timings[key] = ProfilingItem(scope=scope)
 
+    def _parent_context(self):
+        # Tolerate stubs/third-party conv_res objects that have no ``input``
+        # (or an input without ``_otel_context``): they get no parent context.
+        input_doc = getattr(self.conv_res, "input", None)
+        return getattr(input_doc, "_otel_context", None)
+
     def __enter__(self):
         # One span per stage, independently of profile_pipeline_timings. The
         # parent context travels with the input document, because page stages
@@ -65,7 +71,7 @@ class TimeRecorder:
         self._span_cm = start_span(
             self.key,
             attributes={"docling.scope": self.scope.value},
-            context=self.conv_res.input._otel_context,
+            context=self._parent_context(),
         )
         self._span_cm.__enter__()
         if settings.debug.profile_pipeline_timings:
