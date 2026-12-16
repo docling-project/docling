@@ -16,7 +16,8 @@ continuation of the table right before it in reading order when:
 - it starts on the page right after the one the previous fragment ends on;
 - it has no caption of its own, or only a "continued" caption;
 - it has the same number of columns and the same orientation;
-- the left edges of its columns line up with those of the previous fragment.
+- the left edges of its columns line up with those of the previous fragment;
+- it does not start with a header of its own (see :func:`_starts_with_new_header`).
 
 Cell bounding boxes cover the cell's text, so column widths and right edges change with the
 content on each page. The left edge of left-aligned text does not, which makes it the
@@ -49,6 +50,9 @@ _CONTINUED_CAPTION = re.compile(
     r"\b(continued|cont\.|contd\.?|vervolg|fortsetzung|suite|continuación|continuação)(?!\w)",
     re.IGNORECASE,
 )
+
+# A cell that holds a number, with an optional sign, currency symbol, unit sign or brackets.
+_NUMBER = re.compile(r"[^\w]*\d[\d\s.,:/'%-]*[^\w]*")
 
 
 @dataclass
@@ -98,6 +102,38 @@ def _header_rows(table: TableItem) -> int:
         else:
             break
     return rows
+
+
+def _starts_with_new_header(a: TableItem, b: TableItem) -> bool:
+    """Whether ``b`` starts with the header of a different table than ``a``.
+
+    Tables printed from one template can share a column grid, so alignment does not tell them
+    apart. Table structure also flags the first row of a real continuation as a header, so the
+    flag alone does not either. The first row of ``b`` counts as a new header when it is a
+    flagged row with every cell filled, and over the columns where ``a`` has only numbers:
+
+    - it holds text in all of them, while a record would hold numbers in at least some;
+    - at least one of those texts differs from the header of ``a``, so a repeated header with
+      a recognition error in another column is not taken for a new one.
+    """
+    if not _header_rows(b):
+        return False
+    head_a = _header_rows(a)
+    grid_a = _grid_texts(a)
+    first_b = _grid_texts(b)[0]
+    if not all(text.strip() for text in first_b):
+        return False
+    number_cols = []
+    for col in range(a.data.num_cols):
+        body = [row[col].strip() for row in grid_a[head_a:] if row[col].strip()]
+        if body and all(_NUMBER.fullmatch(text) for text in body):
+            number_cols.append(col)
+    if any(_NUMBER.fullmatch(first_b[col].strip()) for col in number_cols):
+        return False
+    return any(
+        _norm(first_b[col]) not in {_norm(row[col]) for row in grid_a[:head_a]}
+        for col in number_cols
+    )
 
 
 def _join_split_row(
@@ -243,6 +279,8 @@ class TableContinuationModel:
                 False,
                 f"columns misaligned (largest left-edge shift {worst:.3f} of page width)",
             )
+        if _starts_with_new_header(a, b):
+            return False, "continuation starts with a header of its own"
         return (
             True,
             f"columns aligned (largest left-edge shift {worst:.3f} of page width)",

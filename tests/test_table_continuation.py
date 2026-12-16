@@ -196,6 +196,87 @@ def test_different_tables_on_consecutive_pages_are_kept_apart():
     assert len(doc.tables) == 2
 
 
+_GRID = [40.0, 90.0, 330.0, 420.0, 490.0]
+_INVOICE = [
+    ["Pos", "Description of goods", "HS code", "Qty", "Amount EUR"],
+    ["1", "Hex bolts M8 x 40", "7318.15", "2,000", "1,240.00"],
+    ["2", "Flat washers M8", "7318.22", "2,000", "180.00"],
+]
+
+
+@pytest.mark.parametrize(
+    ("first_row", "merged"),
+    [
+        pytest.param(
+            ["Pkg", "Marks and numbers", "Type", "Gross kg", "CBM"],
+            False,
+            id="header-of-another-table",
+        ),
+        pytest.param(
+            ["Pos", "Description", "HS code", "Qty", "Weight kg"],
+            False,
+            id="header-sharing-some-columns",
+        ),
+        pytest.param(
+            ["3", "Hex nuts M8", "7318.16", "2,000", "210.00"],
+            True,
+            id="record-flagged-as-header",
+        ),
+        pytest.param(
+            ["3", "Freight", "N/A", "1", "95.00"],
+            True,
+            id="record-with-text-in-a-number-column",
+        ),
+        pytest.param(
+            ["", "stainless A2-70", "", "", ""],
+            True,
+            id="tail-of-a-split-record",
+        ),
+        pytest.param(
+            ["Pos", "Descripti0n of goods", "HS code", "Qty", "Amount EUR"],
+            True,
+            id="repeated-header-with-a-recognition-error",
+        ),
+    ],
+)
+def test_second_table_on_the_same_grid_is_kept_apart_by_its_own_header(
+    first_row: list[str], merged: bool
+):
+    doc = DoclingDocument(name="same-grid")
+    _add_table(doc, 1, _INVOICE, header_rows=1, top=660, column_left=_GRID)
+    _add_table(
+        doc,
+        2,
+        [first_row, ["4", "Spring washers M8", "7318.21", "500", "35.00"]],
+        header_rows=1,
+        column_left=_GRID,
+    )
+
+    decisions = _merge(doc)
+
+    assert [d.merged for d in decisions] == [merged]
+    assert len(doc.tables) == (1 if merged else 2)
+    if not merged:
+        assert decisions[0].reason == "continuation starts with a header of its own"
+
+
+@pytest.mark.parametrize(
+    ("first_row", "merged"),
+    [
+        (["Pkg", "Marks and numbers", "Type", "Gross kg", "CBM"], False),
+        (["3", "Hex nuts M8", "7318.16", "2,000", "210.00"], True),
+    ],
+)
+def test_new_header_is_found_when_the_first_table_has_none(
+    first_row: list[str], merged: bool
+):
+    doc = DoclingDocument(name="first-table-without-header")
+    _add_table(doc, 1, _INVOICE[1:], top=660, column_left=_GRID)
+    _add_table(doc, 2, [first_row], header_rows=1, column_left=_GRID)
+
+    assert [d.merged for d in _merge(doc)] == [merged]
+
+
 def test_tables_are_kept_apart_when_not_on_consecutive_pages():
     doc = DoclingDocument(name="gap")
     _add_table(doc, 1, [_HEADER, ["1", "a", "b"]], header_rows=1)

@@ -504,7 +504,14 @@ stays as two tables, exactly as without the option. It does not merge:
 - fragments whose column count differs, for example when table structure merged or split a
   column on one page, or whose columns are shifted (a different page layout or a rotated table);
 - a continuation with a caption of its own that does not say it is continued;
-- a continuation with rich cells or other nested content.
+- a continuation with rich cells or other nested content;
+- a continuation that starts with a header of its own: a filled header row with text over every
+  column where the first table has only numbers, which does not repeat the first table's header.
+
+Two different tables that share a column grid can still be joined when nothing sets them apart, for
+example when the first table has no column of numbers, or when table structure missed the header of
+the second. A merged table also keeps rows that subtotal a page, such as "Carried forward" and
+"Brought forward", so leave those out before you sum a column.
 
 To see why a pair was or was not merged, enable debug logging for
 `docling.models.stages.table_continuation`: each candidate pair is logged with its reason.
