@@ -1245,31 +1245,23 @@ class _DocumentConversionInput(BaseModel):
             ):
                 input_format = InputFormat.XML_DOCLANG
 
-            if input_format is None and (
-                ext is not None and ext.lower() in FormatToExtensions[InputFormat.MD]
-            ):
-                # A plain-text file whose content merely starts with a generic
-                # XML declaration (no XBRL marker, no recognized DOCTYPE, no
-                # doclang root) is still text: fall back to MD like any other
-                # .txt instead of dropping it with format None. See #5709.
-                input_format = InputFormat.MD
-
         elif mime == "text/plain":
             content_str = content.decode("utf-8", errors="replace")
             if InputFormat.XML_USPTO in formats and content_str.startswith(
                 ("PATN\r\n", "PATN\n")
             ):
-                input_format = InputFormat.XML_USPTO
-            elif (
-                InputFormat.MD in formats
-                and ext is not None
-                and ext.lower() in FormatToExtensions[InputFormat.MD]
-            ):
-                # Only fall back to MD when the extension is a known plain-text
-                # extension (md/txt/text/qmd/rmd). Unknown extensions (e.g. .xyz)
-                # must not be silently treated as Markdown.
-                input_format = InputFormat.MD
+                return InputFormat.XML_USPTO
+            if InputFormat.MD not in formats:
+                return None
+        else:
+            return None
 
+        if (
+            input_format is None
+            and (ext or "").lower() in FormatToExtensions[InputFormat.MD]
+        ):
+            # Fall back to MD only for known plain-text extensions (see #5709).
+            return InputFormat.MD
         return input_format
 
     @staticmethod
