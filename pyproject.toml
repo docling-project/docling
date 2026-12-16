@@ -249,9 +249,7 @@ feat-ocr-nemotron = [
 models-local = [
   'torch>=2.2.2,<3.0.0',
   'torchvision>=0,<1',
-  # >=4.0.2 relaxed its transformers pin; older releases cap transformers<5.9.0
-  # on macOS, which conflicts with the mlx-vlm floor in models-vlm-inline.
-  'docling-ibm-models>=4.0.2,<5',
+  'docling-ibm-models>=4.0.6,<5',
   'accelerate>=1.0.0,<2',
   'huggingface_hub>=0.23,<3',
   'defusedxml>=0.7.1,<0.8.0',
@@ -422,7 +420,6 @@ members = ["packages/docling", "packages/docling-client"]
 
 [tool.uv.sources]
 docling = { workspace = true }
-docling-ibm-models = { git = "https://github.com/docling-project/docling-ibm-models", rev = "60570f63f4c425d597d0b65dc81b7be60b8b2feb" }
 
 [tool.uv]
 package = true
