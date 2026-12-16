@@ -100,6 +100,28 @@ def test_non_object_boxnote_fails_cleanly(payload: bytes):
     assert conv_result.status == ConversionStatus.FAILURE
 
 
+def test_paragraph_preserves_hard_break():
+    payload = {
+        "doc": {
+            "type": "doc",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {"type": "text", "text": "before"},
+                        {"type": "hard_break"},
+                        {"type": "text", "text": "after"},
+                    ],
+                }
+            ],
+        }
+    }
+
+    doc = get_converter().convert(_boxnote_stream(payload)).document
+
+    assert "".join(item.text for item in doc.texts) == "before\nafter"
+
+
 def _linked_paragraph(href) -> dict:
     return {
         "doc": {
