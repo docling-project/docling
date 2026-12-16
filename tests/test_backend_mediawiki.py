@@ -850,3 +850,39 @@ def test_redirect_directive_after_the_start_stays_a_list_item():
     doc = _converter().convert(stream).document
 
     assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
+
+
+def test_language_links_are_left_out_of_the_text():
+    # Before, [[de:Seite]] became a link "de:Seite" to the relative path de%3ASeite.
+    wikitext = (
+        "Text with an inline [[ja:日本]] link.\n"
+        "\n"
+        "[[de:Seite]]\n"
+        "[[fr:Page]]\n"
+        "[[zh-yue:頁]]\n"
+        "[[EN:Upper case]]\n"
+    )
+    stream = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [t.text for t in doc.texts] == ["Text with an inline link."]
+
+
+def test_other_prefixed_links_stay_links():
+    wikitext = (
+        "See [[:de:Seite]], [[wikt:word]], [[WP:NPOV]], [[mw:Help]] "
+        "and [[Help:Contents|help]].\n"
+    )
+    stream = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    links = {t.text.strip(): str(t.hyperlink) for t in doc.texts if t.hyperlink}
+    assert links == {
+        "de:Seite": "de%3ASeite",
+        "wikt:word": "wikt%3Aword",
+        "WP:NPOV": "WP%3ANPOV",
+        "mw:Help": "mw%3AHelp",
+        "help": "Help%3AContents",
+    }
