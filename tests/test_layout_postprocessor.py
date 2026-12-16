@@ -733,6 +733,36 @@ def test_weak_box_returns_trailing_lines_to_their_paragraphs() -> None:
     ]
 
 
+def test_first_line_of_the_next_paragraph_does_not_join_the_previous_one() -> None:
+    # #5824 page 29. "Når det gjelder ..." starts the next paragraph and ends
+    # 0.2 right of box 1, so weak box 8 keeps it. It starts below box 0 after the
+    # paragraph gap, so it must not join box 0 as a trailing line.
+    line_boxes = [
+        (90.0, 75.0, 400.0, 85.3),  # Lines only box 8 covers.
+        (90.0, 88.8, 400.0, 99.1),
+        *((90.0, 408.0 + 13.8 * k, 500.0, 418.3 + 13.8 * k) for k in range(5)),
+        (90.0, 477.0, 503.0, 487.3),  # Sticks out of box 0, comes back.
+        *((90.0, 490.8 + 13.8 * k, 500.0, 501.1 + 13.8 * k) for k in range(7)),
+        (90.0, 588.0, 331.2, 598.3),  # "... bokstav b, c og e."
+        (90.0, 607.8, 493.0, 618.1),  # "Når det gjelder ..."
+        (90.0, 621.6, 463.7, 631.9),
+        (90.0, 635.4, 480.0, 645.7),
+    ]
+    cells = [_text_cell(index, _bbox(*box)) for index, box in enumerate(line_boxes)]
+    box_0 = _cluster(0, _bbox(89.4, 406.5, 502.9, 598.5), confidence=0.784)
+    box_1 = _cluster(1, _bbox(89.3, 606.3, 492.8, 700.6), confidence=0.729)
+    box_8 = _cluster(8, _bbox(89.4, 71.6, 503.0, 699.2), confidence=0.625)
+    processor = LayoutPostprocessor(
+        _PageStub(cells), [box_0, box_1, box_8], LayoutPostprocessorOptions()
+    )
+
+    clusters = processor.postprocess()
+
+    by_cell = {cell.index: cluster.id for cluster in clusters for cell in cluster.cells}
+    assert [by_cell[index] for index in range(2, 16)] == [0] * 14
+    assert by_cell[16] != 0
+
+
 def test_raised_character_keeps_its_line_with_the_more_confident_box() -> None:
     # tests/data/pdf/fixtures/script_position.pdf with the pypdfium2 backend.
     # The raised "2" of "mc2" lies fully in the tight line box and goes there on

@@ -870,6 +870,10 @@ class LayoutPostprocessor:
         for line in line_boxes:
             if not (box.l <= line.l < line.r <= box.r):
                 return False
+            # The line must sit mostly inside the box. A line that starts below
+            # it is the first line of the next paragraph, not a trailing one.
+            if (line.t + line.b) / 2 > box.b:
+                return False
             # A following line starts below the last one, with at most a line
             # height of whitespace between them.
             if not (0 <= line.t - previous.b <= previous.b - previous.t):
