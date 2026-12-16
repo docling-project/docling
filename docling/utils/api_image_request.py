@@ -372,16 +372,24 @@ def api_image_request_streaming(
             ]
 
             _apply_response_prefix(messages, params, response_prefix)
-            # Merge stream_options so that any user-supplied value wins, but we
-            # always request the final usage chunk (OpenAI-compatible contract).
-            _stream_opts = {"include_usage": True}
-            _stream_opts.update((params.pop("stream_options", None)) or {})
+            # Merge stream_options: default requests the final usage chunk.
+            # Pass stream_options=None to suppress the field entirely for
+            # servers that reject unknown fields with HTTP 400.
+            # Pass stream_options={...} to override or extend the defaults
+            # (user-supplied values win over the defaults).
+            _user_stream_opts = params.pop("stream_options", ...)
             payload = {
                 "messages": messages,
                 "stream": True,  # <-- critical for SSE streaming
-                "stream_options": _stream_opts,
                 **params,
             }
+            if _user_stream_opts is ...:
+                payload["stream_options"] = {"include_usage": True}
+            elif _user_stream_opts is not None:
+                _stream_opts = {"include_usage": True}
+                _stream_opts.update(_user_stream_opts)
+                payload["stream_options"] = _stream_opts
+            # else: user passed stream_options=None → omit the field
 
             # Debug: Log the payload to verify temperature is included
             _log.debug(
