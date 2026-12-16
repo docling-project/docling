@@ -501,7 +501,12 @@ class ImageResourceLoader:
     def load_image_data(
         self, src_loc: str, base_path: Optional[str]
     ) -> Optional[bytes]:
-        if urlsplit(src_loc).path.lower().endswith(".svg"):
+        svg_path = (
+            urlsplit(src_loc).path
+            if ImageResourceLoader.is_remote_url(src_loc)
+            else src_loc
+        )
+        if svg_path.lower().endswith(".svg"):
             _log.debug(f"Skipping SVG file: {src_loc}")
             return None
 
