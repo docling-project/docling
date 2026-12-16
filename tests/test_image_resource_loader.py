@@ -83,6 +83,26 @@ def test_load_image_data_skips_svg():
     assert loader.load_image_data("http://example.com/logo.svg", None) is None
 
 
+@pytest.mark.parametrize(
+    "src",
+    [
+        "http://example.com/logo.svg?v=1",
+        "http://example.com/logo.svg#icon",
+        "https://example.com/assets/logo.SVG?size=large#top",
+        "assets/logo.svg?v=1",
+    ],
+)
+def test_load_image_data_skips_svg_ignoring_query_and_fragment(src):
+    loader = ImageResourceLoader(enable_remote_fetch=True, enable_local_fetch=True)
+    assert loader.load_image_data(src, None) is None
+
+
+def test_load_image_data_does_not_skip_image_with_svg_in_query():
+    loader = ImageResourceLoader(enable_remote_fetch=False)
+    with pytest.raises(OperationNotAllowed):
+        loader.load_image_data("http://example.com/photo.png?ref=logo.svg", None)
+
+
 def test_fetch_from_public_host(server):
     loader = ImageResourceLoader(enable_remote_fetch=True)
     data = loader.load_image_data(server.url("images.test", "/img.png"), None)

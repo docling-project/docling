@@ -296,6 +296,15 @@ class ImageResourceLoader:
         return parsed.scheme in {"http", "https", "ftp", "s3", "gs"}
 
     @staticmethod
+    def is_svg(value: str) -> bool:
+        """Check whether an image source points to an SVG file.
+
+        The extension is read from the URL path so that a query string or
+        fragment does not hide it.
+        """
+        return urlsplit(value).path.lower().endswith(".svg")
+
+    @staticmethod
     def is_local_path(value: str) -> bool:
         """Check if value is a local filesystem path (not a URI)."""
         parsed = urlparse(value)
@@ -501,7 +510,7 @@ class ImageResourceLoader:
     def load_image_data(
         self, src_loc: str, base_path: Optional[str]
     ) -> Optional[bytes]:
-        if src_loc.lower().endswith(".svg"):
+        if self.is_svg(src_loc):
             _log.debug(f"Skipping SVG file: {src_loc}")
             return None
 
