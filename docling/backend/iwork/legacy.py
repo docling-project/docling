@@ -44,6 +44,7 @@ from docling.backend.iwork.content import (
     format_number,
     trim,
 )
+from docling.backend.iwork.merges import Merge, merge_spans
 from docling.exceptions import DocumentLoadError
 
 _log = logging.getLogger(__name__)
@@ -235,6 +236,8 @@ cell.
 """
 
 SF_ATTR_CELL_STEP = f"{{{SF_NAMESPACE}}}ct"
+SF_ATTR_ROW_SPAN = f"{{{SF_NAMESPACE}}}row-span"
+SF_ATTR_COL_SPAN = f"{{{SF_NAMESPACE}}}col-span"
 
 GRID_STRIDE = 256
 """How many columns apart ``sf:ct`` counts two cells in the same column of two rows."""
@@ -304,9 +307,19 @@ def parse_index(
         ) from exc
 
 
+class GridCell(NamedTuple):
+    """One cell of an '09 datasource, put back onto its grid."""
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+    element: Element
+
+
 def legacy_grid_cells(
     datasource: Element, num_rows: int, num_cols: int
-) -> Iterator[tuple[int, int, Element]]:
+) -> list[GridCell]:
     """Put the flat cell list of an '09 table back onto its grid.
 
     The datasource holds the stored cells in row-major order, and leaves out the
@@ -319,10 +332,34 @@ def legacy_grid_cells(
         num_rows: How many rows the grid declares.
         num_cols: How many columns the grid declares.
 
-    Yields:
-        The row, the column and the element of each stored cell in document
-        order, without the placeholders of cells that a merge has swallowed.
+    Returns:
+        The stored cells in document order, without the placeholders of cells
+        that a merge has swallowed.
     """
+    placed = list(_placed_elements(datasource, num_rows, num_cols))
+    spans = merge_spans(
+        (
+            Merge(
+                row,
+                col,
+                int_attr(element, SF_ATTR_ROW_SPAN) or 1,
+                int_attr(element, SF_ATTR_COL_SPAN) or 1,
+            )
+            for row, col, element in placed
+        ),
+        num_rows,
+        num_cols,
+    )
+    return [
+        GridCell(row, col, *spans.get((row, col), (1, 1)), element)
+        for row, col, element in placed
+    ]
+
+
+def _placed_elements(
+    datasource: Element, num_rows: int, num_cols: int
+) -> Iterator[tuple[int, int, Element]]:
+    """Walk a datasource, yielding the row and the column of each stored cell."""
     row = col = 0
     for index, element in enumerate(datasource):
         step = int_attr(element, SF_ATTR_CELL_STEP)
@@ -367,14 +404,16 @@ def legacy_table(model: Element) -> TableData | None:
 
     cells = [
         TableCell(
-            text=clean(legacy_cell_value(element) or "").strip(),
-            start_row_offset_idx=row,
-            end_row_offset_idx=row + 1,
-            start_col_offset_idx=col,
-            end_col_offset_idx=col + 1,
-            column_header=row < header_rows,
+            text=clean(legacy_cell_value(cell.element) or "").strip(),
+            row_span=cell.row_span,
+            col_span=cell.col_span,
+            start_row_offset_idx=cell.row,
+            end_row_offset_idx=cell.row + cell.row_span,
+            start_col_offset_idx=cell.col,
+            end_col_offset_idx=cell.col + cell.col_span,
+            column_header=cell.row < header_rows,
         )
-        for row, col, element in legacy_grid_cells(source, num_rows, num_cols)
+        for cell in legacy_grid_cells(source, num_rows, num_cols)
     ]
     if not any(cell.text for cell in cells):
         return None

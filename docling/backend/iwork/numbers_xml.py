@@ -54,7 +54,6 @@ from docling.backend.iwork.numbers_content import (
     Table,
     sheet_order,
 )
-from docling.backend.utils.table_spans import clamp_span
 
 _log = logging.getLogger(__name__)
 
@@ -89,7 +88,6 @@ own.
 """
 
 SF_ATTR_HEADER_COLS = f"{{{SF_NAMESPACE}}}num-header-columns"
-SF_ATTR_COL_SPAN = f"{{{SF_NAMESPACE}}}col-span"
 SF_ATTR_CHART_TYPE = f"{{{SF_NAMESPACE}}}chart-type"
 SF_ATTR_CHART_DIRECTION = f"{{{SF_NAMESPACE}}}chart-direction"
 
@@ -268,20 +266,25 @@ def read_cells(grid: Element, num_rows: int, num_cols: int) -> list[Cell]:
         num_cols: How many columns the grid declares.
 
     Returns:
-        The cells that hold a value, in document order.
+        The cells that hold a value and the merged cells, in document order.
     """
     datasource = grid.find(SF_DATASOURCE)
     if datasource is None:
         return []
 
     cells: list[Cell] = []
-    for row, col, element in legacy_grid_cells(datasource, num_rows, num_cols):
-        text = legacy_cell_value(element)
-        if text:
-            col_span = clamp_span(
-                int_attr(element, SF_ATTR_COL_SPAN) or 1, num_cols - col
+    for placed in legacy_grid_cells(datasource, num_rows, num_cols):
+        text = legacy_cell_value(placed.element) or ""
+        if text or placed.row_span > 1 or placed.col_span > 1:
+            cells.append(
+                Cell(
+                    row=placed.row,
+                    col=placed.col,
+                    text=text,
+                    row_span=placed.row_span,
+                    col_span=placed.col_span,
+                )
             )
-            cells.append(Cell(row=row, col=col, text=text, col_span=col_span))
     return cells
 
 
