@@ -1218,17 +1218,17 @@ class ReadingOrderModel:
 
     def _merge_inline_runs(
         self,
-        new_item,
+        new_item: TextItem,
         group: InlineGroup,
-        merged_elem,
+        merged_elem: TextElement,
         *,
         page_height: float,
         out_doc: DoclingDocument,
     ) -> None:
         runs = [
-            child.resolve(out_doc)
+            item
             for child in group.children
-            if isinstance(child.resolve(out_doc), TextItem)
+            if isinstance(item := child.resolve(out_doc), TextItem)
         ]
         current_text = "".join(run.text for run in runs)
         prov = ProvenanceItem(
@@ -1247,37 +1247,44 @@ class ReadingOrderModel:
             or continuation_text[:1].isdigit()
             or (token[-1].isupper() and continuation_text[:1].islower())
         )
-        if current_text.endswith("\u00ad") or (
+        joins_split_word = current_text.endswith("\u00ad") or (
             current_text.endswith("-")
             and not hyphen_belongs_to_word
             and continuation_text
             and continuation_text[0].islower()
-        ):
-            if runs and runs[-1].text:
-                runs[-1].text = runs[-1].text[:-1]
-            addition = merged_elem.text
-        elif hyphen_belongs_to_word:
-            addition = continuation_text
-        else:
-            addition = f" {merged_elem.text}"
+        )
+        if joins_split_word:
+            last_text_run = next((run for run in reversed(runs) if run.text), None)
+            if last_text_run is not None:
+                last_text_run.text = last_text_run.text[:-1]
+                last_text_run.orig = last_text_run.orig[:-1]
 
-        if (
-            runs
-            and runs[-1].hyperlink == merged_elem.hyperlink
-            and runs[-1].hyperlink is not None
-        ):
-            runs[-1].text += addition
-        elif runs and runs[-1].hyperlink is None and merged_elem.hyperlink is None:
-            runs[-1].text += addition
-        else:
-            out_doc.add_text(
-                label=runs[-1].label if runs else DocItemLabel.TEXT,
-                text=addition,
-                orig=addition,
-                parent=group,
-                hyperlink=merged_elem.hyperlink,
-                content_layer=group.content_layer,
+        continuation_runs = merged_elem.runs or [
+            TextRun(text=merged_elem.text, hyperlink=merged_elem.hyperlink)
+        ]
+        if hyphen_belongs_to_word and not joins_split_word:
+            continuation_runs = self._trim_runs(
+                continuation_runs, len(merged_elem.text) - len(continuation_text)
             )
+        elif not joins_split_word:
+            continuation_runs = [TextRun(text=" "), *continuation_runs]
+
+        last_run = runs[-1] if runs else None
+        for run in continuation_runs:
+            if not run.text:
+                continue
+            if last_run is not None and last_run.hyperlink == run.hyperlink:
+                last_run.text += run.text
+                last_run.orig += run.text
+            else:
+                last_run = out_doc.add_text(
+                    label=DocItemLabel.TEXT,
+                    text=run.text,
+                    orig=run.text,
+                    parent=group,
+                    hyperlink=run.hyperlink,
+                    content_layer=group.content_layer,
+                )
         new_item.prov.append(prov)
 
     def _merge_elements(
@@ -1289,12 +1296,34 @@ class ReadingOrderModel:
         assert merged_elem.label == new_item.label, (
             "Labels of merged elements must match."
         )
-        if out_doc is not None and not new_item.text and new_item.children:
-            first_child = new_item.children[0].resolve(out_doc)
-            if isinstance(first_child, InlineGroup):
+        if out_doc is not None:
+            group = None
+            if not new_item.text and new_item.children:
+                first_child = new_item.children[0].resolve(out_doc)
+                if isinstance(first_child, InlineGroup):
+                    group = first_child
+            if group is None and merged_elem.runs:
+                # The first fragment may have no links (or one whole-item
+                # link), while the continuation needs per-run links.
+                group = out_doc.add_inline_group(
+                    parent=new_item, content_layer=new_item.content_layer
+                )
+                if new_item.text:
+                    out_doc.add_text(
+                        label=DocItemLabel.TEXT,
+                        text=new_item.text,
+                        orig=new_item.orig,
+                        parent=group,
+                        hyperlink=new_item.hyperlink,
+                        content_layer=group.content_layer,
+                    )
+                new_item.text = ""
+                new_item.orig = ""
+                new_item.hyperlink = None
+            if group is not None:
                 self._merge_inline_runs(
                     new_item,
-                    first_child,
+                    group,
                     merged_elem,
                     page_height=page_height,
                     out_doc=out_doc,
