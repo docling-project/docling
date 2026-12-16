@@ -1,3 +1,16 @@
+## [v2.159.1](https://github.com/docling-project/docling/releases/tag/v2.159.1) - 2026-12-16
+
+### Fix
+
+* **models:** Align table cell grid offsets with cell geometry ([#4088](https://github.com/docling-project/docling/issues/4088)) ([`84ea4b8`](https://github.com/docling-project/docling/commit/84ea4b8b212ba2a9545485ab654b6970bbad824d))
+* **mediawiki:** Render a redirect page as a link to its target ([#5956](https://github.com/docling-project/docling/issues/5956)) ([`bae625a`](https://github.com/docling-project/docling/commit/bae625a44b343d929b9a1e72c1a9007482c6d1fd))
+* **asciidoc:** Open listing and literal blocks on four or more delimiters ([#5045](https://github.com/docling-project/docling/issues/5045)) ([`0f7640a`](https://github.com/docling-project/docling/commit/0f7640a0cc3d079c25327854cb67854a4d2644c5))
+* **mediawiki:** Close unclosed quotes at line end ([#5823](https://github.com/docling-project/docling/issues/5823)) ([`64898c1`](https://github.com/docling-project/docling/commit/64898c1d6c4bb0ce3ad0afb79469b9d8cf1ef715))
+* **tests:** Stop triggering LayoutOptions deprecation warning ([#5183](https://github.com/docling-project/docling/issues/5183)) ([`180f9de`](https://github.com/docling-project/docling/commit/180f9de72daf20f7c5d04a336f8dc7438d3f6910))
+* **vlm:** Simplify API responses and preserve raw tool arguments ([#5091](https://github.com/docling-project/docling/issues/5091)) ([`cc7bbc4`](https://github.com/docling-project/docling/commit/cc7bbc450cca6ad7a21493e8d133651e9e1da787))
+* **layout:** Preserve outer section header for nested same-label clusters ([#4704](https://github.com/docling-project/docling/issues/4704)) ([`55d5a6a`](https://github.com/docling-project/docling/commit/55d5a6aa84c61aa0d03d89ab20d3de5817546746))
+* **vlm:** Report an error chunk in the streamed API response ([#5033](https://github.com/docling-project/docling/issues/5033)) ([`03b19d8`](https://github.com/docling-project/docling/commit/03b19d86b78291e8d1d2cec055a34519e02575e2))
+
 ## [v2.159.0](https://github.com/docling-project/docling/releases/tag/v2.159.0) - 2026-12-14
 
 ### Feature
