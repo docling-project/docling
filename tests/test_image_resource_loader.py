@@ -83,6 +83,12 @@ def test_load_image_data_skips_svg():
     assert loader.load_image_data("http://example.com/logo.svg", None) is None
 
 
+@pytest.mark.parametrize("suffix", ["?v=1", "#icon"])
+def test_load_image_data_skips_svg_with_url_suffix(suffix):
+    loader = ImageResourceLoader()
+    assert loader.load_image_data(f"https://example.com/logo.svg{suffix}", None) is None
+
+
 def test_fetch_from_public_host(server):
     loader = ImageResourceLoader(enable_remote_fetch=True)
     data = loader.load_image_data(server.url("images.test", "/img.png"), None)
