@@ -55,6 +55,7 @@ from docling.backend.iwork.iwa import (
     iter_stream_objects,
     read_fields,
     read_reference,
+    safe_fields,
 )
 from docling.backend.utils.archive_limits import ArchiveLimitError
 from docling.exceptions import DocumentLoadError
@@ -965,19 +966,6 @@ def read_point(raw: int | bytes | None) -> tuple[float, float] | None:
     if len(x) != 4 or len(y) != 4:
         return None
     return struct.unpack("<f", x)[0], struct.unpack("<f", y)[0]
-
-
-def safe_fields(payload: bytes) -> dict[int, list[int | bytes]]:
-    """Decode a message, treating an unreadable one as empty.
-
-    The table archives carry sub-messages this reader has no need to understand,
-    some of which use wire types the fields it does want never use. Failing the
-    whole document over one of them would be wrong.
-    """
-    try:
-        return read_fields(payload)
-    except DocumentLoadError:
-        return {}
 
 
 class IWAReader:
