@@ -35,9 +35,12 @@ _LIGATURE_MAP: dict[str, str] = {
     "ĳ": "ij",  # ĳ Latin small ligature ij (used in Dutch)
     "": "",  # Private-use glyph emitted by some PDF fonts; discard
 }
-# Matches any ligature character in the map, optionally followed by a spurious
-# space before a word character (to absorb spaces inserted by PDF parsers
-# between a ligature glyph and the rest of the word, e.g. "ﬁ eld" → "field").
+# Matches any ligature character in the map, optionally followed by a space
+# before a word character. That space is only absorbed for the FB00-FB06
+# ligatures when the ligature is not preceded by a word character, i.e. it
+# starts a word that a PDF parser split after the glyph ("ﬁ eld" → "field").
+# When a word character precedes it, the ligature ends a word ("staﬀ
+# meeting", "turn oﬀ the light") and the space is a real word boundary.
 # Note: U+0132/U+0133 and U+F0A0 are listed as alternates (not a range) to
 # avoid an invalid descending range with U+FB06.
 _LIGATURE_RE = re.compile(r"([ﬀ-ﬆ]|Ĳ|ĳ|)( (?=\w))?")
@@ -83,17 +86,24 @@ def normalize_extracted_text(text: str) -> str:
     """
     for raw, clean in _TYPOGRAPHIC_MAP.items():
         text = text.replace(raw, clean)
-    # For the traditional fb00-fb06 ligatures (e.g. ﬁ, ﬂ), any spurious space
+
+    # For the traditional fb00-fb06 ligatures (e.g. ﬁ, ﬂ), a spurious space
     # inserted by the PDF parser between the glyph and the rest of the word is
-    # absorbed (e.g. "ﬁ eld" → "field").
+    # absorbed only when the ligature starts the word (e.g. "ﬁ eld" →
+    # "field"). If a word character precedes the ligature, it ends a word
+    # ("staﬀ meeting" → "staff meeting") and the space is kept; absorbing it
+    # would glue two real words together, and the two cases cannot be told
+    # apart from the following text alone.
     # For U+0132/U+0133 (Dutch IJ/ij) and U+F0A0 (PUA discard glyph), any
     # captured trailing space is re-emitted so that real word boundaries are
     # preserved (e.g. "Ĳ is" → "IJ is", "hello\uf0a0 world" → "hello world").
-    text = _LIGATURE_RE.sub(
-        lambda m: (
-            _LIGATURE_MAP[m.group(1)]
-            + ("" if "\ufb00" <= m.group(1) <= "\ufb06" else (m.group(2) or ""))
-        ),
-        text,
-    )
+    def _expand_ligature(m: re.Match[str]) -> str:
+        ligature, space = m.group(1), m.group(2) or ""
+        if space and "\ufb00" <= ligature <= "\ufb06":
+            preceding = m.string[m.start() - 1] if m.start() > 0 else ""
+            if not (preceding.isalnum() or preceding == "_"):
+                space = ""
+        return _LIGATURE_MAP[ligature] + space
+
+    text = _LIGATURE_RE.sub(_expand_ligature, text)
     return normalize_arabic_presentation_forms(text)
