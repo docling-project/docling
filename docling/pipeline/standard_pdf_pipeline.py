@@ -1201,15 +1201,17 @@ class StandardPdfPipeline(ConvertPipeline):
             conv_res.assembled = AssembledUnit(
                 elements=elements, headers=headers, body=body
             )
-            time_budget_s: float | None = None
+            time_budget_s = self.pipeline_options.reading_order_separator_timeout
             if (
                 self.pipeline_options.document_timeout is not None
                 and conv_res._conversion_deadline is not None
             ):
-                # Remaining document budget for the reading-order stage, so
-                # that page separator extraction aborts instead of blocking
-                # the conversion once the timeout is exceeded.
-                time_budget_s = conv_res._conversion_deadline - time.monotonic()
+                remaining_s = conv_res._conversion_deadline - time.monotonic()
+                time_budget_s = (
+                    remaining_s
+                    if time_budget_s is None
+                    else min(remaining_s, time_budget_s)
+                )
             conv_res.document = self.reading_order_model(
                 conv_res, time_budget_s=time_budget_s
             )

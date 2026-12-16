@@ -174,7 +174,7 @@ def _merge_separator_candidates(
     while True:
         if deadline is not None and time.monotonic() > deadline:
             _log.warning(
-                "Aborting separator candidate merge: document time budget "
+                "Aborting separator candidate merge: separator time budget "
                 "exhausted. Returning no separators for this page."
             )
             return []
@@ -336,7 +336,7 @@ def build_page_separators(
         return []
     if time_limit_s is not None and time_limit_s <= 0:
         _log.warning(
-            "Skipping page separator extraction on page %s: document time "
+            "Skipping page separator extraction on page %s: separator time "
             "budget exhausted.",
             page_no,
         )
@@ -367,7 +367,7 @@ def build_page_separators(
         for bbox in boxes:
             if deadline is not None and time.monotonic() > deadline:
                 _log.warning(
-                    "Skipping page separator extraction on page %s: document "
+                    "Skipping page separator extraction on page %s: separator "
                     "time budget exhausted while collecting candidates.",
                     page_no,
                 )

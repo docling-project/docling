@@ -1113,11 +1113,10 @@ class ReadingOrderModel:
     ) -> DoclingDocument:
         """Assemble the document in reading order.
 
-        `time_budget_s` is the remaining document processing budget in
-        seconds, derived from the pipeline's `document_timeout`. Page
-        separator extraction aborts once the budget is exhausted; affected
-        pages fall back to the pre-separator reading order and a TIMEOUT
-        error is recorded on the conversion result.
+        `time_budget_s` is the budget in seconds for page separator extraction
+        across all pages. When it runs out, affected pages fall back to the
+        pre-separator reading order and the conversion result records a TIMEOUT
+        error.
         """
         with TimeRecorder(conv_res, "reading_order", scope=ProfilingScope.DOCUMENT):
             page_elements = self._assembled_to_readingorder_elements(conv_res)
@@ -1149,8 +1148,8 @@ class ReadingOrderModel:
                     )
                 if deadline is not None and time.monotonic() > deadline:
                     timeout_msg = (
-                        "Document processing timeout: reading-order separator "
-                        "extraction exceeded its time budget. Pages processed "
+                        "Reading-order separator extraction exceeded its time budget. "
+                        "Pages processed "
                         "after the budget ran out fall back to the "
                         "pre-separator reading order."
                     )
