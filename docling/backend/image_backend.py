@@ -80,8 +80,13 @@ def _oriented_frame(image: Image.Image) -> tuple[Image.Image, tuple[float, float
 
 class _ImagePageBackend(PdfPageBackend):
     def __init__(
-        self, image: Image.Image, page_no: int, dpi: tuple[float, float]
+        self,
+        image: Image.Image,
+        page_no: int,
+        dpi: tuple[float, float],
+        max_image_pixels: int | None = None,
     ) -> None:
+        self._max_image_pixels = max_image_pixels
         self._image: Image.Image | None = image
         self._page_no = page_no
         self._dpi = dpi
@@ -169,6 +174,10 @@ class _ImagePageBackend(PdfPageBackend):
             max(1, round((right - left) * scale)),
             max(1, round((bottom - top) * scale)),
         )
+        if self._max_image_pixels is not None:
+            # A low DPI tag makes the page larger than the image, so the drawn
+            # size is checked too, before the resize allocates it.
+            check_image_pixels(target_size, self._max_image_pixels)
         source_box = (
             left * self._dpi[0] / _POINTS_PER_INCH,
             top * self._dpi[1] / _POINTS_PER_INCH,
@@ -276,7 +285,7 @@ class ImageDocumentBackend(PdfDocumentBackend):
             check_image_pixels(self._source.size, self.options.max_image_pixels)
             frame, dpi = _oriented_frame(self._source)
             image = to_rgb(frame)
-        return _ImagePageBackend(image, page_no, dpi)
+        return _ImagePageBackend(image, page_no, dpi, self.options.max_image_pixels)
 
     @classmethod
     def supported_formats(cls) -> set[InputFormat]:

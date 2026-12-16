@@ -573,3 +573,21 @@ def test_tiff_frame_over_pixel_limit_is_rejected_on_load():
     with pytest.raises(ValueError, match="64x64 pixels exceeds the limit"):
         doc_backend.load_page(1)
     doc_backend.unload()
+
+
+def test_low_dpi_page_render_over_pixel_limit_is_rejected():
+    # 64x48 pixels at 8 DPI make a 576x432 pt page: 9x the source on each axis.
+    stream = _make_png_stream(width=64, height=48, dpi=(8, 8))
+    in_doc = InputDocument(
+        path_or_stream=stream.stream,
+        format=InputFormat.IMAGE,
+        backend=ImageDocumentBackend,
+        backend_options=PdfBackendOptions(max_image_pixels=64 * 48 * 4),
+        filename=stream.name,
+    )
+    page = in_doc._backend.load_page(0)
+
+    assert in_doc.valid is True
+    with pytest.raises(ValueError, match="exceeds the limit"):
+        page.get_page_image(scale=1.0)
+    in_doc._backend.unload()
