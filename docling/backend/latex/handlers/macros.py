@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
         LatexCharsNode,
+        LatexCommentNode,
         LatexEnvironmentNode,
         LatexGroupNode,
         LatexMacroNode,
@@ -154,21 +156,20 @@ def _optional_argument_default(argnlist: list) -> str | None:
     return raw[1:-1]
 
 
-def _scan_bracket_chars(chars: str, start: int, depth: int) -> tuple[int, int]:
-    """Scan ``chars`` from ``start`` for the ``]`` that closes depth ``depth``.
+@dataclass
+class _OptionalBracketScan:
+    """Bracket matches in one sibling list, for optional macro arguments.
 
-    Return ``(end, depth)``: ``end`` is the index of the closing ``]`` or -1
-    when the text ends first, and ``depth`` is the bracket depth at that point.
+    Positions count the characters after the bracket, so they stay valid when
+    the text before a bracket is consumed. After a stop, a later pass
+    continues from the first node not yet scanned.
     """
-    for end in range(start, len(chars)):
-        char = chars[end]
-        if char == "[":
-            depth += 1
-        elif char == "]":
-            depth -= 1
-            if depth == 0:
-                return end, 0
-    return -1, depth
+
+    owner: list
+    closers: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
+    open_brackets: list[tuple[int, int]] = field(default_factory=list)
+    next_node: int = 0
+    stopped: bool = False
 
 
 def _split_top_level(text: str, separator: str) -> list[str]:
@@ -1171,20 +1172,59 @@ class MacroHandlerMixin:
 
         return self._nodes_to_text(parsed_nodes)
 
+    def _optional_bracket_scan(self, siblings: list) -> _OptionalBracketScan:
+        """Return the bracket matches of the sibling list, scanning each node once.
+
+        Each node is scanned one time for the list, so all lookups together
+        take time linear in the size of the list. The scan checks the parse
+        timeout at each node. After a stop it keeps its state, and a later
+        lookup continues from the first node not yet scanned.
+        """
+        scans = self.__dict__.setdefault("_optional_bracket_scans", {})
+        scan = scans.get(id(siblings))
+        if scan is None or scan.owner is not siblings:
+            scan = scans[id(siblings)] = _OptionalBracketScan(siblings)
+        budget = self._expansion_budget
+        while scan.next_node < len(siblings):
+            if budget.is_stopped():
+                scan.stopped = True
+                return scan
+            node_index = scan.next_node
+            scan.next_node += 1
+            node = siblings[node_index]
+            if not isinstance(node, LatexCharsNode):
+                # Brackets inside a group or a macro argument do not count.
+                continue
+            chars = node.chars
+            length = len(chars)
+            for position, char in enumerate(chars):
+                if char == "[":
+                    scan.open_brackets.append((node_index, length - position))
+                elif char == "]" and scan.open_brackets:
+                    scan.closers[scan.open_brackets.pop()] = (
+                        node_index,
+                        length - position - 1,
+                    )
+        scan.stopped = False
+        return scan
+
     def _parse_optional_call(
         self, siblings: list, next_index: int
     ) -> tuple[str, int, str] | None:
-        """Read a ``[value]`` that follows a macro call, across sibling nodes.
+        """Read a bracket value that follows a macro call, across sibling nodes.
 
         Return the value as LaTeX source, the index of the node that holds the
-        closing ``]`` and the text after it in that node, or None when no
-        terminated ``[value]`` follows. Brackets nest, and a ``]`` inside a
-        braced group does not close the value.
+        closing bracket and the text after it in that node, or None when no
+        terminated bracket value follows. Whitespace and comments between the
+        call and the opening bracket are skipped. Brackets nest, and a closing
+        bracket inside a braced group does not close the value.
         """
         index = next_index
         while index < len(siblings):
             node = siblings[index]
-            if isinstance(node, LatexCharsNode) and not node.chars.strip():
+            if isinstance(node, LatexCommentNode) or (
+                isinstance(node, LatexCharsNode) and not node.chars.strip()
+            ):
                 index += 1
                 continue
             break
@@ -1195,23 +1235,27 @@ class MacroHandlerMixin:
         if first[open_at] != "[":
             return None
 
-        parts: list[str] = []
-        depth = 0
-        start = open_at
-        for node_index in range(index, len(siblings)):
-            node = siblings[node_index]
-            if not isinstance(node, LatexCharsNode):
-                parts.append(node.latex_verbatim())
-                continue
-            chars = node.chars
-            end, depth = _scan_bracket_chars(chars, start, depth)
-            if end >= 0:
-                parts.append(chars[start:end])
-                value = "".join(parts)[1:]
-                return value, node_index, chars[end + 1 :]
-            parts.append(chars[start:])
-            start = 0
-        return None
+        scan = self._optional_bracket_scan(siblings)
+        close = scan.closers.get((index, len(first) - open_at))
+        if close is None or scan.stopped:
+            return None
+        close_index, after_close = close
+
+        if close_index == index:
+            parts = [first[open_at : len(first) - after_close - 1]]
+        else:
+            parts = [first[open_at:]]
+            for node in siblings[index + 1 : close_index]:
+                parts.append(
+                    node.chars
+                    if isinstance(node, LatexCharsNode)
+                    else node.latex_verbatim()
+                )
+            last = siblings[close_index]
+            parts.append(last.chars[: len(last.chars) - after_close - 1])
+        value = "".join(parts)[1:]
+        closing_chars = siblings[close_index].chars
+        return value, close_index, closing_chars[len(closing_chars) - after_close :]
 
     def _optional_macro_call_args(
         self,

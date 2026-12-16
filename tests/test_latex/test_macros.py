@@ -815,6 +815,45 @@ def test_latex_newcommand_optional_argument_spans_nodes():
     ]
 
 
+def test_latex_newcommand_optional_argument_after_comment():
+    """A comment between a macro call and its [value] does not hide the value."""
+    texts = _latex_body_texts(
+        r"""\documentclass{article}
+\newcommand{\greet}[1][Hello]{Cheers, #1!}
+\begin{document}
+\greet% comment
+[Reader]
+
+\greet % first
+% second
+[Again] end
+
+\greet% comment
+world
+\end{document}
+"""
+    )
+    assert texts == [
+        "Cheers, Reader!",
+        "Cheers, Again! end",
+        "Cheers, Hello!world",
+    ]
+
+
+def test_latex_unterminated_optional_arguments_stay_fast():
+    """Many calls with an unclosed [ do not make the bracket scan quadratic."""
+    body = r"\g[a " * 8000
+    start = time.perf_counter()
+    texts = _latex_body_texts(
+        "\\documentclass{article}\n\\newcommand{\\g}[2][d]{#1#2}\n"
+        "\\begin{document}\n" + body + "\n\\end{document}\n"
+    )
+    elapsed = time.perf_counter() - start
+    assert texts
+    # The scan before this fix took about 14 s for this input.
+    assert elapsed < 5
+
+
 def test_latex_custom_macro_parameters():
     """Test custom macros with parameters expand arguments before formatting is unwrapped."""
     latex_content = rb"""
