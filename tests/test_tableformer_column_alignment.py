@@ -10,8 +10,9 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions, TableStructureOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 
+pytestmark = pytest.mark.ml_pdf_model
 
-@pytest.mark.ml_pdf_model
+
 @pytest.mark.parametrize("do_cell_matching", [True, False])
 def test_tableformer_aligns_table_columns(do_cell_matching: bool) -> None:
     options = PdfPipelineOptions(
