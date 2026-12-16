@@ -338,3 +338,67 @@ def test_outline_empty_for_pdf_without_bookmarks(tmp_path):
         assert in_doc._backend.get_document_outline() == []
     finally:
         in_doc._backend.unload()
+
+
+def _pdf_with_outline_dests(path: Path, dests: list[tuple[str, int, str]]) -> None:
+    """Write a two-page, 600x800 PDF whose outline entries use the given raw destinations."""
+    first, last = 5, 4 + len(dests)
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R %d 0 R] /Count 2 >>" % (last + 1),
+        b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>"
+        % (first, last, len(dests)),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>",
+    ]
+    for i, (title, page_obj, view) in enumerate(dests):
+        num = first + i
+        links = (b" /Prev %d 0 R" % (num - 1) if num > first else b"") + (
+            b" /Next %d 0 R" % (num + 1) if num < last else b""
+        )
+        objs.append(
+            b"<< /Title (%s) /Parent 3 0 R%s /Dest [%d 0 R %s] >>"
+            % (title.encode(), links, page_obj, view.encode())
+        )
+    objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>")
+
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for num, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (num, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1,
+        xref,
+    )
+    path.write_bytes(bytes(out))
+
+
+@pytest.mark.parametrize(
+    "backend", [PyPdfiumDocumentBackend, ThreadedDoclingParseDocumentBackend]
+)
+def test_outline_xyz_destination_with_null_top_has_no_position(tmp_path, backend):
+    # ``[page /XYZ left null zoom]`` keeps the current top, so the bookmark has no
+    # vertical target. pypdfium2 reports the null as 0, which used to become the
+    # bottom of the page (y_top == page height).
+    path = tmp_path / "null_top.pdf"
+    second_page = 5 + 2
+    _pdf_with_outline_dests(
+        path,
+        [
+            ("Explicit top", 4, "/XYZ 0 700 0"),
+            ("Null top", second_page, "/XYZ null null null"),
+        ],
+    )
+    in_doc = InputDocument(path_or_stream=path, format=InputFormat.PDF, backend=backend)
+    try:
+        outline = in_doc._backend.get_document_outline()
+    finally:
+        in_doc._backend.unload()
+
+    assert [(o.title, o.page_no, o.y_top) for o in outline] == [
+        ("Explicit top", 1, pytest.approx(100.0)),
+        ("Null top", 2, None),
+    ]
