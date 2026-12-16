@@ -804,6 +804,20 @@ def _has_alt_main_part(archive: zipfile.ZipFile, limits: ArchiveLimits) -> bool:
     return False
 
 
+def _normalize_main_content_type(content: bytes) -> bytes:
+    """Declare a macro-enabled or template main part as a plain document part.
+
+    *content* is the ``[Content_Types].xml`` part. It is returned unchanged when
+    it declares no such main part. The bytes are replaced without decoding, so a
+    part in another encoding passes through as it is.
+    """
+    for content_type in _ALT_MAIN_CONTENT_TYPES:
+        content = content.replace(
+            content_type.encode("ascii"), _DOCX_MAIN_CONTENT_TYPE.encode("ascii")
+        )
+    return content
+
+
 def _normalize_alt_main_part(
     archive: zipfile.ZipFile, limits: ArchiveLimits
 ) -> BytesIO:
@@ -824,10 +838,7 @@ def _normalize_alt_main_part(
         for info in archive.infolist():
             content = read_member(archive, info, limits.max_file_bytes)
             if info.filename == _CONTENT_TYPES_PART:
-                text = content.decode("utf-8")
-                for content_type in _ALT_MAIN_CONTENT_TYPES:
-                    text = text.replace(content_type, _DOCX_MAIN_CONTENT_TYPE)
-                content = text.encode("utf-8")
+                content = _normalize_main_content_type(content)
             target.writestr(info, content)
     normalized.seek(0)
     return normalized
@@ -841,8 +852,12 @@ def _sanitize_docx(archive: zipfile.ZipFile, limits: ArchiveLimits) -> BytesIO:
     offending ``Relationship`` elements from every ``*.rels`` part so that
     ``python-docx`` can load the document without raising ``KeyError``.
 
+    A macro-enabled or template main part is declared as a plain document part
+    in the same pass (see ``_normalize_main_content_type``), because a package
+    can need both rewrites and only one of them is applied to it.
+
     The archive is validated against zip-slip and checked against the
-    decompressed size ``limits`` before it is read.  Non-``.rels`` members are
+    decompressed size ``limits`` before it is read.  Every other member is
     copied through unchanged.
     """
     for info in archive.infolist():
@@ -855,6 +870,8 @@ def _sanitize_docx(archive: zipfile.ZipFile, limits: ArchiveLimits) -> BytesIO:
             content = read_member(archive, info, limits.max_file_bytes)
             if info.filename.endswith(".rels"):
                 content = _remove_fragment_only_rels(content)
+            elif info.filename == _CONTENT_TYPES_PART:
+                content = _normalize_main_content_type(content)
             target.writestr(info, content)
     sanitized.seek(0)
     return sanitized
@@ -872,7 +889,8 @@ def _normalize_strict_ooxml(archive: zipfile.ZipFile, limits: ArchiveLimits) -> 
 
     Fragment-only relationship targets are also removed in this pass (see
     ``_remove_fragment_only_rels``), so a combined Strict + fragment-only
-    document is handled in a single archive traversal.
+    document is handled in a single archive traversal. The same holds for a
+    macro-enabled or template main part (see ``_normalize_main_content_type``).
     """
     for info in archive.infolist():
         if not _is_safe_zip_member(info.filename):
@@ -891,6 +909,8 @@ def _normalize_strict_ooxml(archive: zipfile.ZipFile, limits: ArchiveLimits) -> 
                 ).encode("utf-8")
             if info.filename.endswith(".rels"):
                 content = _remove_fragment_only_rels(content)
+            elif info.filename == _CONTENT_TYPES_PART:
+                content = _normalize_main_content_type(content)
             target.writestr(info, content)
     normalized.seek(0)
     return normalized
@@ -1301,8 +1321,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """Load a .docx package with python-docx.
 
         The package is checked against the decompressed size ``limits`` before
-        any member is read. Strict OOXML packages and packages with
-        fragment-only relationship targets are rewritten in memory first.
+        any member is read. Strict OOXML packages, packages with fragment-only
+        relationship targets and macro-enabled or template packages are
+        rewritten in memory first.
 
         Raises:
             ArchiveLimitError: If the package exceeds the ``limits``.

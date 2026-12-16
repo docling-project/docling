@@ -3776,7 +3776,7 @@ _ALT_MAIN_CONTENT_TYPES = [
 ]
 
 
-def _retag_main_part(source: Path, content_type: str) -> BytesIO:
+def _retag_main_part(source: Path | BytesIO, content_type: str) -> BytesIO:
     """Return the package at *source* with its main-part content type rewritten."""
     buffer = BytesIO()
     with (
@@ -3842,3 +3842,38 @@ def test_alt_main_part_detection_leaves_plain_docx_alone():
             )
             is True
         )
+
+
+@pytest.mark.parametrize(("suffix", "content_type"), _ALT_MAIN_CONTENT_TYPES)
+def test_template_with_fragment_only_rels_loads(tmp_path, suffix, content_type):
+    """A template can also carry fragment-only relationship targets.
+
+    Each needs its own rewrite before python-docx accepts the package. Removing
+    the fragment-only targets used to skip the content type rewrite, so such a
+    template failed with "is not a Word file".
+    """
+    package = _retag_main_part(_docx_with_fragment_only_rel(), content_type)
+    target = tmp_path / f"fragment_rel.{suffix}"
+    target.write_bytes(package.getvalue())
+
+    loaded = MsWordDocumentBackend.load_msword_file(target, "hash")
+    assert loaded is not None
+    assert [p.text for p in loaded.paragraphs] == ["Before internal link after"]
+
+    stream = BytesIO(target.read_bytes())
+    assert MsWordDocumentBackend.load_msword_file(stream, "hash") is not None
+
+
+@pytest.mark.parametrize(("suffix", "content_type"), _ALT_MAIN_CONTENT_TYPES)
+def test_strict_template_loads(tmp_path, suffix, content_type):
+    """A Strict OOXML package saved as a template or with macros still loads."""
+    source = Path("./tests/data/docx/sources/Strict.docx")
+    target = tmp_path / f"strict.{suffix}"
+    target.write_bytes(_retag_main_part(source, content_type).getvalue())
+
+    loaded = MsWordDocumentBackend.load_msword_file(target, "hash")
+    assert loaded is not None
+    assert [p.text for p in loaded.paragraphs if p.text] or loaded.tables
+
+    stream = BytesIO(target.read_bytes())
+    assert MsWordDocumentBackend.load_msword_file(stream, "hash") is not None
