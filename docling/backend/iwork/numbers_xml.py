@@ -8,10 +8,8 @@ The rest of the file also carries the tables and charts of the template the
 document was made from, which the spreadsheet never draws, so the workspaces are
 what is walked rather than the document as a whole.
 
-Two things are stored more indirectly than they look. A table's datasource holds
-only the cells a row actually uses, with no coordinates on them, so the grid's
-occupancy counts are what put them back; and a chart bound to a table keeps the
-values it last plotted in a property list of its own rather than inline.
+One thing is stored more indirectly than it looks: a chart bound to a table keeps
+the values it last plotted in a property list of its own rather than inline.
 """
 
 import logging
@@ -35,12 +33,12 @@ from docling.backend.iwork.legacy import (
     SF_PARAGRAPH,
     SF_TABULAR_MODEL,
     SFA_NAMESPACE,
-    SPANNED_CELL,
     Styles,
     element_paragraphs,
     int_attr,
     legacy_cell_value,
     legacy_geometry,
+    legacy_grid_cells,
     legacy_picture,
     legacy_text_styles,
     parse_index,
@@ -56,6 +54,7 @@ from docling.backend.iwork.numbers_content import (
     Table,
     sheet_order,
 )
+from docling.backend.utils.table_spans import clamp_span
 
 _log = logging.getLogger(__name__)
 
@@ -69,10 +68,6 @@ LS_ATTR_WORKSPACE_NAME = f"{{{LS_NAMESPACE}}}workspace-name"
 LS_PAGE_INFO = f"{{{LS_NAMESPACE}}}page-info"
 
 SF_TABULAR_INFO = f"{{{SF_NAMESPACE}}}tabular-info"
-SF_ROWS = f"{{{SF_NAMESPACE}}}rows"
-SF_GRID_ROW = f"{{{SF_NAMESPACE}}}grid-row"
-SF_COLUMNS = f"{{{SF_NAMESPACE}}}columns"
-SF_GRID_COLUMN = f"{{{SF_NAMESPACE}}}grid-column"
 SF_CHART_INFO = f"{{{SF_NAMESPACE}}}chart-info"
 SF_CHART_MODEL = f"{{{SF_NAMESPACE}}}formula-chart-model"
 SF_CHART_NAME = f"{{{SF_NAMESPACE}}}chart-name"
@@ -94,7 +89,6 @@ own.
 """
 
 SF_ATTR_HEADER_COLS = f"{{{SF_NAMESPACE}}}num-header-columns"
-SF_ATTR_CELL_COUNT = f"{{{SF_NAMESPACE}}}nc"
 SF_ATTR_COL_SPAN = f"{{{SF_NAMESPACE}}}col-span"
 SF_ATTR_CHART_TYPE = f"{{{SF_NAMESPACE}}}chart-type"
 SF_ATTR_CHART_DIRECTION = f"{{{SF_NAMESPACE}}}chart-direction"
@@ -266,22 +260,7 @@ def read_table(info: Element) -> Table | None:
 
 
 def read_cells(grid: Element, num_rows: int, num_cols: int) -> list[Cell]:
-    """Place a datasource's flat cell list back onto its grid.
-
-    The datasource holds one element per stored cell, in row-major order and with
-    no coordinates of its own; what puts them back is the occupancy counts on the
-    grid lines. Each ``sf:grid-row`` says how many of the entries belong to that
-    row, and each ``sf:grid-column`` how many rows store anything in that column
-    — which is what places the entries of a row that does not fill it: a column
-    whose quota is already spent is skipped over rather than written to, so a
-    sparse row lands where the spreadsheet shows it instead of packing left.
-
-    Two elements are counted differently from the rest. A cell with
-    ``sf:col-span`` takes up every column it covers, and an ``sf:s`` placeholder,
-    which stands where a merge has swallowed a cell, takes up its column without
-    ever having been counted in that column's quota. A merge reaching down into
-    later rows is left as the one cell that starts it, since a row on its own does
-    not say how far down it goes.
+    """Read every cell of a table that holds something.
 
     Args:
         grid: The table's ``sf:grid`` element.
@@ -292,91 +271,18 @@ def read_cells(grid: Element, num_rows: int, num_cols: int) -> list[Cell]:
         The cells that hold a value, in document order.
     """
     datasource = grid.find(SF_DATASOURCE)
-    rows = grid.find(SF_ROWS)
-    if datasource is None or rows is None:
+    if datasource is None:
         return []
 
-    entries = list(datasource)
-    quotas = column_quotas(grid, num_cols, len(entries))
     cells: list[Cell] = []
-    consumed = 0
-
-    for row_index, row in enumerate(rows.iter(SF_GRID_ROW)):
-        if row_index >= num_rows:
-            break
-        count = max(0, int_attr(row, SF_ATTR_CELL_COUNT) or 0)
-        cells.extend(
-            place_row(entries[consumed : consumed + count], row_index, num_cols, quotas)
-        )
-        consumed += count
-
-    return cells
-
-
-def place_row(
-    entries: list[Element],
-    row_index: int,
-    num_cols: int,
-    quotas: list[int] | None,
-) -> list[Cell]:
-    """Lay one row's entries across the grid, spending each column's quota."""
-    cells: list[Cell] = []
-    column = 0
-
-    for entry in entries:
-        if entry.tag == SPANNED_CELL:
-            # Stands where a merge has swallowed a cell: it holds the column but
-            # was never counted against that column's quota.
-            column += 1
-            continue
-
-        if quotas is not None:
-            while column < num_cols and quotas[column] == 0:
-                column += 1
-        if column >= num_cols:
-            break
-
-        col_span = min(
-            max(1, int_attr(entry, SF_ATTR_COL_SPAN) or 1), num_cols - column
-        )
-        if quotas is not None:
-            for spanned in range(column, column + col_span):
-                quotas[spanned] -= 1
-
-        text = legacy_cell_value(entry)
+    for row, col, element in legacy_grid_cells(datasource, num_rows, num_cols):
+        text = legacy_cell_value(element)
         if text:
-            cells.append(Cell(row=row_index, col=column, text=text, col_span=col_span))
-        column += col_span
-
+            col_span = clamp_span(
+                int_attr(element, SF_ATTR_COL_SPAN) or 1, num_cols - col
+            )
+            cells.append(Cell(row=row, col=col, text=text, col_span=col_span))
     return cells
-
-
-def column_quotas(grid: Element, num_cols: int, entry_count: int) -> list[int] | None:
-    """Read how many entries each column stores, or None when they do not add up.
-
-    The counts only place cells if they describe the datasource that is actually
-    there, so a document whose totals disagree with it falls back to laying each
-    row out from its first column.
-
-    Args:
-        grid: The table's ``sf:grid`` element.
-        num_cols: How many columns the grid declares.
-        entry_count: How many entries the datasource holds.
-
-    Returns:
-        One remaining count per column, or None when they cannot be trusted.
-    """
-    columns = grid.find(SF_COLUMNS)
-    if columns is None:
-        return None
-
-    quotas = [
-        max(0, int_attr(column, SF_ATTR_CELL_COUNT) or 0)
-        for column in columns.iter(SF_GRID_COLUMN)
-    ]
-    if len(quotas) != num_cols or sum(quotas) > entry_count:
-        return None
-    return quotas
 
 
 def read_chart(info: Element, shares: dict[str, dict]) -> PlacedChart | None:
