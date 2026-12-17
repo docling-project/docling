@@ -595,6 +595,49 @@ def test_heads_in_side_by_side_columns_keep_column_order():
     assert _predicted_cids(elements) == [2, 0, 1]
 
 
+@pytest.mark.parametrize("indent", [108, 144])
+def test_margin_heading_before_indented_body(indent):
+    # Issue #5745: on a single-column page, a short section heading at the
+    # left margin ends left of the body's indent, so it overlaps nothing
+    # below it and is read after its own section. The heading must stay
+    # before its paragraphs for both indents.
+    H = DocItemLabel.SECTION_HEADER
+    T = DocItemLabel.TEXT
+    elements = [
+        _box(0, H, 688, 702, l=72, r=165),
+        _box(1, T, 640, 680, l=indent, r=540),
+        _box(2, T, 580, 620, l=indent, r=540),
+        _box(3, T, 520, 560, l=indent, r=540),
+        _box(4, H, 478, 492, l=72, r=126),
+        _box(5, T, 430, 470, l=indent, r=540),
+        _box(6, T, 370, 410, l=indent, r=540),
+    ]
+
+    assert _predicted_cids(elements) == [0, 1, 2, 3, 4, 5, 6]
+
+
+def test_margin_heading_not_linked_across_interruption():
+    # Issue #5745: the fallback link from an orphaned margin heading to the
+    # indented body below must not cross an element that sits between them.
+    # The box at cid 5 starts exactly at the heading's right edge, so it is
+    # neither a link target nor overlapping the heading, but it overlaps the
+    # body below and blocks the link. The heading keeps its old position.
+    H = DocItemLabel.SECTION_HEADER
+    T = DocItemLabel.TEXT
+    elements = [
+        _box(0, H, 688, 702, l=72, r=165),
+        _box(1, T, 640, 680, l=144, r=540),
+        _box(2, T, 580, 620, l=144, r=540),
+        _box(3, T, 520, 560, l=144, r=540),
+        _box(4, H, 478, 492, l=72, r=126),
+        _box(5, T, 420, 460, l=126, r=300),
+        _box(6, T, 370, 410, l=144, r=540),
+        _box(7, T, 300, 340, l=144, r=540),
+    ]
+
+    assert _predicted_cids(elements) == [0, 1, 2, 3, 5, 6, 7, 4]
+
+
 """
 def test_readingorder_multipage():
 
