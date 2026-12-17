@@ -235,6 +235,10 @@ result = converter.convert("report.pdf")
 
 CLI equivalent: `docling report.pdf --pipeline native --from pdf`.
 
+To open a protected PDF, also pass
+`backend_options=PdfBackendOptions(password=...)`. The fields that you set
+replace the values from `pipeline_options`, and the other fields keep them.
+
 If the backend ends early or `document_timeout` stops the conversion, check
 `result.status` and `result.errors` for the missing requested pages. Pass
 `raises_on_error=False` to inspect the result when no pages could be converted.
