@@ -11,11 +11,12 @@ import pytest
 from docling_core.types.doc import (
     BoundingBox,
     CoordOrigin,
+    DocItemLabel,
     DoclingDocument,
     ProvenanceItem,
     Size,
 )
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
+from docling_core.types.doc.document import ListGroup, ListItem, SectionHeaderItem
 
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
@@ -114,6 +115,82 @@ def test_bookmark_promotes_listitem_and_sets_levels():
     assert not any(
         isinstance(i, ListItem) and i.text == "Definitions" for i in doc.texts
     )
+
+
+def test_promoted_listitem_is_moved_out_of_its_list_group():
+    # A promoted heading in the middle of a list must become a sibling of the list.
+    # The items before it stay in the original group; the items after it form a new
+    # group after the heading. Otherwise the heading is serialized inside the list.
+    doc = DoclingDocument(name="report")
+    doc.add_page(page_no=1, size=Size(width=612, height=792))
+    doc.add_heading(text="Report", prov=_prov(1, "Report", 60))
+    group = doc.add_list_group(name="list")
+    for n, text in enumerate(["1. Scope", "2. Definitions", "3. Duties"]):
+        doc.add_list_item(text=text, parent=group, prov=_prov(1, text, 100 + 30 * n))
+    doc.add_text(
+        label=DocItemLabel.TEXT, text="Body text.", prov=_prov(1, "Body text.", 220)
+    )
+
+    outline = [
+        _PdfOutlineItem(title="Report", level=0, page_no=1, y_top=60.0),
+        _PdfOutlineItem(title="Definitions", level=1, page_no=1, y_top=130.0),
+    ]
+    _model().assign_heading_levels(doc, outline=outline)
+
+    heading = next(
+        item
+        for item in doc.texts
+        if isinstance(item, SectionHeaderItem) and item.text == "2. Definitions"
+    )
+    assert heading.parent == doc.body.get_ref()
+    assert heading.level == 2
+
+    body_children = [ref.resolve(doc) for ref in doc.body.children]
+    assert [getattr(child, "text", None) for child in body_children] == [
+        "Report",
+        None,
+        "2. Definitions",
+        None,
+        "Body text.",
+    ]
+    list_groups = [child for child in body_children if isinstance(child, ListGroup)]
+    assert len(list_groups) == 2
+    assert [
+        [ref.resolve(doc).text for ref in group.children] for group in list_groups
+    ] == [["1. Scope"], ["3. Duties"]]
+
+
+def test_promoting_only_listitem_removes_empty_list_group():
+    # The promoted heading takes the place of the group, and no empty group is left.
+    doc = DoclingDocument(name="report")
+    doc.add_page(page_no=1, size=Size(width=612, height=792))
+    doc.add_heading(text="Report", prov=_prov(1, "Report", 60))
+    group = doc.add_list_group(name="list")
+    doc.add_list_item(
+        text="2. Definitions", parent=group, prov=_prov(1, "2. Definitions", 100)
+    )
+    doc.add_text(
+        label=DocItemLabel.TEXT, text="Body text.", prov=_prov(1, "Body text.", 220)
+    )
+
+    outline = [
+        _PdfOutlineItem(title="Report", level=0, page_no=1, y_top=60.0),
+        _PdfOutlineItem(title="Definitions", level=1, page_no=1, y_top=100.0),
+    ]
+    _model().assign_heading_levels(doc, outline=outline)
+
+    heading = next(
+        item
+        for item in doc.texts
+        if isinstance(item, SectionHeaderItem) and item.text == "2. Definitions"
+    )
+    assert heading.parent == doc.body.get_ref()
+    assert doc.groups == []
+    assert [ref.resolve(doc).text for ref in doc.body.children] == [
+        "Report",
+        "2. Definitions",
+        "Body text.",
+    ]
 
 
 def test_bookmark_overrides_numbering():
