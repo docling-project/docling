@@ -15,6 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
+from docling.utils.pdf_text_cells import split_cells_at_style_boundaries
 
 _log = logging.getLogger(__name__)
 
@@ -164,6 +165,15 @@ class LayoutPostprocessor:
         self.page_size = page.size
         self.all_clusters = clusters
         self.options = options
+        if (
+            not options.skip_cell_assignment
+            and isinstance(page, Page)
+            and page.parsed_page is not None
+            and page.parsed_page.word_cells
+        ):
+            self.cells = split_cells_at_style_boundaries(
+                self.cells, page.parsed_page.word_cells
+            )
         self.regular_clusters = [
             c for c in clusters if c.label not in self.SPECIAL_TYPES
         ]
@@ -685,17 +695,23 @@ class LayoutPostprocessor:
                 continue
 
             best_overlap = min_overlap
+            best_area = float("inf")
             best_cluster = None
             candidate_ids = cluster_index.find_candidates(cell_bbox) & cluster_ids
 
             for cluster_id in sorted(candidate_ids, key=cluster_order.__getitem__):
                 cluster = cluster_by_id[cluster_id]
 
-                overlap_ratio = cell_bbox.intersection_over_self(
-                    ordered_bounding_box(cluster.bbox)
-                )
-                if overlap_ratio > best_overlap:
+                cluster_bbox = ordered_bounding_box(cluster.bbox)
+                overlap_ratio = cell_bbox.intersection_over_self(cluster_bbox)
+                cluster_area = cluster_bbox.area()
+                if overlap_ratio > best_overlap or (
+                    best_cluster is not None
+                    and overlap_ratio == best_overlap
+                    and cluster_area < best_area
+                ):
                     best_overlap = overlap_ratio
+                    best_area = cluster_area
                     best_cluster = cluster
 
             if best_cluster is not None:
