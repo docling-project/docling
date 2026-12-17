@@ -724,7 +724,12 @@ class VlmPipeline(PaginatedPipeline):
         return document
 
     def _extract_doclang_fragment(self, text: str) -> str | None:
-        """Extract the first <doclang>...</doclang> fragment from text."""
+        """Extract the first <doclang>...</doclang> fragment from text.
+
+        An OpenAI-compatible server commonly strips the matched stop string, so
+        a complete reply can arrive without its closing ``</doclang>`` tag. Close
+        the fragment here before the deserializer sees it.
+        """
         if not text or not _DOCLANG_OPEN_RE.search(text):
             return None
         start = text.find("<doclang")
@@ -732,7 +737,7 @@ class VlmPipeline(PaginatedPipeline):
             return None
         end = text.find("</doclang>", start)
         if end < 0:
-            return None
+            return text[start:] + "</doclang>"
         return text[start : end + len("</doclang>")]
 
     def _doclang_page_document(
