@@ -176,8 +176,12 @@ class _ImagePageBackend(PdfPageBackend):
         )
         if self._max_image_pixels is not None:
             # A low DPI tag makes the page larger than the image, so the drawn
-            # size is checked too, before the resize allocates it.
-            check_image_pixels(target_size, self._max_image_pixels)
+            # page size (at scale 1, independent of the requested render scale
+            # or crop) is checked too, before the resize allocates it.
+            check_image_pixels(
+                (max(1, round(page_size.width)), max(1, round(page_size.height))),
+                self._max_image_pixels,
+            )
         source_box = (
             left * self._dpi[0] / _POINTS_PER_INCH,
             top * self._dpi[1] / _POINTS_PER_INCH,

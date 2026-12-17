@@ -591,3 +591,19 @@ def test_low_dpi_page_render_over_pixel_limit_is_rejected():
     with pytest.raises(ValueError, match="exceeds the limit"):
         page.get_page_image(scale=1.0)
     in_doc._backend.unload()
+
+
+def test_render_scale_does_not_trigger_pixel_limit():
+    # The source fits the limit; only a larger render scale exceeds it.
+    stream = _make_png_stream(width=64, height=48, dpi=(72, 72))
+    in_doc = InputDocument(
+        path_or_stream=stream.stream,
+        format=InputFormat.IMAGE,
+        backend=ImageDocumentBackend,
+        backend_options=PdfBackendOptions(max_image_pixels=64 * 48),
+        filename=stream.name,
+    )
+    page = in_doc._backend.load_page(0)
+
+    assert page.get_page_image(scale=3.0).size == (192, 144)
+    in_doc._backend.unload()
