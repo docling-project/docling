@@ -4,6 +4,7 @@
 import re
 from io import BytesIO
 
+import pytest
 from docling_core.types.doc import ContentLayer, DocItemLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
@@ -244,3 +245,129 @@ def test_latex_nested_formatting_macros():
 
         leaked = re.findall(r"\\[a-zA-Z]+", all_text)
         assert not leaked, f"[{description}] leaked raw LaTeX commands: {leaked}"
+
+
+def _convert_latex_body(body: bytes, preamble: bytes = b""):
+    latex_content = (
+        b"\\documentclass{article}\n\\usepackage{makeidx}\n\\makeindex\n"
+        + preamble
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert()
+
+
+@pytest.mark.parametrize(
+    ("description", "body", "expected"),
+    [
+        (
+            "paragraph",
+            b"Cats\\index{cat} are animals\\index{animal!cat}.",
+            ["Cats are animals."],
+        ),
+        (
+            "optional index name",
+            b"Knuth\\index[names]{Knuth, Donald} wrote it.",
+            ["Knuth wrote it."],
+        ),
+        (
+            "entry with formatting and a cross-reference",
+            b"Markup\\index{markup!\\textbf{bold}|see{style}} text.",
+            ["Markup text."],
+        ),
+        (
+            "heading",
+            b"\\section{Cats\\index{cat}}\nBody.",
+            ["Cats", "Body."],
+        ),
+        (
+            "list item",
+            b"\\begin{itemize}\\item Cats\\index{cat} purr.\\end{itemize}",
+            ["Cats purr."],
+        ),
+        (
+            "caption",
+            b"\\begin{figure}\\caption{A cat\\index{cat} photo.}\\end{figure}",
+            ["A cat photo."],
+        ),
+        (
+            "formatting macro",
+            b"See \\emph{cats\\index{cat}} here.",
+            ["See cats here."],
+        ),
+        (
+            "footnote",
+            b"Text\\footnote{Note\\index{note} here.} more.",
+            ["Text", "Note here.", "more."],
+        ),
+        (
+            "printed index",
+            b"Body.\n\\printindex",
+            ["Body."],
+        ),
+    ],
+)
+def test_latex_index_entries_are_not_body_text(
+    description: str, body: bytes, expected: list[str]
+):
+    doc = _convert_latex_body(body)
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == expected, f"[{description}] got: {texts!r}"
+
+
+def test_latex_index_entries_are_not_table_cell_text():
+    doc = _convert_latex_body(
+        b"\\begin{tabular}{ll}Cat\\index{cat} & Dog\\index{dog}\\\\ \\end{tabular}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Cat", "Dog"]
+
+
+def test_latex_glossary_macros_use_newacronym_entries():
+    doc = _convert_latex_body(
+        b"The \\gls{pdf} file. Later, \\acrshort{pdf} and \\acrlong{pdf}.",
+        preamble=b"\\newacronym{pdf}{PDF}{Portable Document Format}",
+    )
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "The Portable Document Format (PDF) file. "
+        "Later, PDF and Portable Document Format."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"\\gls{cat}", "cat"),
+        (b"\\glspl{cat}", "cats"),
+        (b"\\Gls{cat}", "Cat"),
+        (b"\\GLS{cat}", "CAT"),
+        (b"\\acrlongpl{pdf}", "Portable Document Formats"),
+        (b"\\acrfull{pdf}", "Portable Document Format (PDF)"),
+        (b"\\acrfullpl{pdf}", "Portable Document Formats (PDFs)"),
+        (b"\\glsentrytext{cat}", "cat"),
+        (b"\\glsentrydesc{cat}", "a small animal"),
+    ],
+)
+def test_latex_glossary_macros_use_newglossaryentry_fields(body: bytes, expected: str):
+    preamble = (
+        b"\\newacronym[longplural={Portable Document Formats},"
+        b"shortplural={PDFs}]{pdf}{PDF}{Portable Document Format}\n"
+        b"\\newglossaryentry{cat}{name={cat},description={a small animal},"
+        b"plural={cats}}"
+    )
+    doc = _convert_latex_body(body, preamble=preamble)
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [expected]

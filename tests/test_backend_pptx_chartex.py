@@ -216,7 +216,7 @@ def test_chart_keeps_its_kind_title_data_and_place(tmp_path: Path):
         item.text if isinstance(item, TextItem) else "<chart>"
         for item, _ in doc.iterate_items()
         if isinstance(item, PictureItem)
-        or (isinstance(item, TextItem) and item.label == DocItemLabel.PARAGRAPH)
+        or (isinstance(item, TextItem) and item.label == DocItemLabel.TEXT)
     ]
     assert order == ["Before", "<chart>", "After"]
 

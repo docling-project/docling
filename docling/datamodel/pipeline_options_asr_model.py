@@ -28,7 +28,7 @@ presets likewise force those backends).
 """
 
 from enum import Enum
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Union
 
 from pydantic import AnyUrl, BaseModel, Field, model_validator
 from typing_extensions import deprecated
@@ -38,6 +38,9 @@ from docling.datamodel.pipeline_options_vlm_model import (
     # InferenceFramework,
     TransformersModelType,
 )
+
+if TYPE_CHECKING:
+    from docling.datamodel.asr_presets import AsrPresetInfo
 
 
 class BaseAsrOptions(BaseModel):
@@ -248,6 +251,87 @@ class InlineAsrOptions(BaseAsrOptions):
     @property
     def repo_cache_folder(self) -> str:
         return self.repo_id.replace("/", "--")
+
+    @classmethod
+    def list_preset_ids(cls) -> list[str]:
+        """List the IDs of the built-in ASR presets.
+
+        There is one preset per model. It selects the engine for the machine. The
+        CLI also accepts engine-specific names in ``--asr-model``; they are not
+        presets.
+
+        Returns:
+            List of preset IDs
+        """
+        # The presets are defined from these classes, so import them here.
+        from docling.datamodel.asr_preset_registry import _ASR_PRESETS
+
+        return [model.value for model in _ASR_PRESETS]
+
+    @classmethod
+    def get_preset(cls, preset_id: str) -> "AsrPresetInfo":
+        """Get the name and description of a built-in ASR preset.
+
+        Args:
+            preset_id: The preset identifier
+
+        Returns:
+            The preset's ID, human-readable name and description
+
+        Raises:
+            KeyError: If preset not found
+        """
+        # The presets are defined from these classes, so import them here.
+        from docling.datamodel.asr_model_specs import AsrModelType
+        from docling.datamodel.asr_preset_registry import _ASR_PRESETS
+        from docling.datamodel.asr_presets import AsrPresetInfo
+
+        if preset_id not in _ASR_PRESETS:
+            raise KeyError(
+                f"Preset '{preset_id}' not found for {cls.__name__}. "
+                f"Available presets: {cls.list_preset_ids()}"
+            )
+        entry = _ASR_PRESETS[AsrModelType(preset_id)]
+        return AsrPresetInfo(
+            preset_id=preset_id, name=entry.name, description=entry.description
+        )
+
+    @classmethod
+    def from_preset(
+        cls,
+        preset_id: str,
+        device: AcceleratorDevice | str = AcceleratorDevice.AUTO,
+    ) -> "InlineAsrOptions":
+        """Create ASR options from a built-in preset.
+
+        A preset (e.g. ``whisper_tiny``) selects the engine for this machine, like
+        the ``WHISPER_*`` constants in ``asr_model_specs``. ``whisper_tiny`` gives
+        the default ASR options of ``AsrPipelineOptions``.
+
+        Args:
+            preset_id: The preset identifier
+            device: The accelerator device, used to select the engine of the
+                model-family presets
+
+        Returns:
+            A new instance of the ``InlineAsrOptions`` subclass for the engine
+
+        Raises:
+            KeyError: If preset not found
+        """
+        # The presets are defined from these classes, so import them here.
+        from docling.datamodel.asr_model_specs import AsrModelType
+        from docling.datamodel.asr_preset_registry import (
+            _ASR_PRESETS,
+            _resolve_asr_preset,
+        )
+
+        if preset_id not in _ASR_PRESETS:
+            raise KeyError(
+                f"Preset '{preset_id}' not found for {cls.__name__}. "
+                f"Available presets: {cls.list_preset_ids()}"
+            )
+        return _resolve_asr_preset(_ASR_PRESETS[AsrModelType(preset_id)], device)
 
 
 class InlineAsrNativeWhisperOptions(InlineAsrOptions):

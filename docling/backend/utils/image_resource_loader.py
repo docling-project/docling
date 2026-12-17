@@ -36,7 +36,7 @@ from requests.utils import get_environ_proxies, select_proxy
 from docling.backend.utils.image import normalize_image_for_png
 from docling.datamodel.backend_options import DEFAULT_MAX_IMAGE_PIXELS
 from docling.exceptions import OperationNotAllowed
-from docling.utils.image_utils import check_image_pixels
+from docling.utils.image_utils import check_image_pixels, open_image
 
 _log = logging.getLogger(__name__)
 
@@ -344,7 +344,8 @@ class ImageResourceLoader:
         loc = loc.strip()
 
         # Strip file:// prefix for validation as local path
-        if loc.startswith(file_prefix := "file://"):
+        file_prefix = "file://"
+        if loc.lower().startswith(file_prefix):
             loc = loc[len(file_prefix) :]
 
         abs_loc = loc
@@ -353,7 +354,7 @@ class ImageResourceLoader:
             base_path = self.normalize_local_base_path(base_path)
             if loc.startswith("//"):
                 abs_loc = "https:" + loc
-            elif not loc.startswith(("http://", "https://", "data:", "#")):
+            elif not loc.lower().startswith(("http://", "https://", "data:", "#")):
                 if ImageResourceLoader.is_remote_url(base_path):
                     abs_loc = urljoin(base_path, loc)
                 elif ImageResourceLoader.is_local_path(base_path):
@@ -390,8 +391,8 @@ class ImageResourceLoader:
         try:
             img_data = self.load_image_data(src_url, base_path)
             if img_data:
-                img = Image.open(BytesIO(img_data))
-                # Image.open reads only the header: check the size before
+                img = open_image(BytesIO(img_data))
+                # open_image reads only the header: check the size before
                 # the pixels are decoded.
                 check_image_pixels(img.size, self.max_image_pixels)
                 img.load()
@@ -506,8 +507,10 @@ class ImageResourceLoader:
 
         if ImageResourceLoader.is_remote_url(src_loc):
             return self.fetch_remote(src_loc).content
-        elif src_loc.startswith("data:"):
-            encoded_data = re.sub(r"^data:image/.+;base64,", "", src_loc)
+        elif src_loc.lower().startswith("data:"):
+            encoded_data = re.sub(
+                r"^data:image/.+;base64,", "", src_loc, flags=re.IGNORECASE
+            )
             # Check the size before decoding: 4 base64 characters hold 3
             # bytes, less one byte for each "=" padding character.
             padding = len(encoded_data[-2:]) - len(encoded_data[-2:].rstrip("="))

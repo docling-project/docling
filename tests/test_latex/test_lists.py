@@ -305,7 +305,7 @@ def test_latex_enumerate_item_starting_with_paragraph_break(item: bytes):
     first, second = (child.resolve(doc) for child in outer.children)
     assert (first.text, second.text) == ("First", "Second")
     assert [child.resolve(doc).text for child in first.children] == ["Continuation"]
-    assert doc.export_to_markdown() == "1. First\nContinuation\n2. Second"
+    assert doc.export_to_markdown() == "1. First\n\n   Continuation\n\n2. Second"
 
 
 @pytest.mark.parametrize(
@@ -357,12 +357,12 @@ def test_latex_enumerate_item_starting_with_formula(item: bytes, formula: str):
         (
             rb"\item \[x=1\] \begin{itemize}\item In\end{itemize} After",
             [GroupLabel.INLINE, GroupLabel.LIST, DocItemLabel.TEXT],
-            "1. $x=1$\n    - In\nAfter\n2. Second",
+            "1. $x=1$\n\n   - In\n\n   After\n\n2. Second",
         ),
         (
             rb"\item \[x=1\]\footnote{Note.} First",
             [GroupLabel.INLINE, DocItemLabel.FOOTNOTE],
-            "1. $x=1$ First\nNote.\n2. Second",
+            "1. $x=1$ First\n\n   Note.\n\n2. Second",
         ),
     ],
     ids=["nested_list", "footnote"],
@@ -690,3 +690,24 @@ def test_latex_list_nested():
     # Nested items appear in the outer item text
     assert any("Inner item A" in t or "Inner item B" in t for t in item_texts)
     assert any("Numbered inner 1" in t or "Numbered inner 2" in t for t in item_texts)
+
+
+def test_latex_list_items_from_input_file(tmp_path):
+    """An ``\\item`` in an ``\\input`` file starts a new item of the open list."""
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\begin{enumerate}\n"
+        "\\item Paper A\n\\input{items}\n\\item Paper D\n"
+        "\\end{enumerate}\n\\end{document}\n"
+    )
+    # The file also inputs itself: the cycle must be skipped, not expanded.
+    (tmp_path / "items.tex").write_text(
+        "\\item Paper B\n\\item Paper C\n\\input{items}\n"
+    )
+
+    doc = DocumentConverter().convert(main_file).document
+
+    list_items = [t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM]
+    assert [t.text for t in list_items] == ["Paper A", "Paper B", "Paper C", "Paper D"]
+    assert all(t.enumerated for t in list_items)
+    assert "4. Paper D" in doc.export_to_markdown()

@@ -15,6 +15,7 @@ The docling-serve HTTP API. Examples target a local server at `http://localhost:
 | `/v1/convert/source/async`, `/v1/convert/file/async` | POST | submit an async task |
 | `/v1/status/poll/{task_id}` | GET | poll task status |
 | `/v1/status/ws/{task_id}` | WebSocket | subscribe to status |
+| `/v1/extract/source/async` | POST | submit a structured extraction task — see [Extraction endpoint](extraction.md) |
 | `/v1/result/{task_id}` | GET | fetch a finished result |
 
 The full, interactive schema is always available at **`/docs`** (OpenAPI / Swagger) on any running server.

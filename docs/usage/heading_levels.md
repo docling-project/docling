@@ -33,7 +33,7 @@ On a paper with numbered sections, that turns a flat run of headings into (abrid
 
 ```text
 L1  TableFormer: Table Structure Understanding with Transformers.
-  L2  Abstract
+L1  Abstract
 L1  1. Introduction
 L1  4. The TableFormer model
   L2  4.1. Model architecture.
@@ -111,12 +111,106 @@ rest of the document: if unambiguous Roman markers (`II.`, `III.`) appear elsewh
 Roman, if unambiguous letters (`B.`, `F.`) appear it reads as alpha, and with no evidence either
 way `I`/`i` default to Roman, which is the common legal case.
 
+#### Keywords in other languages
+
+The built-in keywords are English. Digits, Roman numerals and `§` work in any language, but a
+heading such as `Rozdział 1` or `Art. 5` carries its level in a word that Docling does not know.
+`numbering_keywords` adds words to the scheme families:
+
+```python
+HeadingHierarchyOptions(
+    enabled=True,
+    numbering_keywords={"chapter": ["rozdział"], "article": ["art.", "artykuł"]},
+)
+```
+
+The added words follow the rules of the built-in ones:
+
+- Letter case does not matter, and accented letters match in composed and decomposed form.
+- A word is a marker when it stands alone (`Załącznik`) or when an enumerator follows
+  (`Rozdział 1`, `ROZDZIAŁ II`). `Rozdział ogólny` is not a marker.
+- A word added to `division` or `subdivision` is a marker only when an enumerator follows. Use
+  these two families for words that are also common nouns.
+- Write the dot of an abbreviation as part of the word. `art.` reads `Art. 5` and `Art.5` as
+  keyword plus enumerator, and it does not read `Art. Deco` as a marker.
+
+Many legal traditions have more keyword levels than the five built-in families. A key that is not
+a built-in family defines a new one, and `numbering_schemes` gives it a place:
+
+```python
+HeadingHierarchyOptions(
+    enabled=True,
+    numbering_keywords={
+        "tytul": ["tytuł"],
+        "dzial": ["dział"],
+        "rozdzial": ["rozdział"],
+        "oddzial": ["oddział"],
+        "article": ["art.", "artykuł"],
+    },
+    numbering_schemes=[
+        "tytul", "dzial", "rozdzial", "oddzial", "article",
+        "roman_u", "arabic", "alpha_u", "alpha_l", "roman_l",
+    ],
+)
+```
+
+A new family that `numbering_schemes` does not list is an error, because it would have no place
+in the hierarchy.
+
+A word that you list replaces its built-in family. `Section` is built into the `article` family,
+but in EU acts a Section holds Articles. Move the word to a family of its own:
+
+```python
+HeadingHierarchyOptions(
+    enabled=True,
+    numbering_keywords={"section": ["section"]},
+    numbering_schemes=[
+        "part", "chapter", "section", "article",
+        "roman_u", "arabic", "alpha_u", "alpha_l", "roman_l",
+    ],
+)
+```
+
+Some documents spell the number (`DZIAŁ PIERWSZY`, `TÍTULO PRIMERO`, `Article premier`). The
+built-in number words are English, so add the ones your documents use:
+
+```python
+HeadingHierarchyOptions(
+    enabled=True,
+    numbering_keywords={"part": ["dział"]},
+    numbering_number_words=["pierwszy", "drugi", "trzeci"],
+)
+```
+
+!!! note "Enumerator before the keyword"
+
+    A keyword marker starts with the keyword. Headings that put the enumerator first, such as
+    `Erster Teil` or `第一章`, are not read as keyword markers.
+
 ### Visual style
 
 Headings with neither a bookmark match nor a recognizable marker fall back to how they look on the
 page. They are ranked by font size first and then — when `use_font_style` is on — by weight, slant
 and letter case, so headings that share a size are still separated: bold above regular, upright
 above italic, all caps above mixed case.
+
+When the document also has numbered headings, the style rank of an unnumbered heading is not used
+as its level directly. Style and numbering each count their levels from 1, so style level 3 and
+numbering level 3 are not necessarily the same depth. Docling therefore compares the style of each
+unnumbered heading with the typical style of the numbered headings at each level:
+
+| The unnumbered heading is styled… | It gets… |
+| --------------------------------- | -------- |
+| like the numbered headings of one level | that level |
+| between the styles of two levels | the upper of the two, so the numbered headings after it nest below it |
+| more prominently than every numbered heading | the top level |
+| less prominently than every numbered heading | a level below the deepest numbered level |
+
+The numbered headings keep their levels. For example, a title set between `II. General Terms` and
+the `1.`, `2.`, `3.` sections that follow it gets the level of `II.`, so the sections nest below it
+and not beside it. This placement needs at least two numbered headings with a known style. A
+single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
+scale for the others.
 
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than
@@ -156,7 +250,9 @@ The third row is also where the ambiguity rule shows up: it is the `(ii)` that m
 Drop it and the lone `(i)` reads as the letter *i*, landing at the same level as `(a)`.
 
 The same compression applies to style: if every heading in a document is bold, weight adds no
-levels at all. Levels deeper than `max_level` (6 by default) are clamped.
+levels at all. In a document that mixes numbered and unnumbered headings, the unnumbered ones are
+placed on the numbering levels, as [Visual style](#visual-style) describes. Levels deeper than
+`max_level` (6 by default) are clamped.
 
 ## What the stage changes
 
@@ -179,6 +275,8 @@ All of these live on `HeadingHierarchyOptions`, set as
 | `use_font_style` | `True` | Refine the style fallback with font weight, slant and all-caps detection. Ignored when `use_style` is off. |
 | `style_size_tolerance` | `0.05` | Relative difference below which two font sizes count as one. Higher merges more sizes into a single level. |
 | `numbering_schemes` | `None` | Override the scheme precedence, highest level first. |
+| `numbering_keywords` | `{}` | Extra keyword markers, as a mapping from a scheme family to its words. A new family name must be in `numbering_schemes`. |
+| `numbering_number_words` | `[]` | Extra number words that count as the enumerator after a keyword. |
 | `max_level` | `6` | Deepest level assigned; anything deeper is clamped. |
 | `bookmark_match_threshold` | `0.8` | Minimum title similarity (0–1) for a bookmark to claim a heading. Higher is stricter. |
 
