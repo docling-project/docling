@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import warnings
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
 from io import BytesIO
 from pathlib import Path
@@ -26,6 +27,11 @@ from docling.datamodel.backend_options import (
     ThreadedDoclingParseBackendOptions,
 )
 from docling.exceptions import DocumentLoadError
+from docling.utils.bidi_text import (
+    choose_base_direction,
+    is_mixed_bidi_text,
+    reorder_visual_text,
+)
 from docling.utils.pdf_outline import (
     _PdfOutlineItem,
     extract_outline_from_docling_parse,
@@ -128,10 +134,143 @@ def _make_docling_parse_page_content_config(
     )
 
 
+def _normalize_page_cells(seg_page: SegmentedPdfPage) -> None:
+    page_height = seg_page.dimension.height
+    for tc in (
+        *seg_page.textline_cells,
+        *seg_page.char_cells,
+        *seg_page.word_cells,
+    ):
+        tc.to_top_left_origin(page_height)
+        # docling-parse emits U+0000 for a glyph it cannot map to Unicode.
+        # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
+        # and does not truncate text in C-string based storage.
+        tc.text = tc.text.replace("\x00", "\ufffd")
+        tc.orig = tc.orig.replace("\x00", "\ufffd")
+
+
+def _repair_bidi_page(seg_page: SegmentedPdfPage) -> None:
+    """Restore logical order in lines whose mixed bidi runs docling-parse reversed."""
+    if not seg_page.char_cells or not seg_page.textline_cells:
+        return
+    if not any(is_mixed_bidi_text(line.text) for line in seg_page.textline_cells):
+        return
+
+    page_width = seg_page.dimension.width
+    char_entries = []
+    for cell in seg_page.char_cells:
+        bbox = cell.rect.to_bounding_box()
+        char_entries.append(((bbox.t + bbox.b) / 2, (bbox.l + bbox.r) / 2, cell, bbox))
+    char_entries.sort(key=lambda entry: (entry[0], entry[1]))
+    char_ys = [entry[0] for entry in char_entries]
+
+    word_entries = []
+    for cell in seg_page.word_cells:
+        bbox = cell.rect.to_bounding_box()
+        word_entries.append(((bbox.t + bbox.b) / 2, (bbox.l + bbox.r) / 2, cell, bbox))
+    word_entries.sort(key=lambda entry: (entry[0], entry[1]))
+    word_ys = [entry[0] for entry in word_entries]
+
+    for line in seg_page.textline_cells:
+        if not is_mixed_bidi_text(line.text):
+            continue
+        line_bbox = line.rect.to_bounding_box()
+        if line_bbox.width <= 0 or line_bbox.height > line_bbox.width:
+            continue
+        line_height = max(line_bbox.height, 1.0)
+        tolerance = max(0.5, 0.1 * line_height)
+
+        first = bisect_left(char_ys, line_bbox.t - tolerance)
+        last = bisect_right(char_ys, line_bbox.b + tolerance)
+        line_chars = [
+            entry
+            for entry in char_entries[first:last]
+            if line_bbox.l - tolerance <= entry[1] <= line_bbox.r + tolerance
+        ]
+        if not line_chars:
+            continue
+        line_chars.sort(key=lambda entry: (entry[1], entry[0]))
+
+        first = bisect_left(word_ys, line_bbox.t - tolerance)
+        last = bisect_right(word_ys, line_bbox.b + tolerance)
+        line_words = [
+            entry
+            for entry in word_entries[first:last]
+            if line_bbox.l - tolerance <= entry[1] <= line_bbox.r + tolerance
+        ]
+        line_words.sort(key=lambda entry: (entry[3].l, entry[3].t))
+
+        parts: list[str] = []
+        word_parts: list[list[str]] = [[] for _ in line_words]
+        previous_text: str | None = None
+        previous_word: int | None = None
+        word_index = 0
+        for center_y, center_x, cell, _ in line_chars:
+            while (
+                word_index < len(line_words)
+                and line_words[word_index][3].r < center_x - tolerance
+            ):
+                word_index += 1
+            matched_word: int | None = None
+            candidate = word_index
+            while candidate < len(line_words):
+                word_bbox = line_words[candidate][3]
+                if word_bbox.l > center_x + tolerance:
+                    break
+                if (
+                    word_bbox.l - tolerance <= center_x <= word_bbox.r + tolerance
+                    and word_bbox.t - tolerance <= center_y <= word_bbox.b + tolerance
+                ):
+                    matched_word = candidate
+                    break
+                candidate += 1
+
+            if (
+                previous_text is not None
+                and not previous_text.isspace()
+                and not cell.text.isspace()
+                and previous_word is not None
+                and matched_word is not None
+                and previous_word != matched_word
+            ):
+                parts.append(" ")
+            parts.append(cell.text)
+            if matched_word is not None:
+                word_parts[matched_word].append(cell.text)
+            previous_text = cell.text
+            previous_word = matched_word
+
+        base_direction = choose_base_direction(
+            parts,
+            left_gap=line_bbox.l,
+            right_gap=page_width - line_bbox.r,
+            tolerance=max(1.0, 0.25 * line_height),
+        )
+        repaired = reorder_visual_text(parts, base_direction).strip()
+        if repaired:
+            line.text = repaired
+            line.orig = repaired
+
+        for index, pieces in enumerate(word_parts):
+            if not pieces:
+                continue
+            word_cell = line_words[index][2]
+            repaired_word = reorder_visual_text(pieces, base_direction).strip()
+            if repaired_word:
+                word_cell.text = repaired_word
+                word_cell.orig = repaired_word
+
+
 class ThreadedDoclingParsePageBackend(PdfPageBackend):
-    def __init__(self, result: PageParseResult, rendered: bool = True):
+    def __init__(
+        self,
+        result: PageParseResult,
+        rendered: bool = True,
+        content_config: ContentConfig | None = None,
+    ):
         self._result = result
         self._rendered = rendered
+        self._content_config = content_config
         self._seg_page: Optional[SegmentedPdfPage] = None
 
     @property
@@ -165,18 +304,24 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
             return None
         if self._seg_page is None:
             seg_page = self._result.get_page()
-            page_height = seg_page.dimension.height
-            for tc in (
-                *seg_page.textline_cells,
-                *seg_page.char_cells,
-                *seg_page.word_cells,
+            _normalize_page_cells(seg_page)
+            if (
+                any(is_mixed_bidi_text(cell.text) for cell in seg_page.textline_cells)
+                and not seg_page.char_cells
             ):
-                tc.to_top_left_origin(page_height)
-                # docling-parse emits U+0000 for a glyph it cannot map to Unicode.
-                # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
-                # and does not truncate text in C-string based storage.
-                tc.text = tc.text.replace("\x00", "\ufffd")
-                tc.orig = tc.orig.replace("\x00", "\ufffd")
+                if self._content_config is not None:
+                    char_config = self._content_config.model_copy(
+                        update={
+                            "char_cells_content_level": (
+                                ContentLevel.COMPUTE_AND_MATERIALIZE
+                            )
+                        }
+                    )
+                    rich_page = self._result.get_page(content_config=char_config)
+                    if rich_page is not seg_page:
+                        _normalize_page_cells(rich_page)
+                    seg_page = rich_page
+            _repair_bidi_page(seg_page)
             self._seg_page = seg_page
         return self._seg_page
 
@@ -397,6 +542,7 @@ class ThreadedDoclingParseDocumentBackend(PdfDocumentBackend):
             include_bitmap_bytes=self.options.include_bitmap_images,
         )
 
+        self._content_config = content_config
         parser_config = ThreadedPdfParserConfig(
             loglevel="fatal",
             threads=parser_threads,
@@ -460,7 +606,11 @@ class ThreadedDoclingParseDocumentBackend(PdfDocumentBackend):
         for result in self.parser.iterate_results():
             if self._closed:
                 return
-            yield ThreadedDoclingParsePageBackend(result, rendered=self._render_pages)
+            yield ThreadedDoclingParsePageBackend(
+                result,
+                rendered=self._render_pages,
+                content_config=self._content_config,
+            )
 
     def cancel(self) -> None:
         self.parser.cancel(self.doc_key)
