@@ -191,6 +191,17 @@ def test_image_over_byte_limit_is_not_decoded():
     assert not doc.pictures
 
 
+def test_html_output_image_respects_image_limits():
+    html = f'<p>Chart</p><img src="data:image/png;base64,{_png_base64(100, 100)}">'
+    payload = _notebook([_code_cell("show()", [_display({"text/html": html})])])
+    options = JupyterNotebookBackendOptions(max_image_pixels=50 * 50)
+
+    with pytest.warns(UserWarning):
+        doc = _convert(payload, options)
+
+    assert all(picture.image is None for picture in doc.pictures)
+
+
 def test_long_text_output_is_truncated():
     output = {"output_type": "stream", "name": "stdout", "text": "x" * 1000}
     payload = _notebook([_code_cell("spam()", [output])])

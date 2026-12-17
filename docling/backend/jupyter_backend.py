@@ -277,6 +277,8 @@ class JupyterNotebookDocumentBackend(DeclarativeDocumentBackend):
             infer_furniture=False,
             fetch_images=True,
             enable_remote_fetch=self.nb_options.enable_remote_fetch,
+            max_image_data_base64_bytes=self.nb_options.max_image_data_base64_bytes,
+            max_image_pixels=self.nb_options.max_image_pixels,
         )
         return self._add_sub_document(
             text, InputFormat.HTML, HTMLDocumentBackend, options, doc
