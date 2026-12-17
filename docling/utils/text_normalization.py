@@ -75,6 +75,29 @@ def normalize_arabic_presentation_forms(text: str) -> str:
     )
 
 
+def _replace_ligature(m: re.Match[str]) -> str:
+    """Expand a matched ligature while preserving real word-boundary spaces.
+
+    For U+FB00-U+FB06 ligatures, a following space before a word character is
+    absorbed only when the ligature starts a word (not preceded by a word
+    character), repairing split prefixes like ``"ﬁ eld"`` → ``"field"`` without
+    gluing ligature-final words like ``"staﬀ meeting"`` → ``"staffmeeting"``.
+    """
+    ligature = m.group(1)
+    trailing_space = m.group(2) or ""
+    replacement = _LIGATURE_MAP[ligature]
+    if (
+        trailing_space
+        and "\ufb00" <= ligature <= "\ufb06"
+        and (
+            m.start() == 0
+            or not (m.string[m.start() - 1].isalnum() or m.string[m.start() - 1] == "_")
+        )
+    ):
+        trailing_space = ""
+    return replacement + trailing_space
+
+
 def normalize_extracted_text(text: str) -> str:
     """Apply all character-level normalization to text extracted from a page.
 
@@ -83,17 +106,5 @@ def normalize_extracted_text(text: str) -> str:
     """
     for raw, clean in _TYPOGRAPHIC_MAP.items():
         text = text.replace(raw, clean)
-    # For the traditional fb00-fb06 ligatures (e.g. ﬁ, ﬂ), any spurious space
-    # inserted by the PDF parser between the glyph and the rest of the word is
-    # absorbed (e.g. "ﬁ eld" → "field").
-    # For U+0132/U+0133 (Dutch IJ/ij) and U+F0A0 (PUA discard glyph), any
-    # captured trailing space is re-emitted so that real word boundaries are
-    # preserved (e.g. "Ĳ is" → "IJ is", "hello\uf0a0 world" → "hello world").
-    text = _LIGATURE_RE.sub(
-        lambda m: (
-            _LIGATURE_MAP[m.group(1)]
-            + ("" if "\ufb00" <= m.group(1) <= "\ufb06" else (m.group(2) or ""))
-        ),
-        text,
-    )
+    text = _LIGATURE_RE.sub(_replace_ligature, text)
     return normalize_arabic_presentation_forms(text)
