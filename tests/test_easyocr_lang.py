@@ -1,15 +1,21 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import logging
+import sys
+import types
 import zipfile
 from io import BytesIO
 from pathlib import Path
 
 import pytest
+from docling_core.types.doc import BoundingBox, CoordOrigin
+from PIL import Image
 from typer.testing import CliRunner
 
 from docling.cli.tools import app
 from docling.datamodel.accelerator_options import AcceleratorOptions
+from docling.datamodel.base_models import Page
 from docling.datamodel.pipeline_options import EasyOcrOptions
 from docling.models.stages.ocr import easyocr_model
 from docling.models.stages.ocr.easyocr_model import EasyOcrModel
@@ -409,3 +415,92 @@ def test_models_cli_rejects_unsupported_easyocr_language(
     assert result.exit_code == 2
     assert "BCP-47" in _single_line_cli_output(result.output)
     assert not called
+
+
+@pytest.mark.parametrize(
+    ("threshold", "kept_indexes", "dropped"),
+    [
+        (0.5, [0, 2], 3),
+        (0.0, [0, 1, 2, 3, 4], 0),
+        (0.9, [], 5),
+    ],
+)
+def test_lines_below_confidence_threshold_are_logged_not_silent(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    threshold: float,
+    kept_indexes: list[int],
+    dropped: int,
+) -> None:
+    """Lines the threshold filters out must leave a log trace (#6018).
+
+    EasyOCR's Devanagari model scores correctly recognized Hindi lines well
+    below the default 0.5, so the filter used to remove a large share of a
+    page with no indication anything was lost. The kept cells (including
+    their original indexes) must not change; only the silence goes away.
+    """
+    lines = [
+        ([[0, 0], [300, 0], [300, 30], [0, 30]], "kept high", 0.82),
+        ([[0, 40], [300, 40], [300, 70], [0, 70]], "low one", 0.40),
+        ([[0, 80], [300, 80], [300, 110], [0, 110]], "kept edge", 0.50),
+        ([[0, 120], [300, 120], [300, 150], [0, 150]], "low two", 0.41),
+        ([[0, 160], [300, 160], [300, 190], [0, 190]], "low three", 0.48),
+    ]
+
+    class FakeReader:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def readtext(self, image: object) -> list:
+            return lines
+
+    fake_easyocr = types.ModuleType("easyocr")
+    fake_easyocr.Reader = FakeReader  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "easyocr", fake_easyocr)
+    monkeypatch.setattr(easyocr_model, "decide_device", lambda device: "cpu")
+
+    model = EasyOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=EasyOcrOptions(lang=[], confidence_threshold=threshold),
+        accelerator_options=AcceleratorOptions(),
+    )
+
+    class FakeBackend:
+        def is_valid(self) -> bool:
+            return True
+
+        def get_page_image(self, scale: float, cropbox: BoundingBox) -> Image.Image:
+            return Image.new("RGB", (300, 200), "white")
+
+    page = Page(page_no=1)
+    page._backend = FakeBackend()  # type: ignore[assignment]
+    monkeypatch.setattr(
+        model,
+        "get_ocr_rects",
+        lambda p: [
+            BoundingBox(l=0, t=0, r=100, b=100, coord_origin=CoordOrigin.TOPLEFT)
+        ],
+    )
+    captured: dict[str, list] = {}
+    monkeypatch.setattr(
+        model,
+        "post_process_cells",
+        lambda cells, page, conv_res: captured.update(cells=cells),
+    )
+
+    with caplog.at_level(
+        logging.WARNING, logger="docling.models.stages.ocr.easyocr_model"
+    ):
+        # conv_res is only touched when pipeline profiling is enabled.
+        list(model(conv_res=None, page_batch=[page]))  # type: ignore[arg-type]
+
+    assert [cell.index for cell in captured["cells"]] == kept_indexes
+    assert [cell.text for cell in captured["cells"]] == [
+        lines[ix][1] for ix in kept_indexes
+    ]
+    if dropped:
+        assert f"dropped {dropped} of {len(lines)}" in caplog.text
+        assert f"confidence_threshold={threshold}" in caplog.text
+    else:
+        assert "dropped" not in caplog.text
