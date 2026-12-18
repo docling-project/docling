@@ -87,6 +87,11 @@ Docling accepts replacement formulas only when their symbols match the PDF text.
 In a damaged paragraph, unmatched symbols can appear as plain text. Check the
 PDF for details such as the position of a subscript or an arrow label.
 
+When exporting pictures, the hybrid pipeline also uses the layout model and
+visible vector shapes to expand clipped crops and split clearly labeled vertical
+subfigures. Corrected crops are rendered at 216 DPI. Install the `models-local`
+extra for this picture refinement.
+
 ```bash
 docling convert paper.pdf --vlm-model granite_docling_v2_500m --doclang-hybrid
 ```

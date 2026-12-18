@@ -583,6 +583,7 @@ depends_on = [
   "docling.datamodel.pipeline_options_vlm_model",
   "docling.models.stages.vlm_convert",
   "docling.models.stages.heading_hierarchy",
+  "docling.models.stages.layout",
   "docling.models.vlm_pipeline_models",
   "docling.pipeline.base_pipeline",
   "docling.utils",

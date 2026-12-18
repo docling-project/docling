@@ -47,6 +47,7 @@ from docling.datamodel.base_models import (
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import (
     HeadingHierarchyOptions,
+    LayoutObjectDetectionOptions,
     VlmConvertOptions,
     VlmPipelineOptions,
 )
@@ -62,9 +63,15 @@ from docling.datamodel.settings import settings
 from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
     HeadingHierarchyModel,
 )
+from docling.models.stages.layout.layout_object_detection_model import (
+    LayoutObjectDetectionModel,
+)
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     promote_doclang_bookmarks,
     reconcile_doclang_page,
+)
+from docling.models.stages.vlm_convert.doclang_pictures import (
+    reconcile_doclang_pictures,
 )
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
@@ -175,6 +182,19 @@ class VlmPipeline(PaginatedPipeline):
                 accelerator_options=self.pipeline_options.accelerator_options,
             ),
         ]
+        self.hybrid_layout_model = (
+            LayoutObjectDetectionModel(
+                artifacts_path=self.artifacts_path,
+                accelerator_options=self.pipeline_options.accelerator_options,
+                options=LayoutObjectDetectionOptions(),
+                enable_remote_services=self.pipeline_options.enable_remote_services,
+            )
+            if (
+                vlm_convert_options.doclang.hybrid
+                and self.pipeline_options.generate_picture_images
+            )
+            else None
+        )
 
         _log.info("Using new VlmConvertModel with runtime system")
 
@@ -440,6 +460,11 @@ class VlmPipeline(PaginatedPipeline):
                     model = self.build_pipe[0]
                     assert isinstance(model, VlmConvertModel)
                     reconcile_doclang_page(page, document, model, conv_res)
+                    if self.hybrid_layout_model is not None and document.pictures:
+                        prediction = self.hybrid_layout_model.predict_layout(
+                            conv_res, [page]
+                        )[0]
+                        reconcile_doclang_pictures(page, document, prediction)
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)
