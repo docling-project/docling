@@ -6,7 +6,7 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import Iterator
-from itertools import takewhile
+from itertools import groupby, takewhile
 from pathlib import Path
 from statistics import median
 
@@ -65,6 +65,57 @@ from docling.utils.text_normalization import (
 )
 
 _log = logging.getLogger(__name__)
+
+# Vertical overlap, as a share of the shorter height, that puts two boxes in a row.
+_KEY_VALUE_ROW_OVERLAP = 0.5
+# Most height of a key, as a multiple of the region's median: two lines of text.
+_KEY_VALUE_KEY_HEIGHT = 2.5
+
+
+def _shares_row(
+    element: ReadingOrderPageElement, row: list[ReadingOrderPageElement]
+) -> bool:
+    """Whether the element overlaps the row's shortest child, usually its key.
+
+    A tall box that spans several rows thus can't pull their keys into one row.
+    """
+    shortest = min(row, key=lambda e: e.height)
+    overlap = min(shortest.t, element.t) - max(shortest.b, element.b)
+    return overlap > 0 and overlap >= _KEY_VALUE_ROW_OVERLAP * min(
+        shortest.height, element.height
+    )
+
+
+def _key_value_rows(
+    elements: list[ReadingOrderPageElement],
+) -> list[list[ReadingOrderPageElement]]:
+    """The children of a key-value region in rows, each read left to right."""
+    rows: list[list[ReadingOrderPageElement]] = []
+    for element in sorted(elements, key=lambda e: (-e.t, e.l)):
+        if rows and _shares_row(element, rows[-1]):
+            rows[-1].append(element)
+        else:
+            rows.append([element])
+    return [sorted(row, key=lambda e: e.l) for row in rows]
+
+
+def _key_value_row_merges(
+    rows: list[list[ReadingOrderPageElement]],
+) -> dict[int, list[int]]:
+    """Merge adjacent text in each row, so a key keeps its value.
+
+    A text of several lines is not a key, so the text beside it stays apart.
+    """
+    merges: dict[int, list[int]] = {}
+    if not rows:
+        return merges
+    key_height = _KEY_VALUE_KEY_HEIGHT * median(e.height for row in rows for e in row)
+    for row in rows:
+        for is_text, group in groupby(row, key=lambda e: e.label == DocItemLabel.TEXT):
+            first, *rest = group
+            if is_text and rest and first.height <= key_height:
+                merges[first.cid] = [e.cid for e in rest]
+    return merges
 
 
 class ReadingOrderOptions(BaseModel):
@@ -1171,12 +1222,15 @@ class ReadingOrderModel:
             siblings_by_parent: dict[str | None, list[ReadingOrderPageElement]] = {
                 None: []
             }
+            key_value_refs: set[str] = set()
 
             for element in conv_res.assembled.elements:
                 if not isinstance(element, ContainerElement):
                     continue
                 container_ref = self._element_ref(element)
                 siblings_by_parent[container_ref] = []
+                if element.label == DocItemLabel.KEY_VALUE_REGION:
+                    key_value_refs.add(container_ref)
                 for child in element.cluster.children:
                     child_ref = f"#/{element.page_no}/{child.id}"
                     assert child_ref in assembled_by_ref, (
@@ -1193,9 +1247,16 @@ class ReadingOrderModel:
                     element
                 )
 
+            # The predictor reads a key-value region by columns; read it by rows.
+            key_value_rows = {
+                parent_ref: _key_value_rows(siblings_by_parent[parent_ref])
+                for parent_ref in key_value_refs
+            }
             ordered_siblings = {
                 parent_ref: (
-                    self.ro_model.predict_reading_order(
+                    [element for row in key_value_rows[parent_ref] for element in row]
+                    if parent_ref in key_value_rows
+                    else self.ro_model.predict_reading_order(
                         page_elements=siblings,
                         page_separators=(
                             page_separators if parent_ref is None else None
@@ -1224,8 +1285,13 @@ class ReadingOrderModel:
                 sorted_elements=relation_elements
             )
             el_merges_mapping: dict[int, list[int]] = {}
-            for siblings in ordered_siblings.values():
-                if len(siblings) > 1:
+            for parent_ref, siblings in ordered_siblings.items():
+                # Predicted merges join a key to the value of the row above.
+                if parent_ref in key_value_rows:
+                    el_merges_mapping.update(
+                        _key_value_row_merges(key_value_rows[parent_ref])
+                    )
+                elif len(siblings) > 1:
                     el_merges_mapping.update(
                         self.ro_model.predict_merges(sorted_elements=siblings)
                     )
