@@ -184,7 +184,7 @@ def test_display_crop_uses_pdf_evidence(monkeypatch, first, expected):
     predictions = Mock(return_value=first)
     monkeypatch.setattr(doclang_native, "_predict_formula", predictions)
 
-    _recognize_displays(page, doc, primary, True)
+    _recognize_displays(page, doc, primary, True, Mock(input=Mock(_backend=None)))
 
     predictions.assert_called_once()
     assert predictions.call_args.args[0] is primary

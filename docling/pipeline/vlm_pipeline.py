@@ -66,9 +66,14 @@ from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
 from docling.models.stages.layout.layout_object_detection_model import (
     LayoutObjectDetectionModel,
 )
+from docling.models.stages.vlm_convert.doclang_diagrams import (
+    preserve_unverified_displays,
+)
 from docling.models.stages.vlm_convert.doclang_hybrid import (
+    join_doclang_paragraphs,
     promote_doclang_bookmarks,
     reconcile_doclang_page,
+    restore_inline_math,
 )
 from docling.models.stages.vlm_convert.doclang_native import NativeDocLang
 from docling.models.stages.vlm_convert.doclang_pictures import (
@@ -422,6 +427,7 @@ class VlmPipeline(PaginatedPipeline):
         ):
             outline = conv_res.input._backend.get_document_outline()
             promote_doclang_bookmarks(conv_res.document, outline)
+            join_doclang_paragraphs(conv_res.document)
             HeadingHierarchyModel(
                 HeadingHierarchyOptions(enabled=True)
             ).assign_heading_levels(
@@ -530,6 +536,13 @@ class VlmPipeline(PaginatedPipeline):
                             restore_table_diagrams(
                                 page, document, backend.options.max_image_pixels
                             )
+                            preserve_unverified_displays(
+                                page, document, backend.options.max_image_pixels
+                            )
+                if isinstance(options, VlmConvertOptions) and (
+                    options.doclang.hybrid or options.doclang.native_first
+                ):
+                    restore_inline_math(page, document, conv_res)
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)

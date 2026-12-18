@@ -26,12 +26,14 @@ from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderModel,
     ReadingOrderOptions,
 )
+from docling.models.stages.vlm_convert.doclang_diagrams import diagram_latex
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     _confirmed_formula,
     _crop_reply,
     _formula_from_reply,
     _inline_spans,
     _insert_inline,
+    _replace_text,
     _script_geometry,
     _script_spans,
 )
@@ -163,6 +165,7 @@ def _recognize_displays(
     doc: DoclingDocument,
     model: VlmConvertModel,
     pictures: bool,
+    result: ConversionResult,
 ) -> None:
     assert page.size is not None
     for item in list(doc.texts):
@@ -170,6 +173,10 @@ def _recognize_displays(
             continue
         native = item.orig
         box = item.prov[0].bbox.to_top_left_origin(page.size.height)
+        diagram = diagram_latex(page, box, result)
+        if diagram:
+            _replace_text(item, diagram)
+            continue
         crop = BoundingBox(
             l=max(0, box.l - 4),
             t=max(0, box.t - 4),
@@ -238,7 +245,7 @@ class NativeDocLang:
         assert page.assembled is not None
         local = result.model_copy(update={"pages": [page], "assembled": page.assembled})
         doc = self.order(local)
-        _recognize_displays(page, doc, self.model, self.pictures)
+        _recognize_displays(page, doc, self.model, self.pictures, result)
         count = _recognize_inline(page, doc, self.model, result)
         _log.info(
             "Page %s: native text, %s matched inline formulas", page.page_no, count
