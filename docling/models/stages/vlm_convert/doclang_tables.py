@@ -3,6 +3,8 @@
 
 import logging
 import math
+import re
+import unicodedata
 from collections import defaultdict
 from itertools import pairwise
 from typing import cast
@@ -11,12 +13,14 @@ from docling_core.types.doc import (
     BoundingBox,
     DoclingDocument,
     ImageRef,
+    PictureItem,
     ProvenanceItem,
     RichTableCell,
     TableCell,
     TableData,
     TableItem,
 )
+from docling_core.types.doc.page import PdfTextCell, TextCell
 from docling_core.utils.settings import settings
 
 from docling.datamodel.base_models import Page
@@ -122,6 +126,29 @@ def _grid(lines: list[BoundingBox], box: BoundingBox) -> TableData | None:
     return TableData(num_rows=len(rows) - 1, num_cols=len(cols) - 1, table_cells=cells)
 
 
+def _stacked_symbols(words: list[TextCell]) -> bool:
+    if len(words) < 2 or not all(len(w.text.strip()) == 1 for w in words):
+        return False
+    boxes = [word.rect.to_bounding_box() for word in words]
+    return max(box.t for box in boxes) - min(box.t for box in boxes) > max(
+        box.height for box in boxes
+    )
+
+
+def _cell_label(words: list[TextCell]) -> str:
+    text = normalize_extracted_text(" ".join(cell_text_lines(words)))
+    if (
+        len(words) == 1
+        and isinstance(words[0], PdfTextCell)
+        and re.search(r"(?:^|[+/])MSBM\d+$", words[0].font_name)
+        and re.fullmatch(r"[A-Z][+-]?", text)
+    ):
+        prefix = "" if text[0] in "CHNPQRZ" else "MATHEMATICAL "
+        letter = unicodedata.lookup(prefix + "DOUBLE-STRUCK CAPITAL " + text[0])
+        return letter + text[1:].translate(str.maketrans("+-", "\u207a\u207b"))
+    return text
+
+
 def _reconstruct(
     page: Page,
     doc: DoclingDocument,
@@ -159,12 +186,12 @@ def _reconstruct(
             .intersection_over_self(bounds)
             > 0.75
         ]
-        cell.text = normalize_extracted_text(" ".join(cell_text_lines(selected)))
+        cell.text = _cell_label(selected)
         # Inset the probe and crop so grid lines alone never count as graphics.
         interior = BoundingBox(
             l=bounds.l + 0.8, t=bounds.t + 0.8, r=bounds.r - 0.8, b=bounds.b - 0.8
         )
-        if not page._backend.has_content_in(
+        if not _stacked_symbols(selected) and not page._backend.has_content_in(
             bbox=interior.to_bottom_left_origin(page.size.height)
         ):
             continue
@@ -216,6 +243,29 @@ def _reconstruct(
         grid.num_cols,
         len(images),
     )
+
+
+def relink_table_diagrams(document: DoclingDocument) -> None:
+    for table in document.tables:
+        pictures = [
+            picture
+            for child in table.children
+            if isinstance(picture := child.resolve(document), PictureItem)
+            and len(picture.prov) == 1
+        ]
+        if not pictures:
+            continue
+        by_box = {pic.prov[0].bbox.as_tuple(): pic for pic in pictures}
+        cells = [
+            cell for cell in table.data.table_cells if isinstance(cell, RichTableCell)
+        ]
+        if len(by_box) != len(pictures) or len(cells) != len(pictures):
+            continue
+        # Concatenation can reuse a page-local picture ID while renumbering the next cell.
+        if {cell.bbox.as_tuple() for cell in cells if cell.bbox} == by_box.keys():
+            for cell in cells:
+                assert cell.bbox is not None
+                cell.ref = by_box[cell.bbox.as_tuple()].get_ref()
 
 
 def restore_table_diagrams(

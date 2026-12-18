@@ -74,7 +74,10 @@ from docling.models.stages.vlm_convert.doclang_native import NativeDocLang
 from docling.models.stages.vlm_convert.doclang_pictures import (
     reconcile_doclang_pictures,
 )
-from docling.models.stages.vlm_convert.doclang_tables import restore_table_diagrams
+from docling.models.stages.vlm_convert.doclang_tables import (
+    relink_table_diagrams,
+    restore_table_diagrams,
+)
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
 # No need to import it separately as it's already imported above
@@ -441,6 +444,7 @@ class VlmPipeline(PaginatedPipeline):
         self, page_documents: list[tuple[int, DoclingDocument]]
     ) -> DoclingDocument:
         document = self._concatenate_page_documents(page_documents)
+        relink_table_diagrams(document)
         if self._response_format() in _RAW_HEADING_DEPTH_FORMATS:
             # Once per document, so a heading depth has one level on all pages.
             normalize_section_header_levels(document)
@@ -470,8 +474,18 @@ class VlmPipeline(PaginatedPipeline):
                     fallback.append(page)
                     continue
                 self._finalize_page_output(document, page)
-                if document.pictures and self.pipeline_options.generate_picture_images:
-                    reconcile_doclang_pictures(page, document, prediction)
+                backend = conv_res.input._backend
+                if (
+                    document.pictures
+                    and self.pipeline_options.generate_picture_images
+                    and isinstance(backend, PdfDocumentBackend)
+                ):
+                    reconcile_doclang_pictures(
+                        page,
+                        document,
+                        prediction,
+                        max_pixels=backend.options.max_image_pixels,
+                    )
                 yield page, document
             pages = fallback
         if pages:
@@ -498,17 +512,21 @@ class VlmPipeline(PaginatedPipeline):
                     model = self.build_pipe[0]
                     assert isinstance(model, VlmConvertModel)
                     reconcile_doclang_page(page, document, model, conv_res)
-                    if self.hybrid_layout_model is not None and document.pictures:
-                        prediction = self.hybrid_layout_model.predict_layout(
-                            conv_res, [page]
-                        )[0]
-                        reconcile_doclang_pictures(page, document, prediction)
-                    if (
-                        options.doclang.native_first
-                        and self.pipeline_options.generate_picture_images
-                    ):
+                    if self.pipeline_options.generate_picture_images:
                         backend = conv_res.input._backend
                         if isinstance(backend, PdfDocumentBackend):
+                            if self.hybrid_layout_model is not None and (
+                                document.pictures or document.tables
+                            ):
+                                prediction = self.hybrid_layout_model.predict_layout(
+                                    conv_res, [page]
+                                )[0]
+                                reconcile_doclang_pictures(
+                                    page,
+                                    document,
+                                    prediction,
+                                    max_pixels=backend.options.max_image_pixels,
+                                )
                             restore_table_diagrams(
                                 page, document, backend.options.max_image_pixels
                             )

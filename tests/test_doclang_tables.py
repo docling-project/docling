@@ -18,12 +18,52 @@ from docling_core.types.doc import (
 from docling_core.types.doc.page import BoundingRectangle, TextCell
 from PIL import Image, ImageDraw
 
+from docling.backend.pdf_backend import PdfDocumentBackend
 from docling.cli.main import _save_markdown
-from docling.datamodel.base_models import InputFormat, Page
+from docling.datamodel.base_models import InputFormat, Page, VlmPrediction
+from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
 from docling.models.stages.vlm_convert.doclang_tables import (
     _grid,
     restore_table_diagrams,
 )
+from docling.models.stages.vlm_convert.vlm_convert_model import VlmConvertModel
+from docling.pipeline.vlm_pipeline import VlmPipeline
+
+
+def test_join_keeps_pictures_in_their_original_cells():
+    first = DoclingDocument(name="cover")
+    first.add_page(page_no=1, size=Size(width=120, height=140))
+    first.add_picture()
+    second = DoclingDocument(name="drawings")
+    second.add_page(page_no=1, size=Size(width=120, height=140))
+    table = second.add_table(data=TableData(num_rows=3, num_cols=1))
+    for row in range(3):
+        box = BoundingBox(l=10, t=40 * row, r=100, b=40 * row + 30)
+        pic = second.add_picture(
+            parent=table, prov=ProvenanceItem(bbox=box, page_no=1, charspan=(0, 0))
+        )
+        table.data.table_cells.append(
+            RichTableCell(
+                text="",
+                ref=pic.get_ref(),
+                bbox=box,
+                start_row_offset_idx=row,
+                end_row_offset_idx=row + 1,
+                start_col_offset_idx=0,
+                end_col_offset_idx=1,
+            )
+        )
+    pipeline = VlmPipeline.__new__(VlmPipeline)
+    pipeline._response_format = Mock(return_value=None)
+    joined = pipeline._join_page_documents([(1, first), (2, second)])
+    cells = joined.tables[0].data.table_cells
+    assert [
+        (
+            cell.ref.resolve(joined).prov[0].page_no,
+            cell.ref.resolve(joined).prov[0].bbox.t,
+        )
+        for cell in cells
+    ] == [(2, 0), (2, 40), (2, 80)]
 
 
 def _rules():
@@ -97,16 +137,45 @@ def diagram_page():
     return page, doc
 
 
-def test_embedded_diagrams_keep_native_labels_and_spans(diagram_page, tmp_path):
+@pytest.mark.parametrize("native_first", [False, True])
+def test_embedded_diagrams_keep_native_labels_and_spans(
+    diagram_page, tmp_path, native_first
+):
     page, doc = diagram_page
-    restore_table_diagrams(page, doc, 10000)
+    page.predictions.vlm_response = VlmPrediction(text="<doclang><table/></doclang>")
+    page._backend.get_visible_text_cells.return_value = []
+    pipeline = VlmPipeline.__new__(VlmPipeline)
+    pipeline.pipeline_options = SimpleNamespace(
+        generate_picture_images=True,
+        vlm_options=VlmConvertOptions.from_preset(
+            "granite_docling_v2_500m",
+            doclang=DocLangOptions(hybrid=not native_first, native_first=native_first),
+        ),
+    )
+    pipeline.build_pipe = [Mock(spec=VlmConvertModel)]
+    pipeline.enrichment_pipe = []
+    pipeline.hybrid_layout_model = None
+    pipeline._page_documents = Mock(return_value=[(page, doc)])
+    backend = Mock(spec=PdfDocumentBackend)
+    backend.options = SimpleNamespace(max_image_pixels=10000)
     table = doc.tables[0]
     result = SimpleNamespace(
         document=doc,
-        input=SimpleNamespace(format=InputFormat.PDF, file=tmp_path / "missing.pdf"),
+        pages=[page],
+        _progress=Mock(),
+        input=SimpleNamespace(
+            format=InputFormat.PDF, file=tmp_path / "missing.pdf", _backend=backend
+        ),
+    )
+    pipeline._process_page_batch(
+        conv_res=result,
+        page_batch=[page],
+        page_documents={},
+        processed_page_nos=set(),
+        total_pages=1,
     )
     filename = tmp_path / "table.md"
-    _save_markdown(result, filename, ImageRefMode.EMBEDDED, True)
+    _save_markdown(result, filename, ImageRefMode.EMBEDDED, native_first)
     markdown = filename.read_text()
     cell = table.data.grid[1][1]
 

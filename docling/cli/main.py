@@ -58,11 +58,13 @@ from docling_core.transforms.serializer.markdown import (
 )
 from docling_core.transforms.visualizer.layout_visualizer import LayoutVisualizer
 from docling_core.types.doc import (
+    CaptionPlacement,
     DoclingDocument,
     ImageRefMode,
     PictureItem,
     RichTableCell,
     TableItem,
+    TextItem,
 )
 from docling_core.utils.file import resolve_source_to_path
 from pydantic import SecretStr, TypeAdapter, ValidationError
@@ -624,6 +626,23 @@ class _DiagramTableSerializer(MarkdownTableSerializer):
             self.html.serialize(item=body, visited=kwargs.get("visited")),
             doc_serializer.serialize_footnotes(item=item, **kwargs),
         ]
+        parts[1].text = re.sub(
+            r'<figure>(<img src="data:image/[^"]+">)</figure>', r"\1", parts[1].text
+        )
+        if item.prov and item.captions:
+            cap = item.captions[0].resolve(doc)
+            region = item.prov[0]
+            if (
+                isinstance(cap, TextItem)
+                and cap.prov
+                and cap.prov[0].page_no == region.page_no
+            ):
+                height = doc.pages[region.page_no].size.height
+                if (
+                    cap.prov[0].bbox.to_top_left_origin(height).t
+                    >= region.bbox.to_top_left_origin(height).b
+                ):
+                    parts[0], parts[1] = parts[1], parts[0]
         return create_ser_result(
             text="\n\n".join(part.text for part in parts if part.text),
             span_source=parts,
@@ -634,16 +653,35 @@ def _save_markdown(
     conv_res: ConversionResult, filename: Path, mode: ImageRefMode, native_first: bool
 ) -> None:
     document = conv_res.document
-    if native_first and mode == ImageRefMode.EMBEDDED and document.tables:
+    doclang_pdf = conv_res.input.format == InputFormat.PDF and (
+        native_first
+        or any(
+            page.predictions.vlm_response is not None
+            and "<doclang" in page.predictions.vlm_response.text
+            for page in conv_res.pages
+        )
+    )
+    if doclang_pdf and mode != ImageRefMode.REFERENCED:
         html = HTMLDocSerializer(
             doc=document, params=HTMLParams(image_mode=mode, prettify=False)
         )
         serializer = MarkdownDocSerializer(
             doc=document,
-            params=MarkdownParams(image_mode=mode),
+            params=MarkdownParams(
+                image_mode=mode,
+                include_picture_classification=False,
+                caption_placement=CaptionPlacement.LAYOUT,
+            ),
             table_serializer=_DiagramTableSerializer(html=html),
         )
         filename.write_text(serializer.serialize().text, encoding="utf-8")
+    elif doclang_pdf:
+        document.save_as_markdown(
+            filename=filename,
+            image_mode=mode,
+            include_picture_classification=False,
+            caption_placement=CaptionPlacement.LAYOUT,
+        )
     else:
         document.save_as_markdown(filename=filename, image_mode=mode)
 
