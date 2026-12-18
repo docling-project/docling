@@ -21,10 +21,10 @@
         "$ref": "#/groups/0"
       },
       {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/3"
       },
       {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       }
     ],
     "content_layer": "body",
@@ -45,7 +45,7 @@
           "$ref": "#/tables/0"
         },
         {
-          "$ref": "#/texts/1"
+          "$ref": "#/texts/3"
         }
       ],
       "content_layer": "body",
@@ -55,48 +55,30 @@
     {
       "self_ref": "#/groups/1",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/tables/0"
       },
       "children": [
         {
-          "$ref": "#/texts/2"
-        },
-        {
-          "$ref": "#/texts/3"
-        },
-        {
-          "$ref": "#/texts/4"
-        },
-        {
-          "$ref": "#/groups/2"
-        },
-        {
-          "$ref": "#/texts/8"
+          "$ref": "#/texts/1"
         }
       ],
       "content_layer": "body",
-      "name": "slide-1",
-      "label": "chapter"
+      "name": "rich_cell_group_1_1_0",
+      "label": "unspecified"
     },
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/tables/0"
       },
       "children": [
         {
-          "$ref": "#/texts/5"
-        },
-        {
-          "$ref": "#/texts/6"
-        },
-        {
-          "$ref": "#/texts/7"
+          "$ref": "#/texts/2"
         }
       ],
       "content_layer": "body",
-      "name": "list",
-      "label": "list"
+      "name": "rich_cell_group_1_4_0",
+      "label": "unspecified"
     },
     {
       "self_ref": "#/groups/3",
@@ -105,32 +87,23 @@
       },
       "children": [
         {
+          "$ref": "#/texts/4"
+        },
+        {
+          "$ref": "#/texts/5"
+        },
+        {
+          "$ref": "#/texts/6"
+        },
+        {
           "$ref": "#/groups/4"
         },
         {
-          "$ref": "#/groups/5"
-        },
-        {
-          "$ref": "#/texts/16"
-        },
-        {
-          "$ref": "#/groups/6"
-        },
-        {
-          "$ref": "#/texts/19"
-        },
-        {
-          "$ref": "#/groups/7"
-        },
-        {
-          "$ref": "#/groups/8"
-        },
-        {
-          "$ref": "#/texts/26"
+          "$ref": "#/texts/10"
         }
       ],
       "content_layer": "body",
-      "name": "slide-2",
+      "name": "slide-1",
       "label": "chapter"
     },
     {
@@ -140,13 +113,13 @@
       },
       "children": [
         {
+          "$ref": "#/texts/7"
+        },
+        {
+          "$ref": "#/texts/8"
+        },
+        {
           "$ref": "#/texts/9"
-        },
-        {
-          "$ref": "#/texts/10"
-        },
-        {
-          "$ref": "#/texts/11"
         }
       ],
       "content_layer": "body",
@@ -156,37 +129,52 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/groups/6"
+        },
+        {
+          "$ref": "#/groups/7"
+        },
+        {
+          "$ref": "#/texts/18"
+        },
+        {
+          "$ref": "#/groups/8"
+        },
+        {
+          "$ref": "#/texts/21"
+        },
+        {
+          "$ref": "#/groups/9"
+        },
+        {
+          "$ref": "#/groups/10"
+        },
+        {
+          "$ref": "#/texts/28"
+        }
+      ],
+      "content_layer": "body",
+      "name": "slide-2",
+      "label": "chapter"
+    },
+    {
+      "self_ref": "#/groups/6",
+      "parent": {
+        "$ref": "#/groups/5"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/11"
+        },
         {
           "$ref": "#/texts/12"
         },
         {
           "$ref": "#/texts/13"
-        },
-        {
-          "$ref": "#/texts/14"
-        },
-        {
-          "$ref": "#/texts/15"
-        }
-      ],
-      "content_layer": "body",
-      "name": "list",
-      "label": "list"
-    },
-    {
-      "self_ref": "#/groups/6",
-      "parent": {
-        "$ref": "#/groups/3"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/17"
-        },
-        {
-          "$ref": "#/texts/18"
         }
       ],
       "content_layer": "body",
@@ -196,17 +184,20 @@
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       },
       "children": [
         {
-          "$ref": "#/texts/20"
+          "$ref": "#/texts/14"
         },
         {
-          "$ref": "#/texts/21"
+          "$ref": "#/texts/15"
         },
         {
-          "$ref": "#/texts/22"
+          "$ref": "#/texts/16"
+        },
+        {
+          "$ref": "#/texts/17"
         }
       ],
       "content_layer": "body",
@@ -216,17 +207,54 @@
     {
       "self_ref": "#/groups/8",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       },
       "children": [
+        {
+          "$ref": "#/texts/19"
+        },
+        {
+          "$ref": "#/texts/20"
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    },
+    {
+      "self_ref": "#/groups/9",
+      "parent": {
+        "$ref": "#/groups/5"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/22"
+        },
         {
           "$ref": "#/texts/23"
         },
         {
           "$ref": "#/texts/24"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    },
+    {
+      "self_ref": "#/groups/10",
+      "parent": {
+        "$ref": "#/groups/5"
+      },
+      "children": [
         {
           "$ref": "#/texts/25"
+        },
+        {
+          "$ref": "#/texts/26"
+        },
+        {
+          "$ref": "#/texts/27"
         }
       ],
       "content_layer": "body",
@@ -265,6 +293,74 @@
     {
       "self_ref": "#/texts/1",
       "parent": {
+        "$ref": "#/groups/1"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 2031840.0,
+            "t": 1946160.0,
+            "r": 10159920.0,
+            "b": 5283360.0,
+            "coord_origin": "TOPLEFT"
+          },
+          "charspan": [
+            0,
+            6
+          ]
+        }
+      ],
+      "orig": "Class1",
+      "text": "Class1",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/groups/2"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 2031840.0,
+            "t": 1946160.0,
+            "r": 10159920.0,
+            "b": 5283360.0,
+            "coord_origin": "TOPLEFT"
+          },
+          "charspan": [
+            0,
+            6
+          ]
+        }
+      ],
+      "orig": "Class2",
+      "text": "Class2",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
         "$ref": "#/groups/0"
       },
       "children": [],
@@ -290,9 +386,9 @@
       "text": "With footnote"
     },
     {
-      "self_ref": "#/texts/2",
+      "self_ref": "#/texts/4",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -317,9 +413,9 @@
       "text": "Second slide title"
     },
     {
-      "self_ref": "#/texts/3",
+      "self_ref": "#/texts/5",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -344,9 +440,9 @@
       "text": "A rectangle shape with this text inside."
     },
     {
-      "self_ref": "#/texts/4",
+      "self_ref": "#/texts/6",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -371,9 +467,9 @@
       "text": "Let’s introduce a list"
     },
     {
-      "self_ref": "#/texts/5",
+      "self_ref": "#/texts/7",
       "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -400,9 +496,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/6",
+      "self_ref": "#/texts/8",
       "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -429,9 +525,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/7",
+      "self_ref": "#/texts/9",
       "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -458,9 +554,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/8",
+      "self_ref": "#/texts/10",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "notes",
@@ -485,9 +581,9 @@
       "text": "Some notes on the second slide."
     },
     {
-      "self_ref": "#/texts/9",
+      "self_ref": "#/texts/11",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -514,9 +610,9 @@
       "marker": "1."
     },
     {
-      "self_ref": "#/texts/10",
+      "self_ref": "#/texts/12",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -543,9 +639,9 @@
       "marker": "2."
     },
     {
-      "self_ref": "#/texts/11",
+      "self_ref": "#/texts/13",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -572,9 +668,9 @@
       "marker": "3."
     },
     {
-      "self_ref": "#/texts/12",
+      "self_ref": "#/texts/14",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -601,9 +697,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/13",
+      "self_ref": "#/texts/15",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -630,9 +726,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/14",
+      "self_ref": "#/texts/16",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -659,9 +755,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/15",
+      "self_ref": "#/texts/17",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -688,9 +784,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/16",
+      "self_ref": "#/texts/18",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -715,9 +811,9 @@
       "text": "Some info:"
     },
     {
-      "self_ref": "#/texts/17",
+      "self_ref": "#/texts/19",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -744,9 +840,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/18",
+      "self_ref": "#/texts/20",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -773,9 +869,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/19",
+      "self_ref": "#/texts/21",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -800,9 +896,9 @@
       "text": "Maybe a list?"
     },
     {
-      "self_ref": "#/texts/20",
+      "self_ref": "#/texts/22",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -829,9 +925,9 @@
       "marker": "1."
     },
     {
-      "self_ref": "#/texts/21",
+      "self_ref": "#/texts/23",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -858,9 +954,9 @@
       "marker": "2."
     },
     {
-      "self_ref": "#/texts/22",
+      "self_ref": "#/texts/24",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -887,9 +983,9 @@
       "marker": "3."
     },
     {
-      "self_ref": "#/texts/23",
+      "self_ref": "#/texts/25",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -916,9 +1012,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/24",
+      "self_ref": "#/texts/26",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -945,9 +1041,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/25",
+      "self_ref": "#/texts/27",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -974,9 +1070,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/26",
+      "self_ref": "#/texts/28",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "notes",
@@ -1008,7 +1104,14 @@
       "parent": {
         "$ref": "#/groups/0"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/1"
+        },
+        {
+          "$ref": "#/groups/2"
+        }
+      ],
       "content_layer": "body",
       "label": "table",
       "prov": [
@@ -1043,7 +1146,10 @@
             "column_header": true,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/1"
+            }
           },
           {
             "row_span": 1,
@@ -1056,7 +1162,10 @@
             "column_header": true,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/2"
+            }
           },
           {
             "row_span": 1,
