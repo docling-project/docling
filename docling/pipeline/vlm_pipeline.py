@@ -70,6 +70,11 @@ from docling.utils.vlm_utils import normalize_section_header_levels
 
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
+_DOCLANG_TAG_RE = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|"
+    r"<(?P<closing>/)?(?P<name>[A-Za-z_][\w:.-]*)[^<>]*>",
+    re.DOTALL,
+)
 # Any DocTags tag other than a <loc_N> coordinate.
 _DOCTAGS_ELEMENT_TAG_RE = re.compile(r"</?(?!loc_)[a-z][a-z0-9_]*>")
 # Formats whose mappers keep raw heading depths per page; the joined document is normalized.
@@ -752,7 +757,17 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
 
         try:
-            document = DocLangDocDeserializer().deserialize_str(fragment)
+            try:
+                document = DocLangDocDeserializer().deserialize_str(
+                    fragment, repair_unescaped_text=True
+                )
+            except ValueError:
+                repaired = self._close_doclang_picture_captions(fragment)
+                if repaired == fragment:
+                    raise
+                document = DocLangDocDeserializer().deserialize_str(
+                    repaired, repair_unescaped_text=True
+                )
         except Exception as exc:
             conv_res.errors.append(
                 ErrorItem(
@@ -766,6 +781,30 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
         self._scale_doclang_to_page(document, page)
         return document
+
+    @staticmethod
+    def _close_doclang_picture_captions(fragment: str) -> str:
+        stack: list[str] = []
+        parts: list[str] = []
+        start = 0
+        for match in _DOCLANG_TAG_RE.finditer(fragment):
+            name = match.group("name")
+            if name is None or match.group().endswith("/>"):
+                continue
+            if not match.group("closing"):
+                stack.append(name)
+                continue
+            if name == "picture" and stack[-2:] == ["picture", "caption"]:
+                parts.extend((fragment[start : match.start()], "</caption>"))
+                start = match.start()
+                stack.pop()
+            if not stack or stack.pop() != name:
+                return fragment
+
+        if stack or not parts:
+            return fragment
+        parts.append(fragment[start:])
+        return "".join(parts)
 
     @staticmethod
     def _scale_doclang_to_page(document: DoclingDocument, page: Page) -> None:
