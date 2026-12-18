@@ -145,6 +145,7 @@ class AbstractSection(TypedDict):
     title: str
     # Raw <p> nodes are walked at emit time to preserve inline styling.
     paragraphs: list[etree._Element]
+    sections: list[AbstractSection]
 
 
 class Abstract(TypedDict):
@@ -381,7 +382,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if child_node.tag == "p" and "".join(child_node.itertext()).strip()
         ]
 
-        return AbstractSection(title=title, paragraphs=paragraphs)
+        sections: list[AbstractSection] = []
+        for child in section_node.iterchildren("sec"):
+            section = JatsDocumentBackend._parse_abstract_section(child)
+            if section["paragraphs"] or section["sections"]:
+                sections.append(section)
+
+        return AbstractSection(title=title, paragraphs=paragraphs, sections=sections)
 
     @staticmethod
     def _parse_structured_name(
@@ -462,27 +469,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         abs_list: list[Abstract] = []
 
         for abs_node in self.tree.xpath(".//abstract"):
-            paragraphs: list[etree._Element] = []
-            sections: list[AbstractSection] = []
-
-            for child_node in abs_node:
-                if child_node.tag == "p":
-                    if "".join(child_node.itertext()).strip():
-                        paragraphs.append(child_node)
-                elif child_node.tag == "sec":
-                    section = JatsDocumentBackend._parse_abstract_section(child_node)
-                    if section["paragraphs"]:
-                        sections.append(section)
-
-            label_node = abs_node.xpath("title|label")
-            label = " ".join(
-                filter(None, map(JatsDocumentBackend._get_node_text, label_node))
-            )
-
-            abstract: Abstract = Abstract(
-                label=label,
-                paragraphs=paragraphs,
-                sections=sections,
+            section = self._parse_abstract_section(abs_node)
+            abstract = Abstract(
+                label=section["title"],
+                paragraphs=section["paragraphs"],
+                sections=section["sections"],
             )
             abs_list.append(abstract)
 
@@ -599,26 +590,29 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 parent=self.root, text=title, level=self.hlevel + 1
             )
 
-            # Inline-group serializer spacing is tracked in docling-core#693.
-            for paragraph in paragraphs:
-                self._walk_linear(doc, abstract_heading, paragraph)
+            self._add_abstract_content(doc, abstract_heading, abstract, self.hlevel + 2)
 
-            # Structured abstract: emit each <sec> as a sub-heading with
-            # its own paragraph(s) beneath the abstract heading.
-            for section in sections:
-                section_title = section["title"]
-                if section_title:
-                    section_parent: NodeItem = doc.add_heading(
-                        parent=abstract_heading,
-                        text=section_title,
-                        level=self.hlevel + 2,
-                    )
-                else:
-                    section_parent = abstract_heading
-                for paragraph in section["paragraphs"]:
-                    self._walk_linear(doc, section_parent, paragraph)
+    def _add_abstract_content(
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem,
+        content: Abstract | AbstractSection,
+        level: int,
+    ) -> None:
+        """Keep each subsection under its nearest titled ancestor."""
+        for paragraph in content["paragraphs"]:
+            self._walk_linear(doc, parent, paragraph)
 
-        return
+        for section in content["sections"]:
+            if section["title"]:
+                # SectionHeaderItem allows levels 1 through 100. Keep deeper
+                # headings in the tree without exceeding that field limit.
+                heading = doc.add_heading(
+                    parent=parent, text=section["title"], level=min(level, 100)
+                )
+                self._add_abstract_content(doc, heading, section, level + 1)
+            else:
+                self._add_abstract_content(doc, parent, section, level)
 
     def _add_statements(
         self, doc: DoclingDocument, xml_components: XMLComponents
