@@ -379,7 +379,7 @@
       "formatting": {
         "bold": false,
         "italic": false,
-        "underline": false,
+        "underline": true,
         "strikethrough": false,
         "script": "baseline"
       },
@@ -399,7 +399,7 @@
       "formatting": {
         "bold": true,
         "italic": true,
-        "underline": false,
+        "underline": true,
         "strikethrough": false,
         "script": "baseline"
       },
@@ -514,7 +514,7 @@
       "formatting": {
         "bold": false,
         "italic": false,
-        "underline": false,
+        "underline": true,
         "strikethrough": false,
         "script": "baseline"
       },

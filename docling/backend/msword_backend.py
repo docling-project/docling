@@ -98,6 +98,7 @@ try:  # pragma: no cover - import-time guard
     from docx.oxml.xmlchemy import BaseOxmlElement
     from docx.styles.style import BaseStyle, CharacterStyle, ParagraphStyle
     from docx.table import Table, _Cell, _Row
+    from docx.text.font import Font
     from docx.text.hyperlink import Hyperlink
     from docx.text.paragraph import Paragraph
     from docx.text.run import Run
@@ -2719,6 +2720,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
            bold paragraph style is reported as bold even when the run itself
            carries no `<w:b>`.
 
+        Italic, underline and strikethrough that are not set on the run, and
+        bold that the steps above did not find, come from the run's character
+        style (`w:rStyle`, e.g. `Strong`, `Emphasis`, `Hyperlink`) and then
+        from the paragraph style (e.g. `Quote`, `Caption`), each with its
+        `basedOn` ancestors.
+
         Note:
             `<w:bCs>` (complex-script bold, the OOXML counterpart of `<w:b>`
             for Arabic/Hebrew characters) is intentionally excluded from all
@@ -2777,11 +2784,34 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             except Exception:
                 pass
 
-        is_bold = is_bold or False
+        # A property that is not set on the run comes from its character style
+        # (w:rStyle) and then from the paragraph style, each with its basedOn
+        # ancestors.
+        inherited: tuple[CharacterStyle, ...] = ()
+        try:
+            inherited = tuple(cls._iter_style_chain(run.style))
+            if paragraph is not None:
+                if style_chain is None:
+                    style_chain = tuple(cls._iter_style_chain(paragraph.style))
+                inherited += tuple(style_chain)
+        except Exception:
+            pass
 
-        is_italic = run.italic or False
-        is_strikethrough = run.font.strike or False
-        is_underline = bool(run.underline is not None and run.underline)
+        def _resolve(value: Any, read: Callable[[Font], Any]) -> Any:
+            if value is not None:
+                return value
+            for chain_style in inherited:
+                inherited_value = read(chain_style.font)
+                if inherited_value is not None:
+                    return inherited_value
+            return None
+
+        is_bold = is_bold or _resolve(run.bold, lambda font: font.bold) or False
+
+        is_italic = _resolve(run.italic, lambda font: font.italic) or False
+        is_strikethrough = _resolve(run.font.strike, lambda font: font.strike) or False
+        underline = _resolve(run.underline, lambda font: font.underline)
+        is_underline = bool(underline is not None and underline)
         is_sub = run.font.subscript or False
         is_sup = run.font.superscript or False
         script = Script.SUB if is_sub else Script.SUPER if is_sup else Script.BASELINE
