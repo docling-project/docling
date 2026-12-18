@@ -79,6 +79,10 @@ from docling.models.stages.vlm_convert.doclang_native import NativeDocLang
 from docling.models.stages.vlm_convert.doclang_pictures import (
     reconcile_doclang_pictures,
 )
+from docling.models.stages.vlm_convert.doclang_structure import (
+    continue_doclang_notes,
+    restore_doclang_structure,
+)
 from docling.models.stages.vlm_convert.doclang_tables import (
     relink_table_diagrams,
     restore_table_diagrams,
@@ -427,6 +431,7 @@ class VlmPipeline(PaginatedPipeline):
         ):
             outline = conv_res.input._backend.get_document_outline()
             promote_doclang_bookmarks(conv_res.document, outline)
+            continue_doclang_notes(conv_res.document)
             join_doclang_paragraphs(conv_res.document)
             HeadingHierarchyModel(
                 HeadingHierarchyOptions(enabled=True)
@@ -543,6 +548,7 @@ class VlmPipeline(PaginatedPipeline):
                     options.doclang.hybrid or options.doclang.native_first
                 ):
                     restore_inline_math(page, document, conv_res)
+                    restore_doclang_structure(page, document)
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)

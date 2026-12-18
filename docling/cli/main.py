@@ -55,12 +55,14 @@ from docling_core.transforms.serializer.markdown import (
     MarkdownDocSerializer,
     MarkdownParams,
     MarkdownTableSerializer,
+    MarkdownTextSerializer,
 )
 from docling_core.transforms.visualizer.layout_visualizer import LayoutVisualizer
 from docling_core.types.doc import (
     CaptionPlacement,
     DoclingDocument,
     ImageRefMode,
+    ListItem,
     PictureItem,
     RichTableCell,
     TableItem,
@@ -599,6 +601,28 @@ def _archive_source(conv_res: ConversionResult) -> Path | None:
     return None
 
 
+class _DocLangTextSerializer(MarkdownTextSerializer):
+    def serialize(
+        self,
+        *,
+        item: TextItem,
+        doc_serializer: BaseDocSerializer,
+        doc: DoclingDocument,
+        **kwargs: Any,
+    ) -> SerializationResult:
+        lettered = isinstance(item, ListItem) and re.fullmatch(
+            r"\([a-zA-Z]\)", item.marker
+        )
+        if lettered:
+            kwargs["ensure_valid_list_item_marker"] = False
+        result = super().serialize(
+            item=item, doc_serializer=doc_serializer, doc=doc, **kwargs
+        )
+        if lettered:
+            result.text += "  "
+        return result
+
+
 @dataclass
 class _DiagramTableSerializer(MarkdownTableSerializer):
     html: HTMLDocSerializer
@@ -673,6 +697,7 @@ def _save_markdown(
                 caption_placement=CaptionPlacement.LAYOUT,
             ),
             table_serializer=_DiagramTableSerializer(html=html),
+            text_serializer=_DocLangTextSerializer(),
         )
         filename.write_text(serializer.serialize().text, encoding="utf-8")
     elif doclang_pdf:
