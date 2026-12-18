@@ -195,6 +195,11 @@ layer = "core"
 depends_on = ["docling.backend", "docling.utils"]
 
 [[modules]]
+path = "docling.utils.pdf_markdown_links"
+layer = "core"
+depends_on = ["docling.utils", "docling.utils.pdf_char_geometry"]
+
+[[modules]]
 path = "docling.utils"
 layer = "core"
 depends_on = [
@@ -692,6 +697,7 @@ depends_on = [
   "docling.pipeline.asr_pipeline",
   "docling.pipeline.vlm_pipeline",
   "docling.utils",
+  "docling.utils.pdf_markdown_links",
 ]
 
 [[modules]]

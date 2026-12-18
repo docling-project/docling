@@ -1,0 +1,425 @@
+# SPDX-FileCopyrightText: The Docling Contributors
+# SPDX-License-Identifier: MIT
+
+import ctypes
+import logging
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING
+from unicodedata import normalize
+
+from latex2mathml.symbols_parser import convert_symbol
+
+from docling.utils.locks import pypdfium2_lock
+from docling.utils.pdf_char_geometry import (
+    PdfChar,
+    PdfPageChars,
+    open_pdf,
+    pypdfium2_available,
+    read_page_chars,
+)
+
+if TYPE_CHECKING:
+    import pypdfium2 as pdfium
+
+_CONTEXT_LENGTH = 8
+_TARGET_PREFIX_LENGTH = 12
+_log = logging.getLogger(__name__)
+_HIDDEN_ANNOTATION_FLAGS = 1 | 2 | 32
+_REFERENCE = re.compile(r"^(?:[-*+] )?\[([0-9]+)\][ \t]+(.+)$", re.MULTILINE)
+_NOTE = re.compile(r"^([0-9]+)[.)]?[ \t]+(.+)$", re.MULTILINE)
+_CITATION = re.compile(r"(?<![\w\[\\])\[([0-9]+(?:\s*,\s*[0-9]+)*)\](?![\[(])")
+_MARKDOWN_LINK_OR_MATH = re.compile(r"\[[^\]\n]*\]\([^\n)]*\)|\$[^$\n]*\$|`[^`\n]*`")
+
+
+@dataclass(frozen=True)
+class _PdfLink:
+    rect: tuple[float, float, float, float]
+    target_page: int
+    target_x: float
+    target_y: float
+
+
+@dataclass(frozen=True)
+class _MarkerEvidence:
+    label: str
+    target_page: int
+    citation: bool
+    target_prefix: str
+    before: str
+    after: str
+
+
+def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    links: list[_PdfLink] = []
+    with pypdfium2_lock:
+        page = pdf[page_index]
+        try:
+            if page.get_rotation():
+                return links
+            position = ctypes.c_int()
+            link = raw.FPDF_LINK()
+            while raw.FPDFLink_Enumerate(
+                page, ctypes.byref(position), ctypes.byref(link)
+            ):
+                annotation = raw.FPDFLink_GetAnnot(page, link)
+                if not annotation:
+                    continue
+                try:
+                    flags = raw.FPDFAnnot_GetFlags(annotation)
+                finally:
+                    raw.FPDFPage_CloseAnnot(annotation)
+                if flags & _HIDDEN_ANNOTATION_FLAGS:
+                    continue
+                destination = raw.FPDFLink_GetDest(pdf, link)
+                if not destination:
+                    action = raw.FPDFLink_GetAction(link)
+                    if (
+                        not action
+                        or raw.FPDFAction_GetType(action) != raw.PDFACTION_GOTO
+                    ):
+                        continue
+                    destination = raw.FPDFAction_GetDest(pdf, action)
+                if not destination:
+                    continue
+                dest = pdfium.PdfDest(destination, pdf)
+                target_page = dest.get_index()
+                mode, coordinates = dest.get_view()
+                if (
+                    target_page is None
+                    or mode != raw.PDFDEST_VIEW_XYZ
+                    or len(coordinates) < 2
+                ):
+                    continue
+                rect = raw.FS_RECTF()
+                if raw.FPDFLink_GetAnnotRect(link, rect):
+                    links.append(
+                        _PdfLink(
+                            (rect.left, rect.bottom, rect.right, rect.top),
+                            target_page,
+                            coordinates[0],
+                            coordinates[1],
+                        )
+                    )
+        finally:
+            page.close()
+    return links
+
+
+def _project(text: str) -> tuple[str, list[int]]:
+    chars: list[str] = []
+    offsets: list[int] = []
+    for index, char in enumerate(text):
+        for normalized in normalize("NFKC", char).casefold():
+            if normalized.isalnum():
+                chars.append(normalized)
+                offsets.append(index)
+    return "".join(chars), offsets
+
+
+def _unique_occurrence(text: str, context: str) -> int | None:
+    index = text.find(context)
+    return index if index >= 0 and text.find(context, index + 1) < 0 else None
+
+
+def _target_evidence(
+    chars: list[PdfChar], link: _PdfLink, label: str
+) -> tuple[bool, str] | None:
+    matches: set[tuple[bool, str]] = set()
+    for index, char in enumerate(chars):
+        if (
+            not char.horizontal
+            or abs(char.left - link.target_x) > 8
+            or not 0 <= link.target_y - char.baseline <= 22
+        ):
+            continue
+        text = "".join(item.text for item in chars[index : index + 80])
+        if text.startswith(f"[{label}]"):
+            citation, prefix = True, text[len(label) + 2 :]
+        elif text.startswith(label) and not text[len(label) : len(label) + 1].isdigit():
+            body = next(
+                (c for c in chars[index + len(label) : index + 80] if c.text.strip()),
+                None,
+            )
+            if body is None or char.size >= 0.9 * body.size:
+                continue
+            citation, prefix = False, text[len(label) :]
+        else:
+            continue
+        projected = _project(prefix)[0][:_TARGET_PREFIX_LENGTH]
+        if len(projected) == _TARGET_PREFIX_LENGTH:
+            matches.add((citation, projected))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
+    evidence: set[_MarkerEvidence] = set()
+    with open_pdf(pdf_path) as pdf:
+
+        @lru_cache(maxsize=16)
+        def page_chars(index: int) -> PdfPageChars:
+            return read_page_chars(pdf, index)
+
+        with pypdfium2_lock:
+            page_count = len(pdf)
+        for page_index in range(page_count):
+            links = _page_links(pdf, page_index)
+            if not links:
+                continue
+            source = page_chars(page_index)
+            native = "".join(char.text for char in source.chars)
+            projected = _project(native)[0]
+            for link in links:
+                left, bottom, right, top = link.rect
+                selected = [
+                    index
+                    for index, char in enumerate(source.chars)
+                    if char.text.strip()
+                    and left <= (char.left + char.right) / 2 <= right
+                    and bottom <= (char.bottom + char.top) / 2 <= top
+                ]
+                label = "".join(source.chars[index].text for index in selected)
+                if not label.isascii() or not label.isdecimal():
+                    continue
+                if not 0 <= link.target_page < page_count:
+                    continue
+                target = page_chars(link.target_page)
+                if (
+                    target.rotation
+                    or (matched := _target_evidence(target.chars, link, label)) is None
+                ):
+                    continue
+                citation, prefix = matched
+                before = _project(native[: selected[0]])[0][-_CONTEXT_LENGTH:]
+                after = _project(native[selected[-1] + 1 :])[0][:_CONTEXT_LENGTH]
+                if (
+                    len(before) + len(after) < _CONTEXT_LENGTH
+                    or _unique_occurrence(projected, before + label + after) is None
+                ):
+                    continue
+                evidence.add(
+                    _MarkerEvidence(
+                        label, link.target_page + 1, citation, prefix, before, after
+                    )
+                )
+    return evidence
+
+
+def _math_symbols(match: re.Match[str]) -> str:
+    def symbol(command: re.Match[str]) -> str:
+        code = convert_symbol(command[0])
+        if code:
+            value = chr(int(code, 16))
+        elif command[0] in {r"\text", r"\mathcal", r"\mathrm", r"\mathbf"}:
+            value = ""
+        else:
+            return command[0]
+        return value.ljust(len(command[0]))
+
+    return re.sub(r"\\[A-Za-z]+", symbol, match[0])
+
+
+def _markdown_projection(markdown: str) -> tuple[str, list[int]]:
+    parts: list[str] = []
+    offsets: list[int] = []
+    start = 0
+    for line in markdown.splitlines(keepends=True):
+        # Embedded images contain arbitrary alphanumeric data and are not prose.
+        if "data:image/" not in line:
+            text, indices = _project(re.sub(r"\$[^$\n]+\$", _math_symbols, line))
+            parts.append(text)
+            offsets.extend(start + index for index in indices)
+        start += len(line)
+    return "".join(parts), offsets
+
+
+def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
+    prefixes = {(m.label, m.target_prefix) for m in evidence if m.citation}
+    entries = list(_REFERENCE.finditer(markdown))
+    edits = []
+    start = 0
+    for i, entry in enumerate(entries):
+        if i + 1 < len(entries):
+            following = entries[i + 1]
+            if (
+                not markdown[entry.end() : following.start()].strip()
+                and len(entry[1]) < 10
+                and len(following[1]) < 10
+                and int(following[1]) == int(entry[1]) + 1
+            ):
+                continue
+        block = entries[start : i + 1]
+        start = i + 1
+        if len({m[0].startswith("[") for m in block}) < 2:
+            continue
+        if (
+            sum(
+                (m[1], _project(m[2])[0][:_TARGET_PREFIX_LENGTH]) in prefixes
+                for m in block
+            )
+            >= 2
+        ):
+            edits.append(
+                (
+                    block[0].start(),
+                    entry.end(),
+                    "\n\n".join(m[0][m[0].index("[") :] for m in block),
+                )
+            )
+    parts = []
+    cursor = 0
+    for left, right, replacement in edits:
+        parts.extend((markdown[cursor:left], replacement))
+        cursor = right
+    return "".join([*parts, markdown[cursor:]])
+
+
+def _marker_position(
+    markdown: str, projected: str, offsets: list[int], marker: _MarkerEvidence
+) -> tuple[int, str] | None:
+    left = marker.before + marker.label
+    index = _unique_occurrence(projected, left + marker.after)
+    if index is not None:
+        offset = offsets[index + len(marker.before)]
+        end = offset + len(marker.label)
+        if (
+            markdown.startswith(marker.label, offset)
+            and not markdown[max(0, offset - 1) : offset].isdigit()
+            and not markdown[end : end + 1].isdigit()
+        ):
+            return offset, marker.label
+        return None
+    if marker.citation or len(marker.before) != _CONTEXT_LENGTH:
+        return None
+    # Text inside a subsequent figure can be absent from the export.
+    trailing = []
+    for occurrence in re.finditer(re.escape(left), projected):
+        offset = offsets[occurrence.start() + len(marker.before)]
+        end = offset + len(marker.label)
+        if (
+            offset
+            and markdown[offset - 1].isspace()
+            and markdown.startswith(marker.label, offset)
+            and re.match(r"(?:[ \t]+[0-9]+)*[ \t]*\n", markdown[end : end + 32])
+        ):
+            trailing.append(offset)
+    if len(trailing) == 1:
+        return trailing[0], marker.label
+    if trailing or len(marker.after) != _CONTEXT_LENGTH or left in projected:
+        return None
+    gap = _unique_occurrence(projected, marker.before + marker.after)
+    if gap is None:
+        return None
+    right = gap + len(marker.before)
+    start, stop = offsets[right - 1], offsets[right]
+    if stop - start > 32 or "\n" in markdown[start:stop]:
+        return None
+    punctuation = re.search(r"[.!?:;](?=\s)", markdown[start:stop])
+    if punctuation:
+        return start + punctuation.end(), ""
+    return None
+
+
+def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
+    if not evidence:
+        return markdown
+    markdown = _align_references(markdown, evidence)
+    targets: dict[tuple[bool, str], list[tuple[int, str]]] = defaultdict(list)
+    for citation, pattern in ((True, _REFERENCE), (False, _NOTE)):
+        for match in pattern.finditer(markdown):
+            targets[citation, match[1]].append(
+                (match.start(), _markdown_projection(match[2])[0])
+            )
+    citation_offsets = {
+        (match.start(1) + number.start(), number.group())
+        for match in _CITATION.finditer(markdown)
+        for number in re.finditer(r"[0-9]+", match[1])
+    }
+    projected, offsets = _markdown_projection(markdown)
+    candidates: dict[int, set[tuple[int, str, str]]] = defaultdict(set)
+    existing_anchors = set(re.findall(r'id="([^"]+)"', markdown))
+    existing_anchors.update(re.findall(r"\[\^([^\]\s]+)\]", markdown))
+
+    for marker in evidence:
+        matching = [
+            offset
+            for offset, text in targets[marker.citation, marker.label]
+            if text.startswith(marker.target_prefix)
+        ]
+        if len(matching) != 1:
+            continue
+        located = _marker_position(markdown, projected, offsets, marker)
+        if located is None:
+            continue
+        offset, label = located
+        if ((offset, label) in citation_offsets) != marker.citation:
+            continue
+        line_start = markdown.rfind("\n", 0, offset) + 1
+        line_end = markdown.find("\n", offset)
+        line = markdown[line_start : line_end if line_end >= 0 else len(markdown)]
+        if any(
+            match.start() <= offset - line_start < match.end()
+            for match in _MARKDOWN_LINK_OR_MATH.finditer(line)
+        ):
+            continue
+        anchor = (
+            f"ref-{marker.label}"
+            if marker.citation
+            else f"note-{marker.target_page}-{marker.label}"
+        )
+        candidates[offset].add((matching[0], anchor, label))
+
+    anchor_targets: dict[str, set[int]] = defaultdict(set)
+    target_anchors: dict[int, set[str]] = defaultdict(set)
+    for matches in candidates.values():
+        if len(matches) == 1:
+            target, anchor, _ = next(iter(matches))
+            anchor_targets[anchor].add(target)
+            target_anchors[target].add(anchor)
+
+    edits: dict[int, tuple[int, str]] = {}
+    for offset, matches in candidates.items():
+        if len(matches) != 1:
+            continue
+        target, anchor, label = next(iter(matches))
+        if (
+            len(anchor_targets[anchor]) != 1
+            or len(target_anchors[target]) != 1
+            or anchor in existing_anchors
+        ):
+            continue
+        if anchor.startswith("note-"):
+            note = _NOTE.match(markdown, target)
+            if note is None:
+                continue
+            edits[offset] = (len(label), f"[^{anchor}]")
+            edits[target] = (note.start(2) - target, f"[^{anchor}]: ")
+        else:
+            edits[offset] = (len(label), f"[{label}](#{anchor})")
+            edits[target] = (0, f'<a id="{anchor}"></a>\n')
+
+    parts = []
+    start = 0
+    for offset, (length, replacement) in sorted(edits.items()):
+        parts.extend((markdown[start:offset], replacement))
+        start = offset + length
+    parts.append(markdown[start:])
+    return "".join(parts)
+
+
+def restore_pdf_markdown_links(pdf_path: Path, markdown: str) -> str:
+    if not pypdfium2_available():
+        return markdown
+    from pypdfium2._helpers.misc import PdfiumError
+
+    try:
+        return _apply_evidence(markdown, _read_evidence(pdf_path))
+    except (OSError, PdfiumError) as exc:
+        _log.debug("PDF link evidence unavailable: %s", exc)
+        return markdown
