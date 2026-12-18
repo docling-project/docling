@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import codecs
+import html
 import logging
 import posixpath
 import re
@@ -331,7 +332,9 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         content_dir = posixpath.dirname(content_file_path)
 
         def replace_image_src(match: re.Match[str]) -> str:
-            src = match.group(2)
+            # The attribute holds XHTML source. Resolve character references
+            # before splitting the URL, so e.g. &#38; is not a fragment.
+            src = html.unescape(match.group(2))
 
             # Skip data URIs and absolute URLs
             if src.startswith(("data:", "http://", "https://", "/")):
