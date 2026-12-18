@@ -707,9 +707,9 @@ class MacroHandlerMixin:
                     text_buffer.append(expansion)
             return consumed
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                text_buffer.append(f"[{ref_arg}]")
+            citation = self._citation_text(node)
+            if citation:
+                text_buffer.append(citation)
         elif node.macroname in ("url", "href") or node.macroname in (
             MACROS_GLOSSARY_FIELDS
         ):
@@ -794,10 +794,9 @@ class MacroHandlerMixin:
                     )
 
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                ref_text = f"[{ref_arg}]"
-                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=ref_text)
+            citation = self._citation_text(node)
+            if citation:
+                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=citation)
 
         elif node.macroname == "url":
             url_text = self._extract_macro_arg(node)
@@ -975,6 +974,32 @@ class MacroHandlerMixin:
                     return self._nodes_to_text(arg.nodelist)
                 return arg.latex_verbatim().strip("{} ")
         return ""
+
+    def _citation_text(self, node: LatexMacroNode) -> str:
+        """``[key]`` for a citation or reference, with the notes of ``\\cite``.
+
+        ``\\cite[chap. 2]{key}`` gives ``[key, chap. 2]``. With two optional
+        arguments, as in ``\\citep[see][p. 3]{key}``, the first is the note
+        before the key: ``[see key, p. 3]``. This is the order of natbib and
+        biblatex. An empty note is left out.
+        """
+        key = self._extract_macro_arg(node)
+        if not key:
+            return ""
+        notes = [
+            self._nodes_to_text(arg.nodelist).strip()
+            for arg in (node.nodeargd.argnlist[:-1] if node.nodeargd else [])
+            if isinstance(arg, LatexGroupNode) and arg.delimiters == ("[", "]")
+        ]
+        prenote, postnote = "", ""
+        if len(notes) == 1:
+            postnote = notes[0]
+        elif len(notes) >= 2:
+            prenote, postnote = notes[0], notes[1]
+        text = f"{prenote} {key}" if prenote else key
+        if postnote:
+            text = f"{text}, {postnote}"
+        return f"[{text}]"
 
     def _extract_macro_arg_by_index(self, node: LatexMacroNode, index: int) -> str:
         if node.nodeargd and node.nodeargd.argnlist:
