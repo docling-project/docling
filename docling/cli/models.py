@@ -68,6 +68,7 @@ class _AvailableModels(str, Enum):
     TABLEFORMER = "tableformer"
     TABLEFORMERV2 = "tableformerv2"
     FORM_FIELD_CLASSIFIER = "form_field_classifier"
+    FORM_FIELD_DETECTOR = "form_field_detector"
     CODE_FORMULA = "code_formula"
     PICTURE_CLASSIFIER = "picture_classifier"
     SMOLVLM = "smolvlm"
@@ -327,6 +328,7 @@ def download(
         with_layout=_AvailableModels.LAYOUT in to_download,
         with_tableformer=_AvailableModels.TABLEFORMER in to_download,
         with_tableformer_v2=_AvailableModels.TABLEFORMERV2 in to_download,
+        with_form_field_detector=_AvailableModels.FORM_FIELD_DETECTOR in to_download,
         with_form_field_classifier=_AvailableModels.FORM_FIELD_CLASSIFIER
         in to_download,
         with_code_formula=_AvailableModels.CODE_FORMULA in to_download,
