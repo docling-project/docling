@@ -2500,6 +2500,34 @@ class ScriptPositionOptions(BaseModel):
     ] = False
 
 
+class TextStyleOptions(BaseModel):
+    """Options for recovering bold, italic and underlined text in the PDF pipeline.
+
+    When ``enabled``, text drawn in a bold or italic font, with synthetic bold (fill and
+    stroke) or synthetic italic (a sheared text matrix), or over a thin underline path, is
+    marked with ``formatting.bold``, ``formatting.italic`` and ``formatting.underline``. A
+    text item holding it keeps its place, and its text moves into an inline group of runs.
+
+    Notes:
+        - Characters are read with pypdfium2 whichever backend parsed the page; the step is
+          skipped with a warning when pypdfium2 is not installed.
+        - Body text, list items and footnotes are handled; headings, captions, tables, code,
+          formulas, OCR text and invisible text are left unchanged.
+        - An item is changed only when every non-space character of its text matches a
+          PDF character, so a missed style never changes the text.
+    """
+
+    enabled: Annotated[
+        bool,
+        Field(
+            description=(
+                "Enable recovery of bold, italic and underlined text for the PDF pipeline. "
+                "When disabled (default), the text stays plain (unchanged behavior)."
+            )
+        ),
+    ] = False
+
+
 class PdfPipelineOptions(PaginatedPipelineOptions):
     """Configuration options for the PDF document processing pipeline.
 
@@ -2721,6 +2749,17 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = ScriptPositionOptions()
+    text_style_options: Annotated[
+        TextStyleOptions,
+        Field(
+            description=(
+                "Configuration for recovering bold, italic and underlined text. Disabled by "
+                "default; when enabled, text items holding styled text become inline groups "
+                "whose runs carry formatting.bold, formatting.italic and "
+                "formatting.underline."
+            )
+        ),
+    ] = TextStyleOptions()
 
     ### Arguments for threaded PDF pipeline with batching and backpressure control
 
