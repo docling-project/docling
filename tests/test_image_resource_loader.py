@@ -83,9 +83,30 @@ def test_load_image_data_skips_svg():
     assert loader.load_image_data("http://example.com/logo.svg", None) is None
 
 
-def test_fetch_from_public_host(server):
+@pytest.mark.parametrize("path", ["/logo.svg?v=1", "/logo.svg#icon", "/LOGO.SVG?v=1#x"])
+def test_load_image_data_skips_svg_with_url_suffix(server, path):
     loader = ImageResourceLoader(enable_remote_fetch=True)
-    data = loader.load_image_data(server.url("images.test", "/img.png"), None)
+
+    assert loader.load_image_data(server.url("images.test", path), None) is None
+    assert server.requests == []
+
+
+@pytest.mark.parametrize("path", ["icon#1.svg", "what?.svg"])
+def test_load_image_data_skips_local_svg_with_url_characters(path):
+    loader = ImageResourceLoader()
+    assert loader.load_image_data(path, None) is None
+
+
+def test_load_image_data_does_not_parse_query_from_local_path():
+    loader = ImageResourceLoader()
+    with pytest.raises(OperationNotAllowed):
+        loader.load_image_data("images/logo.svg?v=1", None)
+
+
+@pytest.mark.parametrize("path", ["/img.png", "/img.png?ref=logo.svg"])
+def test_fetch_from_public_host(server, path):
+    loader = ImageResourceLoader(enable_remote_fetch=True)
+    data = loader.load_image_data(server.url("images.test", path), None)
     assert data is not None and data.startswith(b"\x89PNG")
 
 
