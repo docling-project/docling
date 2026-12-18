@@ -87,6 +87,9 @@ _MAGIC_WORDS = (
     "__NEWSECTIONLINK__",
     "__NONEWSECTIONLINK__",
 )
+# A MediaWiki title cannot contain these characters. The gallery parser skips
+# a line whose file name has one of them, for example a commented-out entry.
+_BOGUS_TITLE_CHARS = frozenset("<>[]{}|")
 
 
 @dataclass(frozen=True)
@@ -180,7 +183,8 @@ def _plain(nodes: Sequence[Node]) -> str:
     )
 
 
-def _entity(node: Syntax) -> str:
+def _entity_text(node: Syntax) -> str:
+    """The entity as written, for example ``&amp;``."""
     pieces = ["&"]
     for part in node.children:
         if isinstance(part, tokens.HTMLEntityNumeric):
@@ -190,7 +194,23 @@ def _entity(node: Syntax) -> str:
         elif isinstance(part, tokens.Text):
             pieces.append(part["text"])
     pieces.append(";")
-    return unescape("".join(pieces))
+    return "".join(pieces)
+
+
+def _entity(node: Syntax) -> str:
+    return unescape(_entity_text(node))
+
+
+def _raw_text(nodes: Sequence[Node]) -> str:
+    """The text of a parser-blacklisted tag body as written, entities included."""
+    return "".join(
+        str(node["text"])
+        if isinstance(node, tokens.Text)
+        else _entity_text(node)
+        if isinstance(node, Syntax) and isinstance(node.start, tokens.HTMLEntityStart)
+        else ""
+        for node in nodes
+    )
 
 
 def _tag(node: Syntax) -> _Tag:
@@ -325,10 +345,12 @@ class _Renderer:
         wiki_base: str | None,
         reference_mode: Literal["omit", "inline", "list"],
         reference_budget: InlineReferenceBudget,
+        work_budget: TokenizerWorkBudget | None,
     ) -> None:
         self.wiki_base = wiki_base
         self.reference_mode = reference_mode
         self._reference_budget = reference_budget
+        self._work_budget = work_budget
         self._inline_references: dict[tuple[str, str], tuple[str, int]] = {}
         self._reference_nodes: dict[int, tuple[str, str]] = {}
         self._reference_bodies: dict[tuple[str, str], Sequence[Node]] = {}
@@ -445,10 +467,12 @@ class _Renderer:
 
             flush_lists()
             rendered = self.inlines(content)
+            # A gallery after a leading space stays a picture, as a file link does.
             if (
                 content
                 and isinstance(content[0], tokens.Text)
                 and content[0]["text"].startswith(" ")
+                and "<figure" not in rendered
             ):
                 flush_paragraph()
                 preformatted.append(rendered.removeprefix(" "))
@@ -676,6 +700,22 @@ class _Renderer:
             )
         return ""
 
+    def _figure(self, local_title: str, options: Sequence[Sequence[Node]]) -> str:
+        caption_nodes: Sequence[Node] = ()
+        for option in options:
+            if option and (
+                not all(isinstance(part, tokens.Text) for part in option)
+                or not _is_file_option(_plain(option).strip().lower())
+            ):
+                caption_nodes = option
+        caption = self.inlines(caption_nodes).strip()
+        image = f'<img alt="{escape(local_title.strip(), quote=True)}">'
+        return (
+            f"<figure>{image}<figcaption>{caption}</figcaption></figure>"
+            if caption
+            else f"<figure>{image}</figure>"
+        )
+
     def _wiki_link(self, nodes: list[Node]) -> str:
         target, *label = _split(nodes, tokens.WikilinkSeparator)
         title = _plain(target).strip()
@@ -683,20 +723,7 @@ class _Renderer:
         if colon and namespace.lower() == "category":
             return ""
         if colon and namespace.lower() in {"file", "image"}:
-            caption_nodes: Sequence[Node] = ()
-            for option in _file_options(label[0]) if label else ():
-                if option and (
-                    not all(isinstance(part, tokens.Text) for part in option)
-                    or not _is_file_option(_plain(option).strip().lower())
-                ):
-                    caption_nodes = option
-            caption = self.inlines(caption_nodes).strip()
-            image = f'<img alt="{escape(local_title.strip(), quote=True)}">'
-            return (
-                f"<figure>{image}<figcaption>{caption}</figcaption></figure>"
-                if caption
-                else f"<figure>{image}</figure>"
-            )
+            return self._figure(local_title, _file_options(label[0]) if label else ())
         title = title.removeprefix(":")
         visible = self.inlines(label[0]) if label and label[0] else escape(title)
         page, separator, fragment = title.partition("#")
@@ -728,6 +755,8 @@ class _Renderer:
             return f"<code>{escape(_plain(tag.body), quote=False)}</code>"
         if name == "table":
             return self._table(tag.body)
+        if name == "gallery":
+            return self._gallery(tag.body)
         if content is None:
             content = self.inlines(tag.body)
         if name == "a":
@@ -772,6 +801,26 @@ class _Renderer:
             output.append("<tr>" + "".join(cells) + "</tr>")
         return "<table>" + "".join(output) + "</table>"
 
+    def _gallery(self, body: Sequence[Node]) -> str:
+        # A gallery line names a file also without a File: prefix (MediaWiki).
+        output: list[str] = []
+        # Entities stay as written, so escaped markup in a caption stays text.
+        for line in _raw_text(body).split("\n"):
+            title, _, rest = line.partition("|")
+            title = unescape(title).strip()
+            namespace, colon, local_title = title.partition(":")
+            if colon and namespace.lower() in {"file", "image"}:
+                title = local_title.strip()
+            if title and not _BOGUS_TITLE_CHARS.intersection(title):
+                # A caption is not at a line start, so a list marker at its
+                # start is text (MediaWiki).
+                prefix = "x" if rest[:1] in ("*", "#", ";", ":") else ""
+                nodes = parse_wikitext(f"{prefix}{rest}", work_budget=self._work_budget)
+                if prefix and isinstance(nodes[0], tokens.Text):
+                    nodes[0] = tokens.Text(text=str(nodes[0]["text"])[1:])
+                output.append(self._figure(title, _file_options(nodes)))
+        return "".join(output)
+
 
 def render_wikitext(
     source: str,
@@ -787,7 +836,7 @@ def render_wikitext(
     nodes = parse_wikitext(source, work_budget=work_budget)
     if reference_budget is None:
         reference_budget = InlineReferenceBudget(16 * 1024 * 1024)
-    renderer = _Renderer(wiki_base, reference_mode, reference_budget)
+    renderer = _Renderer(wiki_base, reference_mode, reference_budget, work_budget)
     if reference_mode != "omit":
         renderer.collect_references(nodes)
         for keys in renderer._reference_order.values():
