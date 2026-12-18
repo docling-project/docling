@@ -139,7 +139,7 @@ _CHART_RENDER_HINT = (
 )
 
 _IMAGE_RENDER_HINT = (
-    "LibreOffice is required to rasterize EMF/WMF pictures embedded in slides. "
+    "LibreOffice is required to rasterize EMF/WMF/SVG pictures embedded in slides. "
     "Install LibreOffice and make sure `soffice` is on PATH. Such pictures are "
     "still recorded with their position on the slide without it, but carry no "
     "image data."
@@ -185,11 +185,40 @@ _DRAWING_2010_NAMESPACE: Final = "http://schemas.microsoft.com/office/drawing/20
 _MC_NAMESPACE: Final = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _MC_CHOICE: Final = f"{{{_MC_NAMESPACE}}}Choice"
 _DRAWINGML_NAMESPACE: Final = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_SVG_MAIN_NAMESPACE: Final = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+_SVG_BLIP_EXT_URI: Final = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
+_SVG_BLIP: Final = f"{{{_SVG_MAIN_NAMESPACE}}}svgBlip"
 _CHARTEX_CHART_PATH: Final = (
     f"{{{_DRAWINGML_NAMESPACE}}}graphic/{{{_DRAWINGML_NAMESPACE}}}graphicData"
     f"/{{{CHARTEX_NAMESPACE}}}chart"
 )
 """Path from a ``p:graphicFrame`` to the ``cx:chart`` of an Office 2016 chart."""
+
+
+def _is_svg_image(image_bytes: bytes) -> bool:
+    """Return True when the bytes are an XML SVG document."""
+    head = image_bytes[:4096].lstrip()
+    if head.startswith(b"\xef\xbb\xbf"):
+        head = head[3:].lstrip()
+    if head.lower().startswith(b"<?xml"):
+        end = head.find(b"?>")
+        if end < 0:
+            return False
+        head = head[end + 2 :].lstrip()
+    for _ in range(8):
+        if head.startswith(b"<!--"):
+            end = head.find(b"-->")
+            if end < 0:
+                return False
+            head = head[end + 3 :].lstrip()
+        elif head.lower().startswith(b"<!doctype"):
+            end = head.find(b">")
+            if end < 0:
+                return False
+            head = head[end + 1 :].lstrip()
+        else:
+            break
+    return head[:4].lower() == b"<svg"
 
 
 def _shape_parent(element: etree._Element) -> Optional[etree._Element]:
@@ -1699,15 +1728,15 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return
 
     def _rasterize_metafile(self, image_bytes: bytes) -> Optional[Image.Image]:
-        """Rasterize a raw EMF or WMF picture via LibreOffice.
+        """Rasterize a raw EMF, WMF or SVG picture via LibreOffice.
 
-        LibreOffice converts a standalone ``.emf``/``.wmf`` to PDF directly, so
-        no wrapper document is needed; the first page is then rendered with
-        docling-parse. This is the same route ``_render_chart_image`` already
-        takes for native charts.
+        LibreOffice converts a standalone ``.emf``/``.wmf``/``.svg`` to PDF
+        directly, so no wrapper document is needed; the first page is then
+        rendered with docling-parse. This is the same route
+        ``_render_chart_image`` already takes for native charts.
 
         Args:
-            image_bytes: Raw metafile data.
+            image_bytes: Raw metafile or SVG data.
 
         Returns:
             A PIL Image, or None when LibreOffice is unavailable or the
@@ -1720,7 +1749,12 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 _log.warning(_IMAGE_RENDER_HINT)
             return None
 
-        suffix = ".wmf" if image_bytes[:4] == WMF_PLACEABLE_MAGIC else ".emf"
+        if _is_svg_image(image_bytes):
+            suffix = ".svg"
+        elif image_bytes[:4] == WMF_PLACEABLE_MAGIC:
+            suffix = ".wmf"
+        else:
+            suffix = ".emf"
         temp_dir = Path(mkdtemp())
         try:
             input_path = temp_dir / f"image{suffix}"
@@ -1733,10 +1767,41 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             pil_image = crop_whitespace(render_pdf_page_as_pil(output_path, scale=2))
             return pil_image
         except Exception as exc:
-            _log.debug("EMF/WMF rasterization via LibreOffice failed: %s", exc)
+            _log.debug("Vector picture rasterization via LibreOffice failed: %s", exc)
             return None
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+    @staticmethod
+    def _blip_rid(blip) -> Optional[str]:
+        """Return the relationship id of the image referenced by an a:blip.
+
+        Prefer the raster image in ``r:embed``. An Office SVG picture keeps
+        its relationship in ``a:extLst/a:ext/asvg:svgBlip`` under the SVG
+        extension URI and can omit the raster fallback.
+        """
+        rid = blip.get(qn("r:embed"))
+        if rid:
+            return rid
+        for ext in blip.findall(f"{qn('a:extLst')}/{qn('a:ext')}"):
+            if ext.get("uri") != _SVG_BLIP_EXT_URI:
+                continue
+            svg_blip = ext.find(_SVG_BLIP)
+            if svg_blip is not None:
+                svg_rid = svg_blip.get(qn("r:embed"))
+                if svg_rid:
+                    return svg_rid
+        return None
+
+    @staticmethod
+    def _related_image(shape, rid: str) -> tuple[bytes, int]:
+        """Return the bytes and dpi of the image part a relationship points to."""
+        part = shape.part.related_part(rid)
+        blob = part.blob
+        if part.content_type == "image/svg+xml" or _is_svg_image(blob):
+            return blob, 72
+        dpi, _ = part.image.dpi
+        return blob, dpi
 
     @staticmethod
     def _picture_fill_rid(shape) -> Optional[str]:
@@ -1755,7 +1820,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         blip = sp_pr.find(f"{qn('a:blipFill')}/{qn('a:blip')}")
         if blip is None:
             return None
-        rid = blip.get(qn("r:embed"))
+        rid = MsPowerpointDocumentBackend._blip_rid(blip)
         if not rid:
             warnings.warn(
                 "Skipping picture fill without an embedded image",
@@ -1774,16 +1839,23 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if fill_rid is not None:
                 # The picture fill of an ordinary shape lives in the image part
                 # its a:blip references.
-                image = shape.part.related_part(fill_rid).image
+                image_bytes, im_dpi = self._related_image(shape, fill_rid)
             elif isinstance(shape, Movie):
                 # A video shows its poster frame where a picture shows its image.
                 image = shape.poster_frame
                 if image is None:
                     raise ValueError("video has no poster frame")
+                image_bytes = image.blob
+                im_dpi, _ = image.dpi
             else:
-                image = shape.image
-            image_bytes = image.blob
-            im_dpi, _ = image.dpi
+                blip = shape._element.find(f"{qn('p:blipFill')}/{qn('a:blip')}")
+                rid = self._blip_rid(blip) if blip is not None else None
+                if rid is not None:
+                    image_bytes, im_dpi = self._related_image(shape, rid)
+                else:
+                    image = shape.image
+                    image_bytes = image.blob
+                    im_dpi, _ = image.dpi
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
         except (
             UnidentifiedImageError,
@@ -1890,12 +1962,12 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
             return ImageRef.from_pil(image=pil_image, dpi=dpi)
         except (UnidentifiedImageError, OSError, ValueError) as e:
-            if not is_metafile(image_bytes):
+            if not (_is_svg_image(image_bytes) or is_metafile(image_bytes)):
                 raise
-            # A metafile Pillow cannot draw on this platform. Rasterize it
-            # externally when possible, and otherwise still record the picture
-            # so its place on the slide survives -- only the pixels are lost.
-            _log.debug("Pillow cannot render this metafile: %s", e)
+            # Vector pictures Pillow cannot draw. Rasterize externally when
+            # possible, and otherwise still record the picture so its place on
+            # the slide survives -- only the pixels are lost.
+            _log.debug("Pillow cannot render this vector picture: %s", e)
         rasterized = self._rasterize_metafile(image_bytes)
         if rasterized is None:
             return None
@@ -2423,11 +2495,12 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         blip = choice.getparent().find(
             f"{{{_MC_NAMESPACE}}}Fallback/{qn('p:pic')}/{qn('p:blipFill')}/{qn('a:blip')}"
         )
-        if blip is None or not blip.get(qn("r:embed")):
+        rid = self._blip_rid(blip) if blip is not None else None
+        if not rid:
             return None
         try:
-            image = shape.part.related_part(blip.get(qn("r:embed"))).image
-            return self._decode_picture(image.blob, image.dpi[0])
+            image_bytes, dpi = self._related_image(shape, rid)
+            return self._decode_picture(image_bytes, dpi)
         except (
             UnidentifiedImageError,
             InvalidXmlError,
