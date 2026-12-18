@@ -4,6 +4,7 @@
 """Convert MediaWiki XML exports and wikitext files."""
 
 import logging
+import re
 import zlib
 from collections.abc import Iterator
 from html import escape
@@ -40,6 +41,14 @@ from docling.utils.mediawiki_input import (
 from docling.utils.text_decoding import decode_text
 
 _log = logging.getLogger(__name__)
+
+# A page that starts with "#REDIRECT [[Target]]" is a redirect. MediaWiki
+# shows it as a link to the target, never as a numbered list item. Text that
+# follows the link (categories, templates) stays as it is.
+_REDIRECT_RE = re.compile(
+    r"\A\s*#REDIRECT\s*:?\s*\[\[(?P<target>[^\[\]|\n]+)(?:\|[^\[\]\n]*)?\]\]",
+    re.IGNORECASE,
+)
 
 
 class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
@@ -198,6 +207,9 @@ class MediaWikiDocumentBackend(DeclarativeDocumentBackend):
                 f"Wikitext page {title!r} exceeds max_page_chars ({options.max_page_chars})."
             )
         wikitext = wikitext.replace("\r\n", "\n").replace("\r", "\n")
+        wikitext = _REDIRECT_RE.sub(
+            lambda m: f"Redirect to: [[{m.group('target').strip()}]]", wikitext, count=1
+        )
         html = render_wikitext(
             wikitext,
             wiki_base,
