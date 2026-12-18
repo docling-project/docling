@@ -11,7 +11,7 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 
-from docling.datamodel.base_models import Cluster, TextElement
+from docling.datamodel.base_models import Cluster, TextElement, TextRun
 from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderModel,
     ReadingOrderOptions,
@@ -81,3 +81,59 @@ def test_merge_elements_dehyphenates_lowercase_continuations(
 
     assert item.text == expected
     assert item.orig == expected
+
+
+@pytest.mark.parametrize("prefix_linked", [False, True])
+def test_merge_preserves_partial_links_in_continuation(prefix_linked: bool) -> None:
+    doc = DoclingDocument(name="continued-links")
+    model = ReadingOrderModel(ReadingOrderOptions())
+    first = _element(1, "See Intro")
+    first.label = DocItemLabel.TEXT
+    if prefix_linked:
+        first.runs = [
+            TextRun(text="See "),
+            TextRun(text="Intro", hyperlink="https://example.com/intro"),
+        ]
+    next_text = _element(2, "Guide or API.")
+    next_text.label = DocItemLabel.TEXT
+    next_text.page_no = 2
+    next_text.runs = [
+        TextRun(text="Guide", hyperlink="https://example.com/guide"),
+        TextRun(text=" or "),
+        TextRun(text="API", hyperlink="https://example.com/api"),
+        TextRun(text="."),
+    ]
+    item = doc.add_text(
+        label=DocItemLabel.TEXT, text="" if prefix_linked else first.text
+    )
+    if first.runs:
+        model._add_inline_runs(item, first.runs, doc)
+
+    model._merge_elements(first, next_text, item, 100, out_doc=doc)
+
+    prefix = "See [Intro](https://example.com/intro)" if prefix_linked else "See Intro"
+    assert doc.export_to_markdown() == (
+        prefix
+        + " [Guide](https://example.com/guide) or [API](https://example.com/api)."
+    )
+    assert item.prov[-1].page_no == 2
+
+
+def test_merge_dehyphenates_without_losing_link() -> None:
+    doc = DoclingDocument(name="continued-hyperlink")
+    model = ReadingOrderModel(ReadingOrderOptions())
+    link = "https://example.com/algorithms"
+    first = _element(1, "See algo-")
+    first.label = DocItemLabel.TEXT
+    first.runs = [TextRun(text="See "), TextRun(text="algo-", hyperlink=link)]
+    continuation = _element(2, "rithms.")
+    continuation.label = DocItemLabel.TEXT
+    continuation.runs = [TextRun(text="rithms", hyperlink=link), TextRun(text=".")]
+    item = doc.add_text(label=DocItemLabel.TEXT, text="")
+    model._add_inline_runs(item, first.runs, doc)
+
+    model._merge_elements(first, continuation, item, 100, out_doc=doc)
+
+    assert (
+        doc.export_to_markdown() == "See [algorithms](https://example.com/algorithms)."
+    )
