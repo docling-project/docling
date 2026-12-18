@@ -194,6 +194,25 @@ letters in the wrong order, for example `Cartifecita` instead of `Certificate`. 
 their PDF text. To read every page with OCR, set `mode=OcrMode.FULL_PAGE` (`--ocr-mode full_page`).
 
 
+### Mixed Arabic and English text in a PDF
+
+If the Arabic text looks correct on the page but turns into unrelated characters in Markdown,
+copy a line from the PDF into a plain text editor. If the pasted text is also garbled, the PDF
+font may lack a usable mapping from glyphs to Unicode. Changing the reading order cannot recover
+the missing characters.
+
+Try full-page OCR on a sample page. For example, install the Tesseract Arabic and English
+language packs, check that `tesseract --list-langs` lists `ara` and `eng`, then run:
+
+```bash
+docling sample.pdf --ocr-engine tesseract --ocr-lang ara,eng --ocr-mode full_page
+```
+
+For Urdu and English, install the Urdu language pack and use `--ocr-lang urd,eng`.
+Compare a line containing both scripts and numbers with the original page. Full-page OCR
+also replaces correctly encoded text, so check names and numbers before processing the rest
+of the document.
+
 ## RapidOCR
 
 The engine's own vocabulary, in its own codes, is listed in
