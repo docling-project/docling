@@ -7,6 +7,7 @@ import unicodedata
 import warnings
 from datetime import datetime
 from enum import Enum
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 
@@ -388,6 +389,20 @@ class OcrAutoOptions(OcrOptions):
 RapidOcrBackend = Literal["onnxruntime", "openvino", "paddle", "torch"]
 
 
+def _default_rapidocr_backend() -> RapidOcrBackend:
+    """Backend `auto` would pick: onnxruntime when installed, torch otherwise.
+
+    The default install ships rapidocr and torch but not onnxruntime, so a
+    static "onnxruntime" default fails there; see
+    docling-project/docling#5851.
+    """
+    try:
+        installed = find_spec("onnxruntime") is not None
+    except (ImportError, ValueError):
+        installed = False
+    return "onnxruntime" if installed else "torch"
+
+
 class RapidOcrOptions(OcrOptions):
     """Configuration for RapidOCR engine with multiple backend support.
 
@@ -420,14 +435,18 @@ class RapidOcrOptions(OcrOptions):
     backend: Annotated[
         RapidOcrBackend,
         Field(
+            default_factory=_default_rapidocr_backend,
             description=(
-                "Inference backend for RapidOCR. Options: `onnxruntime` (default, cross-platform), `openvino` (Intel), "
+                "Inference backend for RapidOCR. Options: `onnxruntime` (cross-platform), `openvino` (Intel), "
                 "`paddle` (PaddlePaddle), `torch` (PyTorch). Choose based on your hardware and available libraries. "
+                "Defaults to `onnxruntime` when it is installed, otherwise `torch` -- the default install ships "
+                "torch but not onnxruntime, so an explicit `onnxruntime` there fails; install it with "
+                '`pip install "docling[rapidocr]"` or pass `backend="torch"`. '
                 "Note: for languages outside the PP-OCRv6 set, `torch` is limited to the PP-OCRv4 script models while "
                 "the other backends use the wider PP-OCRv5 set (see `lang`)."
-            )
+            ),
         ),
-    ] = "onnxruntime"
+    ]
     model_size: Annotated[
         Literal["tiny", "small", "medium"],
         Field(

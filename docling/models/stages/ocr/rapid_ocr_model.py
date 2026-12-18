@@ -5,6 +5,7 @@ import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Type, get_args
 
@@ -58,6 +59,40 @@ _RAPIDOCR_V4V5_MODEL_TYPE = "mobile"
 # Inference backends docling supports, derived from the RapidOcrOptions.backend
 # annotation so the two cannot drift.
 _RAPIDOCR_BACKENDS: frozenset[str] = frozenset(get_args(RapidOcrBackend))
+
+# Runtime package each backend needs: (import name, how to install it).
+_RAPIDOCR_BACKEND_RUNTIMES: dict[str, tuple[str, str]] = {
+    "onnxruntime": ("onnxruntime", '`pip install "docling[rapidocr]"`'),
+    "openvino": ("openvino", "`pip install openvino`"),
+    "paddle": ("paddle", "`pip install paddlepaddle`"),
+    "torch": ("torch", "`pip install torch`"),
+}
+
+
+def _ensure_backend_runtime(backend: str) -> None:
+    """Fail fast when the backend's runtime package is not installed.
+
+    This runs before any artifact resolution, so a missing runtime is
+    reported as a missing package (with the install that provides it)
+    rather than as missing model weights; see docling-project/docling#5851.
+    An unknown backend is left for `_backend_to_engine_type` to reject.
+    """
+    runtime = _RAPIDOCR_BACKEND_RUNTIMES.get(backend)
+    if runtime is None:
+        return
+    import_name, install_hint = runtime
+    try:
+        installed = find_spec(import_name) is not None
+    except (ImportError, ValueError):
+        installed = False
+    if not installed:
+        raise ImportError(
+            f"RapidOCR backend {backend!r} needs the {import_name!r} package, "
+            "which is not installed. Install it with "
+            f"{install_hint}, or use an installed backend, "
+            "e.g. RapidOcrOptions(backend='torch')."
+        )
+
 
 # detect_orientation: a line with at least this score is read with confidence, and a
 # region with fewer lines is too small to judge its orientation.
@@ -518,6 +553,11 @@ class RapidOcrModel(BaseOcrModel):
                     "RapidOCR is not installed. Please install it via `pip install rapidocr onnxruntime` to use this OCR engine. "
                     "Alternatively, Docling has support for other OCR engines. See the documentation."
                 )
+
+            # The backend runtime must be importable before any artifact
+            # resolution, or a missing package is misreported as missing
+            # model weights; see docling-project/docling#5851.
+            _ensure_backend_runtime(self.options.backend)
 
             # Decide the accelerator devices
             device = decide_device(accelerator_options.device)

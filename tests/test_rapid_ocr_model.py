@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from importlib.util import find_spec as _real_find_spec
 from io import BytesIO
 from pathlib import Path
 
@@ -33,6 +34,17 @@ def _capture_params(
             captured["params"] = params
 
     monkeypatch.setattr(rapidocr, "RapidOCR", FakeRapidOCR)
+    # The tests fake RapidOCR itself, so the backend runtime it would need
+    # is faked too -- otherwise constructing a model for an uninstalled
+    # backend (openvino, paddle) fails the runtime check below.
+    monkeypatch.setattr(
+        "docling.models.stages.ocr.rapid_ocr_model.find_spec",
+        lambda name: (
+            object()
+            if name in {"onnxruntime", "openvino", "paddle", "torch"}
+            else _real_find_spec(name)
+        ),
+    )
     monkeypatch.setattr(
         "docling.models.stages.ocr.rapid_ocr_model.decide_device",
         lambda device: resolved_device,
@@ -106,3 +118,80 @@ def test_rapidocr_pins_explicit_model_paths(
     assert params["Rec.model_path"] is not None
     assert "Det.lang_type" not in params
     assert "Rec.lang_type" not in params
+
+
+def test_rapidocr_default_backend_follows_installed_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The default backend is what `auto` would pick: onnxruntime when it is
+    # installed, torch otherwise (#5851). The default install ships torch
+    # but not onnxruntime, so a static onnxruntime default fails there.
+    monkeypatch.setattr(
+        "docling.datamodel.pipeline_options.find_spec",
+        lambda name: object() if name == "onnxruntime" else None,
+    )
+    assert RapidOcrOptions().backend == "onnxruntime"
+
+    monkeypatch.setattr(
+        "docling.datamodel.pipeline_options.find_spec",
+        lambda name: None,
+    )
+    assert RapidOcrOptions().backend == "torch"
+
+
+def test_rapidocr_explicit_backend_not_overridden(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # An explicit backend stays as given even when its runtime is missing;
+    # only the default resolves dynamically.
+    monkeypatch.setattr(
+        "docling.datamodel.pipeline_options.find_spec",
+        lambda name: None,
+    )
+    assert RapidOcrOptions(backend="onnxruntime").backend == "onnxruntime"
+    assert RapidOcrOptions(backend="torch").backend == "torch"
+
+
+def test_rapidocr_missing_backend_runtime_errors_before_artifacts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    # With onnxruntime missing, an explicit onnxruntime backend must fail
+    # with an ImportError naming the package and the install that provides
+    # it -- not with a FileNotFoundError suggesting a weights download that
+    # cannot help (#5851).
+    monkeypatch.setattr(
+        "docling.models.stages.ocr.rapid_ocr_model.find_spec",
+        lambda name: None if name == "onnxruntime" else _real_find_spec(name),
+    )
+    with pytest.raises(ImportError) as exc_info:
+        RapidOcrModel(
+            enabled=True,
+            artifacts_path=tmp_path,
+            options=RapidOcrOptions(backend="onnxruntime"),
+            accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+        )
+    assert "onnxruntime" in str(exc_info.value)
+    assert "docling[rapidocr]" in str(exc_info.value)
+
+
+def test_rapidocr_default_backend_resolves_artifacts_for_torch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    # With onnxruntime missing, default options resolve to torch, so an
+    # empty artifacts_path reports missing *torch* weights (#5851).
+    monkeypatch.setattr(
+        "docling.datamodel.pipeline_options.find_spec",
+        lambda name: None,
+    )
+    options = RapidOcrOptions()
+    assert options.backend == "torch"
+    with pytest.raises(FileNotFoundError) as exc_info:
+        RapidOcrModel(
+            enabled=True,
+            artifacts_path=tmp_path,
+            options=options,
+            accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+        )
+    assert "backend=torch" in str(exc_info.value)
