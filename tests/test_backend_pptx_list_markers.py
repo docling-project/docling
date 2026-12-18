@@ -137,3 +137,34 @@ def test_pptx_numbered_list_marker_follows_layout_auto_number_type(tmp_path: Pat
     doc = get_converter().convert(pptx_path).document
 
     assert doc.export_to_markdown() == "# Steps\n\n- i) Prepare\n- ii) Ship"
+
+
+def test_pptx_numbered_list_marker_shows_circled_numbers(tmp_path: Path):
+    """The circled-number schemes show ① ② ③ or ❶ ❷, and Arabic from 11 on.
+
+    Korean and Japanese slides often number items with circled numbers, which
+    used to become "1." "2." like a plain decimal list.
+    """
+    pptx_path = tmp_path / "circled_numbers.pptx"
+    _save_numbered_deck(
+        pptx_path,
+        [
+            ({"type": "circleNumDbPlain"}, ["계획", "구축", "검증"]),
+            ({"type": "circleNumWdBlackPlain"}, ["Scope", "Risks"]),
+            ({"type": "circleNumWdWhitePlain", "startAt": "10"}, ["Tenth", "Eleventh"]),
+        ],
+    )
+
+    doc = get_converter().convert(pptx_path).document
+
+    assert [
+        (item.marker, item.text) for item in doc.texts if isinstance(item, ListItem)
+    ] == [
+        ("①", "계획"),
+        ("②", "구축"),
+        ("③", "검증"),
+        ("❶", "Scope"),
+        ("❷", "Risks"),
+        ("⑩", "Tenth"),
+        ("11", "Eleventh"),
+    ]
