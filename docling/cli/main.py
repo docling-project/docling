@@ -2148,6 +2148,7 @@ def convert(  # noqa: C901
                 do_picture_description=enrich_picture_description,
                 do_chart_extraction=enrich_chart_extraction,
                 chart_extraction_options=chart_extraction_options,
+                document_timeout=document_timeout,
             )
             if picture_description_max_new_tokens is not None:
                 pipeline_options.picture_description_options.generation_config[
