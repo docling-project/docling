@@ -334,3 +334,105 @@ def test_empty_leading_paragraph_keeps_the_following_paragraph_in_order():
     doc = get_converter().convert(_boxnote_stream(payload)).document
 
     assert [text.text for text in doc.texts if text.text] == ["Inner", "After"]
+
+
+def test_null_attrs_do_not_fail_conversion():
+    # JSON null for "attrs" on headings, images, check items, or link marks
+    # must fall back to defaults instead of raising AttributeError.
+    payload = {
+        "doc": {
+            "type": "doc",
+            "content": [
+                {
+                    "type": "heading",
+                    "attrs": None,
+                    "content": [{"type": "text", "text": "Title"}],
+                },
+                {"type": "image", "attrs": None},
+                {
+                    "type": "check_list",
+                    "content": [
+                        {
+                            "type": "check_list_item",
+                            "attrs": None,
+                            "content": [
+                                {
+                                    "type": "paragraph",
+                                    "content": [{"type": "text", "text": "Todo"}],
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "click",
+                            "marks": [{"type": "link", "attrs": None}],
+                        }
+                    ],
+                },
+            ],
+        }
+    }
+
+    doc = (
+        get_converter().convert(_boxnote_stream(payload), raises_on_error=True).document
+    )
+
+    assert len(doc.pictures) == 1
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.TITLE, "Title"),
+        (DocItemLabel.CHECKBOX_UNSELECTED, "Todo"),
+        (DocItemLabel.TEXT, "click"),
+    ]
+    assert doc.texts[-1].hyperlink is None
+
+
+def test_null_content_and_text_do_not_fail_conversion():
+    # JSON null for "content" or "text" fields must be treated as empty
+    # rather than raising TypeError during traversal.
+    converter = get_converter()
+
+    empty_doc = converter.convert(
+        _boxnote_stream({"doc": {"type": "doc", "content": None}}),
+        raises_on_error=True,
+    ).document
+    assert empty_doc.texts == []
+
+    payload = {
+        "doc": {
+            "type": "doc",
+            "content": [
+                {"type": "bullet_list", "content": None},
+                {
+                    "type": "bullet_list",
+                    "content": [{"type": "list_item", "content": None}],
+                },
+                {
+                    "type": "table",
+                    "content": [
+                        {"type": "table_row", "content": None},
+                        {
+                            "type": "table_row",
+                            "content": [{"type": "table_cell", "content": None}],
+                        },
+                    ],
+                },
+                {
+                    "type": "code_block",
+                    "content": [
+                        {"type": "text", "text": None},
+                        {"type": "text", "text": "x = 1"},
+                    ],
+                },
+            ],
+        }
+    }
+
+    doc = converter.convert(_boxnote_stream(payload), raises_on_error=True).document
+
+    assert len(doc.tables) == 1
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.CODE] == ["x = 1"]
