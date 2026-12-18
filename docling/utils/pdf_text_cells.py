@@ -55,12 +55,11 @@ def _word_spans(
     return spans
 
 
-def split_cells_at_style_boundaries(
+def find_style_splits(
     cells: Sequence[TextCell],
     word_cells: Sequence[TextCell],
-) -> list[TextCell]:
-    """Split line cells into one cell per contiguous font-style run."""
-    original = list(cells)
+) -> dict[int, list[TextCell]]:
+    """Find layout-only style fragments keyed by the source line position."""
     words = [
         word
         for word in word_cells
@@ -68,8 +67,8 @@ def split_cells_at_style_boundaries(
         and word.text.strip()
         and has_positive_area(word.rect.to_bounding_box())
     ]
-    if not words or not any(isinstance(cell, PdfTextCell) for cell in original):
-        return original
+    if not words or not any(isinstance(cell, PdfTextCell) for cell in cells):
+        return {}
 
     word_index = BoundingBoxSpatialIndex()
     words_by_id: dict[int, TextCell] = {}
@@ -77,15 +76,12 @@ def split_cells_at_style_boundaries(
         word_index.insert(item_id, word.rect.to_bounding_box())
         words_by_id[item_id] = word
 
-    result: list[TextCell] = []
-    changed = False
-    for cell in original:
+    result: dict[int, list[TextCell]] = {}
+    for position, cell in enumerate(cells):
         if not isinstance(cell, PdfTextCell):
-            result.append(cell)
             continue
         cell_bbox = cell.rect.to_bounding_box()
         if not has_positive_area(cell_bbox):
-            result.append(cell)
             continue
 
         candidates = [
@@ -98,12 +94,10 @@ def split_cells_at_style_boundaries(
         ]
         candidates.sort(key=lambda word: word.index)
         if len(candidates) < 2:
-            result.append(cell)
             continue
 
         spans = _word_spans(cell.text, candidates)
         if spans is None:
-            result.append(cell)
             continue
 
         groups: list[list[tuple[int, int, TextCell]]] = []
@@ -121,7 +115,6 @@ def split_cells_at_style_boundaries(
                 groups[-1].append(span)
 
         if len(groups) == 1:
-            result.append(cell)
             continue
 
         fragments: list[TextCell] = []
@@ -152,14 +145,7 @@ def split_cells_at_style_boundaries(
                     }
                 )
             )
-        if not fragments:
-            result.append(cell)
-            continue
-        changed = True
-        result.extend(fragments)
+        if fragments:
+            result[position] = fragments
 
-    if not changed:
-        return original
-    return [
-        cell.model_copy(update={"index": index}) for index, cell in enumerate(result)
-    ]
+    return result

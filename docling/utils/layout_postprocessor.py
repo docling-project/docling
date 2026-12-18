@@ -15,7 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
-from docling.utils.pdf_text_cells import split_cells_at_style_boundaries
+from docling.utils.pdf_text_cells import find_style_splits
 
 _log = logging.getLogger(__name__)
 
@@ -165,15 +165,6 @@ class LayoutPostprocessor:
         self.page_size = page.size
         self.all_clusters = clusters
         self.options = options
-        if (
-            not options.skip_cell_assignment
-            and isinstance(page, Page)
-            and page.parsed_page is not None
-            and page.parsed_page.word_cells
-        ):
-            self.cells = split_cells_at_style_boundaries(
-                self.cells, page.parsed_page.word_cells
-            )
         self.regular_clusters = [
             c for c in clusters if c.label not in self.SPECIAL_TYPES
         ]
@@ -218,12 +209,8 @@ class LayoutPostprocessor:
                 for child in cluster.children:
                     child.cells = self._sort_cells(child.cells)
 
-            # parsed_page is absent when native cell extraction was skipped
-            # (PagePreprocessingOptions.skip_cell_extraction); there are no
-            # textline cells to write back in that case.
             if self.page.parsed_page is not None:
-                self.page.parsed_page.textline_cells = self.cells
-                self.page.parsed_page.has_lines = len(self.cells) > 0
+                self.page.parsed_page.has_lines = bool(self.page.cells)
 
         return final_clusters
 
@@ -686,13 +673,15 @@ class LayoutPostprocessor:
         cluster_order = {cluster.id: order for order, cluster in enumerate(clusters)}
         cluster_index = SpatialClusterIndex(clusters)
 
-        for cell in self.cells:
+        def find_owner(
+            cell: TextCell, *, tight_header_tie: bool = False
+        ) -> Cluster | None:
             if not cell.text.strip():
-                continue
+                return None
 
             cell_bbox = cell.rect.to_bounding_box()
             if cell_bbox.area() <= 0:
-                continue
+                return None
 
             best_overlap = min_overlap
             best_area = float("inf")
@@ -701,21 +690,84 @@ class LayoutPostprocessor:
 
             for cluster_id in sorted(candidate_ids, key=cluster_order.__getitem__):
                 cluster = cluster_by_id[cluster_id]
-
                 cluster_bbox = ordered_bounding_box(cluster.bbox)
-                overlap_ratio = cell_bbox.intersection_over_self(cluster_bbox)
-                cluster_area = cluster_bbox.area()
-                if overlap_ratio > best_overlap or (
-                    best_cluster is not None
-                    and overlap_ratio == best_overlap
-                    and cluster_area < best_area
+                overlap = cell_bbox.intersection_over_self(cluster_bbox)
+                area = cluster_bbox.area()
+                if overlap > best_overlap or (
+                    tight_header_tie
+                    and overlap == best_overlap == 1.0
+                    and cluster.label == DocItemLabel.SECTION_HEADER
+                    and area < best_area
                 ):
-                    best_overlap = overlap_ratio
-                    best_area = cluster_area
+                    best_overlap = overlap
+                    best_area = area
                     best_cluster = cluster
 
-            if best_cluster is not None:
-                best_cluster.cells.append(cell)
+            return best_cluster
+
+        style_splits = {}
+        if (
+            isinstance(self.page, Page)
+            and self.page.parsed_page is not None
+            and self.page.parsed_page.word_cells
+        ):
+            headers = SpatialClusterIndex(
+                [c for c in clusters if c.label == DocItemLabel.SECTION_HEADER]
+            )
+            candidates = [
+                index
+                for index, cell in enumerate(self.cells)
+                if headers.find_candidates(cell.rect.to_bounding_box())
+            ]
+            if candidates:
+                style_splits = {
+                    candidates[index]: fragments
+                    for index, fragments in find_style_splits(
+                        [self.cells[index] for index in candidates],
+                        self.page.parsed_page.word_cells,
+                    ).items()
+                }
+
+        assignments: list[tuple[TextCell, Cluster | None]] = []
+        for index, cell in enumerate(self.cells):
+            owner = find_owner(cell)
+            fragments = style_splits.get(index, [])
+            if len(fragments) == 2 and (
+                owner is None
+                or owner.label in {DocItemLabel.SECTION_HEADER, DocItemLabel.TEXT}
+            ):
+                lead, tail = fragments
+                header = find_owner(lead, tight_header_tie=True)
+                body = find_owner(tail)
+                lead_bbox = ordered_bounding_box(lead.rect.to_bounding_box())
+                tail_bbox = ordered_bounding_box(tail.rect.to_bounding_box())
+                if (
+                    header is not None
+                    and header.label == DocItemLabel.SECTION_HEADER
+                    and (body is None or body.label == DocItemLabel.TEXT)
+                    and lead_bbox.r <= tail_bbox.l
+                ):
+                    header_bbox = ordered_bounding_box(header.bbox)
+                    if (
+                        lead_bbox.intersection_over_self(header_bbox) > 0.8
+                        and tail_bbox.intersection_over_self(header_bbox) <= min_overlap
+                    ):
+                        assignments.extend(((lead, header), (tail, body)))
+                        continue
+            assignments.append((cell, owner))
+
+        if len(assignments) != len(self.cells):
+            # Give layout-only fragments unique, source-ordered indices for orphan
+            # detection and deduplication without replacing the parser's text lines.
+            assignments = [
+                (cell.model_copy(update={"index": index}), owner)
+                for index, (cell, owner) in enumerate(assignments)
+            ]
+            self.cells = [cell for cell, _ in assignments]
+
+        for cell, owner in assignments:
+            if owner is not None:
+                owner.cells.append(cell)
 
         # Deduplicate cells in each cluster after assignment
         for cluster in clusters:

@@ -61,8 +61,6 @@ class LayoutPostprocessingModel(BaseLayoutPostprocessingModel):
                     processed_clusters = LayoutPostprocessor(
                         page, raw_clusters, self.options
                     ).postprocess()
-                    # Note: LayoutPostprocessor updates page.cells and
-                    # page.parsed_page internally.
                     prediction = LayoutPrediction(clusters=processed_clusters)
                     clusters_for_score = processed_clusters
 

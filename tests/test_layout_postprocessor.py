@@ -658,6 +658,7 @@ def test_section_header_excludes_regular_word_on_same_visual_line() -> None:
     header_out = next(
         cluster for cluster in result if cluster.label == DocItemLabel.SECTION_HEADER
     )
+    assert page.cells == [line1, line2, line3]
     assert [cell.text for cell in header_out.cells] == [line1.text, bold_prefix]
     line1_right = line1.rect.to_bounding_box().r
     assert header_out.bbox.r == pytest.approx(max(line1_right, bold_right))
@@ -713,6 +714,7 @@ def test_section_header_keeps_emphasized_sentence_after_regular_text_begins() ->
     header_out = next(
         cluster for cluster in result if cluster.label == DocItemLabel.SECTION_HEADER
     )
+    assert page.cells == [line1, line2, line3, line4]
     assert [cell.text for cell in header_out.cells] == [
         line1.text,
         line2.text,
@@ -725,3 +727,39 @@ def test_section_header_keeps_emphasized_sentence_after_regular_text_begins() ->
         if cluster.label == DocItemLabel.TEXT
         for cell in cluster.cells
     )
+
+
+@pytest.mark.parametrize(
+    "label", [DocItemLabel.CODE, DocItemLabel.TEXT, DocItemLabel.SECTION_HEADER]
+)
+def test_mixed_style_line_inside_cluster_stays_whole(label: DocItemLabel) -> None:
+    bbox = BoundingBox(l=72, t=100, r=540, b=112)
+    line = _pdf_cell(42, bbox, "Bold regular", "Helvetica-Bold")
+    words, _ = _styled_words(line.text, bbox, "Bold", start_index=100)
+    page = _pdf_page([line], words)
+    cluster = _cluster(0, BoundingBox(l=70, t=98, r=542, b=114), label)
+
+    result = LayoutPostprocessor(
+        page, [cluster], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert [cell for cluster in result for cell in cluster.cells] == [line]
+    assert page.cells == [line]
+
+
+def test_unsplit_line_keeps_first_cluster_on_equal_overlap() -> None:
+    bbox = BoundingBox(l=72, t=100, r=150, b=112)
+    line = _pdf_cell(42, bbox, "Plain text", "Helvetica")
+    page = _pdf_page([line], [])
+    body = _cluster(0, BoundingBox(l=70, t=98, r=500, b=150))
+    header = _cluster(
+        1, BoundingBox(l=70, t=98, r=160, b=114), DocItemLabel.SECTION_HEADER
+    )
+
+    result = LayoutPostprocessor(
+        page, [body, header], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert [(cluster.label, cluster.cells) for cluster in result] == [
+        (DocItemLabel.TEXT, [line])
+    ]
