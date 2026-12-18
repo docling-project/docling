@@ -317,7 +317,7 @@ item-0 at level 0: unspecified: group _root_
       item-312 at level 3: formula: k
       item-313 at level 3: text:  sparsity layer into a resnet18, ... wever, we have tested a few values of 
       item-314 at level 3: formula: k
-      item-315 at level 3: text:  and found that the SFNet perfor ... activating features [olah2017feature].
+      item-315 at level 3: text:  and found that the SFNet perfor ... ting features [e.g., olah2017feature].
   item-316 at level 1: section_header: Acknowledgments.
   item-317 at level 1: text: We thank Christian Jespersen, Ch ... Christine Ye for useful conversations.
   item-318 at level 1: section_header: Why are deep neural networks so hard to decipher?
