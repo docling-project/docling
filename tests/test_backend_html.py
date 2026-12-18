@@ -1799,6 +1799,14 @@ def test_description_lists():
         )
     )
 
+    # Text of a <dd> that also holds a nested <dl> is kept
+    test_set.append(
+        (
+            b"<html><body><dl><dt>Term</dt><dd>Intro text<dl><dt>Sub</dt><dd>subdef</dd></dl></dd></dl></body></html>",
+            "- **Term**\n    - Intro text\n    - **Sub**\n        - subdef",
+        )
+    )
+
     for idx, pair in enumerate(test_set):
         in_doc = InputDocument(
             path_or_stream=BytesIO(pair[0]),
