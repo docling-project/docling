@@ -96,6 +96,7 @@ def _convert_latex(latex_content: bytes) -> DoclingDocument:
     [
         rb"\cline{1-2}",
         rb"\cmidrule(lr){1-2}",
+        rb"\cmidrule[0.5pt](lr){1-2}",
         rb"\hline\rule{0pt}{2ex}",
         rb"\specialrule{1pt}{2pt}{2pt}",
         rb"\midrule[0.5pt]",
