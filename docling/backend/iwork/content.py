@@ -17,9 +17,12 @@ an XML attribute.
 """
 
 import re
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from decimal import MAX_EMAX, MAX_PREC, MIN_EMIN, Context, Decimal, InvalidOperation
 from enum import Enum
+from operator import itemgetter
 from typing import NamedTuple, TypeVar
 
 from docling_core.types.doc import (
@@ -195,7 +198,7 @@ class StorageRuns(NamedTuple):
 
     Each table pairs a character index with the value that applies from there
     until the next entry, so they are read together when the storage is split
-    into paragraphs.
+    into paragraphs. Every table is sorted by character index.
     """
 
     styles: list[tuple[int, str | None]] = []
@@ -347,8 +350,7 @@ def runs_for(line: str, start: int, runs: StorageRuns) -> tuple[Run, ...]:
     inside = {
         index
         for table in (runs.characters, runs.links)
-        for index, _ in table
-        if start < index < start + len(line)
+        for index, _ in entries_between(table, start + 1, start + len(line))
     }
     boundaries = [start, *sorted(inside)]
     pieces: list[Run] = []
@@ -372,23 +374,39 @@ def runs_for(line: str, start: int, runs: StorageRuns) -> tuple[Run, ...]:
     return trim(pieces)
 
 
-def value_at(table: list[tuple[int, _T]], index: int) -> _T | None:
+def value_at(table: Sequence[tuple[int, _T]], index: int) -> _T | None:
     """Return the value a run table puts in force at ``index``.
 
     Args:
-        table: Character index and value pairs, in document order.
+        table: Character index and value pairs, sorted by character index.
         index: The character index to look up.
 
     Returns:
         The value of the last entry at or before ``index``, or None when the
         table starts after it.
     """
-    current: _T | None = None
-    for position, value in table:
-        if position > index:
-            break
-        current = value
-    return current
+    following = bisect_right(table, index, key=itemgetter(0))
+    return table[following - 1][1] if following else None
+
+
+def entries_between(
+    table: Sequence[tuple[int, _T]], start: int, end: int
+) -> Sequence[tuple[int, _T]]:
+    """Return the entries of a run table that begin inside a stretch of text.
+
+    A storage is read line by line and its tables grow with it, so both lookups
+    search the table rather than scan it for every line.
+
+    Args:
+        table: Character index and value pairs, sorted by character index.
+        start: The first character index of the stretch.
+        end: The character index just after the stretch.
+
+    Returns:
+        The entries from ``start`` up to but not including ``end``.
+    """
+    first = bisect_left(table, start, key=itemgetter(0))
+    return table[first : bisect_left(table, end, lo=first, key=itemgetter(0))]
 
 
 def label_for_style(style_name: str | None) -> tuple[DocItemLabel, int | None]:
