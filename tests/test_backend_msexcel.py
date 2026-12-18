@@ -1589,6 +1589,13 @@ def test_format_excel_value_matches_excel_display() -> None:
         (datetime(2025, 2, 1), '"mmmmm "mmmmm', "mmmmm F"),
         (time(13, 30), "mmmmm", "13:30:00"),
         (datetime(2025, 2, 1), '"Due "mmm d', "Due Feb 1"),
+        # A [$-<LCID>] locale tag only picks the language of names: numeric
+        # dates keep any locale, and names keep English locales.
+        (datetime(2025, 2, 1), "[$-4009]dd-mm-yyyy", "01-02-2025"),
+        (datetime(2025, 2, 1, 13, 30), "[$-4009]dd/mm/yyyy h:mm", "01/02/2025 13:30"),
+        (datetime(2025, 2, 1), "[$-407]dd.mm.yyyy", "01.02.2025"),
+        (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "February 1, 2025"),
+        (datetime(2025, 2, 1), "[$-809]d mmm yyyy", "1 Feb 2025"),
         (datetime(2025, 2, 1), '"Due; "mmm d', "Due; Feb 1"),
         (datetime(2025, 2, 1), "yyyy-mm-dd", "2025-02-01"),
         (12.5, "[$$-409]#,##0.00", "$12.50"),
@@ -1655,7 +1662,14 @@ def test_format_excel_value_matches_excel_display() -> None:
         # Excel shows ##### for a negative duration in the 1900 date system.
         (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
         (timedelta(seconds=5, milliseconds=250), "[mm]:ss.00", "0:00:05.250000"),
-        (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "2025-02-01 00:00:00"),
+        # Names in other languages, and the system date and time formats.
+        (datetime(2025, 2, 1), "[$-407]mmmm d, yyyy", "2025-02-01 00:00:00"),
+        (datetime(2025, 2, 1), "[$-F800]dddd, mmmm dd, yyyy", "2025-02-01 00:00:00"),
+        (
+            datetime(2025, 2, 1),
+            "[$-x-sysdate]dddd, mmmm dd, yyyy",
+            "2025-02-01 00:00:00",
+        ),
         (0.125, "[>=1]0%;0.0%", "0.125"),
         (12.5, '"$"0.##', "12.5"),
         (12.5, '"$0"0.00', "12.5"),
@@ -1715,6 +1729,7 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Lowercase afternoon", time(13, 30), "h:mm am/pm", "1:30 pm"),
         ("Month initial", datetime(2025, 2, 1), "mmmmm", "F"),
         ("Due", datetime(2025, 2, 1), '"Due "mmm d', "Due Feb 1"),
+        ("India date", datetime(2025, 2, 1), "[$-4009]dd-mm-yyyy", "01-02-2025"),
         ("Negative", -5, '"$"#,##0.00_);\\("$"#,##0.00\\)', "($5.00)"),
         ("Percent", 0.125, "0%", "13%"),
         ("Currency", 12.5, "[$$-409]#,##0", "$13"),
