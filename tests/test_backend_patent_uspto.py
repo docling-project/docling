@@ -57,7 +57,7 @@ def test_patent_uspto_grant_aps_accepts_crlf_bytesio(tmp_path: Path) -> None:
     assert stream_backend.is_valid()
 
     stream_document = stream_backend.convert()
-    assert len(stream_document.texts) == 75
+    assert len(stream_document.texts) == 76
     assert stream_document.texts[0].text == "Carbocation containing cyanine-type dye"
 
 
@@ -800,7 +800,7 @@ def test_patent_uspto_grant_aps(patents):
 
     assert doc.name == file_name
     texts = doc.texts
-    assert len(texts) == 75
+    assert len(texts) == 76
     assert isinstance(texts[0], TextItem)
     assert texts[0].text == "Carbocation containing cyanine-type dye"
     assert texts[0].label == DocItemLabel.TITLE
@@ -815,6 +815,38 @@ def test_patent_uspto_grant_aps(patents):
         " a subject compound to be measured with higher specificity and sensitibity. "
         "Complexes of a compound represented by the general formula (IV):"
     )
+    assert texts[3].text == (
+        "This application is a division of application Ser. No. 07/900,302 filed"
+        " Jun. 18, 1992, now U.S. Pat. No. 5,512,446."
+    )
+    assert texts[3].label == DocItemLabel.PARAGRAPH
+    assert texts[3].parent.cref == "#/texts/0"
     assert len(doc.tables) == 0
     for item in texts:
         assert "##STR1##" not in item.text
+
+
+@pytest.mark.parametrize(
+    ("section", "paragraph"),
+    [
+        ("PARN", "This application is a continuation of Ser. No. 08/111,111."),
+        ("GOVT", "This invention was made with Government support."),
+    ],
+)
+def test_patent_uspto_grant_aps_keeps_parent_case_and_government_interest(
+    section: str, paragraph: str
+) -> None:
+    content = (
+        f"PATN\nWKU  055555555\nTTL  Widget holder\nABST\nPAL  A holder.\n"
+        f"{section}\nPAR  {paragraph}\nBSUM\nPAC  BACKGROUND\nPAR  Widgets.\n"
+    )
+    stream = DocumentStream(
+        name="pftaps055555555.txt", stream=BytesIO(content.encode())
+    )
+    converter = DocumentConverter(allowed_formats=[InputFormat.XML_USPTO])
+    doc = converter.convert(stream).document
+
+    matches = [item for item in doc.texts if item.text == paragraph]
+    assert len(matches) == 1
+    assert matches[0].label == DocItemLabel.PARAGRAPH
+    assert matches[0].parent.cref == "#/texts/0"

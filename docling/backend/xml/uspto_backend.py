@@ -1031,6 +1031,8 @@ class PatentUsptoGrantAps(PatentUspto):
         DETAILS = "DETD"
         CLAIMS = "CLMS"
         DRAWINGS = "DRWD"
+        PARENT_CASE = "PARN"
+        GOVERNMENT_INTEREST = "GOVT"
 
     @unique
     class Field(Enum):
@@ -1099,6 +1101,17 @@ class PatentUsptoGrantAps(PatentUspto):
             heading = PatentHeading.ABSTRACT
         elif section == self.Section.CLAIMS.value:
             heading = PatentHeading.CLAIMS
+        elif section in (
+            self.Section.PARENT_CASE.value,
+            self.Section.GOVERNMENT_INTEREST.value,
+        ):
+            # no heading: the paragraphs go under the title, not the abstract
+            self.level = (
+                PatentHeading.ABSTRACT.level
+                if PatentHeading.ABSTRACT.level in self.parents
+                else 1
+            )
+            return None
         else:
             return None
 
@@ -1173,6 +1186,8 @@ class PatentUsptoGrantAps(PatentUspto):
             self.Section.SUMMARY.value,
             self.Section.DETAILS.value,
             self.Section.DRAWINGS.value,
+            self.Section.PARENT_CASE.value,
+            self.Section.GOVERNMENT_INTEREST.value,
         ):
             # captions are siblings of abstract since no level info is provided
             head_item = PatentHeading.ABSTRACT
@@ -1193,6 +1208,8 @@ class PatentUsptoGrantAps(PatentUspto):
             self.Section.SUMMARY.value,
             self.Section.DETAILS.value,
             self.Section.DRAWINGS.value,
+            self.Section.PARENT_CASE.value,
+            self.Section.GOVERNMENT_INTEREST.value,
         ):
             self.doc.add_text(
                 label=DocItemLabel.PARAGRAPH,
