@@ -13,6 +13,7 @@ from docling_core.types.doc import (
     CodeLanguageLabel,
     DocItemLabel,
     NodeItem,
+    OcrOrientationDecision,
     PictureDataType,
     Size,
     TableCell,
@@ -575,6 +576,9 @@ class PagePredictions(BaseModel):
     figures_classification: FigureClassificationPrediction | None = None
     equations_prediction: EquationPrediction | None = None
     vlm_response: VlmPrediction | None = None
+    # One entry per OCR region whose orientation the OCR engine decided; None
+    # when no region was read.
+    ocr_orientation: list[OcrOrientationDecision] | None = None
 
 
 PageElement = Union[
