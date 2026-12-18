@@ -720,8 +720,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "1 Numbered outline heading",
-      "text": "1 Numbered outline heading",
+      "orig": "2 Numbered outline heading",
+      "text": "2 Numbered outline heading",
       "level": 1
     },
     {
@@ -743,7 +743,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "c."
+      "marker": "a."
     },
     {
       "self_ref": "#/texts/28",
@@ -764,7 +764,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "d."
+      "marker": "b."
     },
     {
       "self_ref": "#/texts/29",
