@@ -571,19 +571,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _get_current_level(parents):
-        for k, v in parents.items():
-            if v is None and k > 0:
-                return k - 1
+        # The deepest open level, not the one before the first gap: a section
+        # that skips a level (e.g. "===" without a "==" above it) leaves an
+        # empty level below it, and its content still belongs to it.
+        return max((k for k, v in parents.items() if v is not None), default=0)
 
-        return 0
-
-    @staticmethod
-    def _get_current_parent(parents):
-        for k, v in parents.items():
-            if v is None and k > 0:
-                return parents[k - 1]
-
-        return None
+    @classmethod
+    def _get_current_parent(cls, parents):
+        return parents[cls._get_current_level(parents)]
 
     _SOURCE_ATTR_RE = re.compile(r"^\[source(?:,\s*([\w+#.-]+))?[^\]]*\]$")
     _CONTENT_BLOCK_DELIMITERS = ("====", "****", "____", "--", "++++")

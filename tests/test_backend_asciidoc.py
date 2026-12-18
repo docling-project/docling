@@ -1289,6 +1289,25 @@ def test_heading_flushes_pending_paragraph() -> None:
     assert paras == {"body": "S1.1", "body2": "S2"}
 
 
+def test_content_after_a_section_that_skips_a_level_stays_in_it() -> None:
+    # A file can start below level 1, as an included partial often does. The
+    # content after such a section used to go to the section above the
+    # missing level, so it came after the next subsection in reading order.
+    doc = _convert_adoc(
+        b"= Doc\n\n=== A\n\nPara one.\n\n* item\n\n==== A1\n\nPara two.\n"
+    )
+
+    assert [
+        (item.text, item.parent.resolve(doc).text)
+        for item, _ in doc.iterate_items()
+        if item.label in (DocItemLabel.PARAGRAPH, DocItemLabel.SECTION_HEADER)
+    ] == [("A", "Doc"), ("Para one.", "A"), ("A1", "A"), ("Para two.", "A1")]
+    item_list = doc.groups[0]
+    assert item_list.label == GroupLabel.LIST
+    assert item_list.parent.resolve(doc).text == "A"
+    assert [child.resolve(doc).text for child in item_list.children] == ["item"]
+
+
 def test_symmetric_titles_drop_their_closing_marks() -> None:
     # Asciidoctor accepts titles closed by the marks that open them
     # ("== Title =="); the closing marks used to end up in the heading text.
