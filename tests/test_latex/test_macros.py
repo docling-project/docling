@@ -736,6 +736,34 @@ def test_latex_custom_macro_parameters():
     assert "\\scriptsize" not in md
 
 
+def test_latex_custom_macro_argument_keeps_escaped_characters():
+    """An escaped character in the argument of a custom macro stays literal."""
+    latex_content = rb"""
+    \documentclass{article}
+    \newcommand{\best}[1]{\textbf{#1}}
+    \newcommand{\vect}[1]{\ensuremath{\mathbf{#1}}}
+    \begin{document}
+    Accuracy rises to \best{85.3\% on GSM8K} for \best{AT\&T} at \best{\$5}.
+    Let \vect{\alpha} be given.
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [item.text for item in doc.texts if item.label == DocItemLabel.TEXT]
+    assert any(
+        "Accuracy rises to 85.3% on GSM8K for AT&T at $5." in text for text in texts
+    )
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formulas == [r"\mathbf{\alpha}"]
+
+
 def test_latex_legacy_font_switches():
     """Test legacy font/size switches (\\bf, \\it, \\tt, \\large, \\tiny) are silently ignored."""
     latex_content = rb"""

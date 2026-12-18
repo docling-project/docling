@@ -1115,7 +1115,11 @@ class MacroHandlerMixin:
                 continue
 
             if isinstance(next_node, LatexGroupNode):
-                arg_values.append(self._nodes_to_text(next_node.nodelist or []))
+                # The expansion is parsed again as LaTeX, so the argument is
+                # substituted as written: as text, \% would start a comment.
+                arg_values.append(
+                    "".join(n.latex_verbatim() for n in next_node.nodelist or [])
+                )
                 consumed += 1
                 continue
 
