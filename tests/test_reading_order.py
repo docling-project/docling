@@ -7,6 +7,7 @@ import os
 import random
 import sys
 import time
+from collections import Counter
 from typing import Dict, List
 
 import pytest
@@ -1350,3 +1351,86 @@ def test_build_page_separators_merges_fragments_below_candidate_cap() -> None:
 
     assert len(separators) == 5
     assert all(s.orientation == "horizontal" for s in separators)
+
+
+_GEOMETRY_TESTS: Counter[str] = Counter()
+
+
+class _CountingElement(PageElement):
+    """Page element that counts the geometric tests made on it."""
+
+    def is_strictly_above(self, other: BoundingBox, eps: float = 1.0e-3) -> bool:
+        _GEOMETRY_TESTS["is_strictly_above"] += 1
+        return super().is_strictly_above(other, eps)
+
+    def overlaps_horizontally(self, other: BoundingBox) -> bool:
+        _GEOMETRY_TESTS["overlaps_horizontally"] += 1
+        return super().overlaps_horizontally(other)
+
+    def overlaps(self, other: BoundingBox) -> bool:
+        _GEOMETRY_TESTS["overlaps"] += 1
+        return super().overlaps(other)
+
+    def follows_maintext_order(self, rhs) -> bool:
+        _GEOMETRY_TESTS["follows_maintext_order"] += 1
+        return super().follows_maintext_order(rhs)
+
+
+def _marker_columns(markers_per_column: int) -> list[PageElement]:
+    """Columns of overlapping one-glyph plot markers, in drawing order.
+
+    The columns grow taller with the marker count, so the marker density
+    stays the same.
+    """
+    rng = random.Random(0)
+    page_size = Size(width=612.0, height=5000.0)
+    height = 0.5 * markers_per_column
+    elements: list[PageElement] = []
+    for column in range(3):
+        x = 100.0 + 60.0 * column
+        for _ in range(markers_per_column):
+            y = 100.0 + rng.uniform(0.0, height)
+            elements.append(
+                _CountingElement(
+                    cid=len(elements),
+                    text="\u25cf",
+                    page_no=0,
+                    page_size=page_size,
+                    label=DocItemLabel.TEXT,
+                    l=x,
+                    r=x + 5.0,
+                    b=y,
+                    t=y + 5.0,
+                    coord_origin=CoordOrigin.BOTTOMLEFT,
+                )
+            )
+    return elements
+
+
+def test_dense_marker_columns_cost_linear_work() -> None:
+    # A PDF plot can draw each marker as a glyph: R draws its default filled
+    # circle as the ZapfDingbats glyph "l". When no picture cluster holds
+    # them, the markers reach reading order as thousands of one-character
+    # text elements above the axis rule, and pairwise loops over the page
+    # ran for hours. At the same density, twice the markers must cost about
+    # twice the geometric tests, not four or eight times.
+    axis = SeparatorElement(
+        cid=10**6,
+        page_no=0,
+        page_size=Size(width=612.0, height=5000.0),
+        orientation="horizontal",
+        l=90.0,
+        r=330.0,
+        b=90.0,
+        t=90.5,
+        coord_origin=CoordOrigin.BOTTOMLEFT,
+    )
+    tests = []
+    for markers_per_column in (200, 400):
+        elements = _marker_columns(markers_per_column)
+        _GEOMETRY_TESTS.clear()
+        ordered = ReadingOrderPredictor().predict_reading_order(elements, [axis])
+        assert sorted(element.cid for element in ordered) == list(range(len(elements)))
+        tests.append(_GEOMETRY_TESTS.total())
+
+    assert tests[1] < 2.5 * tests[0], tests
