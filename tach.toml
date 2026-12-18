@@ -416,6 +416,7 @@ depends_on = [
   "docling.models",
   "docling.models.inference_engines.vlm",
   "docling.models.stages.page_assemble",
+  "docling.models.stages.reading_order",
   "docling.models.stages.script_position",
   "docling.utils.pdf_char_geometry",
   "docling.utils",

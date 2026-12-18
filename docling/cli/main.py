@@ -1031,6 +1031,13 @@ def convert(  # noqa: C901
             help="Reconcile full-page DocLang using visible PDF text and targeted formula crops.",
         ),
     ] = False,
+    doclang_native_first: Annotated[
+        bool,
+        typer.Option(
+            "--doclang-native-first",
+            help="Read PDF text directly and recognize mathematical regions with Granite Docling v2 500M.",
+        ),
+    ] = False,
     trust_remote_code: Annotated[
         bool,
         typer.Option(
@@ -1672,6 +1679,17 @@ def convert(  # noqa: C901
     requested_from_formats = from_formats
     from_formats = _expand_from_formats(from_formats)
 
+    if doclang_native_first:
+        if (
+            doclang_tasks is not None
+            or doclang_hybrid
+            or vlm_model not in (None, "granite_docling_v2_500m")
+        ):
+            raise typer.BadParameter(
+                "Native-first mode uses granite_docling_v2_500m and requires full PDF input without task filters or hybrid mode.",
+                param_hint="--doclang-native-first",
+            )
+        vlm_model = "granite_docling_v2_500m"
     pipeline = _resolve_pipeline(pipeline, vlm_model)
     parsed_doclang_tasks = (
         _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
@@ -2187,6 +2205,7 @@ def convert(  # noqa: C901
                     doclang=DocLangOptions(
                         tasks=parsed_doclang_tasks,
                         hybrid=doclang_hybrid,
+                        native_first=doclang_native_first,
                     ),
                 )
                 if vlm_max_new_tokens is not None:

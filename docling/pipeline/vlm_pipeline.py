@@ -70,6 +70,7 @@ from docling.models.stages.vlm_convert.doclang_hybrid import (
     promote_doclang_bookmarks,
     reconcile_doclang_page,
 )
+from docling.models.stages.vlm_convert.doclang_native import NativeDocLang
 from docling.models.stages.vlm_convert.doclang_pictures import (
     reconcile_doclang_pictures,
 )
@@ -189,7 +190,8 @@ class VlmPipeline(PaginatedPipeline):
                 options=LayoutObjectDetectionOptions(),
                 enable_remote_services=self.pipeline_options.enable_remote_services,
             )
-            if (
+            if vlm_convert_options.doclang.native_first
+            or (
                 vlm_convert_options.doclang.hybrid
                 and self.pipeline_options.generate_picture_images
             )
@@ -411,7 +413,9 @@ class VlmPipeline(PaginatedPipeline):
             ]
         )
         options = self.pipeline_options.vlm_options
-        if isinstance(options, VlmConvertOptions) and (options.doclang.hybrid):
+        if isinstance(options, VlmConvertOptions) and (
+            options.doclang.hybrid or options.doclang.native_first
+        ):
             outline = conv_res.input._backend.get_document_outline()
             promote_doclang_bookmarks(conv_res.document, outline)
             HeadingHierarchyModel(
@@ -441,6 +445,39 @@ class VlmPipeline(PaginatedPipeline):
             normalize_section_header_levels(document)
         return document
 
+    def _page_documents(
+        self, conv_res: ConversionResult, pages: list[Page]
+    ) -> Generator[tuple[Page, DoclingDocument], None, None]:
+        options = self.pipeline_options.vlm_options
+        if (
+            isinstance(options, VlmConvertOptions)
+            and options.doclang.native_first
+            and conv_res.input.format == InputFormat.PDF
+        ):
+            assert self.hybrid_layout_model is not None
+            model = self.build_pipe[0]
+            assert isinstance(model, VlmConvertModel)
+            native = NativeDocLang(
+                model,
+                self.pipeline_options.generate_picture_images,
+            )
+            predictions = self.hybrid_layout_model.predict_layout(conv_res, pages)
+            fallback = []
+            for page, prediction in zip(pages, predictions, strict=True):
+                document = native.convert(conv_res, page, prediction)
+                if document is None:
+                    fallback.append(page)
+                    continue
+                self._finalize_page_output(document, page)
+                if document.pictures and self.pipeline_options.generate_picture_images:
+                    reconcile_doclang_pictures(page, document, prediction)
+                yield page, document
+            pages = fallback
+        if pages:
+            for page in self._apply_on_pages(conv_res, pages):
+                if page.size is not None:
+                    yield page, self._finalize_page_document(conv_res, page)
+
     def _process_page_batch(
         self,
         *,
@@ -451,12 +488,12 @@ class VlmPipeline(PaginatedPipeline):
         total_pages: int,
     ) -> None:
         try:
-            for page in self._apply_on_pages(conv_res, page_batch):
-                if page.size is None:
-                    continue
-                document = self._finalize_page_document(conv_res, page)
+            for page, document in self._page_documents(conv_res, page_batch):
                 options = self.pipeline_options.vlm_options
-                if isinstance(options, VlmConvertOptions) and (options.doclang.hybrid):
+                if isinstance(options, VlmConvertOptions) and (
+                    options.doclang.hybrid
+                    or (options.doclang.native_first and page.assembled is None)
+                ):
                     model = self.build_pipe[0]
                     assert isinstance(model, VlmConvertModel)
                     reconcile_doclang_page(page, document, model, conv_res)
@@ -528,6 +565,12 @@ class VlmPipeline(PaginatedPipeline):
         failed_pages = 0
         for page in conv_res.pages:
             vlm_response = page.predictions.vlm_response
+            if (
+                page.assembled is not None
+                and isinstance(self.pipeline_options.vlm_options, VlmConvertOptions)
+                and self.pipeline_options.vlm_options.doclang.native_first
+            ):
+                continue
             if vlm_response is None:
                 conv_res.errors.append(
                     ErrorItem(
