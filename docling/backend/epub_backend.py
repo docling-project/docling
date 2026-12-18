@@ -382,16 +382,20 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         """
         # Group 1: the opening quote (" or '), which single-quoted markup makes
         # as legal as a double quote. Group 3: the fragment, up to the matching
-        # closing quote.
+        # closing quote. The lookbehind skips attributes that only end in
+        # "href", such as data-href.
         pattern = (
-            r"""href=(["'])(?!\w+:|//)"""
+            r"""(?<![\w-])href=(["'])(?!\w+:|//)"""
             r"""((?:(?!\1)[\s\S])*\.(?:xhtml|xht|html?))"""
             r"""(#(?:(?!\1)[\s\S])*)\1"""
         )
 
         # Replace with just the anchor part
         fixed_content = _START_TAG.sub(
-            lambda tag: re.sub(pattern, r"href=\1\3\1", tag.group(0)), html_content
+            lambda tag: re.sub(
+                pattern, r"href=\1\3\1", tag.group(0), flags=re.IGNORECASE
+            ),
+            html_content,
         )
 
         return fixed_content
