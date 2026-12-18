@@ -443,6 +443,69 @@ This is \\myterm and the value is \\myvalue.
     assert "special term" in md and "42" in md
 
 
+def test_latex_zero_argument_macro_expands_commands_to_text():
+    """A zero-argument macro definition is read as LaTeX, not as raw text."""
+    latex_content = rb"""\documentclass{article}
+\def\ee{\vspace*{1mm}}
+\newcommand{\gap}{\hfill\medskip}
+\newcommand{\wrapped}{\gap}
+\begin{document}
+First claim. \ee
+Second claim. \gap
+Third claim. \wrapped
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    md = doc.export_to_markdown()
+    assert md == "First claim. Second claim. Third claim."
+    for command in (r"\vspace", r"\hfill", r"\medskip"):
+        assert command not in md
+
+
+@pytest.mark.parametrize(
+    ("definitions", "body", "expected"),
+    [
+        (rb"\newcommand{\sep}{ and }", rb"A\sep B", "A and B"),
+        (rb"\def\leadword{ and}", rb"A\leadword{} B", "A and B"),
+        (rb"\def\trailword{and }", rb"A \trailword B", "A and B"),
+        (
+            rb"\newcommand{\sep}{ and }" rb"\newcommand{\wrapped}{{\sep}}",
+            rb"A\wrapped B",
+            "A and B",
+        ),
+        (rb"\newcommand{\joiner}{-}", rb"A\joiner B", "A-B"),
+    ],
+)
+def test_latex_zero_argument_macro_preserves_body_spacing(
+    definitions: bytes, body: bytes, expected: str
+) -> None:
+    latex_content = (
+        b"\\documentclass{article}\n"
+        + definitions
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
+    )
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert doc.export_to_markdown() == expected
+
+
 def test_latex_long_run_of_sibling_macros():
     """A long run of sibling macros keeps every custom macro argument and text."""
     count = 3000
