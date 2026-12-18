@@ -42,6 +42,7 @@ class _PageStub:
     def __init__(self, cells: list[TextCell]) -> None:
         self.cells = cells
         self.size = Size(width=400, height=400)
+        self.parsed_page = None
 
 
 def _reference_assignments(
@@ -108,6 +109,98 @@ def test_checkbox_keeps_its_drawn_box_left_of_its_text() -> None:
 
     assert checkbox.bbox == BoundingBox(l=55, t=10, r=540, b=30)
     assert text.bbox == BoundingBox(l=73, t=41, r=530, b=49)
+
+
+def test_formula_keeps_model_bbox_over_smaller_cells_union() -> None:
+    # Drawn glyphs (brackets, fraction bars, radicals) have no text cells, so
+    # shrinking a FORMULA cluster to its cells union would cut them off.
+    model_bbox = BoundingBox(l=50, t=100, r=300, b=180)
+    formula = _cluster(1, model_bbox, DocItemLabel.FORMULA)
+    cell = _text_cell(0, BoundingBox(l=70, t=115, r=280, b=165), text="x + y")
+    page = _PageStub([cell])
+
+    result = LayoutPostprocessor(
+        page, [formula], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert len(result) == 1
+    assert result[0].bbox == model_bbox
+    assert [c.index for c in result[0].cells] == [0]
+
+
+def test_formula_keeps_model_bbox_when_assigned_cell_extends_into_prose() -> None:
+    # A text cell overlapping >20% with a FORMULA cluster can extend into
+    # adjacent prose; keeping the model bbox avoids pulling that prose into
+    # the formula crop.
+    model_bbox = BoundingBox(l=100, t=100, r=260, b=140)
+    formula = _cluster(1, model_bbox, DocItemLabel.FORMULA)
+    prose_cell = _text_cell(
+        0, BoundingBox(l=100, t=125, r=500, b=140), text="x = 1, where x > 0"
+    )
+    page = _PageStub([prose_cell])
+
+    result = LayoutPostprocessor(
+        page, [formula], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert len(result) == 1
+    assert result[0].bbox == model_bbox
+    assert [c.index for c in result[0].cells] == [0]
+
+
+def test_overlapping_formula_clusters_merge_model_bboxes() -> None:
+    # Overlapping FORMULA predictions merged during overlap resolution should
+    # union their model bboxes so multi-line displays are not clipped.
+    formula_top = _cluster(
+        1, BoundingBox(l=100, t=100, r=300, b=150), DocItemLabel.FORMULA, confidence=0.9
+    )
+    formula_ext = _cluster(
+        2, BoundingBox(l=100, t=105, r=320, b=155), DocItemLabel.FORMULA, confidence=0.8
+    )
+    cell_a = _text_cell(0, BoundingBox(l=110, t=110, r=250, b=125), text="a + b")
+    cell_b = _text_cell(1, BoundingBox(l=110, t=130, r=290, b=145), text="= c")
+    page = _PageStub([cell_a, cell_b])
+
+    result = LayoutPostprocessor(
+        page, [formula_top, formula_ext], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert len(result) == 1
+    assert result[0].label == DocItemLabel.FORMULA
+    assert result[0].bbox == BoundingBox(l=100, t=100, r=320, b=155)
+    assert [c.index for c in result[0].cells] == [0, 1]
+
+
+def test_formula_merging_text_cluster_does_not_expand_bbox() -> None:
+    # A lower-confidence TEXT cluster merged into a surviving FORMULA cluster
+    # must not expand the formula's model bbox.
+    formula_bbox = BoundingBox(l=100, t=100, r=300, b=150)
+    formula = _cluster(1, formula_bbox, DocItemLabel.FORMULA, confidence=0.95)
+    text_cluster = _cluster(
+        2, BoundingBox(l=100, t=100, r=305, b=150), DocItemLabel.TEXT, confidence=0.6
+    )
+    formula_cell = _text_cell(
+        0, BoundingBox(l=120, t=110, r=280, b=140), text="E = mc^2"
+    )
+    # Cell mostly inside text_cluster's extra right strip or overlapping both;
+    # attach cells directly via _remove_overlapping_clusters path by extending text_cluster.
+    text_cell = _text_cell(
+        1, BoundingBox(l=295, t=110, r=450, b=140), text="where c is"
+    )
+    formula.cells = [formula_cell]
+    text_cluster.cells = [text_cell]
+    text_cluster.bbox = BoundingBox(l=100, t=100, r=450, b=150)
+
+    processor = LayoutPostprocessor(
+        _PageStub([formula_cell, text_cell]),
+        [formula, text_cluster],
+        LayoutPostprocessorOptions(),
+    )
+    merged = processor._remove_overlapping_clusters([formula, text_cluster], "regular")
+
+    assert len(merged) == 1
+    assert merged[0].label == DocItemLabel.FORMULA
+    assert merged[0].bbox == formula_bbox
 
 
 def test_assign_cells_to_clusters_matches_exhaustive_selection() -> None:
