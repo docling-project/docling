@@ -16,7 +16,7 @@ Under the hood, both pipelines transcribe with an ASR model that you can select.
 For video files, Docling extracts the audio track automatically before transcription. You don't need to run FFmpeg manually.
 
 !!! note "ffmpeg required"
-    Most backends require the `ffmpeg` executable to be installed and available on your `PATH` to decode audio. This applies to common audio formats such as MP3, WAV, M4A, AAC, OGG, and FLAC, and to video files whose audio track and frames are extracted before transcription. The `mlx-audio` backend decodes WAV, MP3, and FLAC itself, and needs `ffmpeg` for the other formats. Install it with your system package manager — e.g. `brew install ffmpeg` on macOS, `apt-get install ffmpeg` on Debian-based Linux, or `winget install ffmpeg` on Windows.
+    Most backends require the `ffmpeg` executable to be installed and available on your `PATH` to decode audio. This applies to common audio formats such as MP3, WAV, M4A, AAC, OGG, and FLAC, and to video files whose audio track and frames are extracted before transcription. The `mlx-audio` backend decodes WAV, MP3, and FLAC itself, and needs `ffmpeg` for the other formats. Install it with your system package manager — e.g. `brew install ffmpeg` on macOS, `apt-get install ffmpeg` on Debian-based Linux, `zypper install ffmpeg` on openSUSE, or `winget install ffmpeg` on Windows.
 
 ## Installation
 
