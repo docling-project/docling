@@ -262,6 +262,22 @@ def test_truncated_record_is_reported(employee_layout):
         _backend(truncated, EbcdicBackendOptions(layout=employee_layout)).convert()
 
 
+@pytest.mark.parametrize(("header_size", "footer_size"), [(6, 0), (0, 6), (3, 3)])
+def test_truncated_file_boundaries_are_reported(header_size, footer_size):
+    layout = EbcdicLayout(
+        header_size=header_size,
+        footer_size=footer_size,
+        records=[EbcdicRecordLayout(fields=[EbcdicField(name="value", size=1)])],
+    )
+    options = EbcdicBackendOptions(layout=layout)
+
+    with pytest.raises(EbcdicDecodeError, match="header and footer"):
+        _backend(b"12345", options).convert()
+
+    # A header and footer can legitimately surround zero records.
+    assert not _backend(b"123456", options).convert().tables
+
+
 def test_record_length_shorter_than_layout_is_reported():
     layout = EbcdicLayout(
         record_length_field=EbcdicField(
