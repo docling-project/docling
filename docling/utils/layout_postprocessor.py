@@ -151,6 +151,15 @@ class LayoutPostprocessor:
         DocItemLabel.TITLE: DocItemLabel.SECTION_HEADER,
     }
 
+    # A PICTURE that covers most of the page but whose children are text
+    # clusters covering most of it is a text page with a wrong label, for
+    # example a scan placed on an undersized PDF page. Such a picture is
+    # demoted to its text children so the text stays in the reading order and
+    # the export.
+    TEXT_PAGE_PICTURE_MIN_PAGE_FRACTION = 0.5
+    TEXT_PAGE_MIN_CHILD_COVERAGE = 0.5
+    TEXT_PAGE_MIN_CHARS = 100
+
     def __init__(
         self,
         page: Page,
@@ -358,6 +367,23 @@ class LayoutPostprocessor:
             ]
             self._set_cluster_children(cluster, children)
 
+        # Demote page-spanning pictures that hold text. Their regular clusters
+        # stay in self.regular_clusters, so they are assembled as normal text
+        # instead of being nested under a picture that export omits.
+        text_page_pictures = [
+            cluster
+            for cluster in picture_clusters
+            if self._is_text_page_picture(cluster)
+        ]
+        if text_page_pictures:
+            demoted_ids = {cluster.id for cluster in text_page_pictures}
+            for cluster in text_page_pictures:
+                cluster.children = []
+            picture_clusters = [
+                cluster for cluster in picture_clusters if cluster.id not in demoted_ids
+            ]
+            nested_clusters = table_clusters + picture_clusters
+
         parent_by_child_id = {}
         for child in nested_clusters:
             parents = [
@@ -413,6 +439,33 @@ class LayoutPostprocessor:
             self._set_cluster_children(container, direct_children + nested_children)
 
         return picture_clusters + table_clusters + container_clusters
+
+    def _is_text_page_picture(self, cluster: Cluster) -> bool:
+        """Return True when a page-spanning picture is really a text page."""
+        if self.page_size is None or not cluster.children:
+            return False
+
+        page_area = self.page_size.width * self.page_size.height
+        picture_area = cluster.bbox.area()
+        if page_area <= 0 or picture_area <= 0:
+            return False
+        if picture_area / page_area < self.TEXT_PAGE_PICTURE_MIN_PAGE_FRACTION:
+            return False
+
+        text_children = [
+            child for child in cluster.children if child.label not in self.SPECIAL_TYPES
+        ]
+        if not text_children:
+            return False
+
+        child_area = sum(child.bbox.area() for child in text_children)
+        if child_area / picture_area < self.TEXT_PAGE_MIN_CHILD_COVERAGE:
+            return False
+
+        text_length = sum(
+            len(cell.text.strip()) for child in text_children for cell in child.cells
+        )
+        return text_length >= self.TEXT_PAGE_MIN_CHARS
 
     def _set_cluster_children(self, cluster: Cluster, children: list[Cluster]) -> None:
         if not children:
