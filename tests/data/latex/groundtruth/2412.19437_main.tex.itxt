@@ -34,9 +34,9 @@ item-0 at level 0: unspecified: group _root_
   item-31 at level 1: list: group list
     item-32 at level 2: list_item: Knowledge: (1) On educational be ... strength in Chinese factual knowledge.
     item-33 at level 2: list_item: Code, Math, and Reasoning: (1) D ... s across diverse technical benchmarks.
-  item-34 at level 1: text: In the remainder of this paper,  ... re research (Section[sec:conclusion]).
+  item-34 at level 1: text: In the remainder of this paper,  ... e research (Section [sec:conclusion]).
   item-35 at level 1: section_header: Architecture
-  item-36 at level 1: text: We first introduce the basic arc ... to the settings of DeepSeek-V2[dsvii].
+  item-36 at level 1: text: We first introduce the basic arc ... o the settings of DeepSeek-V2 [dsvii].
   item-37 at level 1: section: group figure
     item-38 at level 2: picture
       item-38 at level 3: caption: Illustration of the basic architecture of DeepSeek-V3. Following DeepSeek-V2, we adopt MLA and DeepSeekMoE for efficient inference and economical training.
@@ -72,7 +72,7 @@ item-0 at level 0: unspecified: group _root_
       item-66 at level 3: formula: W^{UK},W^{UV} \in \mathbb{R}^{d_h n_h \times d_c}
       item-67 at level 3: text:  are the up-projection matrices for keys and values, respectively; 
       item-68 at level 3: formula: W^{KR} \in \mathbb{R}^{d_h^R \times d}
-      item-69 at level 3: text:  is the matrix used to produce t ... nal Embedding (RoPE)[su2024roformer]; 
+      item-69 at level 3: text:  is the matrix used to produce t ... al Embedding (RoPE) [su2024roformer]; 
       item-70 at level 3: formula: \operatorname{RoPE}(\cdot)
       item-71 at level 3: text:  denotes the operation that applies RoPE matrices; and 
       item-72 at level 3: formula: [\cdot;\cdot]
@@ -80,7 +80,7 @@ item-0 at level 0: unspecified: group _root_
       item-74 at level 3: formula: \color{blue} \mathbf{c}_{t}^{KV}
       item-75 at level 3: text:  and 
       item-76 at level 3: formula: \color{blue}\mathbf{k}_{t}^{R}
-      item-77 at level 3: text: ) need to be cached during gener ... lti-Head Attention (MHA)[transformer].
+      item-77 at level 3: text: ) need to be cached during gener ... ti-Head Attention (MHA) [transformer].
   item-78 at level 1: text: For the attention queries, we al ... the activation memory during training:
   item-79 at level 1: formula: \begin{align}
     \mathbf{c}_{t} ... }; \mathbf{q}_{t, i}^{R}],
@@ -119,7 +119,7 @@ item-0 at level 0: unspecified: group _root_
   item-109 at level 1: section_header: Basic Architecture of DeepSeekMoE.
   item-110 at level 1: text: 
     item-111 at level 2: inline: group group
-      item-112 at level 3: text: For Feed-Forward Networks(FFNs), ... ates some experts as shared ones. Let 
+      item-112 at level 3: text: For Feed-Forward Networks (FFNs) ... ates some experts as shared ones. Let 
       item-113 at level 3: formula: \mathbf{u}_{t}
       item-114 at level 3: text:  denote the FFN input of the 
       item-115 at level 3: formula: t
@@ -338,8 +338,8 @@ item-0 at level 0: unspecified: group _root_
   item-310 at level 1: section_header: Compute Clusters
   item-311 at level 1: text: DeepSeek-V3 is trained on a clus ... utilized to facilitate communications.
   item-312 at level 1: section_header: Training Framework
-  item-313 at level 1: text: The training of DeepSeek-V3 is s ... nd ZeRO-1 Data Parallelism (DP)[zero].
-  item-314 at level 1: text: In order to facilitate efficient ... t using costly Tensor Parallelism(TP).
+  item-313 at level 1: text: The training of DeepSeek-V3 is s ... d ZeRO-1 Data Parallelism (DP) [zero].
+  item-314 at level 1: text: In order to facilitate efficient ...  using costly Tensor Parallelism (TP).
   item-315 at level 1: section_header: DualPipe and Computation-Communication Overlap
   item-316 at level 1: section: group figure
     item-317 at level 2: picture
@@ -433,7 +433,7 @@ item-0 at level 0: unspecified: group _root_
       item-401 at level 3: formula: N_c\times N_c
       item-402 at level 3: text:  elements. The associated dequan ... ceptable range of training randomness.
   item-403 at level 1: section_header: Mixed Precision Framework
-  item-404 at level 1: text: Building upon widely adopted tec ... ustrated in Figure[fig:fp8_framework].
+  item-404 at level 1: text: Building upon widely adopted tec ... strated in Figure [fig:fp8_framework].
   item-405 at level 1: text: Firstly, in order to accelerate  ... nificantly reduces memory consumption.
   item-406 at level 1: text: Despite the efficiency advantage ... ks in our distributed training system.
   item-407 at level 1: section: group figure
@@ -471,7 +471,7 @@ item-0 at level 0: unspecified: group _root_
   item-438 at level 1: section_header: Low-Precision Optimizer States.
   item-439 at level 1: text: We adopt the BF16 data format in ... merical stability throughout training.
   item-440 at level 1: section_header: Low-Precision Activation.
-  item-441 at level 1: text: As illustrated in Figure[fig:fp8 ...  for low-cost high-precision training:
+  item-441 at level 1: text: As illustrated in Figure [fig:fp ...  for low-cost high-precision training:
   item-442 at level 1: text: (1) Inputs of the Linear after t ... und scaled, i.e., integral power of 2.
   item-443 at level 1: text: (2) Inputs of the SwiGLU operato ... efficiency and computational accuracy.
   item-444 at level 1: section_header: Low-Precision Communication.
@@ -544,7 +544,7 @@ item-0 at level 0: unspecified: group _root_
   item-509 at level 1: section_header: Training Hyper-Parameters.
   item-510 at level 1: text: 
     item-511 at level 2: inline: group group
-      item-512 at level 3: text: We employ the AdamW optimizer[adamW] with hyper-parameters set to 
+      item-512 at level 3: text: We employ the AdamW optimizer [adamW] with hyper-parameters set to 
       item-513 at level 3: formula: \beta_1=0.9
       item-514 at level 3: text: , 
       item-515 at level 3: formula: \beta_2=0.95
@@ -571,8 +571,8 @@ item-0 at level 0: unspecified: group _root_
       item-536 at level 3: text:  is set to 0.3 for the first 10T ...  to 0.1 for the remaining 4.8T tokens.
   item-537 at level 1: section: group figure
     item-538 at level 2: picture
-      item-538 at level 3: caption: Evaluation results on the Needle In A Haystack (NIAH) tests. DeepSeek-V3 performs well across all context window lengths up to 128K.
-    item-539 at level 2: caption: Evaluation results on the Needle ... all context window lengths up to 128K.
+      item-538 at level 3: caption: Evaluation results on the ”Needle In A Haystack” (NIAH) tests. DeepSeek-V3 performs well across all context window lengths up to 128K.
+    item-539 at level 2: caption: Evaluation results on the ”Needl ... all context window lengths up to 128K.
   item-540 at level 1: section_header: Long Context Extension
   item-541 at level 1: text: 
     item-542 at level 2: inline: group group
@@ -600,15 +600,15 @@ item-0 at level 0: unspecified: group _root_
   item-564 at level 1: text: Reference disambiguation dataset ...  WinoGrande [sakaguchi2019winogrande].
   item-565 at level 1: text: Language modeling datasets include Pile [pile].
   item-566 at level 1: text: Chinese understanding and culture datasets include CCPM [li2021ccpm].
-  item-567 at level 1: text: Math datasets include GSM8K[gsm8 ... MGSM [mgsm], and CMath [wei2023cmath].
-  item-568 at level 1: text: Code datasets include HumanEval[ ... P[mbpp], and CRUXEval[gu2024cruxeval].
+  item-567 at level 1: text: Math datasets include GSM8K [gsm ... MGSM [mgsm], and CMath [wei2023cmath].
+  item-568 at level 1: text: Code datasets include HumanEval  ... [mbpp], and CRUXEval [gu2024cruxeval].
   item-569 at level 1: text: Standardized exams include AGIEv ... udes both English and Chinese subsets.
-  item-570 at level 1: text: Following our previous work[dsvi ... ong models using different tokenizers.
+  item-570 at level 1: text: Following our previous work [dsv ... ong models using different tokenizers.
   item-571 at level 1: table with [37x7]
     item-571 at level 2: caption: Comparison among DeepSeek-V3-Base and other representative open-source base models. All models are evaluated in our internal framework and share the same evaluation setting. Scores with a gap not exceeding 0.3 are considered to be at the same level. DeepSeek-V3-Base achieves the best performance on most benchmarks, especially on math and code tasks.
   item-572 at level 1: caption: Comparison among DeepSeek-V3-Bas ... ks, especially on math and code tasks.
   item-573 at level 1: section_header: Evaluation Results
-  item-574 at level 1: text: In Table[tab:main], we compare t ... oming the strongest open-source model.
+  item-574 at level 1: text: In Table [tab:main], we compare  ... oming the strongest open-source model.
   item-575 at level 1: text: From a more detailed perspective ... series, DROP, C-Eval, CMMLU, and CCPM.
   item-576 at level 1: text: Due to our efficient architectur ... han training 72B or 405B dense models.
   item-577 at level 1: table with [15x6]
@@ -616,9 +616,9 @@ item-0 at level 0: unspecified: group _root_
   item-578 at level 1: caption: Ablation results for the MTP str ...  on most of the evaluation benchmarks.
   item-579 at level 1: section_header: Discussion
   item-580 at level 1: section_header: Ablation Studies for Multi-Token Prediction
-  item-581 at level 1: text: In Table[tab:ablation_nextn], we ...  on most of the evaluation benchmarks.
+  item-581 at level 1: text: In Table [tab:ablation_nextn], w ...  on most of the evaluation benchmarks.
   item-582 at level 1: section_header: Ablation Studies for the Auxiliary-Loss-Free Balancing Strategy
-  item-583 at level 1: text: In Table[tab:ablation_noaux_tc], ...  on most of the evaluation benchmarks.
+  item-583 at level 1: text: In Table [tab:ablation_noaux_tc] ...  on most of the evaluation benchmarks.
   item-584 at level 1: table with [15x6]
     item-584 at level 2: caption: Ablation results for the auxiliary-loss-free balancing strategy. Compared with the purely auxiliary-loss-based method, the auxiliary-loss-free strategy consistently achieves better model performance on most of the evaluation benchmarks.
   item-585 at level 1: caption: Ablation results for the auxilia ...  on most of the evaluation benchmarks.
@@ -628,8 +628,8 @@ item-0 at level 0: unspecified: group _root_
   item-589 at level 1: text: In addition, although the batch- ... inference_deployment], to overcome it.
   item-590 at level 1: section: group figure
     item-591 at level 2: picture
-      item-591 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load. Due to space constraints, we only present the results of two layers as an example, with the results of all layers provided in Appendix[app:detailed_expert_load].
-    item-592 at level 2: caption: Expert load of auxiliary-loss-fr ... in Appendix[app:detailed_expert_load].
+      item-591 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load. Due to space constraints, we only present the results of two layers as an example, with the results of all layers provided in Appendix [app:detailed_expert_load].
+    item-592 at level 2: caption: Expert load of auxiliary-loss-fr ... n Appendix [app:detailed_expert_load].
   item-593 at level 1: section_header: Post-Training
   item-594 at level 1: section_header: Supervised Fine-Tuning
   item-595 at level 1: paragraph: We curate our instruction-tuning ... tailored to its specific requirements.
@@ -658,7 +658,7 @@ item-0 at level 0: unspecified: group _root_
   item-618 at level 1: section_header: Group Relative Policy Optimization
   item-619 at level 1: text: 
     item-620 at level 2: inline: group group
-      item-621 at level 3: text: Similar to DeepSeek-V2[dsvii], w ... tead. Specifically, for each question 
+      item-621 at level 3: text: Similar to DeepSeek-V2 [dsvii],  ... tead. Specifically, for each question 
       item-622 at level 3: formula: q
       item-623 at level 3: text: , GRPO samples a group of outputs 
       item-624 at level 3: formula: \{o_1, o_2, \cdots, o_G\}
@@ -696,13 +696,13 @@ item-0 at level 0: unspecified: group _root_
   item-647 at level 1: section_header: Evaluations
   item-648 at level 1: section_header: Evaluation Settings
   item-649 at level 1: section_header: Evaluation Benchmarks.
-  item-650 at level 1: text: Apart from the benchmark we used ... WE-Bench Verified[swe_verified], Aider
+  item-650 at level 1: text: Apart from the benchmark we used ... E-Bench Verified [swe_verified], Aider
   item-651 at level 1: footnote: https://aider.chat
-  item-652 at level 1: text: , LiveCodeBench[livecodebench] ( ... ust 2024 to November 2024), Codeforces
+  item-652 at level 1: text: , LiveCodeBench [livecodebench]  ... ust 2024 to November 2024), Codeforces
   item-653 at level 1: footnote: https://codeforces.com
   item-654 at level 1: text: , Chinese National High School Mathematics Olympiad (CNMO 2024)
   item-655 at level 1: footnote: https://www.cms.org.cn/Home/comp/comp/cid/12.html
-  item-656 at level 1: text: , and American Invitational Math ... xamination 2024 (AIME 2024)[AIME2024].
+  item-656 at level 1: text: , and American Invitational Math ... amination 2024 (AIME 2024) [AIME2024].
   item-657 at level 1: section_header: Compared Baselines.
   item-658 at level 1: text: We conduct comprehensive evaluat ... rformed through their respective APIs.
   item-659 at level 1: section_header: Detailed Evaluation Configurations.
@@ -713,7 +713,7 @@ item-0 at level 0: unspecified: group _root_
     item-663 at level 2: caption: Comparison between DeepSeek-V3 and other representative chat models. All models are evaluated in a configuration that limits the output length to 8K. Benchmarks containing fewer than 1000 samples are tested multiple times using varying temperature settings to derive robust final results. DeepSeek-V3 stands as the best-performing open-source model, and also exhibits competitive performance against frontier closed-source models.
   item-664 at level 1: caption: Comparison between DeepSeek-V3 a ... against frontier closed-source models.
   item-665 at level 1: section_header: Standard Evaluation
-  item-666 at level 1: text: Table[tab:chat] presents the eva ... els like GPT-4o and Claude-3.5-Sonnet.
+  item-666 at level 1: text: Table [tab:chat] presents the ev ... els like GPT-4o and Claude-3.5-Sonnet.
   item-667 at level 1: section_header: English Benchmarks.
   item-668 at level 1: text: MMLU is a widely recognized benc ... r competitors by a substantial margin.
   item-669 at level 1: text: In long-context understanding be ... re to user-defined format constraints.
@@ -737,11 +737,11 @@ item-0 at level 0: unspecified: group _root_
   item-685 at level 1: section_header: Discussion
   item-686 at level 1: section_header: Distillation from DeepSeek-R1
   item-687 at level 1: paragraph: We ablate the contribution of di ... he expert checkpoints described above.
-  item-688 at level 1: text: Table[tab:distill] demonstrates  ... tings for DeepSeek-V3 in distillation.
+  item-688 at level 1: text: Table [tab:distill] demonstrates ... tings for DeepSeek-V3 in distillation.
   item-689 at level 1: paragraph: Our research suggests that knowl ... portant direction for future research.
   item-690 at level 1: table with [4x5]
-    item-690 at level 2: caption: The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table[tab:chat].
-  item-691 at level 1: caption: The contribution of distillation ... 00 are the same as in Table[tab:chat].
+    item-690 at level 2: caption: The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table [tab:chat].
+  item-691 at level 1: caption: The contribution of distillation ... 0 are the same as in Table [tab:chat].
   item-692 at level 1: section_header: Self-Rewarding
   item-693 at level 1: text: Rewards play a pivotal role in R ... del capabilities in general scenarios.
   item-694 at level 1: section_header: Multi-Token Prediction Evaluation
@@ -772,7 +772,7 @@ item-0 at level 0: unspecified: group _root_
   item-718 at level 1: section_header: Discussion About Block-Wise Quantization
   item-719 at level 1: text: Although our tile-wise fine-grai ... by a block-wise quantization approach.
   item-720 at level 1: section_header: Expert Specialization Patterns o ... ux-Loss-Based and Aux-Loss-Free Models
-  item-721 at level 1: text: We record the expert load of the ... d in Figure[fig:detailed_expert_load].
+  item-721 at level 1: text: We record the expert load of the ...  in Figure [fig:detailed_expert_load].
   item-722 at level 1: section: group figure
     item-723 at level 2: text: [Layers 1-7]
     item-724 at level 2: picture

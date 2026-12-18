@@ -451,6 +451,60 @@ def test_wiki_quote_state_does_not_consume_following_sections() -> None:
     assert "Normal text and *real italics*." in markdown
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("'''bold to end of line\nplain", "<p><b>bold to end of line</b>\nplain</p>"),
+        ("''italic to end\nplain", "<p><i>italic to end</i>\nplain</p>"),
+        ("'''''both to end\nplain", "<p><b><i>both to end</i></b>\nplain</p>"),
+        ("Text ''italic to the end", "<p>Text <i>italic to the end</i></p>"),
+        ("'''bold start\nnext line'''", "<p><b>bold start</b>\nnext line</p>"),
+        (
+            "* '''term to end\n* next",
+            "<ul><li><b>term to end</b></li><li>next</li></ul>",
+        ),
+        ("'''a ''b'' c", "<p><b>a <i>b</i> c</b></p>"),
+        ("'''''a'' b", "<p><b><i>a</i> b</b></p>"),
+        # With an odd number of both kinds, a bold quote is an apostrophe and
+        # italics, as before.
+        ("L'''amour'' est", "<p>L'<i>amour</i> est</p>"),
+    ],
+)
+def test_unclosed_wiki_quote_ends_at_line_end(source: str, expected: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected
+
+
+def test_unclosed_wiki_quote_keeps_enclosing_markup() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(
+        "[[Target|''label]] after\n\n== '''Heading ==\n\n"
+        "{|\n| '''one || two\n|}\n\n; '''term : definition"
+    )
+    assert '<a href="Target">' in html
+    assert "</a> after" in html
+    assert "</h2>" in html
+    assert html.count("<td>") == 2
+    assert "<dd>definition</dd>" in html
+
+
+def test_unclosed_wiki_quote_formats_document_text() -> None:
+    converter = DocumentConverter()
+
+    def texts(source: str) -> list[tuple[str, bool]]:
+        doc = converter.convert_string(source, format=InputFormat.MEDIAWIKI).document
+        return [
+            (item.text, bool(item.formatting and item.formatting.bold))
+            for item in doc.texts
+        ]
+
+    unclosed = texts("'''Bold to the end\nplain")
+    assert unclosed == texts("'''Bold to the end'''\nplain")
+    assert ("plain", False) in unclosed
+
+
 def test_reference_groups_and_forward_definitions() -> None:
     from docling.backend.xml.mediawiki.render import render_wikitext
 
@@ -762,3 +816,37 @@ def test_mediawiki_parser_limits_recover_per_page(
     assert ambiguous in texts
     assert "Last paragraph with *emphasis*." in result.document.export_to_markdown()
     assert "Ambiguous markup' exceeded the tokenizer work limit" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "target", "link"),
+    [
+        ("#REDIRECT [[Other page]]\n", "Other page", "Other_page"),
+        (
+            "  #redirect:[[Other page#Section|shown]]\n\n[[Category:Redirects]]\n",
+            "Other page#Section",
+            "Other_page#Section",
+        ),
+    ],
+)
+def test_redirect_page_links_to_its_target(wikitext: str, target: str, link: str):
+    # Before, the leading "#" made the directive a numbered list item.
+    stream = DocumentStream(name="redirect.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Redirect to: "),
+        (DocItemLabel.TEXT, target),
+    ]
+    assert str(doc.texts[1].hyperlink) == link
+
+
+def test_redirect_directive_after_the_start_stays_a_list_item():
+    stream = DocumentStream(
+        name="list.wiki", stream=BytesIO(b"Text\n#REDIRECT [[B]]\n")
+    )
+
+    doc = _converter().convert(stream).document
+
+    assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
