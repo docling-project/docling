@@ -74,6 +74,7 @@ from docling.models.stages.vlm_convert.doclang_native import NativeDocLang
 from docling.models.stages.vlm_convert.doclang_pictures import (
     reconcile_doclang_pictures,
 )
+from docling.models.stages.vlm_convert.doclang_tables import restore_table_diagrams
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
 # No need to import it separately as it's already imported above
@@ -502,6 +503,15 @@ class VlmPipeline(PaginatedPipeline):
                             conv_res, [page]
                         )[0]
                         reconcile_doclang_pictures(page, document, prediction)
+                    if (
+                        options.doclang.native_first
+                        and self.pipeline_options.generate_picture_images
+                    ):
+                        backend = conv_res.input._backend
+                        if isinstance(backend, PdfDocumentBackend):
+                            restore_table_diagrams(
+                                page, document, backend.options.max_image_pixels
+                            )
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)

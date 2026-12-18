@@ -119,6 +119,12 @@ with the PDF, picture exports preserve the formula as a crop.
 Text-only output keeps the PDF text. Pages with detected
 tables or an unreliable text layer use full-page conversion.
 
+With embedded images, the CLI writes ruled tables that contain diagrams as
+HTML inside the Markdown file. It uses PDF borders to recover merged cells,
+keeps ordinary labels as text, and renders drawings at 216 DPI. If the grid
+is incomplete, Docling keeps the model's table. The SDK stores the pictures
+in `RichTableCell` references when `generate_picture_images=True`.
+
 ## Available local models
 
 By default, the vision-language models are running locally.
