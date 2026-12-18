@@ -69,6 +69,7 @@ nav:
       - Supported formats: usage/supported_formats.md
       - Audio & video: usage/processing_audio_media.md
       - Enrichment features: usage/enrichments.md
+      - Structured extraction: usage/extraction.md
       - PDF heading levels: usage/heading_levels.md
       - Vision models: usage/vision_models.md
       - Model catalog: usage/model_catalog.md
@@ -80,6 +81,7 @@ nav:
         - Overview: usage/api_server/index.md
         - Deployment: usage/api_server/deployment.md
         - REST API: usage/api_server/rest_api.md
+        - Extraction endpoint: usage/api_server/extraction.md
         - Managed service: usage/api_server/managed.md
     - FAQ:
       - FAQ: faq/index.md

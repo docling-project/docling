@@ -29,7 +29,7 @@ item-0 at level 0: unspecified: group _root_
   item-28 at level 1: text: Attention mechanisms have become ...  conjunction with a recurrent network.
   item-29 at level 1: text: In this work we propose the Tran ... le as twelve hours on eight P100 GPUs.
   item-30 at level 1: section_header: Background
-  item-31 at level 1: text: The goal of reducing sequential  ... s described in section[sec:attention].
+  item-31 at level 1: text: The goal of reducing sequential  ...  described in section [sec:attention].
   item-32 at level 1: text: Self-attention, sometimes called ... l, paulus2017deep, lin2017structured].
   item-33 at level 1: text: End-to-end memory networks are b ... guage modeling tasks [sukhbaatar2015].
   item-34 at level 1: text: To the best of our knowledge, ho ... alBytenet2017] and [JonasFaceNet2017].
@@ -49,7 +49,7 @@ item-0 at level 0: unspecified: group _root_
       item-47 at level 3: text: , the decoder then generates an output sequence 
       item-48 at level 3: formula: (y_1,...,y_m)
       item-49 at level 3: text:  of symbols one element at a tim ... tional input when generating the next.
-  item-50 at level 1: text: The Transformer follows this ove ...  Figure[fig:model-arch], respectively.
+  item-50 at level 1: text: The Transformer follows this ove ... Figure [fig:model-arch], respectively.
   item-51 at level 1: section_header: Encoder and Decoder Stacks
   item-52 at level 1: text: 
     item-53 at level 2: inline: group group
@@ -155,7 +155,7 @@ item-0 at level 0: unspecified: group _root_
       item-150 at level 3: formula: d_v
       item-151 at level 3: text:  dimensions, respectively. On ea ... ention function in parallel, yielding 
       item-152 at level 3: formula: d_v
-      item-153 at level 3: text: -dimensional output values. Thes ... epicted in Figure[fig:multi-head-att].
+      item-153 at level 3: text: -dimensional output values. Thes ... picted in Figure [fig:multi-head-att].
   item-154 at level 1: paragraph: Multi-head attention allows the  ... tention head, averaging inhibits this.
   item-155 at level 1: formula: \begin{align*}
     \mathrm{Multi ... QW^Q_i, KW^K_i, VW^V_i)\\
@@ -187,7 +187,7 @@ item-0 at level 0: unspecified: group _root_
       item-180 at level 3: inline: group group
         item-181 at level 4: text: Similarly, self-attention layers ...  attention by masking out (setting to 
         item-182 at level 4: formula: -\infty
-        item-183 at level 4: text: ) all values in the input of the ... ions.  See Figure[fig:multi-head-att].
+        item-183 at level 4: text: ) all values in the input of the ... ons.  See Figure [fig:multi-head-att].
   item-184 at level 1: section_header: Position-wise Feed-Forward Networks
   item-185 at level 1: paragraph: In addition to attention sub-lay ... ons with a ReLU activation in between.
   item-186 at level 1: formula: \begin{equation}
@@ -347,7 +347,7 @@ item-0 at level 0: unspecified: group _root_
   item-335 at level 1: section_header: Optimizer
   item-336 at level 1: text: 
     item-337 at level 2: inline: group group
-      item-338 at level 3: text: We used the Adam optimizer[kingma2014adam] with 
+      item-338 at level 3: text: We used the Adam optimizer [kingma2014adam] with 
       item-339 at level 3: formula: \beta_1=0.9
       item-340 at level 3: text: , 
       item-341 at level 3: formula: \beta_2=0.98
@@ -443,7 +443,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
       item-428 at level 3: formula: 2.0
       item-429 at level 3: text:  BLEU, establishing a new state-of-the-art BLEU score of 
       item-430 at level 3: formula: 28.4
-      item-431 at level 3: text: .  The configuration of this mod ... Table[tab:variations].  Training took 
+      item-431 at level 3: text: .  The configuration of this mod ... able [tab:variations].  Training took 
       item-432 at level 3: formula: 3.5
       item-433 at level 3: text:  days on 
       item-434 at level 3: formula: 8
@@ -511,11 +511,11 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
       item-495 at level 3: text: 
         item-496 at level 4: inline: group group
           item-497 at level 5: formula: \times10^6
-  item-498 at level 1: text: To evaluate the importance of di ... hese results in Table[tab:variations].
-  item-499 at level 1: text: In Table[tab:variations] rows (A ... ty also drops off with too many heads.
+  item-498 at level 1: text: To evaluate the importance of di ... ese results in Table [tab:variations].
+  item-499 at level 1: text: In Table [tab:variations] rows ( ... ty also drops off with too many heads.
   item-500 at level 1: text: 
     item-501 at level 2: inline: group group
-      item-502 at level 3: text: In Table[tab:variations] rows (B ...  that reducing the attention key size 
+      item-502 at level 3: text: In Table [tab:variations] rows ( ...  that reducing the attention key size 
       item-503 at level 3: formula: d_k
       item-504 at level 3: text:  hurts model quality. This sugge ... y identical results to the base model.
   item-505 at level 1: section_header: English Constituency Parsing
@@ -537,7 +537,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
       item-520 at level 3: text:  and 
       item-521 at level 3: formula: \alpha=0.3
       item-522 at level 3: text:  for both WSJ only and the semi-supervised setting.
-  item-523 at level 1: text: Our results in Table[tab:parsing ... Neural Network Grammar [dyer-rnng:16].
+  item-523 at level 1: text: Our results in Table [tab:parsin ... Neural Network Grammar [dyer-rnng:16].
   item-524 at level 1: text: In contrast to RNN sequence-to-s ... the WSJ training set of 40K sentences.
   item-525 at level 1: section_header: Conclusion
   item-526 at level 1: text: In this work, we presented the T ... ures with multi-headed self-attention.
@@ -547,7 +547,7 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
   item-530 at level 1: text: Acknowledgements We are grateful ... comments, corrections and inspiration.
   item-531 at level 1: section_header: References
   item-532 at level 1: list: group bibliography
-    item-533 at level 2: list_item: [layernorm2016] JimmyLei Ba, Jam ... arXiv preprint arXiv:1607.06450, 2016.
+    item-533 at level 2: list_item: [layernorm2016] Jimmy Lei Ba, Ja ... arXiv preprint arXiv:1607.06450, 2016.
     item-534 at level 2: list_item: [bahdanau2014neural] Dzmitry Bah ...  translate. CoRR, abs/1409.0473, 2014.
     item-535 at level 2: list_item: [DBLP:journals/corr/BritzGLL17]  ... itectures. CoRR, abs/1703.03906, 2017.
     item-536 at level 2: list_item: [cheng2016long] Jianpeng Cheng,  ... arXiv preprint arXiv:1601.06733, 2016.
@@ -557,10 +557,10 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
     item-540 at level 2: list_item: [dyer-rnng:16] Chris Dyer, Adhig ... ork grammars. In Proc. of NAACL, 2016.
     item-541 at level 2: list_item: [JonasFaceNet2017] Jonas Gehring ... Xiv preprint arXiv:1705.03122v2, 2017.
     item-542 at level 2: list_item: [graves2013generating] Alex Grav ...  arXiv preprint arXiv:1308.0850, 2013.
-    item-543 at level 2: list_item: [he2016deep] Kaiming He, Xiangyu ... ttern Recognition, pages 770778, 2016.
+    item-543 at level 2: list_item: [he2016deep] Kaiming He, Xiangyu ... tern Recognition, pages 770–778, 2016.
     item-544 at level 2: list_item: [hochreiter2001gradient] Sepp Ho ... learning long-term dependencies, 2001.
-    item-545 at level 2: list_item: [hochreiter1997] Sepp Hochreiter ... ural computation, 9(8):17351780, 1997.
-    item-546 at level 2: list_item: [huang-harper:2009:EMNLP] Zhongq ... ssing, pages 832841. ACL, August 2009.
+    item-545 at level 2: list_item: [hochreiter1997] Sepp Hochreiter ... ral computation, 9(8):1735–1780, 1997.
+    item-546 at level 2: list_item: [huang-harper:2009:EMNLP] Zhongq ... sing, pages 832–841. ACL, August 2009.
     item-547 at level 2: list_item: [jozefowicz2016exploring] Rafal  ... arXiv preprint arXiv:1602.02410, 2016.
     item-548 at level 2: list_item: [extendedngpu] Łukasz Kaiser and ... tion Processing Systems, (NIPS), 2016.
     item-549 at level 2: list_item: [neural_gpu] Łukasz Kaiser and I ... Learning Representations (ICLR), 2016.
@@ -571,22 +571,22 @@ lrate = d_{\tex ... {warmup\_steps}^{-1.5})
     item-554 at level 2: list_item: [lin2017structured] Zhouhan Lin, ... arXiv preprint arXiv:1703.03130, 2017.
     item-555 at level 2: list_item: [multiseq2seq] Minh-Thang Luong, ... arXiv preprint arXiv:1511.06114, 2015.
     item-556 at level 2: list_item: [luong2015effective] Minh-Thang  ... arXiv preprint arXiv:1508.04025, 2015.
-    item-557 at level 2: list_item: [marcus1993building] MitchellP M ... ional linguistics, 19(2):313330, 1993.
-    item-558 at level 2: list_item: [mcclosky-etAl:2006:NAACL] David ... ference, pages 152159. ACL, June 2006.
+    item-557 at level 2: list_item: [marcus1993building] Mitchell P  ... onal linguistics, 19(2):313–330, 1993.
+    item-558 at level 2: list_item: [mcclosky-etAl:2006:NAACL] David ... erence, pages 152–159. ACL, June 2006.
     item-559 at level 2: list_item: [decomposableAttnModel] Ankur Pa ...  in Natural Language Processing, 2016.
     item-560 at level 2: list_item: [paulus2017deep] Romain Paulus,  ... arXiv preprint arXiv:1705.04304, 2017.
-    item-561 at level 2: list_item: [petrov-EtAl:2006:ACL] Slav Petr ... the ACL, pages 433440. ACL, July 2006.
+    item-561 at level 2: list_item: [petrov-EtAl:2006:ACL] Slav Petr ... he ACL, pages 433–440. ACL, July 2006.
     item-562 at level 2: list_item: [press2016using] Ofir Press and  ... arXiv preprint arXiv:1608.05859, 2016.
     item-563 at level 2: list_item: [sennrich2015neural] Rico Sennri ... arXiv preprint arXiv:1508.07909, 2015.
     item-564 at level 2: list_item: [shazeer2017outrageously] Noam S ... arXiv preprint arXiv:1701.06538, 2017.
-    item-565 at level 2: list_item: [srivastava2014dropout] Nitish S ... arning Research, 15(1):19291958, 2014.
-    item-566 at level 2: list_item: [sukhbaatar2015] Sainbayar Sukhb ... 402448. Curran Associates, Inc., 2015.
-    item-567 at level 2: list_item: [sutskever14] Ilya Sutskever, Or ... cessing Systems, pages 31043112, 2014.
+    item-565 at level 2: list_item: [srivastava2014dropout] Nitish S ... rning Research, 15(1):1929–1958, 2014.
+    item-566 at level 2: list_item: [sukhbaatar2015] Sainbayar Sukhb ... 0–2448. Curran Associates, Inc., 2015.
+    item-567 at level 2: list_item: [sutskever14] Ilya Sutskever, Or ... essing Systems, pages 3104–3112, 2014.
     item-568 at level 2: list_item: [DBLP:journals/corr/SzegedyVISW1 ... er vision. CoRR, abs/1512.00567, 2015.
     item-569 at level 2: list_item: [KVparse15] Vinyals & Kaiser, Ko ...  Information Processing Systems, 2015.
     item-570 at level 2: list_item: [wu2016google] Yonghui Wu, Mike  ... arXiv preprint arXiv:1609.08144, 2016.
     item-571 at level 2: list_item: [DBLP:journals/corr/ZhouCWLX16]  ... anslation. CoRR, abs/1606.04199, 2016.
-    item-572 at level 2: list_item: [zhu-EtAl:2013:ACL] Muhua Zhu, Y ... pers), pages 434443. ACL, August 2013.
+    item-572 at level 2: list_item: [zhu-EtAl:2013:ACL] Muhua Zhu, Y ... ers), pages 434–443. ACL, August 2013.
   item-573 at level 1: section_header: Attention Visualizations
   item-574 at level 1: section: group figure
     item-575 at level 2: picture
