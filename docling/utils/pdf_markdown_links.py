@@ -4,11 +4,12 @@
 import ctypes
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
+from contextlib import closing
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from unicodedata import normalize
 
 from latex2mathml.symbols_parser import convert_symbol
@@ -29,8 +30,11 @@ _CONTEXT_LENGTH = 8
 _TARGET_PREFIX_LENGTH = 12
 _log = logging.getLogger(__name__)
 _HIDDEN_ANNOTATION_FLAGS = 1 | 2 | 32
+_ITALIC_FONT_FLAG = 1 << 6
 _REFERENCE = re.compile(r"^(?:[-*+] )?\[([0-9]+)\][ \t]+(.+)$", re.MULTILINE)
 _NOTE = re.compile(r"^([0-9]+)[.)]?[ \t]+(.+)$", re.MULTILINE)
+_SECTION_LABEL = r"(Appendix [A-Z]|[0-9]+\.[0-9.]*[0-9])"
+_SECTION = re.compile(rf"^#{{1,6}}[ \t]+{_SECTION_LABEL}\.?[ \t]+(.+)$", re.MULTILINE)
 _CITATION = re.compile(r"(?<![\w\[\\])\[([0-9]+(?:\s*,\s*[0-9]+)*)\](?![\[(])")
 _MARKDOWN_LINK_OR_MATH = re.compile(r"\[[^\]\n]*\]\([^\n)]*\)|\$[^$\n]*\$|`[^`\n]*`")
 
@@ -43,14 +47,18 @@ class _PdfLink:
     target_y: float
 
 
+_MarkerKind = Literal["citation", "note", "section"]
+
+
 @dataclass(frozen=True)
 class _MarkerEvidence:
     label: str
     target_page: int
-    citation: bool
+    kind: _MarkerKind
     target_prefix: str
     before: str
     after: str
+    italics: tuple[str, ...] = ()
 
 
 def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
@@ -130,8 +138,8 @@ def _unique_occurrence(text: str, context: str) -> int | None:
 
 def _target_evidence(
     chars: list[PdfChar], link: _PdfLink, label: str
-) -> tuple[bool, str] | None:
-    matches: set[tuple[bool, str]] = set()
+) -> tuple[_MarkerKind, str] | None:
+    matches: set[tuple[_MarkerKind, str]] = set()
     for index, char in enumerate(chars):
         if (
             not char.horizontal
@@ -140,8 +148,13 @@ def _target_evidence(
         ):
             continue
         text = "".join(item.text for item in chars[index : index + 80])
-        if text.startswith(f"[{label}]"):
-            citation, prefix = True, text[len(label) + 2 :]
+        kind: _MarkerKind
+        if not label.isdecimal():
+            if not text.startswith((f"{label}. ", f"{label} ")):
+                continue
+            kind, prefix = "section", text[len(label) :].splitlines()[0]
+        elif text.startswith(f"[{label}]"):
+            kind, prefix = "citation", text[len(label) + 2 :]
         elif text.startswith(label) and not text[len(label) : len(label) + 1].isdigit():
             body = next(
                 (c for c in chars[index + len(label) : index + 80] if c.text.strip()),
@@ -149,13 +162,46 @@ def _target_evidence(
             )
             if body is None or char.size >= 0.9 * body.size:
                 continue
-            citation, prefix = False, text[len(label) :]
+            kind, prefix = "note", text[len(label) :]
         else:
             continue
         projected = _project(prefix)[0][:_TARGET_PREFIX_LENGTH]
         if len(projected) == _TARGET_PREFIX_LENGTH:
-            matches.add((citation, projected))
+            matches.add((kind, projected))
     return next(iter(matches)) if len(matches) == 1 else None
+
+
+def _reference_italics(
+    pdf: "pdfium.PdfDocument", index: int
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    import pypdfium2.raw as raw
+
+    chars: list[str] = []
+    styled: list[str] = []
+    with (
+        pypdfium2_lock,
+        closing(pdf[index]) as page,
+        closing(page.get_textpage()) as text,
+    ):
+        for position in range(text.count_chars()):
+            code = raw.FPDFText_GetUnicode(text, position)
+            char = chr(code) if 0 < code <= 0x10FFFF else "\ufffd"
+            flags = ctypes.c_int()
+            raw.FPDFText_GetFontInfo(text, position, None, 0, ctypes.byref(flags))
+            chars.append(char)
+            styled.append(
+                char if char.isspace() or flags.value & _ITALIC_FONT_FLAG else "|"
+            )
+
+    native = "".join(chars)
+    entries = list(_REFERENCE.finditer(native))
+    titles = {}
+    for i, entry in enumerate(entries):
+        end = entries[i + 1].start() if i + 1 < len(entries) else len(chars)
+        runs = "".join(styled[entry.start(2) : end]).split("|")
+        key = entry[1], _project(entry[2])[0][:_TARGET_PREFIX_LENGTH]
+        titles[key] = tuple(run.strip() for run in runs if run.strip())
+    return titles
 
 
 def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
@@ -165,6 +211,10 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
         @lru_cache(maxsize=16)
         def page_chars(index: int) -> PdfPageChars:
             return read_page_chars(pdf, index)
+
+        @lru_cache(maxsize=16)
+        def page_italics(index: int) -> dict[tuple[str, str], tuple[str, ...]]:
+            return _reference_italics(pdf, index)
 
         with pypdfium2_lock:
             page_count = len(pdf)
@@ -184,8 +234,13 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                     and left <= (char.left + char.right) / 2 <= right
                     and bottom <= (char.bottom + char.top) / 2 <= top
                 ]
-                label = "".join(source.chars[index].text for index in selected)
-                if not label.isascii() or not label.isdecimal():
+                if not selected:
+                    continue
+                label = native[selected[0] : selected[-1] + 1]
+                if ".." in label or not (
+                    (label.isascii() and label.isdecimal())
+                    or re.fullmatch(_SECTION_LABEL, label)
+                ):
                     continue
                 if not 0 <= link.target_page < page_count:
                     continue
@@ -195,17 +250,38 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                     or (matched := _target_evidence(target.chars, link, label)) is None
                 ):
                     continue
-                citation, prefix = matched
-                before = _project(native[: selected[0]])[0][-_CONTEXT_LENGTH:]
-                after = _project(native[selected[-1] + 1 :])[0][:_CONTEXT_LENGTH]
+                kind, prefix = matched
+                preceding = native[: selected[0]]
+                following = native[selected[-1] + 1 :]
+                # A paragraph-final reference can precede a relocated footnote.
+                if kind == "section" and re.match(r"[.!?][ \t]*[\r\n]", following):
+                    before = _project(preceding)[0][-2 * _CONTEXT_LENGTH :]
+                    after = ""
+                else:
+                    before = _project(preceding)[0][-_CONTEXT_LENGTH:]
+                    after = _project(following)[0][:_CONTEXT_LENGTH]
                 if (
                     len(before) + len(after) < _CONTEXT_LENGTH
-                    or _unique_occurrence(projected, before + label + after) is None
+                    or _unique_occurrence(
+                        projected, before + _project(label)[0] + after
+                    )
+                    is None
                 ):
                     continue
+                italics = (
+                    page_italics(link.target_page).get((label, prefix), ())
+                    if kind == "citation"
+                    else ()
+                )
                 evidence.add(
                     _MarkerEvidence(
-                        label, link.target_page + 1, citation, prefix, before, after
+                        label,
+                        link.target_page + 1,
+                        kind,
+                        prefix,
+                        before,
+                        after,
+                        italics,
                     )
                 )
     return evidence
@@ -239,9 +315,53 @@ def _markdown_projection(markdown: str) -> tuple[str, list[int]]:
     return "".join(parts), offsets
 
 
+def _emphasize_titles(body: str, titles: tuple[str, ...]) -> str:
+    if not titles or re.search(r"[*_`$<>\[\]\\]", body):
+        return body
+    projected, offsets = _project(body)
+    spans = []
+    for title in titles:
+        text = _project(title)[0]
+        if len(text) < _CONTEXT_LENGTH:
+            continue
+        index = _unique_occurrence(projected, text)
+        if index is None:
+            continue
+        start, end = offsets[index], offsets[index + len(text) - 1] + 1
+        if title.endswith(")") and body.startswith(")", end):
+            end += 1
+        if body[max(0, start - 1) : start].isalnum() or body[end : end + 1].isalnum():
+            continue
+        spans.append((start, end))
+
+    parts = []
+    cursor = 0
+    for start, end in sorted(spans):
+        if start < cursor:
+            return body
+        parts.extend((body[cursor:start], "*", body[start:end], "*"))
+        cursor = end
+    return "".join([*parts, body[cursor:]])
+
+
 def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
-    prefixes = {(m.label, m.target_prefix) for m in evidence if m.citation}
+    prefixes: dict[tuple[str, str], set[tuple[str, ...]]] = defaultdict(set)
+    for marker in evidence:
+        if marker.kind == "citation":
+            prefixes[marker.label, marker.target_prefix].add(marker.italics)
+    if not prefixes:
+        return markdown
     entries = list(_REFERENCE.finditer(markdown))
+    counts = Counter(entry[1] for entry in entries)
+
+    def format_entry(match: re.Match[str]) -> str:
+        key = match[1], _project(match[2])[0][:_TARGET_PREFIX_LENGTH]
+        titles = prefixes.get(key)
+        if counts[match[1]] != 1 or not titles or len(titles) != 1:
+            return match[0]
+        body = _emphasize_titles(match[2], next(iter(titles)))
+        return match[0][: match.start(2) - match.start()] + body
+
     edits = []
     start = 0
     for i, entry in enumerate(entries):
@@ -256,9 +376,7 @@ def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
                 continue
         block = entries[start : i + 1]
         start = i + 1
-        if len({m[0].startswith("[") for m in block}) < 2:
-            continue
-        if (
+        if len({m[0].startswith("[") for m in block}) == 2 and (
             sum(
                 (m[1], _project(m[2])[0][:_TARGET_PREFIX_LENGTH]) in prefixes
                 for m in block
@@ -269,9 +387,15 @@ def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
                 (
                     block[0].start(),
                     entry.end(),
-                    "\n\n".join(m[0][m[0].index("[") :] for m in block),
+                    "\n\n".join(format_entry(m)[m[0].index("[") :] for m in block),
                 )
             )
+        else:
+            for match in block:
+                formatted = format_entry(match)
+                if formatted != match[0]:
+                    edits.append((match.start(), match.end(), formatted))
+
     parts = []
     cursor = 0
     for left, right, replacement in edits:
@@ -283,11 +407,18 @@ def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
 def _marker_position(
     markdown: str, projected: str, offsets: list[int], marker: _MarkerEvidence
 ) -> tuple[int, str] | None:
-    left = marker.before + marker.label
+    left = marker.before + _project(marker.label)[0]
     index = _unique_occurrence(projected, left + marker.after)
     if index is not None:
         offset = offsets[index + len(marker.before)]
         end = offset + len(marker.label)
+        if marker.kind == "section" and (
+            markdown[max(0, offset - 1) : offset].isalnum()
+            or markdown[max(0, offset - 1) : offset] == "."
+            or markdown[end : end + 1].isalnum()
+            or re.match(r"\.\d", markdown[end : end + 2])
+        ):
+            return None
         if (
             markdown.startswith(marker.label, offset)
             and not markdown[max(0, offset - 1) : offset].isdigit()
@@ -295,7 +426,7 @@ def _marker_position(
         ):
             return offset, marker.label
         return None
-    if marker.citation or len(marker.before) != _CONTEXT_LENGTH:
+    if marker.kind != "note" or len(marker.before) != _CONTEXT_LENGTH:
         return None
     # Text inside a subsequent figure can be absent from the export.
     trailing = []
@@ -330,10 +461,14 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
     if not evidence:
         return markdown
     markdown = _align_references(markdown, evidence)
-    targets: dict[tuple[bool, str], list[tuple[int, str]]] = defaultdict(list)
-    for citation, pattern in ((True, _REFERENCE), (False, _NOTE)):
+    targets: dict[tuple[_MarkerKind, str], list[tuple[int, str]]] = defaultdict(list)
+    for kind, pattern in (
+        ("citation", _REFERENCE),
+        ("note", _NOTE),
+        ("section", _SECTION),
+    ):
         for match in pattern.finditer(markdown):
-            targets[citation, match[1]].append(
+            targets[kind, match[1]].append(
                 (match.start(), _markdown_projection(match[2])[0])
             )
     citation_offsets = {
@@ -349,7 +484,7 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
     for marker in evidence:
         matching = [
             offset
-            for offset, text in targets[marker.citation, marker.label]
+            for offset, text in targets[marker.kind, marker.label]
             if text.startswith(marker.target_prefix)
         ]
         if len(matching) != 1:
@@ -358,7 +493,7 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
         if located is None:
             continue
         offset, label = located
-        if ((offset, label) in citation_offsets) != marker.citation:
+        if ((offset, label) in citation_offsets) != (marker.kind == "citation"):
             continue
         line_start = markdown.rfind("\n", 0, offset) + 1
         line_end = markdown.find("\n", offset)
@@ -368,11 +503,14 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
             for match in _MARKDOWN_LINK_OR_MATH.finditer(line)
         ):
             continue
-        anchor = (
-            f"ref-{marker.label}"
-            if marker.citation
-            else f"note-{marker.target_page}-{marker.label}"
-        )
+        if marker.kind == "section":
+            if _SECTION.match(line):
+                continue
+            anchor = "section-" + label.lower().replace(" ", "-")
+        elif marker.kind == "citation":
+            anchor = f"ref-{marker.label}"
+        else:
+            anchor = f"note-{marker.target_page}-{marker.label}"
         candidates[offset].add((matching[0], anchor, label))
 
     anchor_targets: dict[str, set[int]] = defaultdict(set)

@@ -14,8 +14,8 @@ def test_verified_pdf_citation_and_footnote_get_distinct_anchors() -> None:
         "[7] Author Example. A useful reference.\n"
     )
     evidence = {
-        _MarkerEvidence("7", 4, True, "authorexampl", "thepaper", "formored"),
-        _MarkerEvidence("2", 2, False, "supportingno", "ndresult", "meritsat"),
+        _MarkerEvidence("7", 4, "citation", "authorexampl", "thepaper", "formored"),
+        _MarkerEvidence("2", 2, "note", "supportingno", "ndresult", "meritsat"),
     }
 
     linked = _apply_evidence(markdown, evidence)
@@ -40,7 +40,7 @@ def test_verified_pdf_citation_and_footnote_get_distinct_anchors() -> None:
 )
 def test_ambiguous_or_protected_pdf_markers_are_unchanged(markdown: str) -> None:
     evidence = {
-        _MarkerEvidence("7", 4, True, "authorexampl", "thepaper", "formored"),
+        _MarkerEvidence("7", 4, "citation", "authorexampl", "thepaper", "formored"),
     }
 
     assert _apply_evidence(markdown, evidence) == markdown
@@ -51,8 +51,8 @@ def test_mixed_reference_markers_use_consistent_paragraphs():
         "- [3] Prior results.\n[4] Example book title.\n- [5] Other source material."
     )
     evidence = {
-        _MarkerEvidence("4", 3, True, "examplebookt", "unlinked", "evidence"),
-        _MarkerEvidence("5", 3, True, "othersourcem", "unlinked", "evidence"),
+        _MarkerEvidence("4", 3, "citation", "examplebookt", "unlinked", "evidence"),
+        _MarkerEvidence("5", 3, "citation", "othersourcem", "unlinked", "evidence"),
     }
 
     assert _apply_evidence(source, evidence) == (
@@ -83,7 +83,7 @@ def test_mixed_reference_markers_use_consistent_paragraphs():
 )
 def test_note_context_near_figures_and_math(source, before, after, expected):
     markdown = source + "\n\n6 Supporting note with more information."
-    evidence = {_MarkerEvidence("6", 9, False, "supportingno", before, after)}
+    evidence = {_MarkerEvidence("6", 9, "note", "supportingno", before, after)}
 
     linked = _apply_evidence(markdown, evidence)
 
@@ -93,3 +93,106 @@ def test_note_context_near_figures_and_math(source, before, after, expected):
         else expected + "\n\n[^note-9-6]: Supporting note with more information."
     )
     assert _apply_evidence(linked, evidence) == linked
+
+
+def test_verified_sections_in_prose_and_repeated_table_cells() -> None:
+    markdown = (
+        "See the data in Appendix B.\n\n"
+        "| Topic | Section |\n| --- | --- |\n"
+        "| Group one | 3.4 |\n| Group two | 3.4 |\n\n"
+        "Other 3.4 values.\n\n"
+        "### 3.4. Experimental design\n\n"
+        "## Appendix B. Supplemental data\n"
+    )
+    evidence = {
+        _MarkerEvidence(
+            "Appendix B", 15, "section", "supplemental", "seethedatain", ""
+        ),
+        _MarkerEvidence("3.4", 7, "section", "experimental", "groupone", "grouptwo"),
+        _MarkerEvidence("3.4", 7, "section", "experimental", "grouptwo", "other34v"),
+    }
+
+    linked = _apply_evidence(markdown, evidence)
+
+    assert linked == (
+        "See the data in [Appendix B](#section-appendix-b).\n\n"
+        "| Topic | Section |\n| --- | --- |\n"
+        "| Group one | [3.4](#section-3.4) |\n| Group two | [3.4](#section-3.4) |\n\n"
+        "Other 3.4 values.\n\n"
+        '<a id="section-3.4"></a>\n### 3.4. Experimental design\n\n'
+        '<a id="section-appendix-b"></a>\n## Appendix B. Supplemental data\n'
+    )
+    assert _apply_evidence(linked, evidence) == linked
+
+
+@pytest.mark.parametrize(
+    "source,target",
+    [
+        ("3.4", "### 3.4. Other results"),
+        ("3.4", "3.4. Experimental design"),
+        ("3.4", "### 3.4. Experimental design\n### 3.4. Experimental design"),
+        ("3.4", '<a id="section-3.4"></a>\n### 3.4. Experimental design'),
+        ("3.4.5", "### 3.4. Experimental design"),
+        ("`3.4`", "### 3.4. Experimental design"),
+        ("$3.4$", "### 3.4. Experimental design"),
+        ("[3.4](#other)", "### 3.4. Experimental design"),
+    ],
+)
+def test_section_links_require_unique_unprotected_matches(
+    source: str, target: str
+) -> None:
+    markdown = f"Read more in {source}.\n\n{target}"
+    evidence = {_MarkerEvidence("3.4", 7, "section", "experimental", "admorein", "")}
+
+    assert _apply_evidence(markdown, evidence) == markdown
+
+
+def test_reference_titles_keep_pdf_italics_across_lines() -> None:
+    markdown = (
+        "Read the paper [7] for more details.\n\n"
+        "[7] Author Example. In Journal of Research (JR), Science Series, 2025.\n"
+        "[8] Author Example. In Journal of Research (JR), 2024."
+    )
+    evidence = {
+        _MarkerEvidence(
+            "7",
+            4,
+            "citation",
+            "authorexampl",
+            "thepaper",
+            "formored",
+            ("Journal of\r\nResearch (JR)", "Science Series"),
+        )
+    }
+
+    result = _apply_evidence(markdown, evidence)
+
+    assert result == (
+        "Read the paper [[7](#ref-7)] for more details.\n\n"
+        '<a id="ref-7"></a>\n'
+        "[7] Author Example. In *Journal of Research (JR)*, *Science Series*, 2025.\n"
+        "[8] Author Example. In Journal of Research (JR), 2024."
+    )
+    assert _apply_evidence(result, evidence) == result
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Author Example. Researcher.",
+        "Author Example. *Research*.",
+        "Author Example. [Research](https://example.org).",
+        "Author Example. Research in Research.",
+        "Author Example. Research.\n[7] Author Example. Research.",
+        "Other author. Research.",
+    ],
+)
+def test_ambiguous_or_formatted_reference_titles_are_unchanged(body: str) -> None:
+    markdown = f"[7] {body}"
+    evidence = {
+        _MarkerEvidence(
+            "7", 4, "citation", "authorexampl", "thepaper", "formored", ("Research",)
+        )
+    }
+
+    assert _apply_evidence(markdown, evidence) == markdown
