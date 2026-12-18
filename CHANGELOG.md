@@ -1,3 +1,30 @@
+## [v2.159.1](https://github.com/docling-project/docling/releases/tag/v2.159.1) - 2026-12-16
+
+### Fix
+
+* **models:** Align table cell grid offsets with cell geometry ([#4088](https://github.com/docling-project/docling/issues/4088)) ([`84ea4b8`](https://github.com/docling-project/docling/commit/84ea4b8b212ba2a9545485ab654b6970bbad824d))
+* **mediawiki:** Render a redirect page as a link to its target ([#5956](https://github.com/docling-project/docling/issues/5956)) ([`bae625a`](https://github.com/docling-project/docling/commit/bae625a44b343d929b9a1e72c1a9007482c6d1fd))
+* **asciidoc:** Open listing and literal blocks on four or more delimiters ([#5045](https://github.com/docling-project/docling/issues/5045)) ([`0f7640a`](https://github.com/docling-project/docling/commit/0f7640a0cc3d079c25327854cb67854a4d2644c5))
+* **mediawiki:** Close unclosed quotes at line end ([#5823](https://github.com/docling-project/docling/issues/5823)) ([`64898c1`](https://github.com/docling-project/docling/commit/64898c1d6c4bb0ce3ad0afb79469b9d8cf1ef715))
+* **tests:** Stop triggering LayoutOptions deprecation warning ([#5183](https://github.com/docling-project/docling/issues/5183)) ([`180f9de`](https://github.com/docling-project/docling/commit/180f9de72daf20f7c5d04a336f8dc7438d3f6910))
+* **vlm:** Simplify API responses and preserve raw tool arguments ([#5091](https://github.com/docling-project/docling/issues/5091)) ([`cc7bbc4`](https://github.com/docling-project/docling/commit/cc7bbc450cca6ad7a21493e8d133651e9e1da787))
+* **layout:** Preserve outer section header for nested same-label clusters ([#4704](https://github.com/docling-project/docling/issues/4704)) ([`55d5a6a`](https://github.com/docling-project/docling/commit/55d5a6aa84c61aa0d03d89ab20d3de5817546746))
+* **vlm:** Report an error chunk in the streamed API response ([#5033](https://github.com/docling-project/docling/issues/5033)) ([`03b19d8`](https://github.com/docling-project/docling/commit/03b19d86b78291e8d1d2cec055a34519e02575e2))
+
+## [v2.159.0](https://github.com/docling-project/docling/releases/tag/v2.159.0) - 2026-12-14
+
+### Feature
+
+* **service:** Create service models for extraction APIs ([#4218](https://github.com/docling-project/docling/issues/4218)) ([`a6f2a91`](https://github.com/docling-project/docling/commit/a6f2a9112d9590cdb10d144b4aa8c32acb533d88))
+
+### Fix
+
+* **latex:** Keep ties, dashes and quotes typed as ~ -- --- `` '' ([#5578](https://github.com/docling-project/docling/issues/5578)) ([`8020a63`](https://github.com/docling-project/docling/commit/8020a63ab69d73335a8f2d50ff5a58f24eca3fb4))
+* **latex:** Decode a source with a byte-order mark in its encoding ([#5859](https://github.com/docling-project/docling/issues/5859)) ([`0f18def`](https://github.com/docling-project/docling/commit/0f18deff0c952840a599b8718a646b95865d2171))
+* **latex:** Drop index entries and resolve glossary macros ([#5750](https://github.com/docling-project/docling/issues/5750)) ([`ea2a13c`](https://github.com/docling-project/docling/commit/ea2a13c35b219d83a1c5ace80a8130b4c81b0f37))
+* **latex:** Keep an escaped ampersand inside its table cell ([#5809](https://github.com/docling-project/docling/issues/5809)) ([`6a9013c`](https://github.com/docling-project/docling/commit/6a9013c858c825190bacc0cf7232c986c2e77562))
+* **latex:** Do not read `\index` entries as body text ([#5748](https://github.com/docling-project/docling/issues/5748)) ([`27fbcfa`](https://github.com/docling-project/docling/commit/27fbcfafd24032e2bd590a81239a9858584abff5))
+
 ## [v2.158.0](https://github.com/docling-project/docling/releases/tag/v2.158.0) - 2026-12-10
 
 ### Feature
