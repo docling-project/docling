@@ -1096,9 +1096,10 @@ def _hyperlink(address: str | None) -> AnyUrl | Path | None:
 class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBackend):
     """Extract sheets and tables from Apple Numbers documents of either generation.
 
-    Each sheet becomes a page and a sheet group. Tables, charts and pictures on
-    it become table and picture items in the order they are laid out down the
-    page, and each sticky note becomes a comment in the notes layer.
+    Each sheet becomes a page and a sheet group. Tables, charts, pictures and
+    the text of shapes and text boxes on it become table, picture and text items
+    in the order they are laid out down the page. Each sticky note, and each
+    comment on a cell with its replies, becomes a comment in the notes layer.
 
     Known limitations:
         * Cell values are read, but the number format beside them is not, so a
@@ -1116,9 +1117,11 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
           interactive chart is not redrawn, and a mixed or two-axis one is
           classified as a chart of unspecified kind. A value that is a date or
           a duration rather than a number is left empty.
-        * Only sheet-level comments — the ones Numbers calls sticky notes — are
-          read. A comment attached to a cell is stored beside the table rather
-          than on the sheet and is not.
+        * A comment on a cell points at the cell's table, as in the Excel
+          backend, since a table cell is not an item a comment can point at. It
+          is read only from the cell storage that Numbers writes since 2017, so
+          a comment on a cell of an older document, or of an iWork '09 one, is
+          not read.
         * A picture is placed where the sheet puts it, but its caption, its
           cropping and its accessibility description are not read. A picture in
           a group takes the frame of the group.
@@ -1127,7 +1130,9 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
           frame of its table. The style of a cell is read only from the cell
           storage that Numbers writes since 2017, so the picture in a cell of
           an older document, or of an iWork '09 one, is not read.
-        * Shapes and text boxes are not extracted.
+        * A shape or a text box yields its text as body text, whatever
+          paragraph style it uses, as on a Keynote slide. The shape itself is
+          not drawn, and the text of a shape in a group is not read.
         * Password-protected documents cannot be read.
         * ``.numbers`` bundles saved as a *directory* package rather than a
           single file are not recognised; the converter cannot address a
@@ -1252,18 +1257,24 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 name=sheet.name or f"Sheet {index}",
             )
 
-            # Tables, charts and pictures share the sheet canvas, so they are
-            # laid out in one pass down the page rather than one kind after the
-            # other.
+            # Tables, charts, pictures and text share the sheet canvas, so they
+            # are laid out in one pass down the page rather than one kind after
+            # the other.
             drawn: list[
                 numbers_content.Table
                 | numbers_content.PlacedChart
                 | numbers_content.PlacedPicture
-            ] = [*sheet.tables, *sheet.charts, *sheet.pictures]
+                | numbers_content.PlacedText
+            ] = [*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.texts]
             for drawable in sorted(drawn, key=numbers_content.sheet_order):
                 if isinstance(drawable, numbers_content.Table):
                     _add_sheet_table(
-                        doc, drawable, parent=group, page_no=index, images=images
+                        doc,
+                        drawable,
+                        parent=group,
+                        page_no=index,
+                        images=images,
+                        sheet=sheet.name,
                     )
                 elif isinstance(drawable, numbers_content.PlacedChart):
                     _add_chart(
@@ -1284,6 +1295,11 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         parent=group,
                         prov=_sheet_prov(drawable.geometry, index),
                     )
+                elif isinstance(drawable, numbers_content.PlacedText):
+                    lists = _ListStack(doc, group)
+                    for block in drawable.blocks:
+                        prov = _sheet_prov(drawable.geometry, index, _block_text(block))
+                        _add_block(doc, block, lists, parent=group, prov=prov)
 
             for position, comment in enumerate(sheet.comments, start=1):
                 _add_sheet_comment(doc, comment, sheet=sheet.name, position=position)
@@ -1294,12 +1310,15 @@ class IWorkNumbersDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return doc
 
 
-def _sheet_prov(geometry: Geometry | None, page_no: int) -> ProvenanceItem:
+def _sheet_prov(
+    geometry: Geometry | None, page_no: int, text: str = ""
+) -> ProvenanceItem:
     """Place an item on the sheet it was read from.
 
     Args:
         geometry: Where the drawable holding it sits, if Numbers positioned one.
         page_no: The sheet's page number, counted from one.
+        text: The item's text, whose length is the span recorded.
 
     Returns:
         The provenance. A drawable Numbers did not position gets an empty box
@@ -1316,7 +1335,7 @@ def _sheet_prov(geometry: Geometry | None, page_no: int) -> ProvenanceItem:
             b=geometry.top + geometry.height,
             coord_origin=CoordOrigin.TOPLEFT,
         )
-    return ProvenanceItem(page_no=page_no, charspan=(0, 0), bbox=bbox)
+    return ProvenanceItem(page_no=page_no, charspan=(0, len(text)), bbox=bbox)
 
 
 def _add_sheet_table(
@@ -1326,6 +1345,7 @@ def _add_sheet_table(
     parent: NodeItem,
     page_no: int,
     images: dict[str, ImageRef | None],
+    sheet: str,
 ) -> None:
     """Attach one Numbers table to the document under its sheet group.
 
@@ -1334,6 +1354,10 @@ def _add_sheet_table(
     and its picture. Both take the frame of the table, as a picture in a group
     takes the frame of the group.
 
+    The comments on a cell are filed the way the Excel backend files them: a
+    comment section in the notes layer per cell, holding the comment and its
+    replies, each pointing at the table.
+
     Args:
         doc: The document being built.
         table: The table to add.
@@ -1341,6 +1365,7 @@ def _add_sheet_table(
         page_no: The sheet's page number, counted from one.
         images: The images decoded so far, by container member. Many cells can
             be filled with the same image, and it is decoded only once.
+        sheet: The name of the sheet, which names each comment section.
     """
     prov = _sheet_prov(table.geometry, page_no)
     caption = (
@@ -1398,6 +1423,17 @@ def _add_sheet_table(
             table_cell = RichTableCell(**table_cell.model_dump(), ref=group.get_ref())
         doc.add_table_cell(table_item=item, cell=table_cell)
 
+    for cell in table.cells:
+        if not cell.comments:
+            continue
+        section = doc.add_group(
+            label=GroupLabel.COMMENT_SECTION,
+            name=f"comment-{sheet}-{table.name}-{cell.reference}",
+            content_layer=ContentLayer.NOTES,
+        )
+        for comment in cell.comments:
+            doc.add_comment(text=_comment_text(comment), targets=[item], parent=section)
+
 
 def _add_sheet_comment(
     doc: DoclingDocument,
@@ -1412,26 +1448,30 @@ def _add_sheet_comment(
     the comment has no target to point at; it is filed under its own comment
     section the way the Excel backend files a cell comment.
     """
-    metadata = []
-    if comment.author:
-        metadata.append(f"author: {comment.author}")
-    if comment.timestamp is not None:
-        metadata.append(f"time: {comment.timestamp.isoformat(timespec='milliseconds')}")
-
-    text = f"[{', '.join(metadata)}]: {comment.text}" if metadata else comment.text
     group = doc.add_group(
         label=GroupLabel.COMMENT_SECTION,
         name=f"comment-{sheet}-{position}",
         content_layer=ContentLayer.NOTES,
     )
-    doc.add_comment(text=text, parent=group)
+    doc.add_comment(text=_comment_text(comment), parent=group)
+
+
+def _comment_text(comment: numbers_content.Comment) -> str:
+    """Prefix a comment with whoever left it and when, as the Excel backend does."""
+    metadata = []
+    if comment.author:
+        metadata.append(f"author: {comment.author}")
+    if comment.timestamp is not None:
+        metadata.append(f"time: {comment.timestamp.isoformat(timespec='milliseconds')}")
+    return f"[{', '.join(metadata)}]: {comment.text}" if metadata else comment.text
 
 
 def _sheet_extent(sheet: numbers_content.Sheet) -> tuple[float, float]:
     """Return how far a sheet's contents reach, in points from its top left."""
     width = 0.0
     height = 0.0
-    for drawable in (*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.comments):
+    placed = (*sheet.tables, *sheet.charts, *sheet.pictures, *sheet.texts)
+    for drawable in (*placed, *sheet.comments):
         if drawable.geometry is None:
             continue
         width = max(width, drawable.geometry.left + drawable.geometry.width)
