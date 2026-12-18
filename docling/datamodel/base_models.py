@@ -613,6 +613,10 @@ class Page(BaseModel):
     # conversion results.
     _shape_lines: list[BoundingBox] | None = PrivateAttr(default=None)
     _shape_bounding_boxes: list[BoundingBox] | None = PrivateAttr(default=None)
+    # Gutters between two columns of lines that the layout postprocessor split
+    # into one cluster per column (top-left boxes). The reading-order stage
+    # reads them as vertical separators.
+    _column_gutters: list[BoundingBox] = PrivateAttr(default_factory=list)
     # Whether the page's PDF text layer is broken; read by the OCR stage to replace
     # it (OcrOptions.replace_broken_text_layer).
     _broken_text_layer: bool = PrivateAttr(default=False)
