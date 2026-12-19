@@ -926,11 +926,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     ) -> list[InlineSegment]:
         """Walk inline content of ``node`` into text and formula segments.
 
-        With ``resolve_ext_links``, an ``ext-link`` with a valid ``xlink:href`` sets
-        the hyperlink of the runs it contains.
+        With ``resolve_ext_links``, an ``ext-link`` or ``uri`` with a valid
+        ``xlink:href`` sets the hyperlink of the runs it contains.
         """
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
-        if resolve_ext_links and node.tag == "ext-link":
+        if resolve_ext_links and node.tag in {"ext-link", "uri"}:
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 hyperlink = ext_link
@@ -1253,7 +1253,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 ):
                     # The MathML alternative of a formula already kept as tex-math.
                     continue
-                href = child.get("xlink:href") if child.name == "ext-link" else None
+                href = (
+                    child.get("xlink:href")
+                    if child.name in {"ext-link", "uri"}
+                    else None
+                )
                 child_segments = JatsDocumentBackend._walk_table_cell(
                     child,
                     JatsDocumentBackend._merge_formatting(formatting, child.name),
@@ -1630,7 +1634,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         ]
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
         current_hyperlink = hyperlink
-        if node.tag == "ext-link":
+        if node.tag in {"ext-link", "uri"}:
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 current_hyperlink = ext_link
