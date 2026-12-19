@@ -12,6 +12,7 @@ Use the `docling-tools models download` utility:
 $ docling-tools models download
 Downloading layout model...
 Downloading tableformer model...
+Downloading form field classifier model...
 Downloading picture classifier model...
 Downloading code formula model...
 Downloading rapidocr torch ch models...
@@ -222,6 +223,28 @@ cells need `do_table_structure=True`. Raw widget metadata is not stored in the
 `DoclingDocument`; keep parsed pages with `generate_parsed_pages=True` when
 that PDF-specific data is needed. Field items are not supported by the DocTags
 export.
+
+By default (`form_field_keying="classifier"`), a small gradient-boosted tree
+model chooses the keys of widgets outside detected tables. The model scores
+geometric key candidates together with candidates
+built from the page's words: a part of a text line (for example, "Name" and
+"Date of birth" on the line "Name ____ Date of birth ____"), up to three stacked
+lines, a caption along the widget's row, or a header above it in its column.
+Each widget takes its best candidate. The model file holds the trees as arrays,
+and numpy evaluates them on the CPU. The model is downloaded from Hugging Face
+(`docling-project/docling-form-field-classifier`, at a pinned revision) the
+first time, or read from `artifacts_path` after `docling-tools models download
+form_field_classifier` (part of the default download). With `form_field_keying="geometric"` (Python API
+only), an integer program chooses the keys over the geometric candidates alone,
+with no model. Widgets in detected tables keep the keys of
+their own cells. A page without word cells uses the integer program, and so
+does a page above the classifier's size limits (far more words, text lines or
+candidate keys than real forms have), with a warning in the log. The model
+file is checked when the pipeline starts: an `artifacts_path` downloaded with an
+older Docling version does not have it, so download `form_field_classifier`
+into it or use `form_field_keying="geometric"`. A text line leaves the body only
+when the keys use all of its words; a line that is only partly a key stays in
+the body, and so does a line from OCR.
 
 ### Image resolution and scale
 
@@ -554,10 +577,10 @@ In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide
 becomes a chapter group holding what is on it, and the presenter notes and
 comments of that slide go into `notes` under it. In a Numbers spreadsheet, each
-sheet becomes a page and a sheet group, and the sticky notes on it go into
-`notes`. Either way those layers stay out of the reading order by default; to
-include them in an export, pass the extra layers explicitly (this applies to any
-`DoclingDocument`, not just these):
+sheet becomes a page and a sheet group, and the sticky notes on it and the
+comments on its cells go into `notes`. Either way those layers stay out of the
+reading order by default; to include them in an export, pass the extra layers
+explicitly (this applies to any `DoclingDocument`, not just these):
 
 ```python
 from docling_core.types.doc import ContentLayer
@@ -581,7 +604,7 @@ print(deck.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
 ))
 
-# Numbers: the sticky notes on each sheet are notes.
+# Numbers: the sticky notes and the cell comments of each sheet are notes.
 budget = converter.convert("budget.numbers").document
 print(budget.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
@@ -1144,6 +1167,12 @@ doc_converter = DocumentConverter(
     }
 )
 ```
+
+`max_pages_in_flight` bounds how many pages of one document are inside the pipeline at the same time,
+across all stages. By default it is twice the largest of `ocr_batch_size`, `layout_batch_size` and
+`table_batch_size`, and at least 8. Lower it when large batch sizes still use too much memory,
+for example `PdfPipelineOptions(layout_batch_size=64, max_pages_in_flight=64)`.
+A value below the largest batch size makes stages run partial batches.
 
 ### Releasing input resources
 

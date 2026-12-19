@@ -39,23 +39,13 @@ def declared_table_width(row_cell_spans: Sequence[Sequence[tuple[int, int]]]) ->
     return min(width, last_start + 1)
 
 
-def table_width(row_cell_spans: Iterable[Sequence[tuple[int, int]]]) -> int:
-    """Return the number of columns of a table, given the spans of each row.
+def _last_start_column(rows: Sequence[Sequence[tuple[int, int]]], width: int) -> int:
+    """Return the last column in which a cell starts, for a table of ``width``.
 
-    Each row is a sequence of ``(col_span, row_span)`` pairs in document order.
-    A cell goes in the first column of its row that no earlier cell still
-    covers, so a cell whose rowspan reaches into a later row shifts the cells of
-    that row to the right, and the table is wide enough to keep them: without
-    that, the shifted cells start at or past the table's last column and the
-    grid drops them.
-
-    A cell covers the columns it holds inside the declared width, the same way
-    the grid trims a colspan that sticks out of the table: a declared span that
-    is already wider than the table cannot also push the rows below it sideways,
-    which would widen the grid for every row it reaches.
+    A cell covers the columns it holds up to the current table width, which
+    grows when a cell starts beyond it, the same way the grid trims a colspan
+    that sticks out of the table.
     """
-    rows = list(row_cell_spans)
-    declared = declared_table_width(rows)
     # Last row, exclusive, that the cells placed so far cover the column in.
     covered_until: dict[int, int] = {}
     last_start = -1
@@ -65,7 +55,56 @@ def table_width(row_cell_spans: Iterable[Sequence[tuple[int, int]]]) -> int:
             while covered_until.get(col, 0) > row_idx:
                 col += 1
             last_start = max(last_start, col)
-            for c in range(col, min(col + col_span, declared)):
+            reach = min(col + col_span, max(width, last_start + 1))
+            for c in range(col, reach):
                 covered_until[c] = max(covered_until.get(c, 0), row_idx + row_span)
             col += col_span
-    return max(declared, last_start + 1)
+    return last_start
+
+
+def table_width(
+    row_cell_spans: Iterable[Sequence[tuple[int, int]]],
+    max_width: int | None = None,
+) -> int:
+    """Return the number of columns of a table, given the spans of each row.
+
+    Each row is a sequence of ``(col_span, row_span)`` pairs in document order.
+    A cell goes in the first column of its row that no earlier cell still
+    covers, so a cell whose rowspan reaches into a later row shifts the cells of
+    that row to the right, and the table is wide enough to keep them: without
+    that, the shifted cells start at or past the table's last column and the
+    grid drops them.
+
+    A cell covers the columns it holds inside the table, the same way the grid
+    trims a colspan that sticks out of it. The width is the smallest one, from
+    the declared width up, in which no cell starts past the last column. A
+    declared span that is already wider than the table cannot push the rows
+    below it sideways.
+
+    Args:
+        row_cell_spans: The ``(col_span, row_span)`` pairs of each row.
+        max_width: The widest grid to return, when the caller knows a limit. A
+            table that needs more columns than this is trimmed to it and the
+            cells past it are lost, so pass a limit only to keep a table with
+            very large declared spans within the grid the caller allocates.
+            Without it, the width is at most the declared width plus the number
+            of cells plus the widest colspan.
+
+    Returns:
+        The number of columns of the table.
+    """
+    rows = list(row_cell_spans)
+    declared = declared_table_width(rows)
+    if max_width is None:
+        widest_span = max(
+            (col_span for cells in rows for col_span, _ in cells), default=0
+        )
+        limit = declared + sum(len(cells) for cells in rows) + widest_span
+    else:
+        limit = max(max_width, 1)
+    width = min(declared, limit)
+    while True:
+        needed = min(max(width, _last_start_column(rows, width) + 1), limit)
+        if needed == width:
+            return width
+        width = needed

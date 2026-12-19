@@ -36,7 +36,10 @@ use a storage layout the fixtures never exercise.
 the numbers-parser test corpus, licensed under the MIT License (Copyright 2021
 Jon Connell). They are Numbers output that fills table cells with images. Only
 the first two have a stored groundtruth: the photos in the other two would make
-it tens of megabytes.
+it tens of megabytes. ``numbers_text_boxes.numbers`` is ``issue-9.numbers`` from
+the same corpus: Numbers' chart template, which explains each of its seven sheets
+in a text box. ``numbers_cell_comments.numbers`` is its ``test-comments.numbers``:
+four commented cells, two of them with replies.
 
 See https://github.com/masaccio/numbers-parser (``tests/data``).
 """
@@ -52,8 +55,10 @@ import defusedxml.ElementTree as ET
 import pytest
 from docling_core.types.doc import (
     ContentLayer,
+    DocItemLabel,
     GroupItem,
     GroupLabel,
+    InlineGroup,
     NodeItem,
     PictureClassificationLabel,
     PictureItem,
@@ -78,9 +83,12 @@ from docling.backend.iwork.content import Chart, ChartKind, ChartSeries
 from docling.backend.iwork.iwa import IWAObject, iter_objects, read_fields
 from docling.backend.iwork.legacy import SF_NAMESPACE, SFA_NAMESPACE
 from docling.backend.iwork.numbers_iwa import (
+    ANNOTATION_REPLIES_FIELD,
+    ANNOTATION_TEXT_FIELD,
     SHEET_DRAWABLES_FIELD,
     SHEET_NAME_FIELD,
     TN_SHEET_ARCHIVE,
+    TSK_ANNOTATION,
 )
 from docling.backend.iwork_backend import IWorkNumbersDocumentBackend
 from docling.datamodel.backend_options import IWorkBackendOptions
@@ -101,13 +109,21 @@ NUMBERS_CELL_PICTURES = SOURCES / "numbers_cell_pictures.numbers"
 NUMBERS_CELL_FILLS = SOURCES / "numbers_cell_fills.numbers"
 NUMBERS_CELL_PICTURES_REPEATED = SOURCES / "numbers_cell_pictures_repeated.numbers"
 NUMBERS_CELL_PICTURES_STYLED = SOURCES / "numbers_cell_pictures_styled.numbers"
+NUMBERS_TEXT_BOXES = SOURCES / "numbers_text_boxes.numbers"
+NUMBERS_CELL_COMMENTS = SOURCES / "numbers_cell_comments.numbers"
 GROUNDTRUTH = Path("./tests/data/numbers/groundtruth")
 
 KEYNOTE_2013 = Path("./tests/data/keynote/sources/keynote_2013.key")
 KEYNOTE_IWORK09 = Path("./tests/data/keynote/sources/keynote_iwork09.key")
 
 # The fixtures whose whole conversion is pinned by a stored groundtruth.
-CONVERTIBLE = [NUMBERS_2013, NUMBERS_IWORK09, NUMBERS_CELL_PICTURES, NUMBERS_CELL_FILLS]
+CONVERTIBLE = [
+    NUMBERS_2013,
+    NUMBERS_IWORK09,
+    NUMBERS_CELL_PICTURES,
+    NUMBERS_CELL_FILLS,
+    NUMBERS_CELL_COMMENTS,
+]
 
 BOTH_GENERATIONS = pytest.mark.parametrize(
     "source", [NUMBERS_2013, NUMBERS_IWORK09], ids=["iwa", "iwork09"]
@@ -357,6 +373,32 @@ def test_version_5_cell_storage_is_decoded(buffer: str, expected: str | None):
     decoded = cells.iwa_cell(bytes.fromhex(buffer), 0, values)
 
     assert cells.render(decoded) == expected
+
+
+@pytest.mark.parametrize(
+    "buffer, text, comment",
+    [
+        (
+            "050300000200810048300a003000000003000000050000002b0000000200000004000000",
+            " 2.34",
+            4,
+        ),
+        ("0500000000000000400008000100000001000000", None, 1),
+    ],
+    ids=["behind-five-keys", "comment-only"],
+)
+def test_the_comment_key_is_read_behind_every_key_before_it(
+    buffer: str, text: str | None, comment: int
+):
+    """A cell keeps the key of its comment last, behind keys this reader has no
+    use for, such as its text style and number format. Both cells are captured
+    from numbers-parser documents: one holds text and five other keys, the other
+    holds nothing but a comment."""
+    values = cells.CellValues(strings={48: " 2.34"})
+    decoded = cells.iwa_cell(bytes.fromhex(buffer), 0, values)
+
+    assert decoded is not None
+    assert (decoded.text, decoded.comment) == (text, comment)
 
 
 def _decimal128_cell(coefficient: int, exponent: int) -> bytes:
@@ -655,6 +697,56 @@ def test_tables_and_charts_are_interleaved_down_the_sheet(source: Path):
 
 
 @BOTH_GENERATIONS
+def test_a_text_box_is_read_where_it_sits(source: Path):
+    """The register names its account in a text box at the top of the sheet, so
+    that text comes first, framed by the box. The rule drawn under it is a shape
+    with no text and adds nothing."""
+    doc = _backend(source).convert()
+
+    body = [
+        item
+        for item, _ in doc.iterate_items(with_groups=False)
+        if isinstance(item, TextItem) and item.label == DocItemLabel.TEXT
+    ]
+    assert [item.text for item in body] == ["Checking Account: 300545668"]
+
+    first, _ = next(iter(doc.iterate_items(with_groups=False)))
+    assert first is body[0]
+    prov = body[0].prov[0]
+    assert (prov.page_no, prov.bbox.t, prov.bbox.b) == (1, 0.0, 42.0)
+    assert prov.charspan == (0, 27)
+
+
+def _is_paragraph(item: NodeItem) -> bool:
+    return isinstance(item, InlineGroup) or (
+        isinstance(item, TextItem) and item.label == DocItemLabel.TEXT
+    )
+
+
+def test_text_boxes_are_body_text_that_keeps_its_formatting():
+    """Numbers' chart template explains each sheet in a text box set in its
+    "Heading" style, a sentence or two long, and bolds the kind of chart. That is
+    body text, as on a Keynote slide, and the bold runs stay attached."""
+    doc = _backend(NUMBERS_TEXT_BOXES).convert()
+
+    assert not [
+        item
+        for item in doc.texts
+        if item.label in (DocItemLabel.TITLE, DocItemLabel.SECTION_HEADER)
+    ]
+    sheets = [group for group in doc.groups if group.label == GroupLabel.SHEET]
+    paragraphs = [
+        sum(_is_paragraph(child.resolve(doc)) for child in sheet.children)
+        for sheet in sheets
+    ]
+    assert paragraphs == [1, 1, 2, 1, 2, 2, 2]
+    assert (
+        "**Column** and **bar** charts compare values in a single category."
+        in doc.export_to_markdown()
+    )
+
+
+@BOTH_GENERATIONS
 def test_sticky_notes_become_comments(source: Path):
     """Numbers calls a sheet-level comment a sticky note. Both fixtures carry
     the same one, so it must come out of both readers."""
@@ -692,6 +784,103 @@ def test_a_comment_records_who_left_it_and_when():
 
     assert modern[0].startswith("[author: Author, time: 2016-05-04T13:08:26")
     assert legacy[0].startswith("Try adding your own account transactions")
+
+
+def _comment_sections(path: Path) -> dict[str, list[str]]:
+    """Read the comment sections of a conversion by name, each as its comments,
+    checking that every comment points at the document's one table."""
+    doc = _backend(path).convert()
+    (table,) = _tables(doc)
+    targeted = {ref.cref for ref in table.comments}
+    sections: dict[str, list[str]] = {}
+    for group in doc.groups:
+        if group.label != GroupLabel.COMMENT_SECTION:
+            continue
+        comments = [child.resolve(doc) for child in group.children]
+        assert all(isinstance(item, TextItem) for item in comments)
+        assert {item.self_ref for item in comments} <= targeted
+        sections[group.name] = [
+            item.text for item in comments if isinstance(item, TextItem)
+        ]
+    return sections
+
+
+def _said(sections: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Drop the author and date in front of every comment."""
+    return {
+        name: [text.split("]: ", 1)[1] for text in texts]
+        for name, texts in sections.items()
+    }
+
+
+def test_a_cell_comment_comes_with_its_replies():
+    """Each commented cell gets a comment section in the notes layer, named after
+    its sheet, table and cell, holding the comment and then its replies. Every
+    one of them points at the table, as a cell comment does in the Excel
+    backend."""
+    sections = _comment_sections(NUMBERS_CELL_COMMENTS)
+
+    assert sections["comment-Sheet 1-Table 1-A1"][0] == (
+        "[author: Jon Connell, time: 2026-10-12T14:55:28.559+00:00]: Comment #1"
+    )
+    assert _said(sections) == {
+        "comment-Sheet 1-Table 1-A1": [
+            "Comment #1",
+            "Reply to comment #1",
+            "Second reply",
+        ],
+        "comment-Sheet 1-Table 1-B2": ["Comment #2"],
+        "comment-Sheet 1-Table 1-B3": [
+            "Comment #3",
+            "Comment #3, Reply #1",
+            "Comment #3, Reply #2",
+        ],
+        "comment-Sheet 1-Table 1-B4": ["Comment on merged cells"],
+    }
+
+
+def test_a_comment_thread_that_loops_or_is_shared_is_read_once(tmp_path: Path):
+    """A reply is a comment in its own right, so a document can make a thread
+    loop back on itself, or two threads share a reply. Each comment is read only
+    once: the conversion ends, and the shared reply stays in its first thread."""
+    with zipfile.ZipFile(NUMBERS_CELL_COMMENTS) as source:
+        objects = _objects(source)
+    by_text = {
+        read_fields(obj.payload)[ANNOTATION_TEXT_FIELD][0]: obj
+        for obj in objects.values()
+        if obj.message_type == TSK_ANNOTATION
+    }
+    head, reply, other = (
+        by_text[b"Comment #1\n"],
+        by_text[b"Second reply"],
+        by_text[b"Comment #2"],
+    )
+    looped = reply._replace(
+        payload=reply.payload
+        + _field(ANNOTATION_REPLIES_FIELD, _field(1, head.identifier))
+        + _field(ANNOTATION_REPLIES_FIELD, _field(1, reply.identifier))
+    )
+    shared = other._replace(
+        payload=other.payload
+        + _field(ANNOTATION_REPLIES_FIELD, _field(1, reply.identifier))
+    )
+
+    target = tmp_path / "looped_comments.numbers"
+    with (
+        zipfile.ZipFile(NUMBERS_CELL_COMMENTS) as source,
+        zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out,
+    ):
+        for info in source.infolist():
+            out.writestr(info, source.read(info))
+        out.writestr("Index/Looped.iwa", _iwa([looped, shared]))
+
+    sections = _said(_comment_sections(target))
+    assert sections["comment-Sheet 1-Table 1-A1"] == [
+        "Comment #1",
+        "Reply to comment #1",
+        "Second reply",
+    ]
+    assert sections["comment-Sheet 1-Table 1-B2"] == ["Comment #2"]
 
 
 _PHOTO_IMAGE = 4210

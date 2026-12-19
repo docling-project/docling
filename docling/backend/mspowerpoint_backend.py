@@ -24,6 +24,7 @@ from typing import (
     Optional,
     Sequence,
     Union,
+    cast,
 )
 from urllib.parse import urlparse
 from zipfile import ZipFile, ZipInfo
@@ -51,7 +52,7 @@ from docling_core.types.doc import (
     TabularChartMetaField,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer
+from docling_core.types.doc.document import ContentLayer, Formatting
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
 from pydantic import AnyUrl
@@ -87,6 +88,7 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
@@ -106,6 +108,7 @@ _PPTX_AVAILABLE: bool = False
 _PPTX_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from pptx import Presentation, presentation
+    from pptx.action import ActionSetting
     from pptx.chart.series import BarSeries, XySeries
     from pptx.enum.action import PP_ACTION
     from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
@@ -117,6 +120,7 @@ try:  # pragma: no cover - import-time guard
     from pptx.shapes.base import BaseShape
     from pptx.shapes.graphfrm import GraphicFrame
     from pptx.shapes.picture import Movie, Picture
+    from pptx.text.text import _Paragraph, _Run
 
     _PPTX_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
@@ -222,7 +226,11 @@ _P14_MEDIA: Final = "{http://schemas.microsoft.com/office/powerpoint/2010/main}m
 
 
 def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element]:
-    """Read text and OMML in order, selecting one markup-compatibility branch."""
+    """Read text and OMML in order, selecting one markup-compatibility branch.
+
+    A link under `a:endParaRPr` is not read: the paragraph-end mark has no text of
+    its own, so no text item can carry its target.
+    """
     for child in element:
         if child.tag == _MC_ALTERNATE_CONTENT:
             branch = child.find(f"{{{_MC_NAMESPACE}}}Fallback")
@@ -251,39 +259,107 @@ def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element
             yield child
 
 
-def _paragraph_fragments(element: etree._Element) -> list[tuple[DocItemLabel, str]]:
-    """Coalesce adjacent text runs while keeping equations as separate fragments."""
-    fragments: list[tuple[DocItemLabel, str]] = []
-    text = ""
-    for child in _iter_paragraph_elements(element):
-        if child.tag == f"{{{_MATH_NAMESPACE}}}oMath":
-            if text:
-                fragments.append((DocItemLabel.TEXT, text))
-                text = ""
-            equation = str(oMath2Latex(child)).strip()
-            if equation:
-                fragments.append((DocItemLabel.FORMULA, equation))
-        elif isinstance(child, CT_TextLineBreak):
-            text += " "
-        else:
-            run_text = child.find(qn("a:t"))
-            if run_text is not None:
-                text += run_text.text or ""
-    if text:
-        fragments.append((DocItemLabel.TEXT, text))
-    return fragments
+def _run_text(run: etree._Element) -> str:
+    """Return the text of an ``a:r`` or ``a:fld`` with Symbol font characters mapped.
 
-
-def _trim_fragment_edges(
-    fragments: list[tuple[DocItemLabel, str]],
-) -> list[tuple[DocItemLabel, str]]:
-    """Trim the outer edges of a fragment sequence; formulas are already stripped."""
-    return trim_run_edges(
-        fragments,
-        get_text=lambda fragment: fragment[1],
-        with_text=lambda fragment, text: (fragment[0], text),
-        is_trimmable=lambda fragment: fragment[0] != DocItemLabel.FORMULA,
+    PowerPoint stores a character inserted from a symbol font as a private-use
+    code point (U+F000-U+F0FF) and draws it in the ``a:sym`` font of the run.
+    """
+    text_element = run.find(qn("a:t"))
+    if text_element is None or not text_element.text:
+        return ""
+    text = text_element.text
+    sym = run.find(f"{qn('a:rPr')}/{qn('a:sym')}")
+    if sym is None or sym.get("typeface", "").strip().lower() != "symbol":
+        return text
+    return "".join(
+        SYMBOL_FONT_TO_UNICODE.get(ord(char) - 0xF000, char)
+        if 0xF000 <= ord(char) <= 0xF0FF
+        else char
+        for char in text
     )
+
+
+def _text_frame_text(text_frame) -> str:
+    """Return ``text_frame.text`` with the Symbol font characters in Unicode."""
+    return "\n".join(
+        "".join(
+            child.text if isinstance(child, CT_TextLineBreak) else _run_text(child)
+            for child in paragraph._p.content_children
+        )
+        for paragraph in text_frame.paragraphs
+    )
+
+
+_ParagraphRun = tuple[
+    DocItemLabel, str, Optional[Formatting], Optional[Union[AnyUrl, Path]]
+]
+
+
+def _trim_fragment_edges(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
+    """Trim the outer edges of a run sequence; formulas are already stripped."""
+    return trim_run_edges(
+        runs,
+        get_text=lambda run: run[1],
+        with_text=lambda run, text: (run[0], text, run[2], run[3]),
+        is_trimmable=lambda run: run[0] != DocItemLabel.FORMULA,
+    )
+
+
+def _block_runs(runs: list[_ParagraphRun]) -> list[_ParagraphRun]:
+    """Return the runs to emit for one paragraph.
+
+    Runs keep their source whitespace, including a whitespace-only run between two
+    others, because the serializers join the runs of an inline group verbatim. Only
+    the outer edges of a block that holds several runs or an equation are trimmed.
+    A lone text run is kept as it is.
+    """
+    non_empty = [run for run in runs if run[1]]
+    if len(non_empty) > 1 or any(run[0] == DocItemLabel.FORMULA for run in non_empty):
+        return _trim_fragment_edges(non_empty)
+    return non_empty
+
+
+def _shared_hyperlink(runs: list[_ParagraphRun]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the link that every text run of a block shares, or `None`.
+
+    Args:
+        runs: The runs of one block, after trimming.
+
+    Returns:
+        The shared link, or `None` when there is no text run, or when the text
+        runs do not all carry the same link.
+    """
+    links = [run[3] for run in runs if run[1].strip()]
+    if not links:
+        return None
+    return links[0] if all(link == links[0] for link in links) else None
+
+
+def _hyperlink_target(address: Optional[str]) -> Optional[Union[AnyUrl, Path]]:
+    """Return the target of a hyperlink address, or `None`.
+
+    An address without a URL scheme is a (relative) filesystem path, as in the
+    DOCX backend. `urlparse` raises ValueError for a bracketed host that is not
+    IPv6, before Pydantic gets a chance to reject the address; such an address is
+    dropped with a warning.
+
+    Args:
+        address: The target reference of the hyperlink, or `None`.
+
+    Returns:
+        An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+        address, or `None` when there is no address or it is malformed.
+    """
+    if not address:
+        return None
+    try:
+        if not urlparse(address).scheme:
+            return Path(address)
+        return AnyUrl(address)
+    except ValueError:
+        _log.warning("Skipping malformed hyperlink address: %r", address)
+        return None
 
 
 _NS_PACKAGE_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -1269,8 +1345,184 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             for si in sorted(row, key=lambda si: (si.left, si.index)):
                 yield si.shape
 
+    def _get_run_format(self, run: _Run) -> Formatting:
+        """Build a `Formatting` object from the properties that a run sets itself.
+
+        `font.bold`, `font.italic` and `font.underline` are `None` when the run does
+        not set them, because PowerPoint can inherit the value from the paragraph,
+        the placeholder, the layout or the theme. Such a value is reported as
+        `False`, so a run that inherits bold is not reported as bold. Strikethrough
+        and script are not read: the public `Font` API of python-pptx does not
+        expose them, so they keep the `Formatting` defaults.
+
+        Args:
+            run: The run to read.
+
+        Returns:
+            The bold, italic and underline state as set on the run.
+        """
+        font = run.font
+        return Formatting(
+            bold=bool(font.bold),
+            italic=bool(font.italic),
+            underline=bool(font.underline),
+        )
+
+    def _get_run_hyperlink_target(self, run: _Run) -> Optional[Union[AnyUrl, Path]]:
+        """Resolve a run's hyperlink to a URL or local path, or `None`.
+
+        Only a link to a URL or a file is kept. Other click actions, such as a
+        jump to another slide, also carry a relationship target (`slide2.xml`),
+        but it is not something a reader can follow.
+
+        Args:
+            run: The run whose click action is read.
+
+        Returns:
+            An `AnyUrl` for an address with a scheme, a `Path` for a scheme-less
+            address, or `None` when the run has no link, the action is not a
+            link, the relationship is gone, or the address is malformed.
+        """
+        try:
+            # `ActionSetting` reads the click action of a shape or a run; its
+            # annotation names `BaseShape`, but only `part` is used.
+            click_action = ActionSetting(
+                run._r.get_or_add_rPr(), cast("BaseShape", run)
+            )
+            if click_action.action not in (PP_ACTION.HYPERLINK, PP_ACTION.OPEN_FILE):
+                return None
+            address = click_action.hyperlink.address
+        except (AttributeError, KeyError):
+            # No click action on this run kind, or its relationship is gone.
+            return None
+        return _hyperlink_target(address)
+
+    def _iter_paragraph_runs(self, paragraph: _Paragraph) -> list[_ParagraphRun]:
+        """Split a paragraph into `(label, text, formatting, hyperlink)` units.
+
+        Adjacent text runs that carry the same formatting and the same link merge
+        into one unit, because PowerPoint often splits a word across runs, for
+        example for spell check. An equation becomes a `FORMULA` unit.
+
+        Args:
+            paragraph: The paragraph to read.
+
+        Returns:
+            The runs and equations of the paragraph, in document order, with
+            adjacent equal runs merged. A unit that holds an equation has no
+            formatting and no link.
+        """
+        elements: list[_ParagraphRun] = []
+        for e in _iter_paragraph_elements(paragraph._element):
+            if e.tag == f"{{{_MATH_NAMESPACE}}}oMath":
+                equation = str(oMath2Latex(e)).strip()
+                if equation:
+                    elements.append((DocItemLabel.FORMULA, equation, None, None))
+            elif isinstance(e, CT_TextLineBreak):
+                elements.append((DocItemLabel.TEXT, " ", None, None))
+            else:
+                run = _Run(e, paragraph)
+                elements.append(
+                    (
+                        DocItemLabel.TEXT,
+                        _run_text(e),
+                        self._get_run_format(run),
+                        self._get_run_hyperlink_target(run),
+                    )
+                )
+
+        # Merge adjacent text runs that share formatting and hyperlink, so a word
+        # split across runs doesn't get a spurious space between its parts.
+        coalesced: list[_ParagraphRun] = []
+        for label, text, format, hyperlink in elements:
+            if (
+                coalesced
+                and label == DocItemLabel.TEXT
+                and coalesced[-1][0] == DocItemLabel.TEXT
+                and coalesced[-1][2] == format
+                and coalesced[-1][3] == hyperlink
+            ):
+                prev_text = coalesced[-1][1]
+                coalesced[-1] = (label, prev_text + text, format, hyperlink)
+            else:
+                coalesced.append((label, text, format, hyperlink))
+        return coalesced
+
+    def _add_list_item_with_formatting(
+        self,
+        doc: DoclingDocument,
+        elements: list[_ParagraphRun],
+        marker: str,
+        enumerated: bool,
+        parent: ListGroup,
+        make_prov: Callable[[str], ProvenanceItem],
+        content_layer: Optional[ContentLayer] = None,
+    ) -> ListItem:
+        """Add one list item and keep the formatting and links of its runs.
+
+        A paragraph with one run gives the item its text, formatting and link.
+        Several runs, or an equation, go into an inline group under the item,
+        which then has empty text.
+
+        Args:
+            doc: The document to add the item to.
+            elements: The runs of the paragraph, as `_iter_paragraph_runs`
+                returns them.
+            marker: The bullet or number to show, or an empty string.
+            enumerated: Whether the item belongs to a numbered list.
+            parent: The list group that holds the item.
+            make_prov: Build the provenance of a text from the shape's box.
+            content_layer: The layer of the item and of its inline children.
+
+        Returns:
+            The new list item.
+        """
+        non_empty = _block_runs(elements)
+        has_equations = any(label == DocItemLabel.FORMULA for label, *_ in non_empty)
+        if len(non_empty) <= 1 and not has_equations:
+            _, text, format, hyperlink = (
+                non_empty[0] if non_empty else (DocItemLabel.TEXT, "", None, None)
+            )
+            return doc.add_list_item(
+                marker=marker,
+                enumerated=enumerated,
+                parent=parent,
+                text=text,
+                prov=make_prov(text),
+                formatting=format,
+                hyperlink=hyperlink,
+                content_layer=content_layer,
+            )
+
+        item = doc.add_list_item(
+            marker=marker,
+            enumerated=enumerated,
+            parent=parent,
+            text="",
+            prov=make_prov(""),
+            content_layer=content_layer,
+        )
+        inline_parent = doc.add_inline_group(parent=item, content_layer=content_layer)
+        for label, text, format, hyperlink in non_empty:
+            doc.add_text(
+                label=label,
+                parent=inline_parent,
+                text=text,
+                prov=make_prov(text),
+                formatting=format,
+                hyperlink=hyperlink,
+                content_layer=content_layer,
+            )
+        return item
+
     def _handle_text_elements(
-        self, shape, parent_slide, slide_ind, doc: DoclingDocument, slide_size
+        self,
+        shape,
+        parent_slide,
+        slide_ind,
+        doc: DoclingDocument,
+        slide_size,
+        paragraph_runs: list[list[_ParagraphRun]],
     ):
         # Lists that are open, outermost first; a deeper paragraph level opens a
         # list nested under the last item of the enclosing one.
@@ -1300,13 +1552,16 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
 
         # Iterate through paragraphs to build up text
-        for paragraph in shape.text_frame.paragraphs:
+        for paragraph, paragraph_elements in zip(
+            shape.text_frame.paragraphs, paragraph_runs, strict=True
+        ):
             is_a_list, bullet_type, auto_number_scheme = self._is_list_item(paragraph)
             p = paragraph._element
 
-            fragments = _paragraph_fragments(p)
-            p_text = "".join(text for _, text in fragments)
-            has_equations = any(label == DocItemLabel.FORMULA for label, _ in fragments)
+            has_equations = any(
+                label == DocItemLabel.FORMULA for label, *_ in paragraph_elements
+            )
+            p_text = "".join(text for _, text, _, _ in paragraph_elements)
 
             prov = make_prov(p_text)
 
@@ -1317,6 +1572,10 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
                 while len(open_lists) > 1 and open_lists[-1].level > level:
                     open_lists.pop()
+                # PowerPoint shows no bullet or number on an empty paragraph and
+                # does not count it, but it still ends the lists nested deeper.
+                if not any(run[1] for run in paragraph_elements):
+                    continue
                 if not open_lists:
                     open_lists.append(
                         _OpenList(
@@ -1349,31 +1608,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         current.counter, auto_number_scheme
                     )
 
-                current.last_item = doc.add_list_item(
+                current.last_item = self._add_list_item_with_formatting(
+                    doc=doc,
+                    elements=paragraph_elements,
                     marker=enum_marker,
                     enumerated=enumerated,
                     parent=current.group,
-                    text="" if has_equations else p_text,
-                    prov=prov,
+                    make_prov=make_prov,
                     content_layer=content_layer,
                 )
-                if has_equations:
-                    inline_group = doc.add_inline_group(
-                        parent=current.last_item, content_layer=content_layer
-                    )
-                    for label, text in _trim_fragment_edges(fragments):
-                        doc.add_text(
-                            label=label,
-                            parent=inline_group,
-                            text=text,
-                            prov=make_prov(text),
-                            content_layer=content_layer,
-                        )
             else:  # is paragraph not a list item
                 open_lists.clear()
-                # Assign proper label to the text, depending if it's a Title or Section Header
-                # For other types of text, assign - PARAGRAPH
-                doc_label = DocItemLabel.PARAGRAPH
+                # A title placeholder gives a TITLE item; the other text is TEXT.
+                doc_label = DocItemLabel.TEXT
                 if shape.is_placeholder:
                     placeholder_type = shape.placeholder_format.type
                     if placeholder_type in [
@@ -1386,12 +1633,15 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 if has_equations:
                     has_text = any(
                         label != DocItemLabel.FORMULA and text.strip()
-                        for label, text in fragments
+                        for label, text, _, _ in paragraph_elements
                     )
                     fragment_parent = parent_slide
                     if has_text and doc_label == DocItemLabel.TITLE:
                         fragment_parent = doc.add_text(
-                            label=doc_label, parent=parent_slide, text="", prov=prov
+                            label=doc_label,
+                            parent=parent_slide,
+                            text="",
+                            prov=prov,
                         )
                     parent = (
                         doc.add_inline_group(
@@ -1400,7 +1650,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         if has_text
                         else fragment_parent
                     )
-                    for label, text in _trim_fragment_edges(fragments):
+                    for label, text, format, hyperlink in _trim_fragment_edges(
+                        paragraph_elements
+                    ):
                         # Without an inline group the formulas are separate blocks.
                         if has_text or label == DocItemLabel.FORMULA:
                             doc.add_text(
@@ -1409,15 +1661,41 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                                 text=text,
                                 prov=make_prov(text),
                                 content_layer=content_layer,
+                                formatting=format,
+                                hyperlink=hyperlink,
                             )
-                else:
+                elif doc_label == DocItemLabel.TITLE:
+                    # A title is one outline-level item: it keeps a link that all
+                    # its runs share, but not run formatting, which comes from the
+                    # theme.
                     doc.add_text(
                         label=doc_label,
                         parent=parent_slide,
                         text=p_text,
                         prov=prov,
+                        hyperlink=_shared_hyperlink(_block_runs(paragraph_elements)),
                         content_layer=content_layer,
                     )
+                else:
+                    # One item per run, in an inline group when there are several.
+                    non_empty = _block_runs(paragraph_elements)
+                    text_parent = (
+                        doc.add_inline_group(
+                            parent=parent_slide, content_layer=content_layer
+                        )
+                        if len(non_empty) > 1
+                        else parent_slide
+                    )
+                    for _, text, format, hyperlink in non_empty:
+                        doc.add_text(
+                            label=doc_label,
+                            parent=text_parent,
+                            text=text,
+                            prov=make_prov(text),
+                            formatting=format,
+                            hyperlink=hyperlink,
+                            content_layer=content_layer,
+                        )
         return
 
     def _rasterize_metafile(self, image_bytes: bytes) -> Optional[Image.Image]:
@@ -1651,8 +1929,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         cell_xml.get("gridSpan"), min(MAX_COLSPAN, num_cols - col_idx)
                     )
 
+                    cell_text = _text_frame_text(cell.text_frame).strip()
                     icell = TableCell(
-                        text=cell.text.strip(),
+                        text=cell_text,
                         row_span=row_span,
                         col_span=col_span,
                         start_row_offset_idx=row_idx,
@@ -1662,7 +1941,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                         column_header=row_idx == 0,
                         row_header=False,
                     )
-                    if len(cell.text.strip()) > 0:
+                    if len(cell_text) > 0:
                         tcells.append(icell)
             # Initialize Docling TableData
             data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
@@ -2444,19 +2723,23 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     _log.warning("Warning: shape has text but not text_frame")
                     return
                 # Skip shapes without visible content. A whitespace-only run
-                # is still a fragment, so only count an equation or a fragment
-                # with non-blank text.
+                # is still a run, so only count an equation or a run with
+                # non-blank text.
+                paragraph_runs = [
+                    self._iter_paragraph_runs(paragraph)
+                    for paragraph in shape.text_frame.paragraphs
+                ]
                 if not shape.text.strip() and not any(
                     label == DocItemLabel.FORMULA or text.strip()
-                    for paragraph in shape.text_frame.paragraphs
-                    for label, text in _paragraph_fragments(paragraph._element)
+                    for runs in paragraph_runs
+                    for label, text, _, _ in runs
                 ):
                     return
                 # Handle other text elements, including lists (bullet lists, numbered
                 # lists)
                 first_new_text = len(doc.texts)
                 self._handle_text_elements(
-                    shape, parent_slide, slide_ind, doc, slide_size
+                    shape, parent_slide, slide_ind, doc, slide_size, paragraph_runs
                 )
                 self._apply_shape_hyperlink(shape, doc.texts[first_new_text:])
                 return
@@ -2480,7 +2763,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if slide.has_notes_slide:
                 notes_slide = slide.notes_slide
                 if notes_slide.notes_text_frame is not None:
-                    notes_text = notes_slide.notes_text_frame.text.strip()
+                    notes_text = _text_frame_text(notes_slide.notes_text_frame).strip()
                     if notes_text:
                         bbox = BoundingBox(l=0, t=0, r=0, b=0)
                         prov = ProvenanceItem(
@@ -2562,17 +2845,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         except (AttributeError, KeyError):
             # No click action on this shape kind, or its relationship is gone.
             return None
-        if not address:
-            return None
-        try:
-            # ``urlparse`` raises ValueError for a bracketed host that is not
-            # IPv6, before Pydantic gets a chance to reject the address.
-            if not urlparse(address).scheme:
-                return Path(address)
-            return AnyUrl(address)
-        except ValueError:
-            _log.warning("Skipping malformed hyperlink address: %r", address)
-            return None
+        return _hyperlink_target(address)
 
     @classmethod
     def _apply_shape_hyperlink(cls, shape, items: Sequence[TextItem]) -> None:

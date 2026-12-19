@@ -19,7 +19,6 @@ from docling.backend.latex.constants import (
     TABLE_MACROS_IGNORE,
     TABLE_MACROS_RULE,
 )
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.utils.table_spans import (
     MAX_COLSPAN,
     MAX_ROWSPAN,
@@ -30,14 +29,20 @@ from docling.backend.utils.table_spans import (
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
         LatexCharsNode,
+        LatexCommentNode,
         LatexEnvironmentNode,
+        LatexGroupNode,
         LatexMacroNode,
         LatexSpecialsNode,
-        LatexWalker,
-        LatexWalkerParseError,
     )
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
+
+# macroname -> (is_col_span, span_arg_idx, content_arg_idx, clamp_limit)
+_SPAN_MACRO_SPECS: dict[str, tuple[bool, int, int, int]] = {
+    "multicolumn": (True, 0, 2, MAX_COLSPAN),
+    "multirow": (False, 1, 5, MAX_ROWSPAN),
+}
 
 
 @dataclass
@@ -55,84 +60,108 @@ class TableHelperMixin:
             self, nodes: Any, doc: DoclingDocument, parent: Any
         ) -> None: ...
 
+    @staticmethod
+    def _extract_arg_nodes(arg_node: Any) -> list[Any]:
+        """Extract child nodes from a parsed macro argument node."""
+        if arg_node is None:
+            return []
+        if isinstance(arg_node, LatexGroupNode):
+            return list(arg_node.nodelist) if arg_node.nodelist is not None else []
+        return [arg_node]
+
+    def _parse_span_count(self, arg_node: Any, limit: int) -> int:
+        """Parse and clamp a table span count from an AST argument node."""
+        if arg_node is None:
+            return 1
+        if isinstance(arg_node, LatexCharsNode):
+            raw = arg_node.chars.strip()
+        elif isinstance(arg_node, LatexGroupNode):
+            nodelist = arg_node.nodelist or []
+            if len(nodelist) == 1 and isinstance(nodelist[0], LatexCharsNode):
+                raw = nodelist[0].chars.strip()
+            else:
+                raw = self._nodes_to_text(nodelist).strip()
+        else:
+            raw = self._nodes_to_text([arg_node]).strip()
+
+        if not raw:
+            return 1
+        # Avoid Python's int digit-string limit on pathological spans like "9" * 5000.
+        stripped = raw.lstrip("0")
+        if not stripped:
+            return 1
+        if stripped.isascii() and stripped.isdigit():
+            if len(stripped) > len(str(limit)):
+                return limit
+            return clamp_span(int(stripped), limit)
+        try:
+            return clamp_span(int(raw), limit)
+        except (ValueError, TypeError):
+            return 1
+
+    def _parse_span_macro(
+        self, node: LatexMacroNode
+    ) -> tuple[int, int, list[Any]] | None:
+        """Resolve a \\multicolumn or \\multirow AST node into (col_span, row_span, nodes)."""
+        spec = _SPAN_MACRO_SPECS.get(node.macroname)
+        if spec is None:
+            return None
+        is_col_span, span_idx, content_idx, limit = spec
+
+        argnlist = node.nodeargd.argnlist if node.nodeargd is not None else None
+        if (
+            not argnlist
+            or len(argnlist) <= content_idx
+            or argnlist[span_idx] is None
+            or argnlist[content_idx] is None
+        ):
+            return None
+
+        span_val = self._parse_span_count(argnlist[span_idx], limit)
+        col_span = span_val if is_col_span else 1
+        row_span = 1 if is_col_span else span_val
+
+        resolved_nodes: list[Any] = []
+        for child in self._extract_arg_nodes(argnlist[content_idx]):
+            if (
+                isinstance(child, LatexMacroNode)
+                and child.macroname in _SPAN_MACRO_SPECS
+            ):
+                nested = self._parse_span_macro(child)
+                if nested is not None:
+                    nested_cols, nested_rows, nested_nodes = nested
+                    col_span = max(col_span, nested_cols)
+                    row_span = max(row_span, nested_rows)
+                    resolved_nodes.extend(nested_nodes)
+                    continue
+            resolved_nodes.append(child)
+
+        return col_span, row_span, resolved_nodes
+
     def _process_table_macro_node(
         self,
         n: LatexMacroNode,
-        source_latex: str,
         current_cell_nodes: list[Any],
-        finish_cell_fn: Callable[..., None],
+        finish_cell_fn: Callable[[], None],
         finish_row_fn: Callable[[], None],
-        parse_brace_args_fn: Callable[[str], list[str]],
-    ):
+        set_span_fn: Callable[[int, int], None],
+    ) -> None:
         if n.macroname in ("\\", "tabularnewline"):  # Row break
             finish_row_fn()
-
-        elif n.macroname == "multicolumn":
-            if n.pos is not None:
-                remaining = source_latex[n.pos :]
-                args = parse_brace_args_fn(remaining)
-                if len(args) >= 3:
-                    try:
-                        num_cols = clamp_span(int(args[0]), MAX_COLSPAN)
-                    except (ValueError, TypeError):
-                        num_cols = 1
-                    content_text = args[2]
-                    if content_text:
-                        try:
-                            w = LatexWalker(
-                                content_text,
-                                tolerant_parsing=True,
-                                latex_context=LATEX_CONTEXT_DB,
-                            )
-                            parsed, _, _ = w.get_latex_nodes()
-                            current_cell_nodes.extend(parsed)
-                        except LatexWalkerParseError:
-                            current_cell_nodes.append(
-                                LatexCharsNode(chars=content_text)
-                            )
-                    finish_cell_fn(col_span=num_cols)
-                else:
-                    current_cell_nodes.append(n)
+        elif n.macroname in _SPAN_MACRO_SPECS:
+            parsed_span = self._parse_span_macro(n)
+            if parsed_span is not None:
+                col_span, row_span, content_nodes = parsed_span
+                current_cell_nodes.extend(content_nodes)
+                set_span_fn(col_span, row_span)
             else:
                 current_cell_nodes.append(n)
-
-        elif n.macroname == "multirow":
-            if n.pos is not None:
-                remaining = source_latex[n.pos :]
-                args = parse_brace_args_fn(remaining)
-                if len(args) >= 3:
-                    try:
-                        num_rows = clamp_span(int(args[0]), MAX_ROWSPAN)
-                    except (ValueError, TypeError):
-                        num_rows = 1
-                    content_text = args[2]
-                    if content_text:
-                        try:
-                            w = LatexWalker(
-                                content_text,
-                                tolerant_parsing=True,
-                                latex_context=LATEX_CONTEXT_DB,
-                            )
-                            parsed, _, _ = w.get_latex_nodes()
-                            current_cell_nodes.extend(parsed)
-                        except LatexWalkerParseError:
-                            current_cell_nodes.append(
-                                LatexCharsNode(chars=content_text)
-                            )
-                    finish_cell_fn(row_span=num_rows)
-                else:
-                    current_cell_nodes.append(n)
-            else:
-                current_cell_nodes.append(n)
-
         elif n.macroname in TABLE_MACROS_RULE:
             pass
         elif n.macroname == "caption":
             pass
         elif n.macroname in TABLE_MACROS_IGNORE:
             pass
-        elif n.macroname == "&":  # Cell break
-            finish_cell_fn()
         elif n.macroname in MACROS_ESCAPED:
             current_cell_nodes.append(n)
         else:
@@ -143,29 +172,20 @@ class TableHelperMixin:
         rows: list[list[tuple[TableCell, int, int, list[Any] | None] | None]] = []
         current_row: list[tuple[TableCell, int, int, list[Any] | None] | None] = []
         current_cell_nodes: list[Any] = []
+        pending_col_span = 1
+        pending_row_span = 1
+        has_span_macro = False
 
-        source_latex = node.latex_verbatim()
+        def set_span(col_span: int, row_span: int) -> None:
+            nonlocal pending_col_span, pending_row_span, has_span_macro
+            pending_col_span = max(pending_col_span, col_span)
+            pending_row_span = max(pending_row_span, row_span)
+            has_span_macro = True
 
-        def parse_brace_args(text: str) -> list:
-            args = []
-            i = 0
-            while i < len(text):
-                if text[i] == "{":
-                    depth = 1
-                    start = i + 1
-                    i += 1
-                    while i < len(text) and depth > 0:
-                        if text[i] == "{":
-                            depth += 1
-                        elif text[i] == "}":
-                            depth -= 1
-                        i += 1
-                    args.append(text[start : i - 1])
-                else:
-                    i += 1
-            return args
-
-        def finish_cell(col_span: int = 1, row_span: int = 1):
+        def finish_cell() -> None:
+            nonlocal pending_col_span, pending_row_span, has_span_macro
+            col_span = pending_col_span
+            row_span = pending_row_span
             rich_nodes = (
                 current_cell_nodes.copy()
                 if self._contains_math(current_cell_nodes)
@@ -185,20 +205,30 @@ class TableHelperMixin:
             )
             current_row.append((cell, col_span, row_span, rich_nodes))
             current_cell_nodes.clear()
+            pending_col_span = 1
+            pending_row_span = 1
+            has_span_macro = False
 
             for _ in range(col_span - 1):
                 current_row.append(None)
 
-        def finish_row():
+        def finish_row() -> None:
+            nonlocal pending_col_span, pending_row_span, has_span_macro
             # What follows the last \\ of a table is only whitespace and rules,
             # which must not become a row of one empty cell.
-            if current_cell_nodes and (
-                current_row
-                or self._contains_math(current_cell_nodes)
-                or self._nodes_to_text(current_cell_nodes).strip()
+            if has_span_macro or (
+                current_cell_nodes
+                and (
+                    current_row
+                    or self._contains_math(current_cell_nodes)
+                    or self._nodes_to_text(current_cell_nodes).strip()
+                )
             ):
                 finish_cell()
             current_cell_nodes.clear()
+            pending_col_span = 1
+            pending_row_span = 1
+            has_span_macro = False
             if current_row:
                 rows.append(current_row[:])
             current_row.clear()
@@ -210,11 +240,10 @@ class TableHelperMixin:
             if isinstance(n, LatexMacroNode):
                 self._process_table_macro_node(
                     n,
-                    source_latex,
                     current_cell_nodes,
                     finish_cell,
                     finish_row,
-                    parse_brace_args,
+                    set_span,
                 )
             elif isinstance(n, LatexCharsNode):
                 text = n.chars
@@ -233,7 +262,15 @@ class TableHelperMixin:
                 else:
                     current_cell_nodes.append(n)
 
-        finish_row()
+        # A \\ after the last row (often followed by \hline or \bottomrule)
+        # does not start another row: only whitespace or comments follow it,
+        # so there is no row to finish.
+        if current_row or not all(
+            isinstance(n, LatexCommentNode)
+            or (isinstance(n, LatexCharsNode) and not n.chars.strip())
+            for n in current_cell_nodes
+        ):
+            finish_row()
 
         if not rows:
             return None
@@ -251,8 +288,11 @@ class TableHelperMixin:
             ),
         )
 
-        flat_cells = []
+        flat_cells: list[TableCell] = []
         rich_cells: list[tuple[int, list[Any]]] = []
+        # Track cells covered by an earlier rowspan/colspan so LaTeX's empty
+        # placeholder cells (e.g. `& Large` under `\multirow`) do not overwrite grid.
+        covered: set[tuple[int, int]] = set()
         for i, row in enumerate(rows):
             for j in range(num_cols):
                 if j < len(row):
@@ -261,6 +301,8 @@ class TableHelperMixin:
                         continue
                     cell, col_span, row_span, rich_nodes = entry
                 else:
+                    if (i, j) in covered:
+                        continue
                     cell = TableCell(
                         text="",
                         start_row_offset_idx=0,
@@ -271,11 +313,33 @@ class TableHelperMixin:
                     col_span, row_span = 1, 1
                     rich_nodes = None
 
+                end_row = min(i + row_span, num_rows)
+                end_col = min(j + col_span, num_cols)
+
+                if (
+                    not cell.text
+                    and rich_nodes is None
+                    and row_span == 1
+                    and (i, j) in covered
+                    and (
+                        col_span == 1
+                        or all((i, cc) in covered for cc in range(j + 1, end_col))
+                    )
+                ):
+                    continue
+
+                cell.row_span = end_row - i
+                cell.col_span = end_col - j
                 cell.start_row_offset_idx = i
                 cell.start_col_offset_idx = j
+                cell.end_row_offset_idx = end_row
+                cell.end_col_offset_idx = end_col
 
-                cell.end_row_offset_idx = min(i + row_span, num_rows)
-                cell.end_col_offset_idx = min(j + col_span, num_cols)
+                if cell.row_span > 1 or cell.col_span > 1:
+                    for rr in range(i, end_row):
+                        for cc in range(j, end_col):
+                            if rr != i or cc != j:
+                                covered.add((rr, cc))
 
                 if rich_nodes is not None:
                     rich_cells.append((len(flat_cells), rich_nodes))

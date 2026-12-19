@@ -1,0 +1,127 @@
+<html>
+    <head>
+        <style>
+            table, th, td {border: 1px solid black; border-collapse: collapse;}
+            td, th {padding: 8px;}
+            table {margin: 16px;}
+        </style>
+    </head>
+    <body>
+        <h1>Table rows covered by rowspans</h1>
+
+        <h2>Control: a table without rowspans</h2>
+        <table>
+            <tr><td>a</td><td>b</td></tr>
+            <tr><td>c</td><td>d</td></tr>
+        </table>
+
+        <h2>Rows without cells covered by a rowspan</h2>
+
+        <h3>Every cell of the first row spans two rows</h3>
+        <p>The empty row is covered by the rowspans, so it is a row of the table.</p>
+        <table>
+            <tr><td rowspan="2">a</td><td rowspan="2">b</td></tr>
+            <tr></tr>
+            <tr><td>c</td><td>d</td></tr>
+        </table>
+
+        <h3>Only one cell of the first row spans two rows</h3>
+        <p>The empty row is covered by one rowspan, so the second column of that row stays empty.</p>
+        <table>
+            <tr><td rowspan="2">a</td><td>b</td></tr>
+            <tr></tr>
+            <tr><td>c</td><td>d</td></tr>
+        </table>
+
+        <h3>A header row whose cells span two rows</h3>
+        <p>The header cells span the empty row, and the data row keeps its cells.</p>
+        <table>
+            <tr><th rowspan="2">A</th><th rowspan="2">B</th></tr>
+            <tr></tr>
+            <tr><td>c</td><td>d</td></tr>
+        </table>
+
+        <h3>A rowspan that covers two empty rows</h3>
+        <table>
+            <tr><td rowspan="3">a</td><td rowspan="3">b</td></tr>
+            <tr></tr>
+            <tr></tr>
+            <tr><td>c</td><td>d</td></tr>
+        </table>
+
+        <h2>Rows without cells that nothing covers</h2>
+        <p>Leading, middle and trailing empty rows add no row to the table.</p>
+        <table>
+            <tr></tr>
+            <tr><td>a</td><td>b</td></tr>
+            <tr></tr>
+            <tr><td>c</td><td>d</td></tr>
+            <tr></tr>
+        </table>
+
+        <h2>Row headers that share a row with the data rows</h2>
+
+        <h3>Row headers after the last data row</h3>
+        <p>The grid has a row for the row header that follows the last data row.</p>
+        <table>
+            <tr><td>a</td></tr>
+            <tr><th rowspan="2">x</th></tr>
+        </table>
+
+        <h3>A row header after an empty row</h3>
+        <table>
+            <tr><td rowspan="3">a</td></tr>
+            <tr></tr>
+            <tr><th rowspan="2">C</th></tr>
+            <tr><td>c</td></tr>
+        </table>
+
+        <h3>A row header that shifts the cells of the next rows</h3>
+        <table>
+            <tr><th rowspan="3">2025</th><th>Q1</th><td>10</td></tr>
+            <tr><th>Q2</th><td>20</td></tr>
+            <tr><th>Q3</th><td>30</td></tr>
+            <tr><th rowspan="2">2026</th><th>Q1</th><td>40</td></tr>
+            <tr><th>Q2</th><td>50</td></tr>
+        </table>
+
+        <h2>Cells that rowspans shift past the declared width</h2>
+
+        <h3>Row headers and data cells that cover the same columns</h3>
+        <p>The table is wide enough for every cell, and no text is lost.</p>
+        <table>
+            <tr><td rowspan="2">t1</td></tr>
+            <tr><th rowspan="2">t3</th></tr>
+            <tr><td rowspan="2">t4</td><td rowspan="3">t5</td></tr>
+            <tr><td rowspan="3">t8</td><td>t9</td><td rowspan="2">t10</td></tr>
+        </table>
+
+        <h3>Rowspans that cover the columns past the declared width</h3>
+        <table>
+            <tr><td rowspan="2">x4</td></tr>
+            <tr><th rowspan="3">x5</th></tr>
+            <tr><td>x6</td><th rowspan="3">x7</th></tr>
+            <tr><th rowspan="2">x9</th><td rowspan="3">x10</td><td>x11</td></tr>
+        </table>
+
+        <h2>Rowspans that reach the cells of other rows</h2>
+
+        <h3>A data cell whose rowspan reaches a row header</h3>
+        <p>Each slot of the grid belongs to one cell, so the text of the row header stays visible. The row headers stay above the data cell: x1 alone on the first row, then x2 and x3 in that order.</p>
+        <table>
+            <tr><th rowspan="3">x1</th></tr>
+            <tr><th rowspan="3">x2</th></tr>
+            <tr><td rowspan="2">x3</td></tr>
+        </table>
+
+        <h3>Row headers with colspan that share a column</h3>
+        <p>Both headers declare two columns. The table is only as wide as the columns where its cells start, so the second column of x2 is trimmed; x3 stops before the column that x2 holds. No text is lost.</p>
+        <table>
+            <tr><td rowspan="2">x1</td></tr>
+            <tr><th rowspan="3" colspan="2">x2</th></tr>
+            <tr><th rowspan="3" colspan="2">x3</th></tr>
+        </table>
+
+        <p>Text after the last table.</p>
+    </body>
+</html>
