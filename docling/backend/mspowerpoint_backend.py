@@ -46,6 +46,7 @@ from docling_core.types.doc import (
     PictureClassificationPrediction,
     PictureMeta,
     ProvenanceItem,
+    RichTableCell,
     Size,
     TableCell,
     TableData,
@@ -1906,53 +1907,113 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
     def _handle_tables(self, shape, parent_slide, slide_ind, doc, slide_size):
         # Handling tables, images, charts
-        if shape.has_table:
-            table = shape.table
+        if not shape.has_table:
+            return
+        table = shape.table
 
-            prov = self._generate_prov(shape, slide_ind, "", slide_size)
+        prov = self._generate_prov(shape, slide_ind, "", slide_size)
 
-            rows = [list(row.cells) for row in table.rows]
-            num_rows = len(rows)
-            num_cols = max((len(cells) for cells in rows), default=0)
-            tcells = []
+        rows = [list(row.cells) for row in table.rows]
+        num_rows = len(rows)
+        num_cols = max((len(cells) for cells in rows), default=0)
+        cell_entries = []
 
-            for row_idx, cells in enumerate(rows):
-                for col_idx, cell in enumerate(cells):
-                    # The cell's own a:tc element: the col_idx-th a:tc child of
-                    # the row_idx-th a:tr. Looking it up with an XPath per cell
-                    # scans the table each time.
-                    cell_xml = cell._tc
-                    row_span = _declared_span(
-                        cell_xml.get("rowSpan"), min(MAX_ROWSPAN, num_rows - row_idx)
+        for row_idx, cells in enumerate(rows):
+            for col_idx, cell in enumerate(cells):
+                # The cell's own a:tc element: the col_idx-th a:tc child of
+                # the row_idx-th a:tr. Looking it up with an XPath per cell
+                # scans the table each time.
+                cell_xml = cell._tc
+                row_span = _declared_span(
+                    cell_xml.get("rowSpan"), min(MAX_ROWSPAN, num_rows - row_idx)
+                )
+                col_span = _declared_span(
+                    cell_xml.get("gridSpan"), min(MAX_COLSPAN, num_cols - col_idx)
+                )
+
+                cell_text = _text_frame_text(cell.text_frame).strip()
+                if not cell_text:
+                    continue
+                paragraph_runs = [
+                    self._iter_paragraph_runs(paragraph)
+                    for paragraph in cell.text_frame.paragraphs
+                ]
+                is_rich = any(
+                    text
+                    and (
+                        label == DocItemLabel.FORMULA
+                        or hyperlink is not None
+                        or formatting != Formatting()
                     )
-                    col_span = _declared_span(
-                        cell_xml.get("gridSpan"), min(MAX_COLSPAN, num_cols - col_idx)
+                    for runs in paragraph_runs
+                    for label, text, formatting, hyperlink in runs
+                )
+                cell_entries.append(
+                    (
+                        row_idx,
+                        col_idx,
+                        row_span,
+                        col_span,
+                        cell_text,
+                        paragraph_runs if is_rich else None,
                     )
+                )
+        if not cell_entries:
+            return
 
-                    cell_text = _text_frame_text(cell.text_frame).strip()
-                    icell = TableCell(
-                        text=cell_text,
-                        row_span=row_span,
-                        col_span=col_span,
-                        start_row_offset_idx=row_idx,
-                        end_row_offset_idx=row_idx + row_span,
-                        start_col_offset_idx=col_idx,
-                        end_col_offset_idx=col_idx + col_span,
-                        column_header=row_idx == 0,
-                        row_header=False,
-                    )
-                    if len(cell_text) > 0:
-                        tcells.append(icell)
-            # Initialize Docling TableData
-            data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
-            # Populate
-            for tcell in tcells:
-                data.table_cells.append(tcell)
-            if len(tcells) > 0:
-                # If table is not fully empty...
-                # Create Docling table
-                doc.add_table(parent=parent_slide, data=data, prov=prov)
-        return
+        data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
+        table_item = doc.add_table(parent=parent_slide, data=data, prov=prov)
+        for (
+            row_idx,
+            col_idx,
+            row_span,
+            col_span,
+            cell_text,
+            paragraph_runs,
+        ) in cell_entries:
+            cell_kwargs: dict[str, Any] = {
+                "text": cell_text,
+                "row_span": row_span,
+                "col_span": col_span,
+                "start_row_offset_idx": row_idx,
+                "end_row_offset_idx": row_idx + row_span,
+                "start_col_offset_idx": col_idx,
+                "end_col_offset_idx": col_idx + col_span,
+                "column_header": row_idx == 0,
+                "row_header": False,
+            }
+            cell: TableCell
+            if paragraph_runs is None:
+                cell = TableCell(**cell_kwargs)
+            else:
+                cell_group = doc.add_group(
+                    label=GroupLabel.UNSPECIFIED,
+                    name=f"rich_cell_group_{len(doc.tables)}_{col_idx}_{row_idx}",
+                    parent=table_item,
+                )
+                for runs in paragraph_runs:
+                    non_empty = _block_runs(runs)
+                    if not non_empty:
+                        continue
+                    if len(non_empty) > 1:
+                        text_parent = doc.add_inline_group(parent=cell_group)
+                    else:
+                        text_parent = cell_group
+                    for label, text, formatting, hyperlink in non_empty:
+                        doc.add_text(
+                            label=label,
+                            parent=text_parent,
+                            text=text,
+                            prov=ProvenanceItem(
+                                page_no=prov.page_no,
+                                charspan=[0, len(text)],
+                                bbox=prov.bbox.model_copy(),
+                            ),
+                            formatting=formatting,
+                            hyperlink=hyperlink,
+                        )
+                cell = RichTableCell(**cell_kwargs, ref=cell_group.get_ref())
+            doc.add_table_cell(table_item=table_item, cell=cell)
 
     @staticmethod
     def _chart_classifications(plots: list[Any]) -> list[PictureClassificationLabel]:
