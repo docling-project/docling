@@ -3016,3 +3016,191 @@ def test_odt_table_cell_is_rich_only_when_more_than_plain_text(tmp_path: Path):
     assert [run.text for run in runs] == ["H", "2", "O"]
     assert runs[1].formatting.script == Script.SUB
     assert "H<sub>2</sub>O" in document.export_to_html()
+
+
+def _ods_comment_groups(doc: DoclingDocument) -> dict[str, list[str]]:
+    return {
+        group.name: [child.resolve(doc).text for child in group.children]
+        for group in doc.groups
+        if group.label == GroupLabel.COMMENT_SECTION
+        and group.content_layer == ContentLayer.NOTES
+    }
+
+
+def test_ods_cell_comments_are_notes_not_cell_text(tmp_path: Path):
+    """Calc cell comments go to NOTES, not into cell values or new tables."""
+    sheet = Table("Budget")
+    header = Row()
+    header.append_cell(Cell("Item"))
+    header.append_cell(Cell("Amount"))
+    sheet.append_row(header)
+    row = Row()
+    row.append_cell(Cell("Servers"))
+    amount = Cell(4200)
+    amount.append(
+        Element.from_tag(
+            "<office:annotation><dc:creator>Ann</dc:creator>"
+            "<dc:date>2025-01-15T10:00:00</dc:date>"
+            "<text:p>Verify invoice</text:p></office:annotation>"
+        )
+    )
+    row.append_cell(amount)
+    # An empty cell with only a comment must not widen the table.
+    adjacent = Cell()
+    adjacent.append(
+        Element.from_tag(
+            "<office:annotation><text:p>Adjacent</text:p></office:annotation>"
+        )
+    )
+    row.append_cell(adjacent)
+    sheet.append_row(row)
+    sheet.append_row(Row())
+    # An isolated empty cell with only a comment must not become a table.
+    lone_row = Row()
+    lone = Cell()
+    lone.append(
+        Element.from_tag(
+            "<office:annotation><text:p>Fill later</text:p></office:annotation>"
+        )
+    )
+    lone_row.append_cell(lone)
+    sheet.append_row(lone_row)
+    source = OdfDocument("spreadsheet")
+    source.body.clear()
+    source.body.append(sheet)
+    path = tmp_path / "comments.ods"
+    source.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path).document
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    assert [cell.text for cell in table.data.table_cells] == [
+        "Item",
+        "Amount",
+        "Servers",
+        "4200",
+    ]
+    ann = "[author: Ann, time: 2025-01-15T10:00:00]: Verify invoice"
+    assert _ods_comment_groups(doc) == {
+        "comment-Budget-B2": [ann],
+        "comment-Budget-C2": ["Adjacent"],
+        "comment-Budget-A4": ["Fill later"],
+    }
+    assert [ref.resolve(doc).text for ref in table.comments] == [ann]
+
+
+def test_ods_repeated_cell_comment_is_added_once(tmp_path: Path):
+    """A comment on a repeated row or cell is not copied into each repeat."""
+
+    def note(text: str) -> Element:
+        return Element.from_tag(
+            f"<office:annotation><text:p>{text}</text:p></office:annotation>"
+        )
+
+    sheet = Table("Sheet1")
+    repeated_row = Row()
+    repeated_row.set_attribute("table:number-rows-repeated", "2")
+    repeated_cell = Cell("ok")
+    repeated_cell.set_attribute("table:number-columns-repeated", "2")
+    repeated_cell.append(note("On A1"))
+    repeated_row.append_cell(repeated_cell)
+    end = Cell("end")
+    end.append(note("On C1"))
+    repeated_row.append_cell(end)
+    sheet.append_row(repeated_row)
+    last_row = Row()
+    last_row.append_cell(Cell("x"))
+    last_row.append_cell(Cell("y"))
+    last = Cell("z")
+    last.append(note("On C3"))
+    last_row.append_cell(last)
+    sheet.append_row(last_row)
+    source = OdfDocument("spreadsheet")
+    source.body.clear()
+    source.body.append(sheet)
+    path = tmp_path / "repeated.ods"
+    source.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path).document
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "ok",
+        "ok",
+        "end",
+        "ok",
+        "ok",
+        "end",
+        "x",
+        "y",
+        "z",
+    ]
+    assert _ods_comment_groups(doc) == {
+        "comment-Sheet1-A1": ["On A1"],
+        "comment-Sheet1-C1": ["On C1"],
+        "comment-Sheet1-C3": ["On C3"],
+    }
+
+
+def test_ods_cell_comments_do_not_change_tables(tmp_path: Path):
+    """A sheet converts to the same tables with or without cell comments."""
+
+    def convert(with_comments: bool, name: str) -> DoclingDocument:
+        sheet = Table("Sheet1")
+        for values in (["a", "b", None], ["c", None, None], [None, None, "d"]):
+            row = Row()
+            for value in values:
+                cell = Cell(value) if value else Cell()
+                if with_comments:
+                    cell.append(
+                        Element.from_tag(
+                            "<office:annotation><text:p>note</text:p>"
+                            "</office:annotation>"
+                        )
+                    )
+                row.append_cell(cell)
+            sheet.append_row(row)
+        source = OdfDocument("spreadsheet")
+        source.body.clear()
+        source.body.append(sheet)
+        path = tmp_path / name
+        source.save(str(path))
+        return (
+            DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path).document
+        )
+
+    plain = convert(False, "plain.ods")
+    commented = convert(True, "commented.ods")
+
+    assert [t.data.model_dump() for t in commented.tables] == [
+        t.data.model_dump() for t in plain.tables
+    ]
+    assert [t.prov[0].bbox for t in commented.tables] == [
+        t.prov[0].bbox for t in plain.tables
+    ]
+    assert len(_ods_comment_groups(commented)) == 9
+
+
+def test_ods_sheet_with_only_a_comment_has_no_table(tmp_path: Path):
+    """An empty cell with a comment yields one note and no 1x1 table."""
+    sheet = Table("Sheet1")
+    row = Row()
+    cell = Cell()
+    cell.append(
+        Element.from_tag(
+            "<office:annotation><text:p>Fill later</text:p></office:annotation>"
+        )
+    )
+    row.append_cell(cell)
+    sheet.append_row(row)
+    source = OdfDocument("spreadsheet")
+    source.body.clear()
+    source.body.append(sheet)
+    path = tmp_path / "only_comment.ods"
+    source.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path).document
+
+    assert doc.tables == []
+    assert [t for t in doc.texts if t.content_layer != ContentLayer.NOTES] == []
+    assert _ods_comment_groups(doc) == {"comment-Sheet1-A1": ["Fill later"]}
