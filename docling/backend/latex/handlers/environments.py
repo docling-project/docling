@@ -22,6 +22,7 @@ from docling_core.types.doc.document import (
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.utils.code_language import detect_code_language
 
 if TYPE_CHECKING:
     from concurrent.futures import Future, ThreadPoolExecutor
@@ -71,6 +72,9 @@ class EnvironmentHandlerMixin:
         def _parse_table(self, node: Any) -> Any: ...
         def _add_rich_table_cells(self, parsed: Any, doc: Any, table: Any) -> None: ...
         def _extract_verbatim_content(self, latex_str: str, env_name: str) -> str: ...
+        def _code_environment_language(
+            self, latex_str: str, env_name: str
+        ) -> str | None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _add_formula(self, doc: Any, parent: Any, text: str) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
@@ -183,10 +187,18 @@ class EnvironmentHandlerMixin:
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
 
         elif node.envname in ["verbatim", "lstlisting", "minted"]:
-            code_text = self._extract_verbatim_content(
-                node.latex_verbatim(), node.envname
+            verbatim = node.latex_verbatim()
+            code_text = self._extract_verbatim_content(verbatim, node.envname)
+            language = self._code_environment_language(verbatim, node.envname)
+            doc.add_code(
+                parent=parent,
+                text=code_text,
+                code_language=(
+                    detect_code_language(code_text, hint=language)
+                    if language is not None
+                    else None
+                ),
             )
-            doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
