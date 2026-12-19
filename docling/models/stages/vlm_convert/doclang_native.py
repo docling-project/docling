@@ -3,6 +3,8 @@
 
 import logging
 import re
+from collections import Counter
+from itertools import pairwise
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -26,6 +28,7 @@ from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderModel,
     ReadingOrderOptions,
 )
+from docling.models.stages.script_position.script_position_model import _Page
 from docling.models.stages.vlm_convert.doclang_diagrams import diagram_latex
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     _confirmed_formula,
@@ -37,7 +40,13 @@ from docling.models.stages.vlm_convert.doclang_hybrid import (
     _script_geometry,
     _script_spans,
 )
+from docling.models.stages.vlm_convert.doclang_inline import (
+    _glyph_cases,
+    _glyph_derivation,
+    _glyph_display,
+)
 from docling.models.stages.vlm_convert.vlm_convert_model import VlmConvertModel
+from docling.utils.font_style import parse_font_style
 from docling.utils.layout_postprocessor import LayoutPostprocessor
 from docling.utils.text_quality import is_broken_text_layer
 
@@ -160,6 +169,121 @@ def _predict_formula(model: VlmConvertModel, image: Image.Image) -> str | None:
     return _formula_from_reply(_crop_reply(model, request))
 
 
+def _source_display(page: Page, box: BoundingBox, geometry: _Page) -> str | None:
+    assert page.size is not None
+    if (
+        page._backend is None
+        or page.parsed_page is None
+        or geometry.page.rotation
+        or page._backend.has_content_in(bbox=box, chars=False) is not False
+    ):
+        return None
+    height = page.size.height
+    cells = [
+        (cell.rect.to_bounding_box().to_top_left_origin(height), cell.text)
+        for cell in page.cells
+        if cell.text.strip()
+    ]
+    cells = sorted(
+        (
+            (bounds, text)
+            for bounds, text in cells
+            if bounds.intersection_over_self(box) >= 0.9
+        ),
+        key=lambda row: row[0].t,
+    )
+    centers = [(bounds.l + bounds.r) / 2 for bounds, _ in cells]
+    if not centers:
+        return None
+    words = [
+        word
+        for word in page.parsed_page.word_cells
+        if word.rect.to_bounding_box()
+        .to_top_left_origin(height)
+        .intersection_over_self(box)
+        >= 0.9
+        and re.search(r"[A-Za-z\u0391-\u03c9]", word.text)
+    ]
+    if not words:
+        return None
+    script_letters: Counter[str] = Counter()
+    extension_brace = False
+    for word in words:
+        font = word.font_name.lower().lstrip("/")
+        if re.search(r"(?:^|\+)rsfs\d+$", font):
+            if not re.fullmatch(r"[A-Z]", word.text):
+                return None
+            script_letters[word.text] += 1
+            continue
+        if word.text.startswith("{") and (
+            "mathextension" in font or re.search(r"(?:^|\+)cmex\d+$", font)
+        ):
+            extension_brace = True
+        style = parse_font_style(word.font_name)
+        if (
+            not style.known
+            or style.weight != 400
+            or (
+                re.match(r"[A-Za-z]", word.text)
+                and not style.italic
+                and not re.fullmatch(r"[A-Za-z]{2,}", word.text)
+            )
+        ):
+            return None
+    expected = {
+        i
+        for i in geometry.indexes_in(box.to_bottom_left_origin(height))
+        if geometry.chars[i].text.strip()
+    }
+    used: set[int] = set()
+    rows = []
+    for bounds, text in cells:
+        expanded = BoundingBox(
+            l=bounds.l - 2, t=bounds.t - 2, r=bounds.r + 2, b=bounds.b + 2
+        )
+        indexes = [
+            i
+            for i in geometry.indexes_in(expanded.to_bottom_left_origin(height))
+            if geometry.chars[i].text.strip()
+        ]
+        if used.intersection(indexes):
+            return None
+        used.update(indexes)
+        rows.append((bounds, text, [geometry.chars[i] for i in indexes]))
+    if used != expected:
+        return None
+    if any(
+        sum(text.count(letter) for _, text, _ in rows) != count
+        for letter, count in script_letters.items()
+    ):
+        return None
+    cases = _glyph_cases(
+        [(text, chars) for _, text, chars in rows], set(script_letters), extension_brace
+    )
+    if cases or script_letters:
+        return cases
+    if max(centers) - min(centers) <= 6 and all(
+        left[0].b <= right[0].t for left, right in pairwise(rows)
+    ):
+        return _glyph_display([(text, chars) for _, text, chars in rows])
+    grouped = []
+    for bounds, text, chars in rows:
+        if not grouped or bounds.t >= grouped[-1][0][0].b:
+            grouped.append([])
+        elif abs(bounds.t - grouped[-1][0][0].t) > 2:
+            return None
+        grouped[-1].append((bounds, text, chars))
+    return _glyph_derivation(
+        [
+            [
+                (text, chars)
+                for _, text, chars in sorted(row, key=lambda part: part[0].l)
+            ]
+            for row in grouped
+        ]
+    )
+
+
 def _recognize_displays(
     page: Page,
     doc: DoclingDocument,
@@ -168,6 +292,7 @@ def _recognize_displays(
     result: ConversionResult,
 ) -> None:
     assert page.size is not None
+    geometry = None
     for item in list(doc.texts):
         if not isinstance(item, FormulaItem) or len(item.prov) != 1:
             continue
@@ -190,6 +315,13 @@ def _recognize_displays(
         candidate = _predict_formula(model, image)
         if _confirmed_formula(item, candidate, native):
             continue
+        if geometry is None:
+            geometry = _script_geometry(page, result)
+        if geometry is not None:
+            recovered = _source_display(page, crop, geometry)
+            if recovered:
+                _replace_text(item, recovered)
+                continue
         if pictures and not item.children:
             _log.info("Page %s: retaining source formula crop", page.page_no)
             prov = item.prov[0].model_copy(update={"bbox": crop, "charspan": (0, 0)})

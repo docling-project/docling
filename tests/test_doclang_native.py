@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from docling_core.types.doc import BoundingBox, DoclingDocument, ProvenanceItem, Size
+from docling_core.types.doc.page import BoundingRectangle, TextCell
 from PIL import Image
 
 from docling.datamodel.base_models import LayoutPrediction, Page
@@ -194,3 +195,69 @@ def test_display_crop_uses_pdf_evidence(monkeypatch, first, expected):
     else:
         assert [t.text for t in doc.texts] == [expected]
         assert doc.pictures == []
+
+
+@pytest.mark.parametrize(
+    ("has_shapes", "font", "expected"),
+    [
+        (False, "Times-Italic", r"x_{1}=y_{2}"),
+        (True, "Times-Italic", None),
+        (None, "Times-Italic", None),
+        (False, "UnknownScriptFont", None),
+    ],
+)
+def test_failed_display_retries_only_verified_glyph_rows(
+    monkeypatch, has_shapes, font, expected
+):
+    doc = DoclingDocument(name="display")
+    page = Page(page_no=1, size=Size(width=100, height=100))
+    doc.add_page(page_no=1, size=page.size)
+    text = "x1=y2"
+    box = BoundingBox(l=10, t=10, r=40, b=25)
+    doc.add_formula(
+        text="",
+        orig=text,
+        prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, len(text))),
+    )
+    cell = TextCell(
+        index=0,
+        text=text,
+        orig=text,
+        from_ocr=False,
+        rect=BoundingRectangle.from_bounding_box(box),
+    )
+    page.parsed_page = Mock(
+        textline_cells=[cell],
+        word_cells=[Mock(text=text, rect=cell.rect, font_name=font)],
+    )
+    page._image_cache = {2: Image.new("RGB", (200, 200))}
+    page._backend = Mock()
+    page._backend.has_content_in.return_value = has_shapes
+    geometry = Mock()
+    geometry.page.rotation = 0
+    geometry.chars = [
+        PdfChar(
+            text=char,
+            left=10 + index * 5,
+            right=15 + index * 5,
+            top=90,
+            bottom=76 if char.isdigit() else 80,
+            baseline=77 if char.isdigit() else 80,
+            size=6 if char.isdigit() else 11,
+            horizontal=True,
+        )
+        for index, char in enumerate(text)
+    ]
+    geometry.indexes_in.return_value = list(range(len(text)))
+    monkeypatch.setattr(doclang_native, "_script_geometry", Mock(return_value=geometry))
+    monkeypatch.setattr(doclang_native, "_predict_formula", Mock(return_value="x=3"))
+
+    _recognize_displays(page, doc, Mock(), True, Mock(input=Mock(_backend=None)))
+
+    if expected:
+        assert [item.text for item in doc.texts] == [expected]
+        assert doc.pictures == []
+    else:
+        assert doc.texts == []
+        assert len(doc.pictures) == 1
+    assert doc.validate_tree(doc.body)
