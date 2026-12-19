@@ -575,6 +575,37 @@ _EXTRA_EAST_ASIAN_CASES: list[tuple[str, int, str]] = [
     ("chineseLegalSimplified", 1000000, ""),
     ("japaneseCounting", 1000000, ""),
     ("chineseCounting", 1000000, "一\u25cb\u25cb\u25cb\u25cb\u25cb\u25cb"),
+    # Korean list numbering formats (cyclic sequence, positional digits, counting, legal).
+    ("ganada", 0, "0"),
+    ("ganada", 1, "가"),
+    ("ganada", 14, "하"),
+    ("ganada", 15, "가"),
+    ("ganada", 29, "가"),
+    ("chosung", 0, "0"),
+    ("chosung", 1, "ㄱ"),
+    ("chosung", 14, "ㅎ"),
+    ("chosung", 15, "ㄱ"),
+    ("koreanDigital", 0, "영"),
+    ("koreanDigital", 1, "일"),
+    ("koreanDigital", 23, "이삼"),
+    ("koreanDigital2", 0, "零"),
+    ("koreanDigital2", 1, "一"),
+    ("koreanDigital2", 23, "二三"),
+    ("koreanCounting", 0, "0"),
+    ("koreanCounting", 1, "일"),
+    ("koreanCounting", 10, "십"),
+    ("koreanCounting", 11, "십일"),
+    ("koreanCounting", 21, "이십일"),
+    ("koreanCounting", 100, "백"),
+    ("koreanCounting", 101, "백일"),
+    ("koreanCounting", 1234, "천이백삼십사"),
+    ("koreanLegal", 0, "0"),
+    ("koreanLegal", 1, "하나"),
+    ("koreanLegal", 10, "열"),
+    ("koreanLegal", 23, "스물셋"),
+    ("koreanLegal", 99, "아흔아홉"),
+    ("koreanLegal", 100, "백"),
+    ("koreanLegal", 101, "백일"),
 ]
 
 
@@ -704,6 +735,78 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
         ("legal two", "贰、", True),
         ("stem one", "甲.", True),
         ("japanese hundred", "百", True),
+    ]
+
+
+def test_list_markers_follow_korean_num_fmt_end_to_end(tmp_path):
+    """Korean ``w:numFmt`` formats must produce visible markers and enumerated=True."""
+    doc = Document()
+    numbering = doc.part.numbering_part.element
+
+    def add_numbering(abstract_id: str, num_id: str, num_fmt: str, lvl_text: str):
+        abstract_num = OxmlElement("w:abstractNum")
+        abstract_num.set(qn("w:abstractNumId"), abstract_id)
+        lvl = OxmlElement("w:lvl")
+        lvl.set(qn("w:ilvl"), "0")
+        start = OxmlElement("w:start")
+        start.set(qn("w:val"), "1")
+        lvl.append(start)
+        fmt = OxmlElement("w:numFmt")
+        fmt.set(qn("w:val"), num_fmt)
+        lvl.append(fmt)
+        text_el = OxmlElement("w:lvlText")
+        text_el.set(qn("w:val"), lvl_text)
+        lvl.append(text_el)
+        abstract_num.append(lvl)
+        numbering.append(abstract_num)
+        num = OxmlElement("w:num")
+        num.set(qn("w:numId"), num_id)
+        ref = OxmlElement("w:abstractNumId")
+        ref.set(qn("w:val"), abstract_id)
+        num.append(ref)
+        numbering.append(num)
+
+    add_numbering("900", "901", "ganada", "%1.")
+    add_numbering("902", "903", "chosung", "%1)")
+    add_numbering("904", "905", "koreanCounting", "제%1조")
+    add_numbering("906", "907", "koreanLegal", "%1.")
+    add_numbering("908", "909", "koreanDigital", "%1.")
+    add_numbering("910", "911", "koreanDigital2", "%1.")
+
+    def add_item(text: str, num_id: str):
+        paragraph = doc.add_paragraph(text, style="List Paragraph")
+        num_pr = OxmlElement("w:numPr")
+        ilvl = OxmlElement("w:ilvl")
+        ilvl.set(qn("w:val"), "0")
+        num_pr.append(ilvl)
+        num_id_elem = OxmlElement("w:numId")
+        num_id_elem.set(qn("w:val"), num_id)
+        num_pr.append(num_id_elem)
+        paragraph._element.get_or_add_pPr().append(num_pr)
+
+    add_item("first", "901")
+    add_item("second", "901")
+    add_item("consonant", "903")
+    add_item("article", "905")
+    add_item("legal", "907")
+    add_item("digital", "909")
+    add_item("hanja", "911")
+
+    converted = _convert_docx(doc, tmp_path)
+    items = [
+        (item.text, item.marker, item.enumerated)
+        for item, _ in converted.iterate_items()
+        if isinstance(item, ListItem)
+    ]
+
+    assert items == [
+        ("first", "가.", True),
+        ("second", "나.", True),
+        ("consonant", "ㄱ)", True),
+        ("article", "제일조", True),
+        ("legal", "하나.", True),
+        ("digital", "일.", True),
+        ("hanja", "一.", True),
     ]
 
 
