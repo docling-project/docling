@@ -350,7 +350,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if (
                 re.match(r"^\[\[.+\]\]$", stripped_line)
                 or re.match(r"^\[[^\[\]]+\]$", stripped_line)
-                or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
+                # ":name!:" and ":!name:" unset an attribute.
+                or re.match(r"^:!?[\w.-]+!?:(\s.*)?$", stripped_line)
             ):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
@@ -585,7 +586,18 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
         return None
 
-    _SOURCE_ATTR_RE = re.compile(r"^\[source(?:,\s*([\w+#.-]+))?[^\]]*\]$")
+    # A block attribute line such as "[source,python]", "[,python]" or
+    # "[source%linenums,python]". The first positional attribute is the style,
+    # which can carry "#id", ".role" and "%option" shorthands. The second
+    # positional attribute is the language.
+    _BLOCK_ATTR_LINE_RE = re.compile(r"^\[([^\[\]]*)\]$")
+    _BLOCK_STYLE_RE = re.compile(r"([\w-]*)(?:[#.%].*)?")
+    _CODE_LANGUAGE_RE = re.compile(r"[\w+#.-]+")
+    # ":source-language: java" sets the default language of the source blocks
+    # after it; ":source-language!:" and ":!source-language:" unset it.
+    _SOURCE_LANGUAGE_ENTRY_RE = re.compile(
+        r"^:(!?)source-language(!?):(?:\s+(\S+))?\s*$"
+    )
     _CONTENT_BLOCK_DELIMITERS = ("====", "****", "____", "--", "++++")
 
     @staticmethod
@@ -627,12 +639,42 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return _CommentBlock(text=text) if text else None
 
     @classmethod
+    def _source_block_attr(cls, line: str) -> tuple[bool, str | None]:
+        """Read a block attribute line that can open a source block.
+
+        Asciidoctor reads a listing as a source block when the style is
+        ``source``, or when the style is empty and a language is given
+        (``[,python]``).
+
+        Returns:
+            Whether the line marks a source block, and its language if given.
+        """
+        attr_line = cls._BLOCK_ATTR_LINE_RE.match(line)
+        if attr_line is None:
+            return False, None
+        positional = [part.strip() for part in attr_line.group(1).split(",")]
+        style = cls._BLOCK_STYLE_RE.fullmatch(positional[0])
+        if style is None:
+            # A named attribute such as 'cols="1,2"', not a style.
+            return False, None
+        language = positional[1] if len(positional) > 1 else None
+        if language is not None and not cls._CODE_LANGUAGE_RE.fullmatch(language):
+            language = None
+        if style.group(1) == "source":
+            return True, language
+        if style.group(1) == "" and language is not None:
+            return True, language
+        return False, None
+
+    @classmethod
     def _iter_blocks(
         cls, lines: list[str]
     ) -> Iterator[str | _LiteralBlock | _CommentBlock]:
         block_data: list[str] | None = None
         block_delimiter: str | None = None
         block_language: str | None = None
+        # The ":source-language:" attribute, the default for source blocks.
+        default_language: str | None = None
         comment_data: list[str] | None = None
         comment_delimiter: str | None = None
         # Content block delimiters still waiting for their closer, innermost
@@ -694,12 +736,12 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 continue
 
             if _VERBATIM_DELIMITER_RE.fullmatch(stripped):
-                # "...." is a literal block; "----" a listing block. A
-                # "[source,lang]" attribute consumed just before a listing
-                # labels the listing's language.
+                # "...." is a literal block; "----" a listing block. With no
+                # attribute line, Asciidoctor promotes a listing to a source
+                # block in the ":source-language:" default language.
                 block_data = []
                 block_delimiter = stripped
-                block_language = None
+                block_language = default_language if stripped[0] == "-" else None
                 i += 1
                 continue
 
@@ -732,15 +774,29 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 i += 2
                 continue
 
-            source_attr = cls._SOURCE_ATTR_RE.match(stripped)
+            language_entry = cls._SOURCE_LANGUAGE_ENTRY_RE.match(stripped)
+            if language_entry is not None:
+                # The line still goes to the caller, which skips it as an
+                # attribute entry.
+                unset = bool(language_entry.group(1) or language_entry.group(2))
+                value = language_entry.group(3)
+                default_language = (
+                    value
+                    if not unset
+                    and value is not None
+                    and cls._CODE_LANGUAGE_RE.fullmatch(value)
+                    else None
+                )
+
+            is_source, language = cls._source_block_attr(stripped)
             if (
-                source_attr is not None
+                is_source
                 and i + 1 < n
                 and _LISTING_DELIMITER_RE.fullmatch(lines[i + 1].strip())
             ):
                 block_data = []
                 block_delimiter = lines[i + 1].strip()
-                block_language = source_attr.group(1)
+                block_language = language or default_language
                 i += 2
                 continue
 
