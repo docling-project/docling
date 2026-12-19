@@ -368,7 +368,18 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 line, pending_table_cols
             )
 
-            # Title
+            # Emit pending text before a block even without a blank line.
+            if text_data and (
+                self._is_section_header(line)
+                or stripped_line == "|==="
+                or self._is_table_line(line)
+                or self._is_picture(line)
+            ):
+                parent = self._get_current_parent(parents)
+                text_data = self._flush_text_data(
+                    doc=doc, text_data=text_data, parent=parent
+                )
+
             if self._is_title(line):
                 item = self._parse_title(line)
                 level = item["level"]
@@ -379,14 +390,6 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             # Section headers
             elif self._is_section_header(line):
-                # A heading ends the paragraph being accumulated: without
-                # this flush the text before the heading is appended to the
-                # text after it and lands in the wrong section.
-                text_data = self._flush_text_data(
-                    doc=doc,
-                    text_data=text_data,
-                    parent=self._get_current_parent(parents),
-                )
                 item = self._parse_section_header(line)
                 level = item["level"]
 
@@ -522,7 +525,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 item = self._parse_caption(line)
                 caption_data.append(item["text"])
 
-            elif len(line.strip()) > 0 and len(caption_data) > 0:
+            elif stripped_line and caption_data:
                 # A block title is a single line, so this line starts the
                 # paragraph it titles. A paragraph has no caption slot.
                 parent = self._get_current_parent(parents)
@@ -535,7 +538,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 item = self._parse_text(line)
                 text_data.append(item["text"])
 
-            elif len(line.strip()) == 0:
+            elif not stripped_line:
                 caption_data, text_data = self._flush_blank_line(
                     doc,
                     caption_data,
@@ -543,7 +546,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     self._get_current_parent(parents),
                 )
 
-            elif len(line.strip()) > 0:  # allow multiline texts
+            else:  # allow multiline texts
                 item = self._parse_text(line)
                 text_data.append(item["text"])
 
