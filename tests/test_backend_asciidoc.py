@@ -18,6 +18,7 @@ from docling_core.types.doc import (
     GroupLabel,
     ImageRefMode,
     ListItem,
+    SectionHeaderItem,
 )
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
@@ -1281,11 +1282,15 @@ def test_heading_flushes_pending_paragraph() -> None:
     )
     doc = in_doc._backend.convert()
 
-    paras = {
-        item.text: item.parent.resolve(doc).text
-        for item, _ in doc.iterate_items()
-        if item.label.value == "paragraph"
-    }
+    # The structure is flat: a paragraph is in the section of the nearest
+    # heading before it (see AGENTS.md).
+    paras = {}
+    heading = None
+    for item, _ in doc.iterate_items():
+        if isinstance(item, SectionHeaderItem):
+            heading = item.text
+        elif item.label.value == "paragraph":
+            paras[item.text] = heading
     assert paras == {"body": "S1.1", "body2": "S2"}
 
 

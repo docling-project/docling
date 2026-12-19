@@ -1142,20 +1142,28 @@ def test_image_caption_stays_in_the_section_of_its_image(figure: str):
     doc = _convert_html(html)
 
     picture = doc.pictures[0]
-    section = picture.parent.resolve(doc)
-    assert section.text == "One"
+    # The structure is flat: the picture follows heading "One" in the same
+    # container, before heading "Two" (see AGENTS.md).
+    order = [item.self_ref for item, _ in doc.iterate_items()]
+    headings = {
+        item.text: item.self_ref for item in doc.texts if item.text in ("One", "Two")
+    }
+    assert (
+        order.index(headings["One"])
+        < order.index(picture.self_ref)
+        < order.index(headings["Two"])
+    )
+    assert picture.parent == doc.texts[0].parent
     # The caption is a child of its picture, so it stays in section "One"
     caption = picture.captions[0].resolve(doc)
     assert caption.text == "Caption text"
     assert [child.cref for child in picture.children] == [caption.self_ref]
-    para = next(t for t in doc.texts if t.text == "Para one.")
-    assert [child.cref for child in section.children] == [
-        picture.self_ref,
-        para.self_ref,
-    ]
     assert [child.resolve(doc).label for child in doc.body.children] == [
         DocItemLabel.TITLE,
+        DocItemLabel.PICTURE,
+        DocItemLabel.TEXT,
         DocItemLabel.TITLE,
+        DocItemLabel.TEXT,
     ]
 
 
@@ -1165,7 +1173,8 @@ def test_image_caption_stays_in_the_section_of_its_image(figure: str):
         ("<figure>Quote text<figcaption>cap</figcaption></figure>", ["Quote text"]),
         # The boundary space stays on the plain neighbours, outside the code run.
         ("<figure>one <code>two</code> three</figure>", ["one ", "two", " three"]),
-        ("<figure><em>one</em> two</figure>", ["one ", "two"]),
+        # A boundary space stays in the run where the source has it.
+        ("<figure><em>one</em> two</figure>", ["one", " two"]),
         ('<figure><img src="x.png"/>after</figure>', ["after"]),
     ],
 )
@@ -1533,7 +1542,7 @@ def test_orig_keeps_source_text():
         == "See §§ 3\u20135 and \u201cquoted\u201d text \u2026 it\u2019s kept."
     )
     assert items["Item 3-5 with "].orig == "Item 3\u20135 with "
-    assert items['"text"'].orig == "\u201ctext\u201d"
+    assert items[' "text"'].orig == " \u201ctext\u201d"
 
 
 def test_nested_table_in_list_item():
@@ -3300,7 +3309,7 @@ def test_link_and_image_outside_base_directory_keep_conversion(tmp_path: Path):
     doc = result.document
     assert doc.texts[-1].text == "End"
     links = {t.text: t.hyperlink for t in doc.texts if t.hyperlink is not None}
-    assert Path(str(links["about "])).as_posix() == "/about"
+    assert Path(str(links["about"])).as_posix() == "/about"
     assert Path(str(links["home"])).as_posix() == "../index.html"
     assert len(doc.pictures) == 2
     assert all(pic.image is None for pic in doc.pictures)

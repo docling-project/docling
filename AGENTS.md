@@ -63,6 +63,35 @@ make validate       # run mutating hooks on the current changeset
 - Avoid `hasattr(...)`, broad `getattr(...)`, and similar attribute-probing patterns. These usually hide interface uncertainty. If such a check is genuinely required for compatibility with a documented third-party API, keep it narrowly scoped and explain in a comment.
 - Do not add trivial or self-validating tests. Tests should verify meaningful application behavior, regressions, or integration boundaries, not restate assumptions about well-established library functionality or implementation details introduced only to validate the agent’s own code changes. Avoid mock-heavy tests unless mocking is the clearest way to exercise a real contract or failure mode.
 
+## Document structure: flat
+
+All backends must build the same `DoclingDocument` structure for the same
+content. This structure is flat. Follow these rules in each backend and in each
+change to a backend.
+
+- Put titles, section headers, paragraphs, lists, tables, pictures, and other
+  blocks as siblings, in reading order, under their container. A container is
+  the body, the furniture, a group, a list item, or a table cell. Do not put the
+  content of a section under its `TitleItem` or `SectionHeaderItem`. The heading
+  level shows where a section starts and stops.
+- An `InlineGroup` holds the runs of one paragraph. Each run is a `TextItem`
+  with its own `formatting` and `hyperlink`. Keep the whitespace of the source
+  in the run where the source has it.
+- An `InlineGroup` that is a child of a text item is inline content of that
+  item. Every `InlineGroup` child counts, not only the first. Thus, do not use
+  an `InlineGroup` child for content that follows the item.
+- A paragraph with only plain text is one `TextItem`. A paragraph with
+  formatting or links is an `InlineGroup` at the position of the paragraph.
+- A title, section header, or list item with plain text keeps it in `text`. If
+  it has formatting or links, its `text` is `""`, and a leading `InlineGroup`
+  child holds the runs. Do not remove formatting to get plain text.
+- Build this structure in the parser. Do not build a nested structure and then
+  call `DoclingDocument._flatten()`. That is a second pass over the document.
+- `tests/test_flat_document_structure.py` writes one document in each source
+  format. It checks that each backend gives the same tree and the same DocLang.
+  If you add a backend for a format with headings or inline formatting, add the
+  format to this test.
+
 ## Security: input documents are not trusted
 
 - Do not trust a number that the document declares, such as a `colspan`, a

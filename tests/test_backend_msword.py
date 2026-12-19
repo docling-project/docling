@@ -404,15 +404,13 @@ def test_chart_caption_is_parented_to_the_chart_container():
     caption = picture.captions[0].resolve(doc)
 
     assert caption.text == title
-    assert picture.parent.cref != "#/body", (
-        "fixture should nest the chart under a heading"
-    )
     assert caption.parent.cref == picture.parent.cref, (
         f"caption is parented to {caption.parent.cref}, expected {picture.parent.cref}"
     )
     container = picture.parent.resolve(doc)
-    assert caption.self_ref in [child.cref for child in container.children]
-    assert caption.self_ref not in [child.cref for child in doc.body.children]
+    # The caption is in the container of its chart, once.
+    children = [child.cref for child in container.children]
+    assert children.count(caption.self_ref) == 1
 
 
 def _docx_with_chart_xml(rewrite) -> BytesIO:
@@ -705,7 +703,9 @@ def test_handle_pictures(documents):
     assert doc.pictures[0].parent == doc.pictures[1].parent
     assert isinstance(doc.pictures[2].parent.resolve(doc), GroupItem)
     assert doc.pictures[2].parent == doc.pictures[3].parent
-    assert isinstance(doc.pictures[4].parent.resolve(doc), SectionHeaderItem)
+    # The structure is flat: pictures in a section are in the body, not under
+    # the heading.
+    assert doc.pictures[4].parent == doc.body.get_ref()
     assert doc.pictures[4].parent == doc.pictures[5].parent
 
 
@@ -1792,7 +1792,14 @@ def test_handle_text_elements_heading_defaults_to_non_numbered_when_style_missin
     monkeypatch.setattr(backend, "_get_numId_and_ilvl", lambda paragraph: (None, None))
 
     def fake_add_heading(
-        doc, level, text, is_numbered_style, numid=None, ilevel=None, equations=None
+        doc,
+        level,
+        text,
+        is_numbered_style,
+        numid=None,
+        ilevel=None,
+        equations=None,
+        elements=None,
     ):
         captured["heading"] = (level, text, is_numbered_style)
         return []
