@@ -1,758 +1,1303 @@
 item-0 at level 0: unspecified: group _root_
-  item-1 at level 1: unspecified: group metadata
-    item-2 at level 2: title: DeepSeek-V3 Technical Report
-  item-3 at level 1: text: UTF8gbsn
-  item-4 at level 1: section: group figure
-    item-5 at level 2: picture
-      item-5 at level 3: caption: Benchmark performance of DeepSeek-V3 and its counterparts.
-    item-6 at level 2: caption: Benchmark performance of DeepSeek-V3 and its counterparts.
-  item-7 at level 1: text: 0.9
-  item-8 at level 1: section_header: Introduction
-  item-9 at level 1: text: In recent years, Large Language  ... hich 37B are activated for each token.
-  item-10 at level 1: text: With a forward-looking perspecti ...  performance on evaluation benchmarks.
-  item-11 at level 1: text: In order to achieve efficient tr ... , we achieve high training efficiency.
-  item-12 at level 1: text: During pre-training, we train De ...  model accuracy and generation length.
-  item-13 at level 1: text: We evaluate DeepSeek-V3 on a com ... of standard and open-ended benchmarks.
-  item-14 at level 1: table with [3x5]
-    item-14 at level 2: caption: Training costs of DeepSeek-V3, assuming the rental price of H800 is $2 per GPU hour.
-  item-15 at level 1: caption: Training costs of DeepSeek-V3, a ... ntal price of H800 is $2 per GPU hour.
-  item-16 at level 1: text: Lastly, we emphasize again the e ... on architectures, algorithms, or data.
-  item-17 at level 1: paragraph: Our main contribution includes:
-  item-18 at level 1: text: Architecture: Innovative Load Balancing Strategy and Training Objective
-  item-19 at level 1: list: group list
-    item-20 at level 2: list_item: On top of the efficient architec ... rises from encouraging load balancing.
-    item-21 at level 2: list_item: We investigate a Multi-Token Pre ... e decoding for inference acceleration.
-  item-22 at level 1: text: Pre-Training: Towards Ultimate Training Efficiency
-  item-23 at level 1: list: group list
-    item-24 at level 2: list_item: We design an FP8 mixed precision ... ing on an extremely large-scale model.
-    item-25 at level 2: list_item: Through the co-design of algorit ... odel size without additional overhead.
-    item-26 at level 2: list_item: At an economical cost of only 2. ... -training require only 0.1M GPU hours.
-  item-27 at level 1: text: Post-Training: Knowledge Distillation from DeepSeek-R1
+  item-1 at level 1: title: DeepSeek-V3 Technical Report
+  item-2 at level 1: text: UTF8gbsn
+  item-3 at level 1: section: group figure
+    item-4 at level 2: picture
+      item-4 at level 3: caption: Benchmark performance of DeepSeek-V3 and its counterparts.
+    item-5 at level 2: caption: Benchmark performance of DeepSeek-V3 and its counterparts.
+  item-6 at level 1: text: 0.9
+  item-7 at level 1: section_header: Introduction
+  item-8 at level 1: text: In recent years, Large Language  ... hich 37B are activated for each token.
+  item-9 at level 1: text: With a forward-looking perspecti ...  performance on evaluation benchmarks.
+  item-10 at level 1: text: In order to achieve efficient tr ... , we achieve high training efficiency.
+  item-11 at level 1: text: During pre-training, we train De ...  model accuracy and generation length.
+  item-12 at level 1: text: We evaluate DeepSeek-V3 on a com ... of standard and open-ended benchmarks.
+  item-13 at level 1: table with [3x5]
+    item-13 at level 2: caption: Training costs of DeepSeek-V3, assuming the rental price of H800 is $2 per GPU hour.
+    item-14 at level 2: unspecified: group group
+      item-15 at level 3: text: Training Costs
+    item-16 at level 2: unspecified: group group
+      item-17 at level 3: text: Pre-Training
+    item-18 at level 2: unspecified: group group
+      item-19 at level 3: text: Context Extension
+    item-20 at level 2: unspecified: group group
+      item-21 at level 3: text: Post-Training
+    item-22 at level 2: unspecified: group group
+      item-23 at level 3: text: Total
+  item-24 at level 1: caption: Training costs of DeepSeek-V3, a ... ntal price of H800 is $2 per GPU hour.
+  item-25 at level 1: text: Lastly, we emphasize again the e ... on architectures, algorithms, or data.
+  item-26 at level 1: text: Our main contribution includes:
+  item-27 at level 1: text: Architecture: Innovative Load Balancing Strategy and Training Objective
   item-28 at level 1: list: group list
-    item-29 at level 2: list_item: We introduce an innovative metho ... utput style and length of DeepSeek-V3.
-  item-30 at level 1: text: Summary of Core Evaluation Results
-  item-31 at level 1: list: group list
-    item-32 at level 2: list_item: Knowledge: (1) On educational be ... strength in Chinese factual knowledge.
-    item-33 at level 2: list_item: Code, Math, and Reasoning: (1) D ... s across diverse technical benchmarks.
-  item-34 at level 1: text: In the remainder of this paper,  ... e research (Section [sec:conclusion]).
-  item-35 at level 1: section_header: Architecture
-  item-36 at level 1: text: We first introduce the basic arc ... o the settings of DeepSeek-V2 [dsvii].
-  item-37 at level 1: section: group figure
-    item-38 at level 2: picture
-      item-38 at level 3: caption: Illustration of the basic architecture of DeepSeek-V3. Following DeepSeek-V2, we adopt MLA and DeepSeekMoE for efficient inference and economical training.
-    item-39 at level 2: caption: Illustration of the basic archit ... ent inference and economical training.
-  item-40 at level 1: section_header: Basic Architecture
-  item-41 at level 1: text: The basic architecture of DeepSe ... f MLA and DeepSeekMoE in this section.
-  item-42 at level 1: section_header: Multi-Head Latent Attention
-  item-43 at level 1: text: 
-    item-44 at level 2: inline: group group
-      item-45 at level 3: text: For attention, DeepSeek-V3 adopts the MLA architecture. Let 
-      item-46 at level 3: formula: d
-      item-47 at level 3: text:  denote the embedding dimension, 
-      item-48 at level 3: formula: n_h
-      item-49 at level 3: text:  denote the number of attention heads, 
-      item-50 at level 3: formula: d_h
-      item-51 at level 3: text:  denote the dimension per head, and 
-      item-52 at level 3: formula: \mathbf{h}_{t} \in \mathbb{R}^{d}
-      item-53 at level 3: text:  denote the attention input for the 
-      item-54 at level 3: formula: t
-      item-55 at level 3: text: -th token at a given attention l ... Key-Value (KV) cache during inference:
-  item-56 at level 1: formula: \begin{align}
+    item-29 at level 2: list_item: On top of the efficient architec ... rises from encouraging load balancing.
+    item-30 at level 2: list_item: We investigate a Multi-Token Pre ... e decoding for inference acceleration.
+  item-31 at level 1: text: Pre-Training: Towards Ultimate Training Efficiency
+  item-32 at level 1: list: group list
+    item-33 at level 2: list_item: We design an FP8 mixed precision ... ing on an extremely large-scale model.
+    item-34 at level 2: list_item: Through the co-design of algorit ... odel size without additional overhead.
+    item-35 at level 2: list_item: At an economical cost of only 2. ... -training require only 0.1M GPU hours.
+  item-36 at level 1: text: Post-Training: Knowledge Distillation from DeepSeek-R1
+  item-37 at level 1: list: group list
+    item-38 at level 2: list_item: We introduce an innovative metho ... utput style and length of DeepSeek-V3.
+  item-39 at level 1: text: Summary of Core Evaluation Results
+  item-40 at level 1: list: group list
+    item-41 at level 2: list_item: 
+      item-42 at level 3: inline: group group
+        item-43 at level 4: text: Knowledge
+        item-44 at level 4: text: : (1) On educational benchmarks  ... strength in Chinese factual knowledge.
+    item-45 at level 2: list_item: 
+      item-46 at level 3: inline: group group
+        item-47 at level 4: text: Code, Math, and Reasoning
+        item-48 at level 4: text: : (1) DeepSeek-V3 achieves state ... s across diverse technical benchmarks.
+  item-49 at level 1: text: In the remainder of this paper,  ... e research (Section [sec:conclusion]).
+  item-50 at level 1: section_header: Architecture
+  item-51 at level 1: text: We first introduce the basic arc ... o the settings of DeepSeek-V2 [dsvii].
+  item-52 at level 1: section: group figure
+    item-53 at level 2: picture
+      item-53 at level 3: caption: Illustration of the basic architecture of DeepSeek-V3. Following DeepSeek-V2, we adopt MLA and DeepSeekMoE for efficient inference and economical training.
+    item-54 at level 2: caption: Illustration of the basic archit ... ent inference and economical training.
+  item-55 at level 1: section_header: Basic Architecture
+  item-56 at level 1: text: The basic architecture of DeepSe ... f MLA and DeepSeekMoE in this section.
+  item-57 at level 1: section_header: Multi-Head Latent Attention
+  item-58 at level 1: inline: group group
+    item-59 at level 2: text: For attention, DeepSeek-V3 adopts the MLA architecture. Let 
+    item-60 at level 2: formula: d
+    item-61 at level 2: text:  denote the embedding dimension, 
+    item-62 at level 2: formula: n_h
+    item-63 at level 2: text:  denote the number of attention heads, 
+    item-64 at level 2: formula: d_h
+    item-65 at level 2: text:  denote the dimension per head, and 
+    item-66 at level 2: formula: \mathbf{h}_{t} \in \mathbb{R}^{d}
+    item-67 at level 2: text:  denote the attention input for the 
+    item-68 at level 2: formula: t
+    item-69 at level 2: text: -th token at a given attention l ... Key-Value (KV) cache during inference:
+  item-70 at level 1: formula: \begin{align}
     \boxed{\color{ ... {UV} \mathbf{c}_{t}^{KV}, 
 \end{align}
-  item-57 at level 1: text: 
-    item-58 at level 2: inline: group group
-      item-59 at level 3: text: where 
-      item-60 at level 3: formula: \mathbf{c}_{t}^{KV} \in \mathbb{R}^{d_c}
-      item-61 at level 3: text:  is the compressed latent vector for keys and values; 
-      item-62 at level 3: formula: d_c (\ll d_h n_h)
-      item-63 at level 3: text:  indicates the KV compression dimension; 
-      item-64 at level 3: formula: W^{DKV} \in \mathbb{R}^{d_c \times d}
-      item-65 at level 3: text:  denotes the down-projection matrix; 
-      item-66 at level 3: formula: W^{UK},W^{UV} \in \mathbb{R}^{d_h n_h \times d_c}
-      item-67 at level 3: text:  are the up-projection matrices for keys and values, respectively; 
-      item-68 at level 3: formula: W^{KR} \in \mathbb{R}^{d_h^R \times d}
-      item-69 at level 3: text:  is the matrix used to produce t ... al Embedding (RoPE) [su2024roformer]; 
-      item-70 at level 3: formula: \operatorname{RoPE}(\cdot)
-      item-71 at level 3: text:  denotes the operation that applies RoPE matrices; and 
-      item-72 at level 3: formula: [\cdot;\cdot]
-      item-73 at level 3: text:  denotes concatenation. Note tha ... A, only the blue-boxed vectors (i.e., 
-      item-74 at level 3: formula: \color{blue} \mathbf{c}_{t}^{KV}
-      item-75 at level 3: text:  and 
-      item-76 at level 3: formula: \color{blue}\mathbf{k}_{t}^{R}
-      item-77 at level 3: text: ) need to be cached during gener ... ti-Head Attention (MHA) [transformer].
-  item-78 at level 1: text: For the attention queries, we al ... the activation memory during training:
-  item-79 at level 1: formula: \begin{align}
+  item-71 at level 1: inline: group group
+    item-72 at level 2: text: where 
+    item-73 at level 2: formula: \mathbf{c}_{t}^{KV} \in \mathbb{R}^{d_c}
+    item-74 at level 2: text:  is the compressed latent vector for keys and values; 
+    item-75 at level 2: formula: d_c (\ll d_h n_h)
+    item-76 at level 2: text:  indicates the KV compression dimension; 
+    item-77 at level 2: formula: W^{DKV} \in \mathbb{R}^{d_c \times d}
+    item-78 at level 2: text:  denotes the down-projection matrix; 
+    item-79 at level 2: formula: W^{UK},W^{UV} \in \mathbb{R}^{d_h n_h \times d_c}
+    item-80 at level 2: text:  are the up-projection matrices for keys and values, respectively; 
+    item-81 at level 2: formula: W^{KR} \in \mathbb{R}^{d_h^R \times d}
+    item-82 at level 2: text:  is the matrix used to produce t ... al Embedding (RoPE) [su2024roformer]; 
+    item-83 at level 2: formula: \operatorname{RoPE}(\cdot)
+    item-84 at level 2: text:  denotes the operation that applies RoPE matrices; and 
+    item-85 at level 2: formula: [\cdot;\cdot]
+    item-86 at level 2: text:  denotes concatenation. Note tha ... A, only the blue-boxed vectors (i.e., 
+    item-87 at level 2: formula: \color{blue} \mathbf{c}_{t}^{KV}
+    item-88 at level 2: text:  and 
+    item-89 at level 2: formula: \color{blue}\mathbf{k}_{t}^{R}
+    item-90 at level 2: text: ) need to be cached during gener ... ti-Head Attention (MHA) [transformer].
+  item-91 at level 1: text: For the attention queries, we al ... the activation memory during training:
+  item-92 at level 1: formula: \begin{align}
     \mathbf{c}_{t} ... }; \mathbf{q}_{t, i}^{R}],
 \end{align}
-  item-80 at level 1: text: 
-    item-81 at level 2: inline: group group
-      item-82 at level 3: text: where 
-      item-83 at level 3: formula: \mathbf{c}_{t}^{Q} \in \mathbb{R}^{d_c^{\prime}}
-      item-84 at level 3: text:  is the compressed latent vector for queries; 
-      item-85 at level 3: formula: d_c^{\prime} (\ll d_h n_h)
-      item-86 at level 3: text:  denotes the query compression dimension; 
-      item-87 at level 3: formula: W^{DQ} \in \mathbb{R}^{d_c^{\pri ... athbb{R}^{d_h n_h \times d_c^{\prime}}
-      item-88 at level 3: text:  are the down-projection and up- ... trices for queries, respectively; and 
-      item-89 at level 3: formula: W^{QR} \in \mathbb{R}^{d_h^R n_h \times d_c^{\prime}}
-      item-90 at level 3: text:  is the matrix to produce the decoupled queries that carry RoPE.
-  item-91 at level 1: text: 
-    item-92 at level 2: inline: group group
-      item-93 at level 3: text: Ultimately, the attention queries (
-      item-94 at level 3: formula: \mathbf{q}_{t, i}
-      item-95 at level 3: text: ), keys (
-      item-96 at level 3: formula: \mathbf{k}_{j, i}
-      item-97 at level 3: text: ), and values (
-      item-98 at level 3: formula: \mathbf{v}_{j, i}^{C}
-      item-99 at level 3: text: ) are combined to yield the final attention output 
-      item-100 at level 3: formula: \mathbf{u}_{t}
-      item-101 at level 3: text: :
-  item-102 at level 1: formula: \begin{align}
+  item-93 at level 1: inline: group group
+    item-94 at level 2: text: where 
+    item-95 at level 2: formula: \mathbf{c}_{t}^{Q} \in \mathbb{R}^{d_c^{\prime}}
+    item-96 at level 2: text:  is the compressed latent vector for queries; 
+    item-97 at level 2: formula: d_c^{\prime} (\ll d_h n_h)
+    item-98 at level 2: text:  denotes the query compression dimension; 
+    item-99 at level 2: formula: W^{DQ} \in \mathbb{R}^{d_c^{\pri ... athbb{R}^{d_h n_h \times d_c^{\prime}}
+    item-100 at level 2: text:  are the down-projection and up- ... trices for queries, respectively; and 
+    item-101 at level 2: formula: W^{QR} \in \mathbb{R}^{d_h^R n_h \times d_c^{\prime}}
+    item-102 at level 2: text:  is the matrix to produce the decoupled queries that carry RoPE.
+  item-103 at level 1: inline: group group
+    item-104 at level 2: text: Ultimately, the attention queries (
+    item-105 at level 2: formula: \mathbf{q}_{t, i}
+    item-106 at level 2: text: ), keys (
+    item-107 at level 2: formula: \mathbf{k}_{j, i}
+    item-108 at level 2: text: ), and values (
+    item-109 at level 2: formula: \mathbf{v}_{j, i}^{C}
+    item-110 at level 2: text: ) are combined to yield the final attention output 
+    item-111 at level 2: formula: \mathbf{u}_{t}
+    item-112 at level 2: text: :
+  item-113 at level 1: formula: \begin{align}
     \mathbf{o}_{t, ... ..;\mathbf{o}_{t, n_{h}}],
 \end{align}
-  item-103 at level 1: text: 
-    item-104 at level 2: inline: group group
-      item-105 at level 3: text: where 
-      item-106 at level 3: formula: W^{O} \in \mathbb{R}^{d \times d_h n_h}
-      item-107 at level 3: text:  denotes the output projection matrix.
-  item-108 at level 1: section_header: DeepSeekMoE with Auxiliary-Loss-Free Load Balancing
-  item-109 at level 1: text: 
-    item-110 at level 2: inline: group group
-      item-111 at level 3: text: Basic Architecture of DeepSeekMo ... ates some experts as shared ones. Let 
-      item-112 at level 3: formula: \mathbf{u}_{t}
-      item-113 at level 3: text:  denote the FFN input of the 
-      item-114 at level 3: formula: t
-      item-115 at level 3: text: -th token, we compute the FFN output 
-      item-116 at level 3: formula: \mathbf{h}_{t}^{\prime}
-      item-117 at level 3: text:  as follows:
-  item-118 at level 1: formula: \begin{align}
+  item-114 at level 1: inline: group group
+    item-115 at level 2: text: where 
+    item-116 at level 2: formula: W^{O} \in \mathbb{R}^{d \times d_h n_h}
+    item-117 at level 2: text:  denotes the output projection matrix.
+  item-118 at level 1: section_header: DeepSeekMoE with Auxiliary-Loss-Free Load Balancing
+  item-119 at level 1: inline: group group
+    item-120 at level 2: text: Basic Architecture of DeepSeekMo ... ates some experts as shared ones. Let 
+    item-121 at level 2: formula: \mathbf{u}_{t}
+    item-122 at level 2: text:  denote the FFN input of the 
+    item-123 at level 2: formula: t
+    item-124 at level 2: text: -th token, we compute the FFN output 
+    item-125 at level 2: formula: \mathbf{h}_{t}^{\prime}
+    item-126 at level 2: text:  as follows:
+  item-127 at level 1: formula: \begin{align}
     \mathbf{h}_{t} ... T} \mathbf{e}_{i} \right),
 \end{align}
-  item-119 at level 1: text: 
-    item-120 at level 2: inline: group group
-      item-121 at level 3: text: where 
-      item-122 at level 3: formula: N_{s}
-      item-123 at level 3: text:  and 
-      item-124 at level 3: formula: N_r
-      item-125 at level 3: text:  denote the numbers of shared experts and routed experts, respectively; 
-      item-126 at level 3: formula: \operatorname{FFN}^{(s)}_{i}(\cdot)
-      item-127 at level 3: text:  and 
-      item-128 at level 3: formula: \operatorname{FFN}^{(r)}_{i}(\cdot)
-      item-129 at level 3: text:  denote the 
-      item-130 at level 3: formula: i
-      item-131 at level 3: text: -th shared expert and the 
-      item-132 at level 3: formula: i
-      item-133 at level 3: text: -th routed expert, respectively; 
-      item-134 at level 3: formula: K_{r}
-      item-135 at level 3: text:  denotes the number of activated routed experts; 
-      item-136 at level 3: formula: g_{i,t}
-      item-137 at level 3: text:  is the gating value for the 
-      item-138 at level 3: formula: i
-      item-139 at level 3: text: -th expert; 
-      item-140 at level 3: formula: s_{i,t}
-      item-141 at level 3: text:  is the token-to-expert affinity; 
-      item-142 at level 3: formula: \mathbf{e}_{i}
-      item-143 at level 3: text:  is the centroid vector of the 
-      item-144 at level 3: formula: i
-      item-145 at level 3: text: -th routed expert; and 
-      item-146 at level 3: formula: \operatorname{Topk}(\cdot, K)
-      item-147 at level 3: text:  denotes the set comprising 
-      item-148 at level 3: formula: K
-      item-149 at level 3: text:  highest scores among the affinity scores calculated for the 
-      item-150 at level 3: formula: t
-      item-151 at level 3: text: -th token and all routed experts ... y scores to produce the gating values.
-  item-152 at level 1: text: 
-    item-153 at level 2: inline: group group
-      item-154 at level 3: text: Auxiliary-Loss-Free Load Balanci ... be specific, we introduce a bias term 
-      item-155 at level 3: formula: b_i
-      item-156 at level 3: text:  for each expert and add it to the corresponding affinity scores 
-      item-157 at level 3: formula: s_{i,t}
-      item-158 at level 3: text:  to determine the top-K routing:
-  item-159 at level 1: formula: \begin{align}
+  item-128 at level 1: inline: group group
+    item-129 at level 2: text: where 
+    item-130 at level 2: formula: N_{s}
+    item-131 at level 2: text:  and 
+    item-132 at level 2: formula: N_r
+    item-133 at level 2: text:  denote the numbers of shared experts and routed experts, respectively; 
+    item-134 at level 2: formula: \operatorname{FFN}^{(s)}_{i}(\cdot)
+    item-135 at level 2: text:  and 
+    item-136 at level 2: formula: \operatorname{FFN}^{(r)}_{i}(\cdot)
+    item-137 at level 2: text:  denote the 
+    item-138 at level 2: formula: i
+    item-139 at level 2: text: -th shared expert and the 
+    item-140 at level 2: formula: i
+    item-141 at level 2: text: -th routed expert, respectively; 
+    item-142 at level 2: formula: K_{r}
+    item-143 at level 2: text:  denotes the number of activated routed experts; 
+    item-144 at level 2: formula: g_{i,t}
+    item-145 at level 2: text:  is the gating value for the 
+    item-146 at level 2: formula: i
+    item-147 at level 2: text: -th expert; 
+    item-148 at level 2: formula: s_{i,t}
+    item-149 at level 2: text:  is the token-to-expert affinity; 
+    item-150 at level 2: formula: \mathbf{e}_{i}
+    item-151 at level 2: text:  is the centroid vector of the 
+    item-152 at level 2: formula: i
+    item-153 at level 2: text: -th routed expert; and 
+    item-154 at level 2: formula: \operatorname{Topk}(\cdot, K)
+    item-155 at level 2: text:  denotes the set comprising 
+    item-156 at level 2: formula: K
+    item-157 at level 2: text:  highest scores among the affinity scores calculated for the 
+    item-158 at level 2: formula: t
+    item-159 at level 2: text: -th token and all routed experts ... y scores to produce the gating values.
+  item-160 at level 1: inline: group group
+    item-161 at level 2: text: Auxiliary-Loss-Free Load Balanci ... be specific, we introduce a bias term 
+    item-162 at level 2: formula: b_i
+    item-163 at level 2: text:  for each expert and add it to the corresponding affinity scores 
+    item-164 at level 2: formula: s_{i,t}
+    item-165 at level 2: text:  to determine the top-K routing:
+  item-166 at level 1: formula: \begin{align}
     g^{\prime}_{i, ... therwise}.
     \end{cases}
 \end{align}
-  item-160 at level 1: text: 
-    item-161 at level 2: inline: group group
-      item-162 at level 3: text: Note that the bias term is only  ... ived from the original affinity score 
-      item-163 at level 3: formula: s_{i,t}
-      item-164 at level 3: text: . During training, we keep monit ... ep, we will decrease the bias term by 
-      item-165 at level 3: formula: \gamma
-      item-166 at level 3: text:  if its corresponding expert is overloaded, and increase it by 
-      item-167 at level 3: formula: \gamma
-      item-168 at level 3: text:  if its corresponding expert is underloaded, where 
-      item-169 at level 3: formula: \gamma
-      item-170 at level 3: text:  is a hyper-parameter called bia ... balance through pure auxiliary losses.
-  item-171 at level 1: text: Complementary Sequence-Wise Auxi ... plementary sequence-wise balance loss:
-  item-172 at level 1: formula: \begin{align}
+  item-167 at level 1: inline: group group
+    item-168 at level 2: text: Note that the bias term is only  ... ived from the original affinity score 
+    item-169 at level 2: formula: s_{i,t}
+    item-170 at level 2: text: . During training, we keep monit ... ep, we will decrease the bias term by 
+    item-171 at level 2: formula: \gamma
+    item-172 at level 2: text:  if its corresponding expert is overloaded, and increase it by 
+    item-173 at level 2: formula: \gamma
+    item-174 at level 2: text:  if its corresponding expert is underloaded, where 
+    item-175 at level 2: formula: \gamma
+    item-176 at level 2: text:  is a hyper-parameter called bia ... balance through pure auxiliary losses.
+  item-177 at level 1: text: Complementary Sequence-Wise Auxi ... plementary sequence-wise balance loss:
+  item-178 at level 1: formula: \begin{align}
     \mathcal{L}_{\ ... =1}^{T}{s^{\prime}_{i,t}},
 \end{align}
-  item-173 at level 1: text: 
-    item-174 at level 2: inline: group group
-      item-175 at level 3: text: where the balance factor 
-      item-176 at level 3: formula: \alpha
-      item-177 at level 3: text:  is a hyper-parameter, which wil ... xtremely small value for DeepSeek-V3; 
-      item-178 at level 3: formula: \mathds{1}(\cdot)
-      item-179 at level 3: text:  denotes the indicator function; and 
-      item-180 at level 3: formula: T
-      item-181 at level 3: text:  denotes the number of tokens in ...  load on each sequence to be balanced.
-  item-182 at level 1: text: 
-    item-183 at level 2: inline: group group
-      item-184 at level 3: text: Node-Limited Routing. Like the d ... at each token will be sent to at most 
-      item-185 at level 3: formula: M
-      item-186 at level 3: text:  nodes, which are selected according to the sum of the highest 
-      item-187 at level 3: formula: \frac{K_r}{M}
-      item-188 at level 3: text:  affinity scores of the experts  ... ull computation-communication overlap.
-  item-189 at level 1: text: No Token-Dropping. Due to the ef ... does not drop tokens during inference.
-  item-190 at level 1: section: group figure
-    item-191 at level 2: picture
-      item-191 at level 3: caption: Illustration of our Multi-Token Prediction (MTP) implementation. We keep the complete causal chain for the prediction of each token at each depth.
-    item-192 at level 2: caption: Illustration of our Multi-Token  ... rediction of each token at each depth.
-  item-193 at level 1: section_header: Multi-Token Prediction
-  item-194 at level 1: text: 
-    item-195 at level 2: inline: group group
-      item-196 at level 3: text: Inspired by [meta_mtp], we inves ... [meta_mtp], which parallelly predicts 
-      item-197 at level 3: formula: D
-      item-198 at level 3: text:  additional tokens using indepen ... ur MTP implementation in this section.
-  item-199 at level 1: text: 
-    item-200 at level 2: inline: group group
-      item-201 at level 3: text: MTP Modules. To be specific, our MTP implementation uses 
-      item-202 at level 3: formula: D
-      item-203 at level 3: text:  sequential modules to predict 
-      item-204 at level 3: formula: D
-      item-205 at level 3: text:  additional tokens. The 
-      item-206 at level 3: formula: k
-      item-207 at level 3: text: -th MTP module consists of a shared embedding layer 
-      item-208 at level 3: formula: \operatorname{Emb}(\cdot)
-      item-209 at level 3: text: , a shared output head 
-      item-210 at level 3: formula: \operatorname{OutHead}(\cdot)
-      item-211 at level 3: text: , a Transformer block 
-      item-212 at level 3: formula: \operatorname{TRM}_k(\cdot)
-      item-213 at level 3: text: , and a projection matrix 
-      item-214 at level 3: formula: M_k \in \mathbb{R}^{d \times 2d}
-      item-215 at level 3: text: . For the 
-      item-216 at level 3: formula: i
-      item-217 at level 3: text: -th input token 
-      item-218 at level 3: formula: t_i
-      item-219 at level 3: text: , at the 
-      item-220 at level 3: formula: k
-      item-221 at level 3: text: -th prediction depth, we first combine the representation of the 
-      item-222 at level 3: formula: i
-      item-223 at level 3: text: -th token at the 
-      item-224 at level 3: formula: (k-1)
-      item-225 at level 3: text: -th depth 
-      item-226 at level 3: formula: \mathbf{h}_i^{k-1} \in \mathbb{R}^{d}
-      item-227 at level 3: text:  and the embedding of the 
-      item-228 at level 3: formula: (i+k)
-      item-229 at level 3: text: -th token 
-      item-230 at level 3: formula: Emb(t_{i+k}) \in \mathbb{R}^{d}
-      item-231 at level 3: text:  with the linear projection:
-  item-232 at level 1: formula: \begin{equation}
+  item-179 at level 1: inline: group group
+    item-180 at level 2: text: where the balance factor 
+    item-181 at level 2: formula: \alpha
+    item-182 at level 2: text:  is a hyper-parameter, which wil ... xtremely small value for DeepSeek-V3; 
+    item-183 at level 2: formula: \mathds{1}(\cdot)
+    item-184 at level 2: text:  denotes the indicator function; and 
+    item-185 at level 2: formula: T
+    item-186 at level 2: text:  denotes the number of tokens in ...  load on each sequence to be balanced.
+  item-187 at level 1: inline: group group
+    item-188 at level 2: text: Node-Limited Routing. Like the d ... at each token will be sent to at most 
+    item-189 at level 2: formula: M
+    item-190 at level 2: text:  nodes, which are selected according to the sum of the highest 
+    item-191 at level 2: formula: \frac{K_r}{M}
+    item-192 at level 2: text:  affinity scores of the experts  ... ull computation-communication overlap.
+  item-193 at level 1: text: No Token-Dropping. Due to the ef ... does not drop tokens during inference.
+  item-194 at level 1: section: group figure
+    item-195 at level 2: picture
+      item-195 at level 3: caption: Illustration of our Multi-Token Prediction (MTP) implementation. We keep the complete causal chain for the prediction of each token at each depth.
+    item-196 at level 2: caption: Illustration of our Multi-Token  ... rediction of each token at each depth.
+  item-197 at level 1: section_header: Multi-Token Prediction
+  item-198 at level 1: inline: group group
+    item-199 at level 2: text: Inspired by [meta_mtp], we inves ... [meta_mtp], which parallelly predicts 
+    item-200 at level 2: formula: D
+    item-201 at level 2: text:  additional tokens using indepen ... ur MTP implementation in this section.
+  item-202 at level 1: inline: group group
+    item-203 at level 2: text: MTP Modules. To be specific, our MTP implementation uses 
+    item-204 at level 2: formula: D
+    item-205 at level 2: text:  sequential modules to predict 
+    item-206 at level 2: formula: D
+    item-207 at level 2: text:  additional tokens. The 
+    item-208 at level 2: formula: k
+    item-209 at level 2: text: -th MTP module consists of a shared embedding layer 
+    item-210 at level 2: formula: \operatorname{Emb}(\cdot)
+    item-211 at level 2: text: , a shared output head 
+    item-212 at level 2: formula: \operatorname{OutHead}(\cdot)
+    item-213 at level 2: text: , a Transformer block 
+    item-214 at level 2: formula: \operatorname{TRM}_k(\cdot)
+    item-215 at level 2: text: , and a projection matrix 
+    item-216 at level 2: formula: M_k \in \mathbb{R}^{d \times 2d}
+    item-217 at level 2: text: . For the 
+    item-218 at level 2: formula: i
+    item-219 at level 2: text: -th input token 
+    item-220 at level 2: formula: t_i
+    item-221 at level 2: text: , at the 
+    item-222 at level 2: formula: k
+    item-223 at level 2: text: -th prediction depth, we first combine the representation of the 
+    item-224 at level 2: formula: i
+    item-225 at level 2: text: -th token at the 
+    item-226 at level 2: formula: (k-1)
+    item-227 at level 2: text: -th depth 
+    item-228 at level 2: formula: \mathbf{h}_i^{k-1} \in \mathbb{R}^{d}
+    item-229 at level 2: text:  and the embedding of the 
+    item-230 at level 2: formula: (i+k)
+    item-231 at level 2: text: -th token 
+    item-232 at level 2: formula: Emb(t_{i+k}) \in \mathbb{R}^{d}
+    item-233 at level 2: text:  with the linear projection:
+  item-234 at level 1: formula: \begin{equation}
     \mathbf{h}_ ... orname{Emb}(t_{i+k}))],
 \end{equation}
-  item-233 at level 1: text: 
-    item-234 at level 2: inline: group group
-      item-235 at level 3: text: where 
-      item-236 at level 3: formula: [\cdot ; \cdot]
-      item-237 at level 3: text:  denotes concatenation. Especially, when 
-      item-238 at level 3: formula: k=1
-      item-239 at level 3: text: , 
-      item-240 at level 3: formula: \mathbf{h}_i^{k-1}
-      item-241 at level 3: text:  refers to the representation gi ... red with the main model. The combined 
-      item-242 at level 3: formula: \mathbf{h}_i^{\prime k}
-      item-243 at level 3: text:  serves as the input of the Transformer block at the 
-      item-244 at level 3: formula: k
-      item-245 at level 3: text: -th depth to produce the output representation at the current depth 
-      item-246 at level 3: formula: \mathbf{h}_{i}^{k}
-      item-247 at level 3: text: :
-  item-248 at level 1: formula: \begin{equation}
+  item-235 at level 1: inline: group group
+    item-236 at level 2: text: where 
+    item-237 at level 2: formula: [\cdot ; \cdot]
+    item-238 at level 2: text:  denotes concatenation. Especially, when 
+    item-239 at level 2: formula: k=1
+    item-240 at level 2: text: , 
+    item-241 at level 2: formula: \mathbf{h}_i^{k-1}
+    item-242 at level 2: text:  refers to the representation gi ... red with the main model. The combined 
+    item-243 at level 2: formula: \mathbf{h}_i^{\prime k}
+    item-244 at level 2: text:  serves as the input of the Transformer block at the 
+    item-245 at level 2: formula: k
+    item-246 at level 2: text: -th depth to produce the output representation at the current depth 
+    item-247 at level 2: formula: \mathbf{h}_{i}^{k}
+    item-248 at level 2: text: :
+  item-249 at level 1: formula: \begin{equation}
     \mathbf{h}_ ... h}_{1:T-k}^{\prime k}),
 \end{equation}
-  item-249 at level 1: text: 
-    item-250 at level 2: inline: group group
-      item-251 at level 3: text: where 
-      item-252 at level 3: formula: T
-      item-253 at level 3: text:  represents the input sequence length and 
-      item-254 at level 3: formula: _{i:j}
-      item-255 at level 3: text:  denotes the slicing operation ( ... nd right boundaries). Finally, taking 
-      item-256 at level 3: formula: \mathbf{h}_{i}^{k}
-      item-257 at level 3: text:  as the input, the shared output ...  the probability distribution for the 
-      item-258 at level 3: formula: k
-      item-259 at level 3: text: -th additional prediction token 
-      item-260 at level 3: formula: P_{i+1+k}^{k} \in \mathbb{R}^{V}
-      item-261 at level 3: text: , where 
-      item-262 at level 3: formula: V
-      item-263 at level 3: text:  is the vocabulary size:
+  item-250 at level 1: inline: group group
+    item-251 at level 2: text: where 
+    item-252 at level 2: formula: T
+    item-253 at level 2: text:  represents the input sequence length and 
+    item-254 at level 2: formula: _{i:j}
+    item-255 at level 2: text:  denotes the slicing operation ( ... nd right boundaries). Finally, taking 
+    item-256 at level 2: formula: \mathbf{h}_{i}^{k}
+    item-257 at level 2: text:  as the input, the shared output ...  the probability distribution for the 
+    item-258 at level 2: formula: k
+    item-259 at level 2: text: -th additional prediction token 
+    item-260 at level 2: formula: P_{i+1+k}^{k} \in \mathbb{R}^{V}
+    item-261 at level 2: text: , where 
+    item-262 at level 2: formula: V
+    item-263 at level 2: text:  is the vocabulary size:
   item-264 at level 1: formula: \begin{equation}
     P_{i+k+1}^{ ... d}(\mathbf{h}_{i}^{k}).
 \end{equation}
-  item-265 at level 1: text: 
-    item-266 at level 2: inline: group group
-      item-267 at level 3: text: The output head 
-      item-268 at level 3: formula: \operatorname{OutHead}(\cdot)
-      item-269 at level 3: text:  linearly maps the representation to logits and subsequently applies the 
-      item-270 at level 3: formula: \operatorname{Softmax}(\cdot)
-      item-271 at level 3: text:  function to compute the prediction probabilities of the 
-      item-272 at level 3: formula: k
-      item-273 at level 3: text: -th additional token. Also, for  ... as we utilize MTP to improve training.
-  item-274 at level 1: text: 
-    item-275 at level 2: inline: group group
-      item-276 at level 3: text: MTP Training Objective. For each ... epth, we compute a cross-entropy loss 
-      item-277 at level 3: formula: \mathcal{L}_{\text{MTP}}^{k}
-      item-278 at level 3: text: :
-  item-279 at level 1: formula: \begin{equation}
+  item-265 at level 1: inline: group group
+    item-266 at level 2: text: The output head 
+    item-267 at level 2: formula: \operatorname{OutHead}(\cdot)
+    item-268 at level 2: text:  linearly maps the representation to logits and subsequently applies the 
+    item-269 at level 2: formula: \operatorname{Softmax}(\cdot)
+    item-270 at level 2: text:  function to compute the prediction probabilities of the 
+    item-271 at level 2: formula: k
+    item-272 at level 2: text: -th additional token. Also, for  ... as we utilize MTP to improve training.
+  item-273 at level 1: inline: group group
+    item-274 at level 2: text: MTP Training Objective. For each ... epth, we compute a cross-entropy loss 
+    item-275 at level 2: formula: \mathcal{L}_{\text{MTP}}^{k}
+    item-276 at level 2: text: :
+  item-277 at level 1: formula: \begin{equation}
     \mathcal{L} ...  + 1} \log P_i^k [t_i],
 \end{equation}
-  item-280 at level 1: text: 
-    item-281 at level 2: inline: group group
-      item-282 at level 3: text: where 
-      item-283 at level 3: formula: T
-      item-284 at level 3: text:  denotes the input sequence length, 
-      item-285 at level 3: formula: t_i
-      item-286 at level 3: text:  denotes the ground-truth token at the 
-      item-287 at level 3: formula: i
-      item-288 at level 3: text: -th position, and 
-      item-289 at level 3: formula: P_i^k [t_i]
-      item-290 at level 3: text:  denotes the corresponding prediction probability of 
-      item-291 at level 3: formula: t_i
-      item-292 at level 3: text: , given by the 
-      item-293 at level 3: formula: k
-      item-294 at level 3: text: -th MTP module. Finally, we comp ... and multiply it by a weighting factor 
-      item-295 at level 3: formula: \lambda
-      item-296 at level 3: text:  to obtain the overall MTP loss 
-      item-297 at level 3: formula: \mathcal{L}_{\text{MTP}}
-      item-298 at level 3: text: , which serves as an additional training objective for DeepSeek-V3:
-  item-299 at level 1: formula: \begin{equation}
+  item-278 at level 1: inline: group group
+    item-279 at level 2: text: where 
+    item-280 at level 2: formula: T
+    item-281 at level 2: text:  denotes the input sequence length, 
+    item-282 at level 2: formula: t_i
+    item-283 at level 2: text:  denotes the ground-truth token at the 
+    item-284 at level 2: formula: i
+    item-285 at level 2: text: -th position, and 
+    item-286 at level 2: formula: P_i^k [t_i]
+    item-287 at level 2: text:  denotes the corresponding prediction probability of 
+    item-288 at level 2: formula: t_i
+    item-289 at level 2: text: , given by the 
+    item-290 at level 2: formula: k
+    item-291 at level 2: text: -th MTP module. Finally, we comp ... and multiply it by a weighting factor 
+    item-292 at level 2: formula: \lambda
+    item-293 at level 2: text:  to obtain the overall MTP loss 
+    item-294 at level 2: formula: \mathcal{L}_{\text{MTP}}
+    item-295 at level 2: text: , which serves as an additional training objective for DeepSeek-V3:
+  item-296 at level 1: formula: \begin{equation}
     \mathcal{L} ... al{L}_{\text{MTP}}^{k}.
 \end{equation}
-  item-300 at level 1: text: MTP in Inference. Our MTP strate ... urther improve the generation latency.
-  item-301 at level 1: section_header: Infrastructures
-  item-302 at level 1: section_header: Compute Clusters
-  item-303 at level 1: text: DeepSeek-V3 is trained on a clus ... utilized to facilitate communications.
-  item-304 at level 1: section_header: Training Framework
-  item-305 at level 1: text: The training of DeepSeek-V3 is s ... d ZeRO-1 Data Parallelism (DP) [zero].
-  item-306 at level 1: text: In order to facilitate efficient ...  using costly Tensor Parallelism (TP).
-  item-307 at level 1: section_header: DualPipe and Computation-Communication Overlap
-  item-308 at level 1: section: group figure
-    item-309 at level 2: picture
-      item-309 at level 3: caption: Overlapping strategy for a pair of individual forward and backward chunks (the boundaries of the transformer blocks are not aligned). Orange denotes forward, green denotes "backward for input", blue denotes "backward for weights", purple denotes PP communication, and red denotes barriers. Both all-to-all and PP communication can be fully hidden.
-    item-310 at level 2: caption: Overlapping strategy for a pair  ...  PP communication can be fully hidden.
-  item-311 at level 1: text: For DeepSeek-V3, the communicati ... but also reduces the pipeline bubbles.
-  item-312 at level 1: text: The key idea of DualPipe is to o ... ero all-to-all communication overhead.
-  item-313 at level 1: section: group figure
-    item-314 at level 2: picture
-      item-314 at level 3: caption: Example DualPipe scheduling for 8 PP ranks and 20 micro-batches in two directions. The micro-batches in the reverse direction are symmetric to those in the forward direction, so we omit their batch ID for illustration simplicity. Two cells enclosed by a shared black border have mutually overlapped computation and communication.
-    item-315 at level 2: caption: Example DualPipe scheduling for  ... rlapped computation and communication.
-  item-316 at level 1: text: 
-    item-317 at level 2: inline: group group
-      item-318 at level 3: text: In addition, even in more genera ... reasing the peak activation memory by 
-      item-319 at level 3: formula: \frac{1}{PP}
-      item-320 at level 3: text:  times. Although DualPipe requir ...  as the number of micro-batches grows.
-  item-321 at level 1: table with [4x4]
-    item-321 at level 2: caption: 
-    item-322 at level 2: unspecified: group group
-      item-323 at level 3: text: 
-        item-324 at level 4: inline: group group
-          item-325 at level 5: formula: (PP - 1)(F + B)
-    item-326 at level 2: unspecified: group group
-      item-327 at level 3: text: 
-        item-328 at level 4: inline: group group
-          item-329 at level 5: formula: 1\times
-    item-330 at level 2: unspecified: group group
-      item-331 at level 3: text: 
-        item-332 at level 4: inline: group group
-          item-333 at level 5: formula: PP
-    item-334 at level 2: unspecified: group group
-      item-335 at level 3: text: 
-        item-336 at level 4: inline: group group
-          item-337 at level 5: formula: (PP - 1)(F + B - 2W)
-    item-338 at level 2: unspecified: group group
-      item-339 at level 3: text: 
-        item-340 at level 4: inline: group group
-          item-341 at level 5: formula: 1\times
-    item-342 at level 2: unspecified: group group
-      item-343 at level 3: text: 
-        item-344 at level 4: inline: group group
-          item-345 at level 5: formula: PP
-    item-346 at level 2: unspecified: group group
-      item-347 at level 3: text: 
-        item-348 at level 4: inline: group group
-          item-349 at level 5: formula: (\frac{PP}{2} - 1)(F\&B + B - 3W)
-    item-350 at level 2: unspecified: group group
-      item-351 at level 3: text: 
-        item-352 at level 4: inline: group group
-          item-353 at level 5: formula: 2\times
-    item-354 at level 2: unspecified: group group
-      item-355 at level 3: text: 
-        item-356 at level 4: inline: group group
-          item-357 at level 5: formula: PP + 1
-  item-358 at level 1: caption: 
-    item-359 at level 2: inline: group group
-      item-360 at level 3: text: Comparison of pipeline bubbles a ...  different pipeline parallel methods. 
-      item-361 at level 3: formula: F
-      item-362 at level 3: text:  denotes the execution time of a forward chunk, 
-      item-363 at level 3: formula: B
-      item-364 at level 3: text:  denotes the execution time of a full backward chunk, 
-      item-365 at level 3: formula: W
-      item-366 at level 3: text:  denotes the execution time of a "backward for weights" chunk, and 
-      item-367 at level 3: formula: F\&B
-      item-368 at level 3: text:  denotes the execution time of t ... verlapped forward and backward chunks.
-  item-369 at level 1: section_header: Efficient Implementation of Cross-Node All-to-All Communication
-  item-370 at level 1: text: 
-    item-371 at level 2: inline: group group
-      item-372 at level 3: text: In order to ensure sufficient co ... r to a maximum of 13 experts (4 nodes 
-      item-373 at level 3: formula: \times
-      item-374 at level 3: text:  3.2 experts/node) while preserv ... ilize the bandwidths of IB and NVLink.
-  item-375 at level 1: text: In detail, we employ the warp sp ... che and the interference to other SMs.
-  item-376 at level 1: section_header: Extremely Memory Saving with Minimal Overhead
-  item-377 at level 1: paragraph: In order to reduce the memory fo ... g, we employ the following techniques.
-  item-378 at level 1: text: Recomputation of RMSNorm and MLA Up-Projection.
-  item-379 at level 1: paragraph: We recompute all RMSNorm operati ...  requirements for storing activations.
-  item-380 at level 1: text: Exponential Moving Average in CP ... ng additional memory or time overhead.
-  item-381 at level 1: text: Shared Embedding and Output Head ... urther enhances our memory efficiency.
-  item-382 at level 1: section_header: FP8 Training
-  item-383 at level 1: section: group figure
-    item-384 at level 2: picture
-      item-384 at level 3: caption: The overall mixed precision framework with FP8 data format. For clarification, only the Linear operator is illustrated.
-    item-385 at level 2: caption: The overall mixed precision fram ... ly the Linear operator is illustrated.
-  item-386 at level 1: text: 
-    item-387 at level 2: inline: group group
-      item-388 at level 3: text: Inspired by recent advances in l ... ion strategy: tile-wise grouping with 
-      item-389 at level 3: formula: 1\times N_c
-      item-390 at level 3: text:  elements or block-wise grouping with 
-      item-391 at level 3: formula: N_c\times N_c
-      item-392 at level 3: text:  elements. The associated dequan ... ceptable range of training randomness.
-  item-393 at level 1: section_header: Mixed Precision Framework
-  item-394 at level 1: text: Building upon widely adopted tec ... strated in Figure [fig:fp8_framework].
-  item-395 at level 1: text: Firstly, in order to accelerate  ... nificantly reduces memory consumption.
-  item-396 at level 1: text: Despite the efficiency advantage ... ks in our distributed training system.
-  item-397 at level 1: section: group figure
-    item-398 at level 2: picture
-      item-398 at level 3: caption: 
-    item-399 at level 2: caption: 
-      item-400 at level 3: inline: group group
-        item-401 at level 4: text: (a) We propose a fine-grained qu ... oting to CUDA Cores at an interval of 
-        item-402 at level 4: formula: N_C=128
-        item-403 at level 4: text:  elements MMA for the high-precision accumulation.
-  item-404 at level 1: section_header: Improved Precision from Quantization and Multiplication
-  item-405 at level 1: text: Based on our mixed precision FP8 ... method and the multiplication process.
-  item-406 at level 1: text: Fine-Grained Quantization. In lo ...  the same way as weights quantization.
-  item-407 at level 1: text: One key modification in our meth ... gy, it can be efficiently implemented.
-  item-408 at level 1: text: Notably, our fine-grained quanti ... ace with the latest GPU architectures.
-  item-409 at level 1: text: Increasing Accumulation Precisio ... ly constraining the training accuracy.
-  item-410 at level 1: text: 
-    item-411 at level 2: inline: group group
-      item-412 at level 3: text: In order to address this issue,  ... imited bit width. Once an interval of 
-      item-413 at level 3: formula: N_C
-      item-414 at level 3: text:  is reached, these partial resul ... minimal additional computational cost.
-  item-415 at level 1: text: 
-    item-416 at level 2: inline: group group
-      item-417 at level 3: text: It is worth noting that this mod ... es. Based on our experiments, setting 
-      item-418 at level 3: formula: N_C=128
-      item-419 at level 3: text:  elements, equivalent to 4 WGMMA ... hout introducing substantial overhead.
-  item-420 at level 1: text: Mantissa over Exponents. In cont ... e impact of the limited dynamic range.
-  item-421 at level 1: text: Online Quantization. Delayed qua ...  or weight online into the FP8 format.
-  item-422 at level 1: section_header: Low-Precision Storage and Communication
-  item-423 at level 1: text: In conjunction with our FP8 trai ... r states into lower-precision formats.
-  item-424 at level 1: text: Low-Precision Optimizer States.  ... merical stability throughout training.
-  item-425 at level 1: text: Low-Precision Activation. As ill ...  for low-cost high-precision training:
-  item-426 at level 1: text: (1) Inputs of the Linear after t ... und scaled, i.e., integral power of 2.
-  item-427 at level 1: text: (2) Inputs of the SwiGLU operato ... efficiency and computational accuracy.
-  item-428 at level 1: text: Low-Precision Communication. Com ... itical parts of the training pipeline.
-  item-429 at level 1: section_header: Inference and Deployment
-  item-430 at level 1: text: We deploy DeepSeek-V3 on the H80 ... es the prefilling and decoding stages.
-  item-431 at level 1: section_header: Prefilling
-  item-432 at level 1: text: The minimum deployment unit of t ... allow layers to save TP communication.
-  item-433 at level 1: text: To achieve load balancing among  ...  host one additional redundant expert.
-  item-434 at level 1: text: Furthermore, in the prefilling s ... h the dispatch and combine of another.
-  item-435 at level 1: text: Finally, we are exploring a dyna ... s routing scheme is almost negligible.
-  item-436 at level 1: section_header: Decoding
-  item-437 at level 1: text: During decoding, we treat the sh ...  and enhance communication efficiency.
-  item-438 at level 1: text: Similar to prefilling, we period ... he dispatch kernel to reduce overhead.
-  item-439 at level 1: text: Additionally, to enhance through ... ortion of SMs to dispatch+MoE+combine.
-  item-440 at level 1: section_header: Suggestions on Hardware Design
-  item-441 at level 1: paragraph: Based on our implementation of t ... on chip design to AI hardware vendors.
-  item-442 at level 1: section_header: Communication Hardware
-  item-443 at level 1: text: In DeepSeek-V3, we implement the ...  cores remain entirely under-utilized.
-  item-444 at level 1: text: Currently, the SMs primarily per ... ng tasks for all-to-all communication:
-  item-445 at level 1: list: group list
-    item-446 at level 2: list_item: Forwarding data between the IB ( ... ithin the same node from a single GPU.
-    item-447 at level 2: list_item: Transporting data between RDMA b ... ory regions) and input/output buffers.
-    item-448 at level 2: list_item: Executing reduce operations for all-to-all combine.
-    item-449 at level 2: list_item: Managing fine-grained memory lay ... perts across the IB and NVLink domain.
-  item-450 at level 1: text: We aspire to see future vendors  ... n requests based on simple primitives.
-  item-451 at level 1: section_header: Compute Hardware
-  item-452 at level 1: text: 
-    item-453 at level 2: inline: group group
-      item-454 at level 3: text: Higher FP8 GEMM Accumulation Pre ... lating the addition results of 128 FP8
-      item-455 at level 3: formula: \times
-      item-456 at level 3: text: FP8 multiplications into registe ...  chips need to adopt higher precision.
-  item-457 at level 1: text: 
-    item-458 at level 2: inline: group group
-      item-459 at level 3: text: Support for Tile- and Block-Wise ...  the current implementation, when the 
-      item-460 at level 3: formula: N_C
-      item-461 at level 3: text:  interval is reached, the partia ... ced, avoiding frequent data movements.
-  item-462 at level 1: text: Support for Online Quantization. ... off-chip memory access by roughly 50%.
-  item-463 at level 1: text: Support for Transposed GEMM Oper ...  streamline the quantization workflow.
-  item-464 at level 1: section_header: Pre-Training
-  item-465 at level 1: section_header: Data Construction
-  item-466 at level 1: text: Compared with DeepSeek-V2, we op ... y and diverse tokens in our tokenizer.
-  item-467 at level 1: text: In the training process of DeepS ... ramework to structure data as follows:
-  item-468 at level 1: formula: \begin{align}
+  item-297 at level 1: text: MTP in Inference. Our MTP strate ... urther improve the generation latency.
+  item-298 at level 1: section_header: Infrastructures
+  item-299 at level 1: section_header: Compute Clusters
+  item-300 at level 1: text: DeepSeek-V3 is trained on a clus ... utilized to facilitate communications.
+  item-301 at level 1: section_header: Training Framework
+  item-302 at level 1: text: The training of DeepSeek-V3 is s ... d ZeRO-1 Data Parallelism (DP) [zero].
+  item-303 at level 1: text: In order to facilitate efficient ...  using costly Tensor Parallelism (TP).
+  item-304 at level 1: section_header: DualPipe and Computation-Communication Overlap
+  item-305 at level 1: section: group figure
+    item-306 at level 2: picture
+      item-306 at level 3: caption: Overlapping strategy for a pair of individual forward and backward chunks (the boundaries of the transformer blocks are not aligned). Orange denotes forward, green denotes "backward for input", blue denotes "backward for weights", purple denotes PP communication, and red denotes barriers. Both all-to-all and PP communication can be fully hidden.
+    item-307 at level 2: caption: Overlapping strategy for a pair  ...  PP communication can be fully hidden.
+  item-308 at level 1: text: For DeepSeek-V3, the communicati ... but also reduces the pipeline bubbles.
+  item-309 at level 1: inline: group group
+    item-310 at level 2: text: The key idea of DualPipe is to o ... vide each chunk into four components: 
+    item-311 at level 2: code: attention
+    item-312 at level 2: text: , 
+    item-313 at level 2: code: all-to-all dispatch
+    item-314 at level 2: text: , 
+    item-315 at level 2: code: MLP
+    item-316 at level 2: text: , and 
+    item-317 at level 2: code: all-to-all combine
+    item-318 at level 2: text: . Specially, for a backward chunk, both 
+    item-319 at level 2: code: attention
+    item-320 at level 2: text:  and 
+    item-321 at level 2: code: MLP
+    item-322 at level 2: text:  are further split into two parts, 
+    item-323 at level 2: code: backward for input
+    item-324 at level 2: text:  and 
+    item-325 at level 2: code: backward for weights
+    item-326 at level 2: text: , like in ZeroBubble [zerobubble]. In addition, we have a 
+    item-327 at level 2: code: PP communication
+    item-328 at level 2: text:  component. As illustrated in Fi ... ero all-to-all communication overhead.
+  item-329 at level 1: section: group figure
+    item-330 at level 2: picture
+      item-330 at level 3: caption: Example DualPipe scheduling for 8 PP ranks and 20 micro-batches in two directions. The micro-batches in the reverse direction are symmetric to those in the forward direction, so we omit their batch ID for illustration simplicity. Two cells enclosed by a shared black border have mutually overlapped computation and communication.
+    item-331 at level 2: caption: Example DualPipe scheduling for  ... rlapped computation and communication.
+  item-332 at level 1: inline: group group
+    item-333 at level 2: text: In addition, even in more genera ... reasing the peak activation memory by 
+    item-334 at level 2: formula: \frac{1}{PP}
+    item-335 at level 2: text:  times. Although DualPipe requir ...  as the number of micro-batches grows.
+  item-336 at level 1: table with [4x4]
+    item-336 at level 2: caption: 
+    item-337 at level 2: unspecified: group group
+      item-338 at level 3: text: Method
+    item-339 at level 2: unspecified: group group
+      item-340 at level 3: text: Bubble
+    item-341 at level 2: unspecified: group group
+      item-342 at level 3: text: Parameter
+    item-343 at level 2: unspecified: group group
+      item-344 at level 3: text: Activation
+    item-345 at level 2: unspecified: group group
+      item-346 at level 3: formula: (PP - 1)(F + B)
+    item-347 at level 2: unspecified: group group
+      item-348 at level 3: formula: 1\times
+    item-349 at level 2: unspecified: group group
+      item-350 at level 3: formula: PP
+    item-351 at level 2: unspecified: group group
+      item-352 at level 3: formula: (PP - 1)(F + B - 2W)
+    item-353 at level 2: unspecified: group group
+      item-354 at level 3: formula: 1\times
+    item-355 at level 2: unspecified: group group
+      item-356 at level 3: formula: PP
+    item-357 at level 2: unspecified: group group
+      item-358 at level 3: formula: (\frac{PP}{2} - 1)(F\&B + B - 3W)
+    item-359 at level 2: unspecified: group group
+      item-360 at level 3: formula: 2\times
+    item-361 at level 2: unspecified: group group
+      item-362 at level 3: formula: PP + 1
+  item-363 at level 1: caption: 
+    item-364 at level 2: inline: group group
+      item-365 at level 3: text: Comparison of pipeline bubbles a ...  different pipeline parallel methods. 
+      item-366 at level 3: formula: F
+      item-367 at level 3: text:  denotes the execution time of a forward chunk, 
+      item-368 at level 3: formula: B
+      item-369 at level 3: text:  denotes the execution time of a full backward chunk, 
+      item-370 at level 3: formula: W
+      item-371 at level 3: text:  denotes the execution time of a "backward for weights" chunk, and 
+      item-372 at level 3: formula: F\&B
+      item-373 at level 3: text:  denotes the execution time of t ... verlapped forward and backward chunks.
+  item-374 at level 1: section_header: Efficient Implementation of Cross-Node All-to-All Communication
+  item-375 at level 1: inline: group group
+    item-376 at level 2: text: In order to ensure sufficient co ... r to a maximum of 13 experts (4 nodes 
+    item-377 at level 2: formula: \times
+    item-378 at level 2: text:  3.2 experts/node) while preserv ... ilize the bandwidths of IB and NVLink.
+  item-379 at level 1: text: In detail, we employ the warp sp ... che and the interference to other SMs.
+  item-380 at level 1: section_header: Extremely Memory Saving with Minimal Overhead
+  item-381 at level 1: text: In order to reduce the memory fo ... g, we employ the following techniques.
+  item-382 at level 1: text: Recomputation of RMSNorm and MLA Up-Projection.
+  item-383 at level 1: text: We recompute all RMSNorm operati ...  requirements for storing activations.
+  item-384 at level 1: text: Exponential Moving Average in CP ... ng additional memory or time overhead.
+  item-385 at level 1: text: Shared Embedding and Output Head ... urther enhances our memory efficiency.
+  item-386 at level 1: section_header: FP8 Training
+  item-387 at level 1: section: group figure
+    item-388 at level 2: picture
+      item-388 at level 3: caption: 
+    item-389 at level 2: caption: 
+      item-390 at level 3: inline: group group
+        item-391 at level 4: text: The overall mixed precision fram ... a format. For clarification, only the 
+        item-392 at level 4: code: Linear
+        item-393 at level 4: text:  operator is illustrated.
+  item-394 at level 1: inline: group group
+    item-395 at level 2: text: Inspired by recent advances in l ... ion strategy: tile-wise grouping with 
+    item-396 at level 2: formula: 1\times N_c
+    item-397 at level 2: text:  elements or block-wise grouping with 
+    item-398 at level 2: formula: N_c\times N_c
+    item-399 at level 2: text:  elements. The associated dequan ... ceptable range of training randomness.
+  item-400 at level 1: section_header: Mixed Precision Framework
+  item-401 at level 1: text: Building upon widely adopted tec ... strated in Figure [fig:fp8_framework].
+  item-402 at level 1: inline: group group
+    item-403 at level 2: text: Firstly, in order to accelerate  ... , all three GEMMs associated with the 
+    item-404 at level 2: code: Linear
+    item-405 at level 2: text:  operator, namely 
+    item-406 at level 2: code: Fprop
+    item-407 at level 2: text:  (forward pass), 
+    item-408 at level 2: code: Dgrad
+    item-409 at level 2: text:  (activation backward pass), and 
+    item-410 at level 2: code: Wgrad
+    item-411 at level 2: text:  (weight backward pass), are exe ... al BF16 method. Additionally, the FP8 
+    item-412 at level 2: code: Wgrad
+    item-413 at level 2: text:  GEMM allows activations to be s ... nificantly reduces memory consumption.
+  item-414 at level 1: text: Despite the efficiency advantage ... ks in our distributed training system.
+  item-415 at level 1: section: group figure
+    item-416 at level 2: picture
+      item-416 at level 3: caption: 
+    item-417 at level 2: caption: 
+      item-418 at level 3: inline: group group
+        item-419 at level 4: text: (a) We propose a fine-grained qu ... rs; for illustration simplicity, only 
+        item-420 at level 4: code: Fprop
+        item-421 at level 4: text:  is illustrated. (b) In conjunct ... oting to CUDA Cores at an interval of 
+        item-422 at level 4: formula: N_C=128
+        item-423 at level 4: text:  elements MMA for the high-precision accumulation.
+  item-424 at level 1: section_header: Improved Precision from Quantization and Multiplication
+  item-425 at level 1: text: Based on our mixed precision FP8 ... method and the multiplication process.
+  item-426 at level 1: inline: group group
+    item-427 at level 2: text: Fine-Grained Quantization. In lo ... ons, we group and scale elements on a 
+    item-428 at level 2: code: 1x128
+    item-429 at level 2: text:  tile basis (i.e., per token per ... hts, we group and scale elements on a 
+    item-430 at level 2: code: 128x128
+    item-431 at level 2: text:  block basis (i.e., per 128 inpu ...  the same way as weights quantization.
+  item-432 at level 1: text: One key modification in our meth ... gy, it can be efficiently implemented.
+  item-433 at level 1: text: Notably, our fine-grained quanti ... ace with the latest GPU architectures.
+  item-434 at level 1: inline: group group
+    item-435 at level 2: text: Increasing Accumulation Precisio ... e pronounced when the inner dimension 
+    item-436 at level 2: code: K
+    item-437 at level 2: text:  is large [switchback], a typica ... perations of two random matrices with 
+    item-438 at level 2: code: K
+    item-439 at level 2: text:  = 4096 for example, in our prel ... ly constraining the training accuracy.
+  item-440 at level 1: inline: group group
+    item-441 at level 2: text: In order to address this issue,  ... imited bit width. Once an interval of 
+    item-442 at level 2: formula: N_C
+    item-443 at level 2: text:  is reached, these partial resul ... ing factors along the inner dimension 
+    item-444 at level 2: code: K
+    item-445 at level 2: text: . These scaling factors can be e ... minimal additional computational cost.
+  item-446 at level 1: inline: group group
+    item-447 at level 2: text: It is worth noting that this mod ... es. Based on our experiments, setting 
+    item-448 at level 2: formula: N_C=128
+    item-449 at level 2: text:  elements, equivalent to 4 WGMMA ... hout introducing substantial overhead.
+  item-450 at level 1: inline: group group
+    item-451 at level 2: text: Mantissa over Exponents. In cont ... ormerengine, fp8lm, hfp8], which uses 
+    item-452 at level 2: code: E4M3
+    item-453 at level 2: text:  (4-bit exponent and 3-bit mantissa) in 
+    item-454 at level 2: code: Fprop
+    item-455 at level 2: text:  and 
+    item-456 at level 2: code: E5M2
+    item-457 at level 2: text:  (5-bit exponent and 2-bit mantissa) in 
+    item-458 at level 2: code: Dgrad
+    item-459 at level 2: text:  and 
+    item-460 at level 2: code: Wgrad
+    item-461 at level 2: text: , we adopt the 
+    item-462 at level 2: code: E4M3
+    item-463 at level 2: text:  format on all tensors for highe ... e impact of the limited dynamic range.
+  item-464 at level 1: inline: group group
+    item-465 at level 2: text: Online Quantization. Delayed qua ... aximum absolute value online for each 
+    item-466 at level 2: code: 1x128
+    item-467 at level 2: text:  activation tile or 
+    item-468 at level 2: code: 128x128
+    item-469 at level 2: text:  weight block. Based on it, we d ...  or weight online into the FP8 format.
+  item-470 at level 1: section_header: Low-Precision Storage and Communication
+  item-471 at level 1: text: In conjunction with our FP8 trai ... r states into lower-precision formats.
+  item-472 at level 1: text: Low-Precision Optimizer States.  ... merical stability throughout training.
+  item-473 at level 1: inline: group group
+    item-474 at level 2: text: Low-Precision Activation. As ill ... ed in Figure [fig:fp8_framework], the 
+    item-475 at level 2: code: Wgrad
+    item-476 at level 2: text:  operation is performed in FP8.  ... 8 format for the backward pass of the 
+    item-477 at level 2: code: Linear
+    item-478 at level 2: text:  operator. However, special cons ...  for low-cost high-precision training:
+  item-479 at level 1: inline: group group
+    item-480 at level 2: text: (1) Inputs of the 
+    item-481 at level 2: code: Linear
+    item-482 at level 2: text:  after the attention operator.
+    item-483 at level 2: text:  These activations are also used ... e to precision. We adopt a customized 
+    item-484 at level 2: code: E5M6
+    item-485 at level 2: text:  data format exclusively for the ... activations will be converted from an 
+    item-486 at level 2: code: 1x128
+    item-487 at level 2: text:  quantization tile to an 
+    item-488 at level 2: code: 128x1
+    item-489 at level 2: text:  tile in the backward pass. To a ... und scaled, i.e., integral power of 2.
+  item-490 at level 1: inline: group group
+    item-491 at level 2: text: (2) Inputs of the SwiGLU operator in MoE.
+    item-492 at level 2: text:  To further reduce the memory co ... efficiency and computational accuracy.
+  item-493 at level 1: inline: group group
+    item-494 at level 2: text: Low-Precision Communication. Com ... p-projections into FP8 and then apply 
+    item-495 at level 2: code: dispatch
+    item-496 at level 2: text:  components, which is compatible with FP8 
+    item-497 at level 2: code: Fprop
+    item-498 at level 2: text:  in MoE up-projections. Like the inputs of the 
+    item-499 at level 2: code: Linear
+    item-500 at level 2: text:  after the attention operator, s ... ns. For both the forward and backward 
+    item-501 at level 2: code: combine
+    item-502 at level 2: text:  components, we retain them in B ... itical parts of the training pipeline.
+  item-503 at level 1: section_header: Inference and Deployment
+  item-504 at level 1: inline: group group
+    item-505 at level 2: text: We deploy DeepSeek-V3 on the H80 ... eployment strategy that separates the 
+    item-506 at level 2: text: prefilling
+    item-507 at level 2: text:  and 
+    item-508 at level 2: text: decoding
+    item-509 at level 2: text:  stages.
+  item-510 at level 1: section_header: Prefilling
+  item-511 at level 1: inline: group group
+    item-512 at level 2: text: The minimum deployment unit of t ... consists of 4 nodes with 32 GPUs. The 
+    item-513 at level 2: code: attention
+    item-514 at level 2: text:  part employs 4-way Tensor Paral ... overhead of TP communication. For the 
+    item-515 at level 2: code: MoE
+    item-516 at level 2: text:  part, we use 32-way Expert Para ... ing computational efficiency. For the 
+    item-517 at level 2: code: MoE
+    item-518 at level 2: text:  all-to-all communication, we us ... allow layers to save TP communication.
+  item-519 at level 1: inline: group group
+    item-520 at level 2: text: To achieve load balancing among different experts in the 
+    item-521 at level 2: code: MoE
+    item-522 at level 2: text:  part, we need to ensure that ea ... we introduce a deployment strategy of 
+    item-523 at level 2: text: redundant experts
+    item-524 at level 2: text: , which duplicates high-load exp ...  host one additional redundant expert.
+  item-525 at level 1: inline: group group
+    item-526 at level 2: text: Furthermore, in the prefilling s ... putational workloads, overlapping the 
+    item-527 at level 2: code: attention
+    item-528 at level 2: text:  and 
+    item-529 at level 2: code: MoE
+    item-530 at level 2: text:  of one micro-batch with the 
+    item-531 at level 2: code: dispatch
+    item-532 at level 2: text:  and 
+    item-533 at level 2: code: combine
+    item-534 at level 2: text:  of another.
+  item-535 at level 1: inline: group group
+    item-536 at level 2: text: Finally, we are exploring a 
+    item-537 at level 2: text: dynamic redundancy
+    item-538 at level 2: text:  strategy for experts, where eac ... s routing scheme is almost negligible.
+  item-539 at level 1: section_header: Decoding
+  item-540 at level 1: inline: group group
+    item-541 at level 2: text: During decoding, we treat the sh ... nsists of 40 nodes with 320 GPUs. The 
+    item-542 at level 2: code: attention
+    item-543 at level 2: text:  part employs TP4 with SP, combined with DP80, while the 
+    item-544 at level 2: code: MoE
+    item-545 at level 2: text:  part uses EP320. For the 
+    item-546 at level 2: code: MoE
+    item-547 at level 2: text:  part, each GPU hosts only one e ... erts. All-to-all communication of the 
+    item-548 at level 2: code: dispatch
+    item-549 at level 2: text:  and 
+    item-550 at level 2: code: combine
+    item-551 at level 2: text:  parts is performed via direct p ...  and enhance communication efficiency.
+  item-552 at level 1: inline: group group
+    item-553 at level 2: text: Similar to prefilling, we period ... one expert. We are also exploring the 
+    item-554 at level 2: text: dynamic redundancy
+    item-555 at level 2: text:  strategy for decoding. However, ... outing scheme and the fusion with the 
+    item-556 at level 2: code: dispatch
+    item-557 at level 2: text:  kernel to reduce overhead.
+  item-558 at level 1: inline: group group
+    item-559 at level 2: text: Additionally, to enhance through ... he decoding stage. Unlike prefilling, 
+    item-560 at level 2: code: attention
+    item-561 at level 2: text:  consumes a larger portion of ti ... ding stage. Therefore, we overlap the 
+    item-562 at level 2: code: attention
+    item-563 at level 2: text:  of one micro-batch with the 
+    item-564 at level 2: code: dispatch+MoE+combine
+    item-565 at level 2: text:  of another. In the decoding sta ... ss rather than computation. Since the 
+    item-566 at level 2: code: MoE
+    item-567 at level 2: text:  part only needs to load the par ... mpacting the computation speed of the 
+    item-568 at level 2: code: attention
+    item-569 at level 2: text:  part, we can allocate only a small portion of SMs to 
+    item-570 at level 2: code: dispatch+MoE+combine
+    item-571 at level 2: text: .
+  item-572 at level 1: section_header: Suggestions on Hardware Design
+  item-573 at level 1: text: Based on our implementation of t ... on chip design to AI hardware vendors.
+  item-574 at level 1: section_header: Communication Hardware
+  item-575 at level 1: text: In DeepSeek-V3, we implement the ...  cores remain entirely under-utilized.
+  item-576 at level 1: text: Currently, the SMs primarily per ... ng tasks for all-to-all communication:
+  item-577 at level 1: list: group list
+    item-578 at level 2: list_item: 
+      item-579 at level 3: inline: group group
+        item-580 at level 4: text: Forwarding data
+        item-581 at level 4: text:  between the IB (InfiniBand) and ... ithin the same node from a single GPU.
+    item-582 at level 2: list_item: 
+      item-583 at level 3: inline: group group
+        item-584 at level 4: text: Transporting data
+        item-585 at level 4: text:  between RDMA buffers (registere ... ory regions) and input/output buffers.
+    item-586 at level 2: list_item: 
+      item-587 at level 3: inline: group group
+        item-588 at level 4: text: Executing 
+        item-589 at level 4: code: reduce
+        item-590 at level 4: text:  operations
+        item-591 at level 4: text:  for 
+        item-592 at level 4: code: all-to-all
+        item-593 at level 4: text:  
+        item-594 at level 4: code: combine
+        item-595 at level 4: text: .
+    item-596 at level 2: list_item: 
+      item-597 at level 3: inline: group group
+        item-598 at level 4: text: Managing fine-grained memory layout
+        item-599 at level 4: text:  during chunked data transferrin ... perts across the IB and NVLink domain.
+  item-600 at level 1: inline: group group
+    item-601 at level 2: text: We aspire to see future vendors  ...  easily accomplish operations such as 
+    item-602 at level 2: code: read
+    item-603 at level 2: text: , 
+    item-604 at level 2: code: write
+    item-605 at level 2: text: , 
+    item-606 at level 2: code: multicast
+    item-607 at level 2: text: , and 
+    item-608 at level 2: code: reduce
+    item-609 at level 2: text:  across the entire IB-NVLink-uni ... n requests based on simple primitives.
+  item-610 at level 1: section_header: Compute Hardware
+  item-611 at level 1: inline: group group
+    item-612 at level 2: text: Higher FP8 GEMM Accumulation Pre ... lating the addition results of 128 FP8
+    item-613 at level 2: formula: \times
+    item-614 at level 2: text: FP8 multiplications into registe ...  chips need to adopt higher precision.
+  item-615 at level 1: inline: group group
+    item-616 at level 2: text: Support for Tile- and Block-Wise ...  the current implementation, when the 
+    item-617 at level 2: formula: N_C
+    item-618 at level 2: text:  interval is reached, the partia ... ced, avoiding frequent data movements.
+  item-619 at level 1: text: Support for Online Quantization. ... off-chip memory access by roughly 50%.
+  item-620 at level 1: inline: group group
+    item-621 at level 2: text: Support for Transposed GEMM Oper ... g the forward pass are quantized into 
+    item-622 at level 2: code: 1x128
+    item-623 at level 2: text:  FP8 tiles and stored. During th ... ntized, transposed, re-quantized into 
+    item-624 at level 2: code: 128x1
+    item-625 at level 2: text:  tiles, and stored in HBM. To re ...  streamline the quantization workflow.
+  item-626 at level 1: section_header: Pre-Training
+  item-627 at level 1: section_header: Data Construction
+  item-628 at level 1: text: Compared with DeepSeek-V2, we op ... y and diverse tokens in our tokenizer.
+  item-629 at level 1: text: In the training process of DeepS ... ramework to structure data as follows:
+  item-630 at level 1: formula: \begin{align}
 \texttt{<|fim\_beg ... |eos\_token|>} . \nonumber
 \end{align}
-  item-469 at level 1: text: This structure is applied at the ... .1, consistent with the PSM framework.
-  item-470 at level 1: text: The tokenizer for DeepSeek-V3 em ... special cases and mitigates this bias.
-  item-471 at level 1: section_header: Hyper-Parameters
-  item-472 at level 1: text: 
-    item-473 at level 2: inline: group group
-      item-474 at level 3: text: Model Hyper-Parameters. We set t ...  we set the number of attention heads 
-      item-475 at level 3: formula: n_h
-      item-476 at level 3: text:  to 128 and the per-head dimension 
-      item-477 at level 3: formula: d_h
-      item-478 at level 3: text:  to 128. The KV compression dimension 
-      item-479 at level 3: formula: d_c
-      item-480 at level 3: text:  is set to 512, and the query compression dimension 
-      item-481 at level 3: formula: d_c^{\prime}
-      item-482 at level 3: text:  is set to 1536. For the decoupl ... nd key, we set the per-head dimension 
-      item-483 at level 3: formula: d_h^R
-      item-484 at level 3: text:  to 64. We substitute all FFNs e ... des. The multi-token prediction depth 
-      item-485 at level 3: formula: D
-      item-486 at level 3: text:  is set to 1, i.e., besides the  ... hich 37B are activated for each token.
-  item-487 at level 1: text: 
-    item-488 at level 2: inline: group group
-      item-489 at level 3: text: Training Hyper-Parameters. We em ...  [adamW] with hyper-parameters set to 
-      item-490 at level 3: formula: \beta_1=0.9
-      item-491 at level 3: text: , 
-      item-492 at level 3: formula: \beta_2=0.95
-      item-493 at level 3: text: , and 
-      item-494 at level 3: formula: \mathrm{weight\_decay}=0.1
-      item-495 at level 3: text: . We set the maximum sequence le ...  first linearly increase it from 0 to 
-      item-496 at level 3: formula: 2.2 \times 10^{-4}
-      item-497 at level 3: text:  during the first 2K steps. Then, we keep a constant learning rate of 
-      item-498 at level 3: formula: 2.2 \times 10^{-4}
-      item-499 at level 3: text:  until the model consumes 10T tr ...  gradually decay the learning rate to 
-      item-500 at level 3: formula: 2.2 \times 10^{-5}
-      item-501 at level 3: text:  in 4.3T tokens, following a cos ... , we keep a constant learning rate of 
-      item-502 at level 3: formula: 2.2 \times 10^{-5}
-      item-503 at level 3: text:  in the first 333B tokens, and s ...  to another constant learning rate of 
-      item-504 at level 3: formula: 7.3 \times 10^{-6}
-      item-505 at level 3: text:  in the remaining 167B tokens. T ... ill be sent to at most 4 nodes (i.e., 
-      item-506 at level 3: formula: M=4
-      item-507 at level 3: text: ). For auxiliary-loss-free load balancing, we set the bias update speed 
-      item-508 at level 3: formula: \gamma
-      item-509 at level 3: text:  to 0.001 for the first 14.3T to ...  tokens. For the balance loss, we set 
-      item-510 at level 3: formula: \alpha
-      item-511 at level 3: text:  to 0.0001, just to avoid extrem ...  single sequence. The MTP loss weight 
-      item-512 at level 3: formula: \lambda
-      item-513 at level 3: text:  is set to 0.3 for the first 10T ...  to 0.1 for the remaining 4.8T tokens.
-  item-514 at level 1: section: group figure
-    item-515 at level 2: picture
-      item-515 at level 3: caption: Evaluation results on the ”Needle In A Haystack” (NIAH) tests. DeepSeek-V3 performs well across all context window lengths up to 128K.
-    item-516 at level 2: caption: Evaluation results on the ”Needl ... all context window lengths up to 128K.
-  item-517 at level 1: section_header: Long Context Extension
-  item-518 at level 1: text: 
-    item-519 at level 2: inline: group group
-      item-520 at level 3: text: We adopt a similar approach to D ... clusively to the decoupled shared key 
-      item-521 at level 3: formula: \mathbf{k}^R_t
-      item-522 at level 3: text: . The hyper-parameters remain id ... al across both phases, with the scale 
-      item-523 at level 3: formula: s = 40
-      item-524 at level 3: text: , 
-      item-525 at level 3: formula: \alpha = 1
-      item-526 at level 3: text: , 
-      item-527 at level 3: formula: \beta = 32
-      item-528 at level 3: text: , and the scaling factor 
-      item-529 at level 3: formula: \sqrt{t} = 0.1 \ln{s} + 1
-      item-530 at level 3: text: . In the first phase, the sequen ... arning rate for both phases is set to 
-      item-531 at level 3: formula: 7.3 \times 10^{-6}
-      item-532 at level 3: text: , matching the final learning rate from the pre-training stage.
-  item-533 at level 1: text: Through this two-phase extension ... oss context window lengths up to 128K.
-  item-534 at level 1: section_header: Evaluations
-  item-535 at level 1: section_header: Evaluation Benchmarks
-  item-536 at level 1: text: The base model of DeepSeek-V3 is ... ined benchmarks are multilingual ones:
-  item-537 at level 1: text: Multi-subject multiple-choice da ... u], C-Eval [ceval], and CMMLU [cmmlu].
-  item-538 at level 1: text: Language understanding and reaso ...  [arc], and BigBench Hard (BBH) [bbh].
-  item-539 at level 1: text: Closed-book question answering d ... d NaturalQuestions [naturalquestions].
-  item-540 at level 1: text: Reading comprehension datasets i ... ating], and CMRC [cui-etal-2019-span].
-  item-541 at level 1: text: Reference disambiguation dataset ...  WinoGrande [sakaguchi2019winogrande].
-  item-542 at level 1: text: Language modeling datasets include Pile [pile].
-  item-543 at level 1: text: Chinese understanding and culture datasets include CCPM [li2021ccpm].
-  item-544 at level 1: text: Math datasets include GSM8K [gsm ... MGSM [mgsm], and CMath [wei2023cmath].
-  item-545 at level 1: text: Code datasets include HumanEval  ... [mbpp], and CRUXEval [gu2024cruxeval].
-  item-546 at level 1: text: Standardized exams include AGIEv ... udes both English and Chinese subsets.
-  item-547 at level 1: text: Following our previous work [dsv ... ong models using different tokenizers.
-  item-548 at level 1: table with [37x7]
-    item-548 at level 2: caption: Comparison among DeepSeek-V3-Base and other representative open-source base models. All models are evaluated in our internal framework and share the same evaluation setting. Scores with a gap not exceeding 0.3 are considered to be at the same level. DeepSeek-V3-Base achieves the best performance on most benchmarks, especially on math and code tasks.
-  item-549 at level 1: caption: Comparison among DeepSeek-V3-Bas ... ks, especially on math and code tasks.
-  item-550 at level 1: section_header: Evaluation Results
-  item-551 at level 1: text: In Table [tab:main], we compare  ... oming the strongest open-source model.
-  item-552 at level 1: text: From a more detailed perspective ... series, DROP, C-Eval, CMMLU, and CCPM.
-  item-553 at level 1: text: Due to our efficient architectur ... han training 72B or 405B dense models.
-  item-554 at level 1: table with [15x6]
-    item-554 at level 2: caption: Ablation results for the MTP strategy. The MTP strategy consistently enhances the model performance on most of the evaluation benchmarks.
-  item-555 at level 1: caption: Ablation results for the MTP str ...  on most of the evaluation benchmarks.
-  item-556 at level 1: section_header: Discussion
-  item-557 at level 1: section_header: Ablation Studies for Multi-Token Prediction
-  item-558 at level 1: text: In Table [tab:ablation_nextn], w ...  on most of the evaluation benchmarks.
-  item-559 at level 1: section_header: Ablation Studies for the Auxiliary-Loss-Free Balancing Strategy
-  item-560 at level 1: text: In Table [tab:ablation_noaux_tc] ...  on most of the evaluation benchmarks.
-  item-561 at level 1: table with [15x6]
-    item-561 at level 2: caption: Ablation results for the auxiliary-loss-free balancing strategy. Compared with the purely auxiliary-loss-based method, the auxiliary-loss-free strategy consistently achieves better model performance on most of the evaluation benchmarks.
-  item-562 at level 1: caption: Ablation results for the auxilia ...  on most of the evaluation benchmarks.
-  item-563 at level 1: section_header: Batch-Wise Load Balance VS. Sequence-Wise Load Balance
-  item-564 at level 1: text: The key distinction between auxi ... t specialization patterns as expected.
-  item-565 at level 1: paragraph: To further investigate the corre ... eve the same validation loss of 2.080.
-  item-566 at level 1: text: In addition, although the batch- ... inference_deployment], to overcome it.
-  item-567 at level 1: section: group figure
-    item-568 at level 2: picture
-      item-568 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load. Due to space constraints, we only present the results of two layers as an example, with the results of all layers provided in Appendix [app:detailed_expert_load].
-    item-569 at level 2: caption: Expert load of auxiliary-loss-fr ... n Appendix [app:detailed_expert_load].
-  item-570 at level 1: section_header: Post-Training
-  item-571 at level 1: section_header: Supervised Fine-Tuning
-  item-572 at level 1: paragraph: We curate our instruction-tuning ... tailored to its specific requirements.
-  item-573 at level 1: text: Reasoning Data. For reasoning-re ... of regularly formatted reasoning data.
-  item-574 at level 1: paragraph: To establish our methodology, we ... <system prompt, problem, R1 response>.
-  item-575 at level 1: paragraph: The system prompt is meticulousl ... ing overall performance strategically.
-  item-576 at level 1: paragraph: Upon completing the RL training  ... ponses that are concise and effective.
-  item-577 at level 1: text: Non-Reasoning Data. For non-reas ...  accuracy and correctness of the data.
-  item-578 at level 1: text: 
-    item-579 at level 2: inline: group group
-      item-580 at level 3: text: SFT Settings. We fine-tune DeepS ... arning rate scheduling that starts at 
-      item-581 at level 3: formula: 5 \times 10^{-6}
-      item-582 at level 3: text:  and gradually decreases to 
-      item-583 at level 3: formula: 1 \times 10^{-6}
-      item-584 at level 3: text: . During training, each single s ... emain isolated and mutually invisible.
-  item-585 at level 1: section_header: Reinforcement Learning
-  item-586 at level 1: section_header: Reward Model
-  item-587 at level 1: paragraph: We employ a rule-based Reward Mo ... nd a model-based RM in our RL process.
-  item-588 at level 1: text: Rule-Based RM. For questions tha ... stant to manipulation or exploitation.
-  item-589 at level 1: text: Model-Based RM. For questions wi ... k of reward hacking in specific tasks.
-  item-590 at level 1: section_header: Group Relative Policy Optimization
-  item-591 at level 1: text: 
-    item-592 at level 2: inline: group group
-      item-593 at level 3: text: Similar to DeepSeek-V2 [dsvii],  ... tead. Specifically, for each question 
-      item-594 at level 3: formula: q
-      item-595 at level 3: text: , GRPO samples a group of outputs 
-      item-596 at level 3: formula: \{o_1, o_2, \cdots, o_G\}
-      item-597 at level 3: text:  from the old policy model 
-      item-598 at level 3: formula: \pi_{\theta_{old}}
-      item-599 at level 3: text:  and then optimizes the policy model 
-      item-600 at level 3: formula: \pi_{\theta}
-      item-601 at level 3: text:  by maximizing the following objective:
-  item-602 at level 1: formula: \begin{equation}
+  item-631 at level 1: text: This structure is applied at the ... .1, consistent with the PSM framework.
+  item-632 at level 1: text: The tokenizer for DeepSeek-V3 em ... special cases and mitigates this bias.
+  item-633 at level 1: section_header: Hyper-Parameters
+  item-634 at level 1: inline: group group
+    item-635 at level 2: text: Model Hyper-Parameters. We set t ...  we set the number of attention heads 
+    item-636 at level 2: formula: n_h
+    item-637 at level 2: text:  to 128 and the per-head dimension 
+    item-638 at level 2: formula: d_h
+    item-639 at level 2: text:  to 128. The KV compression dimension 
+    item-640 at level 2: formula: d_c
+    item-641 at level 2: text:  is set to 512, and the query compression dimension 
+    item-642 at level 2: formula: d_c^{\prime}
+    item-643 at level 2: text:  is set to 1536. For the decoupl ... nd key, we set the per-head dimension 
+    item-644 at level 2: formula: d_h^R
+    item-645 at level 2: text:  to 64. We substitute all FFNs e ... des. The multi-token prediction depth 
+    item-646 at level 2: formula: D
+    item-647 at level 2: text:  is set to 1, i.e., besides the  ... hich 37B are activated for each token.
+  item-648 at level 1: inline: group group
+    item-649 at level 2: text: Training Hyper-Parameters. We em ...  [adamW] with hyper-parameters set to 
+    item-650 at level 2: formula: \beta_1=0.9
+    item-651 at level 2: text: , 
+    item-652 at level 2: formula: \beta_2=0.95
+    item-653 at level 2: text: , and 
+    item-654 at level 2: formula: \mathrm{weight\_decay}=0.1
+    item-655 at level 2: text: . We set the maximum sequence le ...  first linearly increase it from 0 to 
+    item-656 at level 2: formula: 2.2 \times 10^{-4}
+    item-657 at level 2: text:  during the first 2K steps. Then, we keep a constant learning rate of 
+    item-658 at level 2: formula: 2.2 \times 10^{-4}
+    item-659 at level 2: text:  until the model consumes 10T tr ...  gradually decay the learning rate to 
+    item-660 at level 2: formula: 2.2 \times 10^{-5}
+    item-661 at level 2: text:  in 4.3T tokens, following a cos ... , we keep a constant learning rate of 
+    item-662 at level 2: formula: 2.2 \times 10^{-5}
+    item-663 at level 2: text:  in the first 333B tokens, and s ...  to another constant learning rate of 
+    item-664 at level 2: formula: 7.3 \times 10^{-6}
+    item-665 at level 2: text:  in the remaining 167B tokens. T ... ill be sent to at most 4 nodes (i.e., 
+    item-666 at level 2: formula: M=4
+    item-667 at level 2: text: ). For auxiliary-loss-free load balancing, we set the bias update speed 
+    item-668 at level 2: formula: \gamma
+    item-669 at level 2: text:  to 0.001 for the first 14.3T to ...  tokens. For the balance loss, we set 
+    item-670 at level 2: formula: \alpha
+    item-671 at level 2: text:  to 0.0001, just to avoid extrem ...  single sequence. The MTP loss weight 
+    item-672 at level 2: formula: \lambda
+    item-673 at level 2: text:  is set to 0.3 for the first 10T ...  to 0.1 for the remaining 4.8T tokens.
+  item-674 at level 1: section: group figure
+    item-675 at level 2: picture
+      item-675 at level 3: caption: Evaluation results on the ”Needle In A Haystack” (NIAH) tests. DeepSeek-V3 performs well across all context window lengths up to 128K.
+    item-676 at level 2: caption: Evaluation results on the ”Needl ... all context window lengths up to 128K.
+  item-677 at level 1: section_header: Long Context Extension
+  item-678 at level 1: inline: group group
+    item-679 at level 2: text: We adopt a similar approach to D ... clusively to the decoupled shared key 
+    item-680 at level 2: formula: \mathbf{k}^R_t
+    item-681 at level 2: text: . The hyper-parameters remain id ... al across both phases, with the scale 
+    item-682 at level 2: formula: s = 40
+    item-683 at level 2: text: , 
+    item-684 at level 2: formula: \alpha = 1
+    item-685 at level 2: text: , 
+    item-686 at level 2: formula: \beta = 32
+    item-687 at level 2: text: , and the scaling factor 
+    item-688 at level 2: formula: \sqrt{t} = 0.1 \ln{s} + 1
+    item-689 at level 2: text: . In the first phase, the sequen ... arning rate for both phases is set to 
+    item-690 at level 2: formula: 7.3 \times 10^{-6}
+    item-691 at level 2: text: , matching the final learning rate from the pre-training stage.
+  item-692 at level 1: text: Through this two-phase extension ... oss context window lengths up to 128K.
+  item-693 at level 1: section_header: Evaluations
+  item-694 at level 1: section_header: Evaluation Benchmarks
+  item-695 at level 1: inline: group group
+    item-696 at level 2: text: The base model of DeepSeek-V3 is ... egorized and listed as follows, where 
+    item-697 at level 2: text: underlined
+    item-698 at level 2: text:  benchmarks are in Chinese and d ... ined benchmarks are multilingual ones:
+  item-699 at level 1: inline: group group
+    item-700 at level 2: text: Multi-subject multiple-choice
+    item-701 at level 2: text:  datasets include MMLU [mmlu], M ... , MMLU-Pro [mmlu_pro], MMMLU [mmmlu], 
+    item-702 at level 2: text: C-Eval
+    item-703 at level 2: text:  [ceval], and 
+    item-704 at level 2: text: CMMLU
+    item-705 at level 2: text:  [cmmlu].
+  item-706 at level 1: inline: group group
+    item-707 at level 2: text: Language understanding and reasoning
+    item-708 at level 2: text:  datasets include HellaSwag [hel ...  [arc], and BigBench Hard (BBH) [bbh].
+  item-709 at level 1: inline: group group
+    item-710 at level 2: text: Closed-book question answering
+    item-711 at level 2: text:  datasets include TriviaQA [josh ... d NaturalQuestions [naturalquestions].
+  item-712 at level 1: inline: group group
+    item-713 at level 2: text: Reading comprehension
+    item-714 at level 2: text:  datasets include RACE [race], DROP [drop], 
+    item-715 at level 2: text: C3
+    item-716 at level 2: text:  [sun2019investigating], and 
+    item-717 at level 2: text: CMRC
+    item-718 at level 2: text:  [cui-etal-2019-span].
+  item-719 at level 1: inline: group group
+    item-720 at level 2: text: Reference disambiguation
+    item-721 at level 2: text:  datasets include 
+    item-722 at level 2: text: CLUEWSC
+    item-723 at level 2: text:  [clue] and WinoGrande [sakaguchi2019winogrande].
+  item-724 at level 1: inline: group group
+    item-725 at level 2: text: Language modeling
+    item-726 at level 2: text:  datasets include Pile [pile].
+  item-727 at level 1: inline: group group
+    item-728 at level 2: text: Chinese understanding and culture
+    item-729 at level 2: text:  datasets include 
+    item-730 at level 2: text: CCPM
+    item-731 at level 2: text:  [li2021ccpm].
+  item-732 at level 1: inline: group group
+    item-733 at level 2: text: Math
+    item-734 at level 2: text:  datasets include GSM8K [gsm8k], ... rycks2021measuring], MGSM [mgsm], and 
+    item-735 at level 2: text: CMath
+    item-736 at level 2: text:  [wei2023cmath].
+  item-737 at level 1: inline: group group
+    item-738 at level 2: text: Code
+    item-739 at level 2: text:  datasets include HumanEval [cod ... [mbpp], and CRUXEval [gu2024cruxeval].
+  item-740 at level 1: inline: group group
+    item-741 at level 2: text: Standardized exams
+    item-742 at level 2: text:  include 
+    item-743 at level 2: text: AGIEval
+    item-744 at level 2: text:  [agieval]. Note that AGIEval includes both English and Chinese subsets.
+  item-745 at level 1: text: Following our previous work [dsv ... ong models using different tokenizers.
+  item-746 at level 1: table with [37x7]
+    item-746 at level 2: caption: Comparison among DeepSeek-V3-Base and other representative open-source base models. All models are evaluated in our internal framework and share the same evaluation setting. Scores with a gap not exceeding 0.3 are considered to be at the same level. DeepSeek-V3-Base achieves the best performance on most benchmarks, especially on math and code tasks.
+    item-747 at level 2: unspecified: group group
+      item-748 at level 3: text: Benchmark (Metric)
+    item-749 at level 2: unspecified: group group
+      item-750 at level 3: text: # Shots
+    item-751 at level 2: unspecified: group group
+      item-752 at level 3: text: DeepSeek-V2
+    item-753 at level 2: unspecified: group group
+      item-754 at level 3: text: Qwen2.5
+    item-755 at level 2: unspecified: group group
+      item-756 at level 3: text: LLaMA-3.1
+    item-757 at level 2: unspecified: group group
+      item-758 at level 3: text: DeepSeek-V3
+    item-759 at level 2: unspecified: group group
+      item-760 at level 3: text: Base
+    item-761 at level 2: unspecified: group group
+      item-762 at level 3: text: 72B Base
+    item-763 at level 2: unspecified: group group
+      item-764 at level 3: text: 405B Base
+    item-765 at level 2: unspecified: group group
+      item-766 at level 3: text: Base
+    item-767 at level 2: unspecified: group group
+      item-768 at level 3: text: 0.542
+    item-769 at level 2: unspecified: group group
+      item-770 at level 3: text: 87.5
+    item-771 at level 2: unspecified: group group
+      item-772 at level 3: text: 87.1
+    item-773 at level 2: unspecified: group group
+      item-774 at level 3: text: 86.2
+    item-775 at level 2: unspecified: group group
+      item-776 at level 3: text: 64.4
+    item-777 at level 2: unspecified: group group
+      item-778 at level 3: text: 89.0
+    item-779 at level 2: unspecified: group group
+      item-780 at level 3: text: 98.9
+    item-781 at level 2: unspecified: group group
+      item-782 at level 3: text: 95.3
+    item-783 at level 2: unspecified: group group
+      item-784 at level 3: text: 95.3
+    item-785 at level 2: unspecified: group group
+      item-786 at level 3: text: 89.2
+    item-787 at level 2: unspecified: group group
+      item-788 at level 3: text: 88.9
+    item-789 at level 2: unspecified: group group
+      item-790 at level 3: text: 85.9
+    item-791 at level 2: unspecified: group group
+      item-792 at level 3: text: 86.3
+    item-793 at level 2: unspecified: group group
+      item-794 at level 3: text: 74.2
+    item-795 at level 2: unspecified: group group
+      item-796 at level 3: text: 56.8
+    item-797 at level 2: unspecified: group group
+      item-798 at level 3: text: 82.7
+    item-799 at level 2: unspecified: group group
+      item-800 at level 3: text: 82.9
+    item-801 at level 2: unspecified: group group
+      item-802 at level 3: text: 41.5
+    item-803 at level 2: unspecified: group group
+      item-804 at level 3: text: 79.6
+    item-805 at level 2: unspecified: group group
+      item-806 at level 3: text: 65.2
+    item-807 at level 2: unspecified: group group
+      item-808 at level 3: text: 75.4
+    item-809 at level 2: unspecified: group group
+      item-810 at level 3: text: 19.4
+    item-811 at level 2: unspecified: group group
+      item-812 at level 3: text: 67.3
+    item-813 at level 2: unspecified: group group
+      item-814 at level 3: text: 69.8
+    item-815 at level 2: unspecified: group group
+      item-816 at level 3: text: 89.3
+    item-817 at level 2: unspecified: group group
+      item-818 at level 3: text: 61.6
+    item-819 at level 2: unspecified: group group
+      item-820 at level 3: text: 79.8
+    item-821 at level 2: unspecified: group group
+      item-822 at level 3: text: 90.7
+    item-823 at level 2: unspecified: group group
+      item-824 at level 3: text: 83.0
+    item-825 at level 2: unspecified: group group
+      item-826 at level 3: text: 82.7
+    item-827 at level 2: unspecified: group group
+      item-828 at level 3: text: 90.1
+    item-829 at level 2: unspecified: group group
+      item-830 at level 3: text: 89.5
+    item-831 at level 2: unspecified: group group
+      item-832 at level 3: text: 77.4
+    item-833 at level 2: unspecified: group group
+      item-834 at level 3: text: 79.7
+    item-835 at level 2: unspecified: group group
+      item-836 at level 3: text: 93.0
+    item-837 at level 2: unspecified: group group
+      item-838 at level 3: text: 79.4
+  item-839 at level 1: caption: Comparison among DeepSeek-V3-Bas ... ks, especially on math and code tasks.
+  item-840 at level 1: section_header: Evaluation Results
+  item-841 at level 1: text: In Table [tab:main], we compare  ... oming the strongest open-source model.
+  item-842 at level 1: text: From a more detailed perspective ... series, DROP, C-Eval, CMMLU, and CCPM.
+  item-843 at level 1: text: Due to our efficient architectur ... han training 72B or 405B dense models.
+  item-844 at level 1: table with [15x6]
+    item-844 at level 2: caption: Ablation results for the MTP strategy. The MTP strategy consistently enhances the model performance on most of the evaluation benchmarks.
+    item-845 at level 2: unspecified: group group
+      item-846 at level 3: text: Benchmark (Metric)
+    item-847 at level 2: unspecified: group group
+      item-848 at level 3: text: # Shots
+    item-849 at level 2: unspecified: group group
+      item-850 at level 3: text: Small MoE
+    item-851 at level 2: unspecified: group group
+      item-852 at level 3: text: Small MoE
+    item-853 at level 2: unspecified: group group
+      item-854 at level 3: text: Large MoE
+    item-855 at level 2: unspecified: group group
+      item-856 at level 3: text: Large MoE
+    item-857 at level 2: unspecified: group group
+      item-858 at level 3: text: Baseline
+    item-859 at level 2: unspecified: group group
+      item-860 at level 3: text: w/ MTP
+    item-861 at level 2: unspecified: group group
+      item-862 at level 3: text: Baseline
+    item-863 at level 2: unspecified: group group
+      item-864 at level 3: text: w/ MTP
+    item-865 at level 2: unspecified: group group
+      item-866 at level 3: text: 0.729
+    item-867 at level 2: unspecified: group group
+      item-868 at level 3: text: 0.729
+    item-869 at level 2: unspecified: group group
+      item-870 at level 3: text: 0.657
+    item-871 at level 2: unspecified: group group
+      item-872 at level 3: text: 41.4
+    item-873 at level 2: unspecified: group group
+      item-874 at level 3: text: 70.7
+    item-875 at level 2: unspecified: group group
+      item-876 at level 3: text: 53.3
+    item-877 at level 2: unspecified: group group
+      item-878 at level 3: text: 67.5
+    item-879 at level 2: unspecified: group group
+      item-880 at level 3: text: 41.3
+    item-881 at level 2: unspecified: group group
+      item-882 at level 3: text: 70.6
+    item-883 at level 2: unspecified: group group
+      item-884 at level 3: text: 57.7
+    item-885 at level 2: unspecified: group group
+      item-886 at level 3: text: 67.0
+    item-887 at level 2: unspecified: group group
+      item-888 at level 3: text: 67.3
+    item-889 at level 2: unspecified: group group
+      item-890 at level 3: text: 22.7
+    item-891 at level 2: unspecified: group group
+      item-892 at level 3: text: 28.5
+    item-893 at level 2: unspecified: group group
+      item-894 at level 3: text: 26.8
+    item-895 at level 2: unspecified: group group
+      item-896 at level 3: text: 53.7
+    item-897 at level 2: unspecified: group group
+      item-898 at level 3: text: 36.8
+    item-899 at level 2: unspecified: group group
+      item-900 at level 3: text: 62.2
+    item-901 at level 2: unspecified: group group
+      item-902 at level 3: text: 31.4
+    item-903 at level 2: unspecified: group group
+      item-904 at level 3: text: 74.0
+    item-905 at level 2: unspecified: group group
+      item-906 at level 3: text: 12.6
+    item-907 at level 2: unspecified: group group
+      item-908 at level 3: text: 39.8
+  item-909 at level 1: caption: Ablation results for the MTP str ...  on most of the evaluation benchmarks.
+  item-910 at level 1: section_header: Discussion
+  item-911 at level 1: section_header: Ablation Studies for Multi-Token Prediction
+  item-912 at level 1: text: In Table [tab:ablation_nextn], w ...  on most of the evaluation benchmarks.
+  item-913 at level 1: section_header: Ablation Studies for the Auxiliary-Loss-Free Balancing Strategy
+  item-914 at level 1: text: In Table [tab:ablation_noaux_tc] ...  on most of the evaluation benchmarks.
+  item-915 at level 1: table with [15x6]
+    item-915 at level 2: caption: Ablation results for the auxiliary-loss-free balancing strategy. Compared with the purely auxiliary-loss-based method, the auxiliary-loss-free strategy consistently achieves better model performance on most of the evaluation benchmarks.
+    item-916 at level 2: unspecified: group group
+      item-917 at level 3: text: Benchmark (Metric)
+    item-918 at level 2: unspecified: group group
+      item-919 at level 3: text: # Shots
+    item-920 at level 2: unspecified: group group
+      item-921 at level 3: text: Small MoE
+    item-922 at level 2: unspecified: group group
+      item-923 at level 3: text: Small MoE
+    item-924 at level 2: unspecified: group group
+      item-925 at level 3: text: Large MoE
+    item-926 at level 2: unspecified: group group
+      item-927 at level 3: text: Large MoE
+    item-928 at level 2: unspecified: group group
+      item-929 at level 3: text: Aux-Loss-Based
+    item-930 at level 2: unspecified: group group
+      item-931 at level 3: text: Aux-Loss-Free
+    item-932 at level 2: unspecified: group group
+      item-933 at level 3: text: Aux-Loss-Based
+    item-934 at level 2: unspecified: group group
+      item-935 at level 3: text: Aux-Loss-Free
+    item-936 at level 2: unspecified: group group
+      item-937 at level 3: text: 0.724
+    item-938 at level 2: unspecified: group group
+      item-939 at level 3: text: 0.652
+    item-940 at level 2: unspecified: group group
+      item-941 at level 3: text: 39.3
+    item-942 at level 2: unspecified: group group
+      item-943 at level 3: text: 67.9
+    item-944 at level 2: unspecified: group group
+      item-945 at level 3: text: 51.8
+    item-946 at level 2: unspecified: group group
+      item-947 at level 3: text: 68.3
+    item-948 at level 2: unspecified: group group
+      item-949 at level 3: text: 39.0
+    item-950 at level 2: unspecified: group group
+      item-951 at level 3: text: 67.1
+    item-952 at level 2: unspecified: group group
+      item-953 at level 3: text: 67.1
+    item-954 at level 2: unspecified: group group
+      item-955 at level 3: text: 58.3
+    item-956 at level 2: unspecified: group group
+      item-957 at level 3: text: 58.5
+    item-958 at level 2: unspecified: group group
+      item-959 at level 3: text: 67.7
+    item-960 at level 2: unspecified: group group
+      item-961 at level 3: text: 23.2
+    item-962 at level 2: unspecified: group group
+      item-963 at level 3: text: 23.4
+    item-964 at level 2: unspecified: group group
+      item-965 at level 3: text: 28.1
+    item-966 at level 2: unspecified: group group
+      item-967 at level 3: text: 22.6
+    item-968 at level 2: unspecified: group group
+      item-969 at level 3: text: 46.3
+    item-970 at level 2: unspecified: group group
+      item-971 at level 3: text: 36.6
+    item-972 at level 2: unspecified: group group
+      item-973 at level 3: text: 61.2
+    item-974 at level 2: unspecified: group group
+      item-975 at level 3: text: 29.6
+    item-976 at level 2: unspecified: group group
+      item-977 at level 3: text: 74.5
+    item-978 at level 2: unspecified: group group
+      item-979 at level 3: text: 10.9
+    item-980 at level 2: unspecified: group group
+      item-981 at level 3: text: 11.1
+    item-982 at level 2: unspecified: group group
+      item-983 at level 3: text: 39.6
+  item-984 at level 1: caption: Ablation results for the auxilia ...  on most of the evaluation benchmarks.
+  item-985 at level 1: section_header: Batch-Wise Load Balance VS. Sequence-Wise Load Balance
+  item-986 at level 1: text: The key distinction between auxi ... t specialization patterns as expected.
+  item-987 at level 1: text: To further investigate the corre ... eve the same validation loss of 2.080.
+  item-988 at level 1: text: In addition, although the batch- ... inference_deployment], to overcome it.
+  item-989 at level 1: section: group figure
+    item-990 at level 2: picture
+      item-990 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load. Due to space constraints, we only present the results of two layers as an example, with the results of all layers provided in Appendix [app:detailed_expert_load].
+    item-991 at level 2: caption: Expert load of auxiliary-loss-fr ... n Appendix [app:detailed_expert_load].
+  item-992 at level 1: section_header: Post-Training
+  item-993 at level 1: section_header: Supervised Fine-Tuning
+  item-994 at level 1: text: We curate our instruction-tuning ... tailored to its specific requirements.
+  item-995 at level 1: text: Reasoning Data. For reasoning-re ... of regularly formatted reasoning data.
+  item-996 at level 1: text: To establish our methodology, we ... <system prompt, problem, R1 response>.
+  item-997 at level 1: text: The system prompt is meticulousl ... ing overall performance strategically.
+  item-998 at level 1: text: Upon completing the RL training  ... ponses that are concise and effective.
+  item-999 at level 1: text: Non-Reasoning Data. For non-reas ...  accuracy and correctness of the data.
+  item-1000 at level 1: inline: group group
+    item-1001 at level 2: text: SFT Settings. We fine-tune DeepS ... arning rate scheduling that starts at 
+    item-1002 at level 2: formula: 5 \times 10^{-6}
+    item-1003 at level 2: text:  and gradually decreases to 
+    item-1004 at level 2: formula: 1 \times 10^{-6}
+    item-1005 at level 2: text: . During training, each single s ... emain isolated and mutually invisible.
+  item-1006 at level 1: section_header: Reinforcement Learning
+  item-1007 at level 1: section_header: Reward Model
+  item-1008 at level 1: text: We employ a rule-based Reward Mo ... nd a model-based RM in our RL process.
+  item-1009 at level 1: text: Rule-Based RM. For questions tha ... stant to manipulation or exploitation.
+  item-1010 at level 1: text: Model-Based RM. For questions wi ... k of reward hacking in specific tasks.
+  item-1011 at level 1: section_header: Group Relative Policy Optimization
+  item-1012 at level 1: inline: group group
+    item-1013 at level 2: text: Similar to DeepSeek-V2 [dsvii],  ... tead. Specifically, for each question 
+    item-1014 at level 2: formula: q
+    item-1015 at level 2: text: , GRPO samples a group of outputs 
+    item-1016 at level 2: formula: \{o_1, o_2, \cdots, o_G\}
+    item-1017 at level 2: text:  from the old policy model 
+    item-1018 at level 2: formula: \pi_{\theta_{old}}
+    item-1019 at level 2: text:  and then optimizes the policy model 
+    item-1020 at level 2: formula: \pi_{\theta}
+    item-1021 at level 2: text:  by maximizing the following objective:
+  item-1022 at level 1: formula: \begin{equation}
 \begin{split}
   ... )\right) ,
 \end{split}
 
 \end{equation}
-  item-603 at level 1: formula: \begin{equation}
+  item-1023 at level 1: formula: \begin{equation}
     \mathbb{D}_ ... i_{\theta}(o_i|q)} - 1,
 \end{equation}
-  item-604 at level 1: text: 
-    item-605 at level 2: inline: group group
-      item-606 at level 3: text: where 
-      item-607 at level 3: formula: \epsilon
-      item-608 at level 3: text:  and 
-      item-609 at level 3: formula: \beta
-      item-610 at level 3: text:  are hyper-parameters; 
-      item-611 at level 3: formula: \pi_{ref}
-      item-612 at level 3: text:  is the reference model; and 
-      item-613 at level 3: formula: A_i
-      item-614 at level 3: text:  is the advantage, derived from the rewards 
-      item-615 at level 3: formula: \{r_1, r_2, \ldots, r_G\}
-      item-616 at level 3: text:  corresponding to the outputs within each group:
-  item-617 at level 1: formula: \begin{equation}
+  item-1024 at level 1: inline: group group
+    item-1025 at level 2: text: where 
+    item-1026 at level 2: formula: \epsilon
+    item-1027 at level 2: text:  and 
+    item-1028 at level 2: formula: \beta
+    item-1029 at level 2: text:  are hyper-parameters; 
+    item-1030 at level 2: formula: \pi_{ref}
+    item-1031 at level 2: text:  is the reference model; and 
+    item-1032 at level 2: formula: A_i
+    item-1033 at level 2: text:  is the advantage, derived from the rewards 
+    item-1034 at level 2: formula: \{r_1, r_2, \ldots, r_G\}
+    item-1035 at level 2: text:  corresponding to the outputs within each group:
+  item-1036 at level 1: formula: \begin{equation}
     A_i = \frac ...  r_2, \cdots, r_G\})}}.
 \end{equation}
-  item-618 at level 1: paragraph: We incorporate prompts from dive ...  where available SFT data are limited.
-  item-619 at level 1: section_header: Evaluations
-  item-620 at level 1: section_header: Evaluation Settings
-  item-621 at level 1: text: Evaluation Benchmarks. Apart fro ... E-Bench Verified [swe_verified], Aider
-  item-622 at level 1: footnote: https://aider.chat
-  item-623 at level 1: text: , LiveCodeBench [livecodebench]  ... ust 2024 to November 2024), Codeforces
-  item-624 at level 1: footnote: https://codeforces.com
-  item-625 at level 1: text: , Chinese National High School Mathematics Olympiad (CNMO 2024)
-  item-626 at level 1: footnote: https://www.cms.org.cn/Home/comp/comp/cid/12.html
-  item-627 at level 1: text: , and American Invitational Math ... amination 2024 (AIME 2024) [AIME2024].
-  item-628 at level 1: text: Compared Baselines. We conduct c ... rformed through their respective APIs.
-  item-629 at level 1: text: Detailed Evaluation Configuratio ... rompts from the simple-evals framework
-  item-630 at level 1: footnote: https://github.com/openai/simple-evals
-  item-631 at level 1: text: . We utilize the Zero-Eval promp ... mum of 8192 tokens for each benchmark.
-  item-632 at level 1: table with [27x9]
-    item-632 at level 2: caption: Comparison between DeepSeek-V3 and other representative chat models. All models are evaluated in a configuration that limits the output length to 8K. Benchmarks containing fewer than 1000 samples are tested multiple times using varying temperature settings to derive robust final results. DeepSeek-V3 stands as the best-performing open-source model, and also exhibits competitive performance against frontier closed-source models.
-  item-633 at level 1: caption: Comparison between DeepSeek-V3 a ... against frontier closed-source models.
-  item-634 at level 1: section_header: Standard Evaluation
-  item-635 at level 1: text: Table [tab:chat] presents the ev ... els like GPT-4o and Claude-3.5-Sonnet.
-  item-636 at level 1: text: English Benchmarks. MMLU is a wi ... r competitors by a substantial margin.
-  item-637 at level 1: text: In long-context understanding be ... re to user-defined format constraints.
-  item-638 at level 1: text: Code and Math Benchmarks. Coding ... pabilities in algorithm-focused tasks.
-  item-639 at level 1: text: On math benchmarks, DeepSeek-V3  ... hly beneficial for non-o1-like models.
-  item-640 at level 1: text: Chinese Benchmarks. Qwen and Dee ... ns that DeepSeek-V3 is pre-trained on.
-  item-641 at level 1: text: On C-Eval, a representative benc ... guage reasoning and educational tasks.
-  item-642 at level 1: table with [7x3]
-    item-642 at level 2: caption: English open-ended conversation evaluations. For AlpacaEval 2.0, we use the length-controlled win rate as the metric.
-  item-643 at level 1: caption: English open-ended conversation  ... gth-controlled win rate as the metric.
-  item-644 at level 1: section_header: Open-Ended Evaluation
-  item-645 at level 1: text: In addition to standard benchmar ... can accomplish in challenging domains.
-  item-646 at level 1: text: Similarly, DeepSeek-V3 showcases ... the effectiveness of its advancements.
-  item-647 at level 1: section_header: DeepSeek-V3 as a Generative Reward Model
-  item-648 at level 1: text: We compare the judgment ability  ... d robustness of the alignment process.
-  item-649 at level 1: table with [8x6]
-    item-649 at level 2: caption: Performances of GPT-4o, Claude-3.5-sonnet and DeepSeek-V3 on RewardBench.
-  item-650 at level 1: caption: Performances of GPT-4o, Claude-3.5-sonnet and DeepSeek-V3 on RewardBench.
-  item-651 at level 1: section_header: Discussion
-  item-652 at level 1: section_header: Distillation from DeepSeek-R1
-  item-653 at level 1: paragraph: We ablate the contribution of di ... he expert checkpoints described above.
-  item-654 at level 1: text: Table [tab:distill] demonstrates ... tings for DeepSeek-V3 in distillation.
-  item-655 at level 1: paragraph: Our research suggests that knowl ... portant direction for future research.
-  item-656 at level 1: table with [4x5]
-    item-656 at level 2: caption: The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table [tab:chat].
-  item-657 at level 1: caption: The contribution of distillation ... 0 are the same as in Table [tab:chat].
-  item-658 at level 1: section_header: Self-Rewarding
-  item-659 at level 1: text: Rewards play a pivotal role in R ... del capabilities in general scenarios.
-  item-660 at level 1: section_header: Multi-Token Prediction Evaluation
-  item-661 at level 1: text: Instead of predicting just the n ... ing 1.8 times TPS (Tokens Per Second).
-  item-662 at level 1: section_header: Conclusion, Limitations, and Future Directions
-  item-663 at level 1: text: In this paper, we introduce Deep ... t length extension, and post-training.
-  item-664 at level 1: text: While acknowledging its strong p ... development of more advanced hardware.
-  item-665 at level 1: text: DeepSeek consistently adheres to ... earch across the following directions.
-  item-666 at level 1: list: group list
-    item-667 at level 2: list_item: We will consistently study and r ... undaries of its modeling capabilities.
-    item-668 at level 2: list_item: We will continuously iterate on  ... ore comprehensive range of dimensions.
-    item-669 at level 2: list_item: We will consistently explore and ... ding their reasoning length and depth.
-    item-670 at level 2: list_item: We will explore more comprehensi ... nd affect our foundational assessment.
-  item-671 at level 1: text: main
-  item-672 at level 1: section_header: Appendix
-  item-673 at level 1: section_header: Contributions and Acknowledgments
-  item-674 at level 1: text: 2 Research & Engineering Aixin L ... i Xie Ziyang Song Ziyi Gao Zizheng Pan
-  item-675 at level 1: text: Data Annotation Bei Feng Hui Li  ... Ma Zhen Huang Zhipeng Xu Zhongyu Zhang
-  item-676 at level 1: text: Business & Compliance Dongjie Ji ... g Tang Yukun Zha Yuting Yan Zhen Zhang
-  item-677 at level 1: paragraph: Within each role, authors are li ... duals who have departed from our team.
-  item-678 at level 1: section_header: Ablation Studies for Low-Precision Training
-  item-679 at level 1: section: group figure
-    item-680 at level 2: picture
-      item-680 at level 3: caption: Loss curves comparison between BF16 and FP8 training. Results are smoothed by Exponential Moving Average (EMA) with a coefficient of 0.9.
-    item-681 at level 2: caption: Loss curves comparison between B ... erage (EMA) with a coefficient of 0.9.
-  item-682 at level 1: section_header: FP8 v.s. BF16 Training
-  item-683 at level 1: text: We validate our FP8 mixed precis ...  fine-grained quantization strategies.
-  item-684 at level 1: section_header: Discussion About Block-Wise Quantization
-  item-685 at level 1: text: Although our tile-wise fine-grai ... by a block-wise quantization approach.
-  item-686 at level 1: section_header: Expert Specialization Patterns o ... ux-Loss-Based and Aux-Loss-Free Models
-  item-687 at level 1: text: We record the expert load of the ...  in Figure [fig:detailed_expert_load].
-  item-688 at level 1: section: group figure
-    item-689 at level 2: text: [Layers 1-7]
-    item-690 at level 2: picture
-  item-691 at level 1: section: group figure
-    item-692 at level 2: text: [Layers 7-13]
-    item-693 at level 2: picture
-  item-694 at level 1: section: group figure
-    item-695 at level 2: text: [Layers 13-19]
-    item-696 at level 2: picture
-  item-697 at level 1: section: group figure
-    item-698 at level 2: text: [Layers 19-25]
-    item-699 at level 2: picture
-  item-700 at level 1: section: group figure
-    item-701 at level 2: text: [Layers 25-27]
-    item-702 at level 2: picture
-      item-702 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load.
-    item-703 at level 2: caption: Expert load of auxiliary-loss-fr ... he theoretically balanced expert load.
+  item-1037 at level 1: text: We incorporate prompts from dive ...  where available SFT data are limited.
+  item-1038 at level 1: section_header: Evaluations
+  item-1039 at level 1: section_header: Evaluation Settings
+  item-1040 at level 1: text: Evaluation Benchmarks. Apart fro ... E-Bench Verified [swe_verified], Aider
+  item-1041 at level 1: footnote: https://aider.chat
+  item-1042 at level 1: text: , LiveCodeBench [livecodebench]  ... ust 2024 to November 2024), Codeforces
+  item-1043 at level 1: footnote: https://codeforces.com
+  item-1044 at level 1: text: , Chinese National High School Mathematics Olympiad (CNMO 2024)
+  item-1045 at level 1: footnote: https://www.cms.org.cn/Home/comp/comp/cid/12.html
+  item-1046 at level 1: text: , and American Invitational Math ... amination 2024 (AIME 2024) [AIME2024].
+  item-1047 at level 1: text: Compared Baselines. We conduct c ... rformed through their respective APIs.
+  item-1048 at level 1: text: Detailed Evaluation Configuratio ... rompts from the simple-evals framework
+  item-1049 at level 1: footnote: https://github.com/openai/simple-evals
+  item-1050 at level 1: text: . We utilize the Zero-Eval promp ... mum of 8192 tokens for each benchmark.
+  item-1051 at level 1: table with [27x9]
+    item-1051 at level 2: caption: Comparison between DeepSeek-V3 and other representative chat models. All models are evaluated in a configuration that limits the output length to 8K. Benchmarks containing fewer than 1000 samples are tested multiple times using varying temperature settings to derive robust final results. DeepSeek-V3 stands as the best-performing open-source model, and also exhibits competitive performance against frontier closed-source models.
+    item-1052 at level 2: unspecified: group group
+      item-1053 at level 3: text: Benchmark (Metric)
+    item-1054 at level 2: unspecified: group group
+      item-1055 at level 3: text: DeepSeek
+    item-1056 at level 2: unspecified: group group
+      item-1057 at level 3: text: DeepSeek
+    item-1058 at level 2: unspecified: group group
+      item-1059 at level 3: text: Qwen2.5
+    item-1060 at level 2: unspecified: group group
+      item-1061 at level 3: text: LLaMA-3.1
+    item-1062 at level 2: unspecified: group group
+      item-1063 at level 3: text: Claude-3.5-
+    item-1064 at level 2: unspecified: group group
+      item-1065 at level 3: text: GPT-4o
+    item-1066 at level 2: unspecified: group group
+      item-1067 at level 3: text: DeepSeek
+    item-1068 at level 2: unspecified: group group
+      item-1069 at level 3: text: V2-0506
+    item-1070 at level 2: unspecified: group group
+      item-1071 at level 3: text: V2.5-0905
+    item-1072 at level 2: unspecified: group group
+      item-1073 at level 3: text: 72B-Inst.
+    item-1074 at level 2: unspecified: group group
+      item-1075 at level 3: text: 405B-Inst.
+    item-1076 at level 2: unspecified: group group
+      item-1077 at level 3: text: Sonnet-1022
+    item-1078 at level 2: unspecified: group group
+      item-1079 at level 3: text: 0513
+    item-1080 at level 2: unspecified: group group
+      item-1081 at level 3: text: V3
+    item-1082 at level 2: unspecified: group group
+      item-1083 at level 3: text: 88.6
+    item-1084 at level 2: unspecified: group group
+      item-1085 at level 3: text: 88.3
+    item-1086 at level 2: unspecified: group group
+      item-1087 at level 3: text: 88.5
+    item-1088 at level 2: unspecified: group group
+      item-1089 at level 3: text: 88.9
+    item-1090 at level 2: unspecified: group group
+      item-1091 at level 3: text: 89.1
+    item-1092 at level 2: unspecified: group group
+      item-1093 at level 3: text: 78.0
+    item-1094 at level 2: unspecified: group group
+      item-1095 at level 3: text: 91.6
+    item-1096 at level 2: unspecified: group group
+      item-1097 at level 3: text: 86.5
+    item-1098 at level 2: unspecified: group group
+      item-1099 at level 3: text: 65.0
+    item-1100 at level 2: unspecified: group group
+      item-1101 at level 3: text: 38.2
+    item-1102 at level 2: unspecified: group group
+      item-1103 at level 3: text: 80.5
+    item-1104 at level 2: unspecified: group group
+      item-1105 at level 3: text: 48.7
+    item-1106 at level 2: unspecified: group group
+      item-1107 at level 3: text: 82.6
+    item-1108 at level 2: unspecified: group group
+      item-1109 at level 3: text: 40.5
+    item-1110 at level 2: unspecified: group group
+      item-1111 at level 3: text: 37.6
+    item-1112 at level 2: unspecified: group group
+      item-1113 at level 3: text: 51.6
+    item-1114 at level 2: unspecified: group group
+      item-1115 at level 3: text: 50.8
+    item-1116 at level 2: unspecified: group group
+      item-1117 at level 3: text: 84.2
+    item-1118 at level 2: unspecified: group group
+      item-1119 at level 3: text: 49.6
+    item-1120 at level 2: unspecified: group group
+      item-1121 at level 3: text: 39.2
+    item-1122 at level 2: unspecified: group group
+      item-1123 at level 3: text: 90.2
+    item-1124 at level 2: unspecified: group group
+      item-1125 at level 3: text: 43.2
+    item-1126 at level 2: unspecified: group group
+      item-1127 at level 3: text: 91.4
+    item-1128 at level 2: unspecified: group group
+      item-1129 at level 3: text: 86.5
+    item-1130 at level 2: unspecified: group group
+      item-1131 at level 3: text: 64.8
+  item-1132 at level 1: caption: Comparison between DeepSeek-V3 a ... against frontier closed-source models.
+  item-1133 at level 1: section_header: Standard Evaluation
+  item-1134 at level 1: text: Table [tab:chat] presents the ev ... els like GPT-4o and Claude-3.5-Sonnet.
+  item-1135 at level 1: text: English Benchmarks. MMLU is a wi ... r competitors by a substantial margin.
+  item-1136 at level 1: text: In long-context understanding be ... re to user-defined format constraints.
+  item-1137 at level 1: text: Code and Math Benchmarks. Coding ... pabilities in algorithm-focused tasks.
+  item-1138 at level 1: text: On math benchmarks, DeepSeek-V3  ... hly beneficial for non-o1-like models.
+  item-1139 at level 1: text: Chinese Benchmarks. Qwen and Dee ... ns that DeepSeek-V3 is pre-trained on.
+  item-1140 at level 1: text: On C-Eval, a representative benc ... guage reasoning and educational tasks.
+  item-1141 at level 1: table with [7x3]
+    item-1141 at level 2: caption: English open-ended conversation evaluations. For AlpacaEval 2.0, we use the length-controlled win rate as the metric.
+    item-1142 at level 2: unspecified: group group
+      item-1143 at level 3: text: Model
+    item-1144 at level 2: unspecified: group group
+      item-1145 at level 3: text: Arena-Hard
+    item-1146 at level 2: unspecified: group group
+      item-1147 at level 3: text: AlpacaEval 2.0
+    item-1148 at level 2: unspecified: group group
+      item-1149 at level 3: text: 85.5
+    item-1150 at level 2: unspecified: group group
+      item-1151 at level 3: text: 70.0
+  item-1152 at level 1: caption: English open-ended conversation  ... gth-controlled win rate as the metric.
+  item-1153 at level 1: section_header: Open-Ended Evaluation
+  item-1154 at level 1: text: In addition to standard benchmar ... can accomplish in challenging domains.
+  item-1155 at level 1: text: Similarly, DeepSeek-V3 showcases ... the effectiveness of its advancements.
+  item-1156 at level 1: section_header: DeepSeek-V3 as a Generative Reward Model
+  item-1157 at level 1: text: We compare the judgment ability  ... d robustness of the alignment process.
+  item-1158 at level 1: table with [8x6]
+    item-1158 at level 2: caption: Performances of GPT-4o, Claude-3.5-sonnet and DeepSeek-V3 on RewardBench.
+    item-1159 at level 2: unspecified: group group
+      item-1160 at level 3: text: Model
+    item-1161 at level 2: unspecified: group group
+      item-1162 at level 3: text: Chat
+    item-1163 at level 2: unspecified: group group
+      item-1164 at level 3: text: Chat-Hard
+    item-1165 at level 2: unspecified: group group
+      item-1166 at level 3: text: Safety
+    item-1167 at level 2: unspecified: group group
+      item-1168 at level 3: text: Reasoning
+    item-1169 at level 2: unspecified: group group
+      item-1170 at level 3: text: Average
+  item-1171 at level 1: caption: Performances of GPT-4o, Claude-3.5-sonnet and DeepSeek-V3 on RewardBench.
+  item-1172 at level 1: section_header: Discussion
+  item-1173 at level 1: section_header: Distillation from DeepSeek-R1
+  item-1174 at level 1: text: We ablate the contribution of di ... he expert checkpoints described above.
+  item-1175 at level 1: text: Table [tab:distill] demonstrates ... tings for DeepSeek-V3 in distillation.
+  item-1176 at level 1: text: Our research suggests that knowl ... portant direction for future research.
+  item-1177 at level 1: table with [4x5]
+    item-1177 at level 2: caption: The contribution of distillation from DeepSeek-R1. The evaluation settings of LiveCodeBench and MATH-500 are the same as in Table [tab:chat].
+    item-1178 at level 2: unspecified: group group
+      item-1179 at level 3: text: Model
+    item-1180 at level 2: unspecified: group group
+      item-1181 at level 3: text: LiveCodeBench-CoT
+    item-1182 at level 2: unspecified: group group
+      item-1183 at level 3: text: MATH-500
+  item-1184 at level 1: caption: The contribution of distillation ... 0 are the same as in Table [tab:chat].
+  item-1185 at level 1: section_header: Self-Rewarding
+  item-1186 at level 1: text: Rewards play a pivotal role in R ... del capabilities in general scenarios.
+  item-1187 at level 1: section_header: Multi-Token Prediction Evaluation
+  item-1188 at level 1: text: Instead of predicting just the n ... ing 1.8 times TPS (Tokens Per Second).
+  item-1189 at level 1: section_header: Conclusion, Limitations, and Future Directions
+  item-1190 at level 1: text: In this paper, we introduce Deep ... t length extension, and post-training.
+  item-1191 at level 1: text: While acknowledging its strong p ... development of more advanced hardware.
+  item-1192 at level 1: text: DeepSeek consistently adheres to ... earch across the following directions.
+  item-1193 at level 1: list: group list
+    item-1194 at level 2: list_item: We will consistently study and r ... undaries of its modeling capabilities.
+    item-1195 at level 2: list_item: We will continuously iterate on  ... ore comprehensive range of dimensions.
+    item-1196 at level 2: list_item: We will consistently explore and ... ding their reasoning length and depth.
+    item-1197 at level 2: list_item: We will explore more comprehensi ... nd affect our foundational assessment.
+  item-1198 at level 1: text: main
+  item-1199 at level 1: section_header: Appendix
+  item-1200 at level 1: section_header: Contributions and Acknowledgments
+  item-1201 at level 1: inline: group group
+    item-1202 at level 2: text: 2 
+    item-1203 at level 2: text:  Research & Engineering
+    item-1204 at level 2: text:  Aixin Liu Bing Xue Bingxuan Wan ... i Xie Ziyang Song Ziyi Gao Zizheng Pan
+  item-1205 at level 1: inline: group group
+    item-1206 at level 2: text:  Data Annotation
+    item-1207 at level 2: text:  Bei Feng Hui Li J.L. Cai Jiaqi  ... Ma Zhen Huang Zhipeng Xu Zhongyu Zhang
+  item-1208 at level 1: inline: group group
+    item-1209 at level 2: text:  Business & Compliance
+    item-1210 at level 2: text:  Dongjie Ji Jian Liang Jin Chen  ... g Tang Yukun Zha Yuting Yan Zhen Zhang
+  item-1211 at level 1: text: Within each role, authors are li ... duals who have departed from our team.
+  item-1212 at level 1: section_header: Ablation Studies for Low-Precision Training
+  item-1213 at level 1: section: group figure
+    item-1214 at level 2: picture
+      item-1214 at level 3: caption: Loss curves comparison between BF16 and FP8 training. Results are smoothed by Exponential Moving Average (EMA) with a coefficient of 0.9.
+    item-1215 at level 2: caption: Loss curves comparison between B ... erage (EMA) with a coefficient of 0.9.
+  item-1216 at level 1: section_header: FP8 v.s. BF16 Training
+  item-1217 at level 1: text: We validate our FP8 mixed precis ...  fine-grained quantization strategies.
+  item-1218 at level 1: section_header: Discussion About Block-Wise Quantization
+  item-1219 at level 1: inline: group group
+    item-1220 at level 2: text: Although our tile-wise fine-grai ... gs for activation quantization, i.e., 
+    item-1221 at level 2: code: 1x128
+    item-1222 at level 2: text:  in forward pass and 
+    item-1223 at level 2: code: 128x1
+    item-1224 at level 2: text:  for backward pass. A similar pr ...  to apply block-wise quantization per 
+    item-1225 at level 2: code: 128x128
+    item-1226 at level 2: text:  elements like the way we quanti ... ent where all tensors associated with 
+    item-1227 at level 2: code: Dgrad
+    item-1228 at level 2: text:  are quantized on a block-wise basis. The results reveal that the 
+    item-1229 at level 2: code: Dgrad
+    item-1230 at level 2: text:  operation which computes the ac ... by a block-wise quantization approach.
+  item-1231 at level 1: section_header: Expert Specialization Patterns o ... ux-Loss-Based and Aux-Loss-Free Models
+  item-1232 at level 1: text: We record the expert load of the ...  in Figure [fig:detailed_expert_load].
+  item-1233 at level 1: section: group figure
+    item-1234 at level 2: text: [Layers 1-7]
+    item-1235 at level 2: picture
+  item-1236 at level 1: section: group figure
+    item-1237 at level 2: text: [Layers 7-13]
+    item-1238 at level 2: picture
+  item-1239 at level 1: section: group figure
+    item-1240 at level 2: text: [Layers 13-19]
+    item-1241 at level 2: picture
+  item-1242 at level 1: section: group figure
+    item-1243 at level 2: text: [Layers 19-25]
+    item-1244 at level 2: picture
+  item-1245 at level 1: section: group figure
+    item-1246 at level 2: text: [Layers 25-27]
+    item-1247 at level 2: picture
+      item-1247 at level 3: caption: Expert load of auxiliary-loss-free and auxiliary-loss-based models on three domains in the Pile test set. The auxiliary-loss-free model shows greater expert specialization patterns than the auxiliary-loss-based one. The relative expert load denotes the ratio between the actual expert load and the theoretically balanced expert load.
+    item-1248 at level 2: caption: Expert load of auxiliary-loss-fr ... he theoretically balanced expert load.

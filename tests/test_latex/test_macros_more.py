@@ -236,7 +236,8 @@ def test_latex_nested_formatting_macros():
         )
         doc = backend.convert()
 
-        all_text = " ".join(
+        # The runs of a paragraph join without a separator.
+        all_text = "".join(
             t.text for t in doc.texts if t.content_layer == ContentLayer.BODY
         )
         assert expected in all_text, (
@@ -301,7 +302,8 @@ def _convert_latex_body(body: bytes, preamble: bytes = b""):
         (
             "formatting macro",
             b"See \\emph{cats\\index{cat}} here.",
-            ["See cats here."],
+            # The emphasis is a run of its own.
+            ["See ", "cats", " here."],
         ),
         (
             "footnote",

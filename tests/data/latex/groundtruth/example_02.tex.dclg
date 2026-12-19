@@ -13,11 +13,11 @@
   <heading level="2">Table Example</heading>
   <table>
     <caption>Sample table</caption>
-    <fcel/>
+    <ched/>
     Name
-    <fcel/>
+    <ched/>
     Age
-    <fcel/>
+    <ched/>
     City
     <nl/>
     <fcel/>

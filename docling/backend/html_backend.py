@@ -314,6 +314,8 @@ _FORMAT_TAG_MAP: Final = {
     # "small",
     "s": {"strikethrough": True},
     "del": {"strikethrough": True},
+    # Not in HTML5, but browsers still render it and old pages use it.
+    "strike": {"strikethrough": True},
     "u": {"underline": True},
     "ins": {"underline": True},
     "sub": {"script": Script.SUB},
@@ -411,6 +413,43 @@ def _has_descendant_named(tag: Tag, names: set[str]) -> bool:
     return any(isinstance(node, Tag) and node.name in names for node in tag.descendants)
 
 
+def _mathml_tex(tag: Tag) -> str:
+    """Return the TeX of a MathML ``<math>`` element.
+
+    The TeX annotation wins, then the ``alttext`` attribute, then the shown text of
+    the MathML without its annotations.
+    """
+    for annotation in tag.find_all("annotation"):
+        encoding = str(annotation.get("encoding", "")).lower()
+        if encoding in {"application/x-tex", "application/x-latex", "text/x-tex"}:
+            return annotation.get_text().strip()
+    alttext = tag.get("alttext")
+    if isinstance(alttext, str) and alttext.strip():
+        return alttext.strip()
+    return "".join(
+        text
+        for text in tag.find_all(string=True)
+        if not any(
+            isinstance(parent, Tag) and parent.name in {"annotation", "annotation-xml"}
+            for parent in text.parents
+        )
+    ).strip()
+
+
+def _formula_tex(tag: Tag) -> Optional[str]:
+    """The TeX of a formula tag, or None if the tag is not a formula.
+
+    A formula is a MathML ``<math>`` element, or a ``<span>`` with the TeX in its
+    ``data-math-tex`` attribute.
+    """
+    if tag.name == "math":
+        return _mathml_tex(tag)
+    tex = tag.get("data-math-tex") if tag.name == "span" else None
+    if isinstance(tex, str) and tex.strip():
+        return tex.strip()
+    return None
+
+
 _CUSTOM_CHECKBOX_CLASSES: Final = {"checkbox", "checkbox-box", "checkbox-input"}
 _CHECKBOX_MARK_TEXTS: Final = {"x", "✓", "✔", "☑"}
 _CHECKBOX_CONTAINER_CLASSES: Final = {
@@ -434,11 +473,13 @@ _INLINE_HTML_TAGS: Final = {
     "kbd",
     "label",
     "mark",
+    "math",
     "q",
     "s",
     "samp",
     "small",
     "span",
+    "strike",
     "strong",
     "sub",
     "sup",
@@ -616,43 +657,74 @@ class AnnotatedTextList(list):
     def normalize_whitespace(self) -> AnnotatedTextList:
         """Collapse boundary whitespace across runs and trim the block edge.
 
-        Whitespace at a run boundary collapses to exactly one space. That covers the
-        whitespace in either run and in a whitespace-only run between them. The space
-        stays in the run where the source has it: a space at the start of a run stays
-        there, as in `<b>scale</b> describes`; a space at the end of a run, or a
-        whitespace-only run, goes to the run before it. Code and formula runs never get
-        boundary whitespace. The block's
-        outer edges are trimmed once, here, so no downstream emitter needs to strip
-        anything. Do not use it for preformatted content, where every space and newline is
-        significant.
+        Whitespace at a run boundary collapses to exactly one space, and the space stays
+        where the source has it first: at the end of the run before the boundary, as in
+        `<b>scale </b>describes`; in a whitespace-only run, as in `<b>b</b> <i>c</i>`,
+        where it is a run of its own; or at the start of the run after it, as in
+        `<b>scale</b> describes`. A whitespace-only run between two runs with the same
+        formatting and link joins them, as in `<b>All</b> <b>bold</b>`. Code and formula
+        runs never get boundary whitespace: the space then goes to the next place in that
+        order, or to a plain run of its own.
+        The block's outer edges are trimmed once, here, so no downstream emitter needs to
+        strip anything. Do not use it for preformatted content, where every space and
+        newline is significant.
 
         Returns:
             A new list with the normalized runs.
         """
+
+        def takes_space(run: AnnotatedText) -> bool:
+            return not (run.code or run.formula)
+
+        def same_kind(left: AnnotatedText, right: AnnotatedText) -> bool:
+            return (left.formatting, left.hyperlink, left.code, left.formula) == (
+                right.formatting,
+                right.hyperlink,
+                right.code,
+                right.formula,
+            )
+
         kept: AnnotatedTextList = AnnotatedTextList()
-        space_pending = False
+        # Where the pending boundary space is in the source: "left" (the end of the last
+        # kept run), "run" (a whitespace-only run, in `space_run`) or "right".
+        space_at: Optional[str] = None
+        space_run: Optional[AnnotatedText] = None
         for at in self:
             if not at.text:
                 continue
             core = at.text.strip()
             if not core:
-                # A whitespace-only run contributes a boundary, nothing else.
-                space_pending = True
+                if space_at is None:
+                    space_at, space_run = "run", at
                 continue
-            leading_space = at.text[:1].isspace()
-            if (space_pending or leading_space) and kept:
-                # Keep boundary whitespace outside code and formula delimiters.
-                if leading_space and not (at.code or at.formula):
-                    core = " " + core
-                elif not (kept[-1].code or kept[-1].formula):
-                    kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
-                elif not (at.code or at.formula):
-                    core = " " + core
-                else:
-                    kept.append(AnnotatedText(text=" ", source_tag_id=at.source_tag_id))
+            if space_at is None and at.text[:1].isspace():
+                space_at = "right"
+            if space_at is not None and kept:
+                left = kept[-1]
+                sides = {"left": ("left", "right"), "right": ("right", "left")}
+                bridges = space_at == "run" and same_kind(left, at)
+                for place in (
+                    *sides.get(space_at, ("left",) if bridges else ()),
+                    "run",
+                ):
+                    if place == "left" and takes_space(left):
+                        kept[-1] = left.model_copy(update={"text": left.text + " "})
+                    elif place == "right" and takes_space(at):
+                        core = " " + core
+                    elif place == "run":
+                        if space_run is not None and takes_space(space_run):
+                            kept.append(space_run.model_copy(update={"text": " "}))
+                        else:
+                            kept.append(
+                                AnnotatedText(text=" ", source_tag_id=at.source_tag_id)
+                            )
+                    else:
+                        continue
+                    break
             # A trailing space is only significant if something follows; the loop ending here
             # leaves it dropped, which is the block-edge trim.
-            space_pending = at.text[-1:].isspace()
+            space_at = "left" if at.text[-1:].isspace() else None
+            space_run = None
             kept.append(at.model_copy(update={"text": core}))
         return kept
 
@@ -2908,9 +2980,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         ):
             # The nested picture will emit its own caption.
             return AnnotatedTextList()
-        # The attribute carries the TeX source. The children can show a preview.
-        tex = tag.get("data-math-tex") if tag.name == "span" else None
-        if isinstance(tex, str) and (tex := tex.strip()):
+        # The TeX source is in an attribute or a MathML annotation. The children can
+        # show a preview.
+        if tex := _formula_tex(tag):
             return AnnotatedTextList(
                 [
                     AnnotatedText(
@@ -3211,7 +3283,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             else:
                 doc.add_text(
                     parent=group,
-                    label=DocItemLabel.TEXT,
+                    label=run.text_label,
                     text=text,
                     orig=run.text,
                     content_layer=self.content_layer,
@@ -3249,6 +3321,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             run.formatting != runs[0].formatting
             or run.hyperlink != runs[0].hyperlink
             or run.code != runs[0].code
+            or run.formula != runs[0].formula
             for run in runs
         )
         heading: TitleItem | SectionHeaderItem
@@ -6053,6 +6126,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             ):
                 text = str(item).replace(_BR_SENTINEL, "\n")
                 result = [text]
+            elif isinstance(item, Tag) and (tex := _formula_tex(item)) is not None:
+                # The TeX of the formula, not its preview or MathML annotations, as
+                # `$...$` like the plain text of a formula in the other backends.
+                result = [f"${tex}$" if tex else ""]
             elif isinstance(item, Tag):
                 tag = cast(Tag, item)
                 parts: list[str] = []

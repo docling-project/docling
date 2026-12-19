@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable
+from urllib.parse import urlparse
 
 from docling_core.types.doc.document import (
     DocItemLabel,
@@ -13,23 +15,29 @@ from docling_core.types.doc.document import (
     InlineGroup,
     ListItem,
     NodeItem,
+    Script,
 )
+from pydantic import AnyUrl, ValidationError
 
 from docling.backend.latex.constants import (
     MACROS_ACCENTS,
     MACROS_CITATION,
+    MACROS_CODE,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
     MACROS_GLOSSARY_FIELDS,
     MACROS_IGNORED,
     MACROS_LETTERS,
+    MACROS_LINK,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    TEXT_FORMATTING_BY_MACRO,
 )
-from docling.backend.latex.handlers.math import InlineFormula
+from docling.backend.latex.handlers.math import InlineFormula, InlinePart, InlineRun
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -56,6 +64,51 @@ _BLANK_LINES_PATTERN = re.compile(r"\n\s*\n")
 _ITEM_TEXT_LABELS = frozenset(
     [DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.LIST_ITEM]
 )
+
+
+def _as_hyperlink(target: str) -> AnyUrl | Path:
+    """A link target as the other backends keep it: a URL, or a path such as ``#label``."""
+    if urlparse(target).scheme:
+        try:
+            return AnyUrl(target)
+        except ValidationError:
+            pass
+    return Path(target)
+
+
+def _merge_formatting(
+    outer: Formatting | None, inner: Formatting | None
+) -> Formatting | None:
+    """The formatting of text nested in two formatting macros."""
+    if outer is None or inner is None:
+        return inner or outer
+    return Formatting(
+        bold=outer.bold or inner.bold,
+        italic=outer.italic or inner.italic,
+        underline=outer.underline or inner.underline,
+        strikethrough=outer.strikethrough or inner.strikethrough,
+        script=inner.script if inner.script != Script.BASELINE else outer.script,
+    )
+
+
+def _merge_runs(parts: list[InlinePart]) -> list[InlineFormula | InlineRun]:
+    """The parts as runs, with adjacent runs of the same kind joined."""
+    runs: list[InlineFormula | InlineRun] = []
+    for part in parts:
+        run = InlineRun(part) if isinstance(part, str) else part
+        last = runs[-1] if runs else None
+        if (
+            isinstance(run, InlineRun)
+            and isinstance(last, InlineRun)
+            and (run.formatting, run.hyperlink, run.code)
+            == (last.formatting, last.hyperlink, last.code)
+        ):
+            runs[-1] = InlineRun(
+                last.text + run.text, run.formatting, run.hyperlink, run.code
+            )
+        else:
+            runs.append(run)
+    return runs
 
 
 # A {...} group, allowing one level of nested braces.
@@ -107,6 +160,7 @@ class TextHelperMixin:
         label: DocItemLabel,
         text: str,
         formatting: Formatting | None,
+        hyperlink: AnyUrl | Path | None = None,
     ) -> None:
         """Add ``text`` under ``parent``, or make it the text of an empty list item.
 
@@ -124,7 +178,11 @@ class TextHelperMixin:
         # item and does not become its text.
         if not isinstance(parent, ListItem) or label not in _ITEM_TEXT_LABELS:
             doc.add_text(
-                parent=parent, label=label, text=text.strip(), formatting=formatting
+                parent=parent,
+                label=label,
+                text=text.strip(),
+                formatting=formatting,
+                hyperlink=hyperlink,
             )
             return
 
@@ -140,7 +198,11 @@ class TextHelperMixin:
                     stripped = f" {stripped}"
                 if stripped:
                     doc.add_text(
-                        parent=line, label=label, text=stripped, formatting=formatting
+                        parent=line,
+                        label=label,
+                        text=stripped,
+                        formatting=formatting,
+                        hyperlink=hyperlink,
                     )
                 continue
             paragraph = paragraph.strip()
@@ -149,9 +211,17 @@ class TextHelperMixin:
             if self._is_empty_list_item(doc, parent):
                 parent.text = paragraph
                 parent.orig = paragraph
+                if formatting is not None:
+                    parent.formatting = formatting
+                if hyperlink is not None:
+                    parent.hyperlink = hyperlink
             else:
                 doc.add_text(
-                    parent=parent, label=label, text=paragraph, formatting=formatting
+                    parent=parent,
+                    label=label,
+                    text=paragraph,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
                 )
 
     def _open_inline_group(
@@ -168,6 +238,10 @@ class TextHelperMixin:
         item, it would be exported to Markdown as ``1. `` followed by the text on
         its own line. Elsewhere the group is in a new text item. The second value
         is whether the group continues an open line.
+
+        A paragraph of body text is the inline group itself, as in the other
+        backends (see AGENTS.md); other text, such as a caption, keeps its label in
+        a text item around the group.
         """
         if isinstance(parent, ListItem) and label in _ITEM_TEXT_LABELS:
             line = self._open_item_line(doc, parent)
@@ -175,6 +249,8 @@ class TextHelperMixin:
                 return line, True
             if self._is_empty_list_item(doc, parent):
                 return self._start_item_line(doc, parent), False
+        if label in _ITEM_TEXT_LABELS and formatting is None:
+            return doc.add_inline_group(parent=parent), False
         paragraph = doc.add_text(
             parent=parent, label=label, text="", formatting=formatting
         )
@@ -328,7 +404,7 @@ class TextHelperMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ):
         text = node.chars
@@ -347,7 +423,7 @@ class TextHelperMixin:
                     self._add_text(
                         doc,
                         parent,
-                        text_label or DocItemLabel.PARAGRAPH,
+                        text_label or DocItemLabel.TEXT,
                         part_stripped,
                         formatting,
                     )
@@ -363,7 +439,7 @@ class TextHelperMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ):
         if (
@@ -413,7 +489,7 @@ class TextHelperMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ) -> None:
         index = 0
@@ -469,10 +545,261 @@ class TextHelperMixin:
                     )
             index += 1 + consumed
 
-    def _inline_math_argument_nodes(self, node: LatexMacroNode) -> list | None:
-        if node.macroname not in (
-            MACROS_TEXT_FORMATTING | MACROS_TEXT_STYLE | MACROS_COLOR_INLINE
+    def _append_runs(
+        self,
+        nodes: list,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        formatting: Formatting | None,
+        text_label: DocItemLabel | None,
+        text_buffer: list[InlinePart],
+        flush_fn: Callable[[], None],
+        *,
+        run_formatting: Formatting | None = None,
+        hyperlink: str | None = None,
+        code: bool = False,
+    ) -> None:
+        """Append ``nodes`` as runs with this formatting, link or code.
+
+        The nodes keep their own inline formulas, formatting and links, so that
+        ``\\textbf{a $x$ \\emph{b}}`` gives a bold run, a formula and a bold italic run.
+        """
+        inner: list[InlinePart] = []
+
+        def wrap(part: InlinePart) -> InlinePart:
+            if isinstance(part, InlineFormula):
+                return part
+            if isinstance(part, InlineRun):
+                return InlineRun(
+                    part.text,
+                    _merge_formatting(run_formatting, part.formatting),
+                    part.hyperlink or hyperlink,
+                    part.code or code,
+                )
+            return InlineRun(part, run_formatting, hyperlink, code)
+
+        def flush_inner() -> None:
+            # A paragraph break in the argument: what comes before it goes first.
+            text_buffer.extend(wrap(part) for part in inner)
+            inner.clear()
+            flush_fn()
+
+        self._append_inline_nodes(
+            nodes, doc, parent, formatting, text_label, inner, flush_inner
+        )
+        text_buffer.extend(wrap(part) for part in inner)
+
+    @staticmethod
+    def _last_argument_nodes(node: LatexMacroNode) -> list:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        argument = args[-1] if args else None
+        if isinstance(argument, LatexGroupNode):
+            return argument.nodelist or []
+        return [argument] if argument is not None else []
+
+    def _append_formatted_runs(
+        self,
+        node: LatexMacroNode,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        formatting: Formatting | None,
+        text_label: DocItemLabel | None,
+        text_buffer: list[InlinePart],
+        flush_fn: Callable[[], None],
+    ) -> None:
+        """Append the argument of a formatting macro, such as ``\\textbf``, as runs."""
+        values = TEXT_FORMATTING_BY_MACRO.get(node.macroname)
+        self._append_runs(
+            self._last_argument_nodes(node),
+            doc,
+            parent,
+            formatting,
+            text_label,
+            text_buffer,
+            flush_fn,
+            run_formatting=Formatting.model_validate(values) if values else None,
+            code=node.macroname in MACROS_CODE,
+        )
+
+    def _append_link_runs(
+        self,
+        node: LatexMacroNode,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        formatting: Formatting | None,
+        text_label: DocItemLabel | None,
+        text_buffer: list[InlinePart],
+        flush_fn: Callable[[], None],
+    ) -> None:
+        """Append ``\\href``, ``\\url`` or ``\\hyperref`` as linked runs."""
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if node.macroname == "url":
+            # Taken verbatim: characters such as _ and # are not markup in a URL.
+            url = args[-1].latex_verbatim().strip("{} ") if args and args[-1] else ""
+            if url:
+                text_buffer.append(InlineRun(url, hyperlink=url))
+            return
+        target = ""
+        if node.macroname == "href" and len(args) >= 2 and args[-2] is not None:
+            target = args[-2].latex_verbatim().strip("{} ")
+        elif node.macroname == "hyperref" and args and args[0] is not None:
+            label = args[0].latex_verbatim().strip("[]{} ")
+            target = f"#{label}" if label else ""
+        self._append_runs(
+            self._last_argument_nodes(node),
+            doc,
+            parent,
+            formatting,
+            text_label,
+            text_buffer,
+            flush_fn,
+            hyperlink=target or None,
+        )
+
+    def _add_inline_parts(
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        parts: list[InlinePart],
+        formatting: Formatting | None,
+        text_label: DocItemLabel | None,
+        heading_level: int | None,
+    ) -> None:
+        """Add a paragraph, a heading or the text of a list item from its parts.
+
+        Plain text is one text item. One run is one item with its formatting and
+        link. Other content is an inline group of runs (see AGENTS.md).
+        """
+        label = text_label or DocItemLabel.TEXT
+        runs = _merge_runs(parts)
+        if all(isinstance(run, InlineRun) and run.is_plain for run in runs):
+            text = "".join(run.text for run in runs if isinstance(run, InlineRun))
+            if not text.strip():
+                return
+            if heading_level is not None:
+                doc.add_heading(
+                    parent=parent,
+                    text=text.strip(),
+                    level=heading_level,
+                    formatting=formatting,
+                )
+            else:
+                self._add_text(doc, parent, label, text, formatting)
+            return
+
+        shown = [
+            run
+            for run in runs
+            if isinstance(run, InlineFormula) or run.text.strip() or run.is_plain
+        ]
+        content = [
+            run for run in shown if isinstance(run, InlineFormula) or run.text.strip()
+        ]
+        single = content[0] if len(content) == 1 else None
+        if (
+            single is not None
+            # \texttt is inline code, never a code block: it stays in an inline group.
+            and not (isinstance(single, InlineRun) and single.code)
+            # A heading or list item holds a formula only in an inline group.
+            and not (
+                isinstance(single, InlineFormula)
+                and (heading_level is not None or isinstance(parent, ListItem))
+            )
         ):
+            self._add_one_run(doc, parent, single, formatting, label, heading_level)
+            return
+
+        if heading_level is not None:
+            heading = doc.add_heading(
+                parent=parent, text="", level=heading_level, formatting=formatting
+            )
+            group: NodeItem = doc.add_inline_group(parent=heading)
+            continues_line = False
+        else:
+            group, continues_line = self._open_inline_group(
+                doc, parent, label, formatting
+            )
+        # Text that continues the line of a list item keeps its leading whitespace:
+        # serializers join the runs of an inline group without a separator.
+        if shown and isinstance(shown[0], InlineRun) and not continues_line:
+            shown[0] = InlineRun(
+                shown[0].text.lstrip(),
+                shown[0].formatting,
+                shown[0].hyperlink,
+                shown[0].code,
+            )
+        if shown and isinstance(shown[-1], InlineRun):
+            shown[-1] = InlineRun(
+                shown[-1].text.rstrip(),
+                shown[-1].formatting,
+                shown[-1].hyperlink,
+                shown[-1].code,
+            )
+        for run in shown:
+            if isinstance(run, InlineFormula):
+                doc.add_formula(
+                    parent=group,
+                    text=collapse_source_layout_whitespace(run.text).strip(),
+                )
+            elif run.text and run.code:
+                doc.add_code(parent=group, text=run.text)
+            elif run.text:
+                doc.add_text(
+                    parent=group,
+                    label=DocItemLabel.TEXT,
+                    text=run.text,
+                    formatting=run.formatting,
+                    hyperlink=_as_hyperlink(run.hyperlink) if run.hyperlink else None,
+                )
+
+    def _add_one_run(
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        run: InlineFormula | InlineRun,
+        formatting: Formatting | None,
+        label: DocItemLabel,
+        heading_level: int | None,
+    ) -> None:
+        """Add a paragraph, heading or item text that is a single run, as one item.
+
+        The run is a formula, or text with formatting or a link; not code.
+        """
+        if isinstance(run, InlineFormula):
+            self._add_formula(
+                doc, parent, collapse_source_layout_whitespace(run.text).strip()
+            )
+            return
+        run_formatting = _merge_formatting(formatting, run.formatting)
+        hyperlink = _as_hyperlink(run.hyperlink) if run.hyperlink else None
+        if heading_level is not None:
+            doc.add_heading(
+                parent=parent,
+                text=run.text.strip(),
+                level=heading_level,
+                formatting=run_formatting,
+                hyperlink=hyperlink,
+            )
+        else:
+            self._add_text(doc, parent, label, run.text, run_formatting, hyperlink)
+
+    def _contains_runs(self, nodes: list) -> bool:
+        """Whether the nodes hold inline math, formatting, code or a link."""
+        for node in nodes:
+            if isinstance(node, LatexMacroNode) and (
+                node.macroname in MACROS_TEXT_FORMATTING
+                or node.macroname in MACROS_LINK
+            ):
+                return True
+            if self._contains_math([node]):
+                return True
+            for children in iter_child_nodelists(node):
+                if self._contains_runs(children):
+                    return True
+        return False
+
+    def _inline_math_argument_nodes(self, node: LatexMacroNode) -> list | None:
+        if node.macroname not in (MACROS_TEXT_STYLE | MACROS_COLOR_INLINE):
             return None
         if not node.nodeargd or not node.nodeargd.argnlist:
             return None

@@ -636,6 +636,25 @@ def _format_enum_counter(counter: int, num_fmt: str | None) -> str:
     return str(counter)
 
 
+class _FormulaText(str):
+    """The TeX of an inline equation, as the text of a run in a paragraph's runs.
+
+    The runs of a paragraph are ``(text, formatting, hyperlink)`` tuples. The text type
+    tells the kind of run, so that code which only reads the text keeps working.
+    """
+
+
+class _CodeText(str):
+    """The text of an inline code run: a monospaced span in proportional text."""
+
+
+def _with_text(text: str, new_text: str) -> str:
+    """Return ``new_text`` as the same kind of run text as ``text``."""
+    return (
+        type(text)(new_text) if isinstance(text, _FormulaText | _CodeText) else new_text
+    )
+
+
 def _trim_run_edges(
     runs: list[tuple[str, Formatting | None, AnyUrl | Path | None]],
 ) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
@@ -643,7 +662,7 @@ def _trim_run_edges(
     return trim_run_edges(
         runs,
         get_text=lambda run: run[0],
-        with_text=lambda run, text: (text, run[1], run[2]),
+        with_text=lambda run, text: (_with_text(run[0], text), run[1], run[2]),
     )
 
 
@@ -2828,7 +2847,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         except KeyError:
             # Relationship removed from the part (e.g. by _sanitize_docx); drop target.
             return None
-        if address and hyperlink.fragment:
+        if hyperlink.fragment:
+            # Without an address, the link goes to a bookmark in this document.
             address = f"{address}#{hyperlink.fragment}"
         if address:
             if not urlparse(address).scheme:
@@ -2877,7 +2897,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         return bool(runs) and all(self._is_hidden_run(run, style_chain) for run in runs)
 
     def _iter_paragraph_content(
-        self, paragraph: Paragraph, *, with_format: bool = True
+        self,
+        paragraph: Paragraph,
+        *,
+        with_format: bool = True,
+        with_kinds: bool = False,
     ) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
         """Return the shown text of a paragraph with its formatting and links.
 
@@ -2886,6 +2910,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             with_format: Whether to resolve the run formatting and the hyperlink
                 targets. When False, they are None, which is cheaper for callers
                 that only need the text.
+            with_kinds: Whether to also return each inline equation, as a
+                ``_FormulaText`` run, and to return monospaced runs as ``_CodeText``.
 
         Returns:
             One ``(text, formatting, hyperlink)`` tuple per run or hyperlink.
@@ -2916,6 +2942,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         for child in _get_children_recursive(paragraph._p):
             tag_name = etree.QName(child).localname
+
+            if with_kinds and tag_name in {"oMath", "oMathPara"}:
+                omaths = (
+                    [child] if tag_name == "oMath" else child.iter(f"{OMML_NS}oMath")
+                )
+                for omath in omaths:
+                    latex = str(oMath2Latex(omath)).strip()
+                    if latex:
+                        content.append((_FormulaText(latex), None, None))
+                continue
 
             if tag_name == "sdt":
                 runs = [
@@ -2961,15 +2997,32 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     )
                 )
             elif _is_shown(item):
-                content.append(
-                    (
-                        _get_run_text(item),
-                        _get_format(item),
-                        None,
-                    )
-                )
+                run_text = _get_run_text(item)
+                if with_kinds and self._is_code_run(item):
+                    run_text = _CodeText(run_text)
+                content.append((run_text, _get_format(item), None))
 
+        if with_kinds and not any(
+            text.strip()
+            for text, _format, _hyperlink in content
+            if not isinstance(text, _CodeText | _FormulaText)
+        ):
+            # All text is monospaced: it is code only next to proportional text.
+            content = [
+                (str(text) if isinstance(text, _CodeText) else text, fmt, link)
+                for text, fmt, link in content
+            ]
         return content
+
+    def _is_code_run(self, run: Run) -> bool:
+        """Whether the run is set in a monospaced font, by itself or by its style."""
+        for font in (
+            run.font,
+            *(style.font for style in self._get_style_chain(run.style)),
+        ):
+            if font.name:
+                return font.name.strip().lower() in self._MONOSPACE_FONTS
+        return False
 
     def _get_paragraph_content(
         self, paragraph: Paragraph
@@ -2985,13 +3038,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             last_element, last_content = self._last_paragraph_content
             if last_element is element:
                 return last_content
-        content = self._iter_paragraph_content(paragraph)
+        content = self._iter_paragraph_content(paragraph, with_kinds=True)
         self._last_paragraph_content = (element, content)
         return content
 
     def _get_paragraph_text(self, paragraph: Paragraph) -> str:
+        """Return the shown text of a paragraph, without its equations."""
         return "".join(
-            text for text, _format, _hyperlink in self._get_paragraph_content(paragraph)
+            text
+            for text, _format, _hyperlink in self._get_paragraph_content(paragraph)
+            if not isinstance(text, _FormulaText)
         )
 
     def _get_cell_text(self, cell: _Cell) -> str:
@@ -3026,33 +3082,46 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         paragraph_elements: list[
             tuple[str, Formatting | None, AnyUrl | Path | None]
         ] = []
-        group_text = ""
-        previous_format = None
+
+        def next_format(index: int) -> Formatting | bool | None:
+            """The format of the next run with text, or False for a special run."""
+            for text, format, hyperlink in content[index + 1 :]:
+                if text.strip():
+                    special = hyperlink is not None or isinstance(
+                        text, _CodeText | _FormulaText
+                    )
+                    return False if special else format
+            return False
 
         # Group the runs by format and concatenate them as they are: in DOCX the boundary
         # space very often lives inside a formatted run, and it is the run's own text (see
-        # `DoclingDocument.add_inline_group`).
-        for text, format, hyperlink in content:
-            if (len(text.strip()) and format != previous_format) or (
-                hyperlink is not None
-            ):
-                # If the style changes for a non empty text, add the previous group
-                if group_text:
-                    paragraph_elements.append((group_text, previous_format, None))
-                group_text = ""
-
-                # If there is a hyperlink, add it immediately
-                if hyperlink is not None:
-                    paragraph_elements.append((text, format, hyperlink))
-                    text = ""
-                else:
-                    previous_format = format
-
-            group_text += text
-
-        # Format the last group
-        if group_text:
-            paragraph_elements.append((group_text, previous_format, None))
+        # `DoclingDocument.add_inline_group`). A whitespace-only run joins the run before
+        # it when that run continues after it with the same format, as Word often splits
+        # one run in many; else it stays a run of its own. A link, an equation and a code
+        # span are each a run of their own; adjacent code runs join.
+        for index, (text, format, hyperlink) in enumerate(content):
+            if paragraph_elements and hyperlink is None:
+                last_text, last_format, last_link = paragraph_elements[-1]
+                if last_link is None and not isinstance(last_text, _FormulaText):
+                    if isinstance(text, _CodeText) and isinstance(last_text, _CodeText):
+                        paragraph_elements[-1] = (
+                            _CodeText(last_text + text),
+                            last_format,
+                            None,
+                        )
+                        continue
+                    plain = not isinstance(text, _CodeText | _FormulaText)
+                    if (
+                        plain
+                        and not isinstance(last_text, _CodeText)
+                        and (
+                            format == last_format
+                            or (not text.strip() and next_format(index) == last_format)
+                        )
+                    ):
+                        paragraph_elements[-1] = (last_text + text, last_format, None)
+                        continue
+            paragraph_elements.append((text, format, hyperlink))
 
         return _trim_run_edges(paragraph_elements)
 
@@ -3573,26 +3642,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             is_numbered = self._has_visible_numbering_format(numid, ilevel)
             left_indent = self._get_list_left_indent(paragraph, numid, ilevel)
 
-            # If there are equations in the list item, handle them specially
-            if len(equations) > 0:
-                li = self._add_list_item_with_equations(
-                    doc=doc,
-                    numid=numid,
-                    ilevel=ilevel,
-                    left_indent=left_indent,
-                    text=text,
-                    equations=equations,
-                    is_numbered=is_numbered,
-                )
-            else:
-                li = self._add_list_item(
-                    doc=doc,
-                    numid=numid,
-                    ilevel=ilevel,
-                    left_indent=left_indent,
-                    elements=paragraph_elements,
-                    is_numbered=is_numbered,
-                )
+            li = self._add_list_item(
+                doc=doc,
+                numid=numid,
+                ilevel=ilevel,
+                left_indent=left_indent,
+                elements=paragraph_elements,
+                is_numbered=is_numbered,
+                text=text,
+                equations=equations,
+            )
             elem_ref.extend(li)  # MUST BE REF!!!
             self._update_history(p_style_id, p_level, numid, ilevel)
             return elem_ref
@@ -3654,7 +3713,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 self.parents[key] = None
             # Same reason as for headings below: the parents stack is cleared here.
             self.level_at_new_list = None
-            rich = not equations and self._has_mixed_runs(paragraph_elements)
+            rich = self._needs_runs(paragraph_elements) and (
+                not equations or self._has_all_formulas(paragraph_elements, equations)
+            )
             te = doc.add_text(
                 parent=None,
                 label=DocItemLabel.TITLE,
@@ -3712,8 +3773,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         content_layer=self.content_layer,
                     )
                     elem_ref.append(t1.get_ref())
+            elif self._has_all_formulas(paragraph_elements, equations):
+                # Inline equations are runs of the paragraph, like its other runs.
+                elem_ref.extend(
+                    self._add_body_text_items(
+                        doc, paragraph_elements, None, skip_empty_text=False
+                    )
+                )
             else:
-                # Inline equation
+                # Equations nested deeper than the runs: text and formulas only.
                 level = self._get_level()
                 inline_equation = doc.add_inline_group(
                     parent=self.parents[level - 1], content_layer=self.content_layer
@@ -3834,13 +3902,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         elem_ref: list[RefItem] = []
 
         for text, formatting, hyperlink in paragraph_elements:
-            text_item = doc.add_text(
-                label=checkbox_label if checkbox_label else DocItemLabel.TEXT,
+            text_item = self._add_run_item(
+                doc,
                 parent=parent,
                 text=text,
                 formatting=formatting,
                 hyperlink=hyperlink,
-                content_layer=self.content_layer,
+                label=checkbox_label if checkbox_label else DocItemLabel.TEXT,
             )
             elem_ref.append(text_item.get_ref())
 
@@ -3848,9 +3916,62 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _has_mixed_runs(elements: list) -> bool:
-        """Whether the runs of a paragraph differ in formatting or hyperlink."""
-        runs = [(f, h) for text, f, h in elements if text.strip()]
+        """Whether the runs of a paragraph differ in kind, formatting or hyperlink."""
+        runs = [(type(text), f, h) for text, f, h in elements if text.strip()]
         return any(run != runs[0] for run in runs)
+
+    @staticmethod
+    def _has_all_formulas(elements: list, equations: list[str]) -> bool:
+        """Whether the runs hold every equation that the paragraph text has."""
+        return sum(isinstance(text, _FormulaText) for text, _f, _h in elements) == len(
+            equations
+        )
+
+    @classmethod
+    def _needs_runs(cls, elements: list) -> bool:
+        """Whether a title, heading or list item needs its runs in an InlineGroup.
+
+        A text item holds one text with one formatting and one hyperlink, so it needs
+        runs when they differ, or when one of them is an equation or code.
+        """
+        return cls._has_mixed_runs(elements) or any(
+            isinstance(text, _FormulaText | _CodeText) for text, _f, _h in elements
+        )
+
+    def _add_run_item(
+        self,
+        doc: DoclingDocument,
+        *,
+        parent: NodeItem | None,
+        text: str,
+        formatting: Formatting | None,
+        hyperlink: AnyUrl | Path | None,
+        label: DocItemLabel = DocItemLabel.TEXT,
+    ) -> NodeItem:
+        """Add one run of a paragraph: a formula, a code span or a text."""
+        if isinstance(text, _FormulaText):
+            return doc.add_text(
+                label=DocItemLabel.FORMULA,
+                parent=parent,
+                text=str(text),
+                content_layer=self.content_layer,
+            )
+        if isinstance(text, _CodeText):
+            return doc.add_code(
+                parent=parent,
+                text=str(text),
+                formatting=formatting,
+                hyperlink=hyperlink,
+                content_layer=self.content_layer,
+            )
+        return doc.add_text(
+            label=label,
+            parent=parent,
+            text=text,
+            formatting=formatting,
+            hyperlink=hyperlink,
+            content_layer=self.content_layer,
+        )
 
     def _add_heading_runs(
         self,
@@ -3866,13 +3987,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         for text, formatting, hyperlink in elements:
             if not text:
                 continue
-            run = doc.add_text(
-                label=DocItemLabel.TEXT,
+            run = self._add_run_item(
+                doc,
                 parent=group,
                 text=text,
                 formatting=formatting,
                 hyperlink=hyperlink,
-                content_layer=self.content_layer,
             )
             elem_ref.append(run.get_ref())
 
@@ -3984,7 +4104,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 if marker is not None:
                     text = f"{marker} {unnumbered_text}".strip()
 
-        rich = not equations and self._has_mixed_runs(elements or [])
+        if equations and not self._has_all_formulas(elements or [], equations):
+            elements = None
+        rich = self._needs_runs(elements or [])
         hd = doc.add_heading(
             parent=self.parents[parent_level],
             text="" if equations or rich else text,
@@ -4000,13 +4122,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             prefix = (
                 text[: len(text) - len(own_text)] if text.endswith(own_text) else ""
             )
+            runs = list(elements or [])
+            first_text, first_format, first_link = runs[0] if runs else ("", None, None)
+            if runs and type(first_text) is str and first_link is None:
+                # Word shows the number in the format of the text that follows it.
+                runs[0] = (prefix + first_text, first_format, None)
+            else:
+                runs.insert(0, (prefix, None, None))
             self._add_heading_runs(
-                doc=doc,
-                heading=hd,
-                elements=[(prefix, None, None), *(elements or [])],
-                elem_ref=elem_ref,
+                doc=doc, heading=hd, elements=runs, elem_ref=elem_ref
             )
-        if equations:
+        elif equations:
             inline_group = doc.add_inline_group(
                 parent=hd, content_layer=self.content_layer
             )
@@ -4038,8 +4164,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if not elements:
             return elem_ref
 
-        if len(elements) == 1:
-            text, format, hyperlink = elements[0]
+        if not self._needs_runs(elements):
+            text = "".join(text for text, _format, _hyperlink in elements)
+            _, format, hyperlink = elements[0]
             if text:
                 doc.add_list_item(
                     marker=marker,
@@ -4063,13 +4190,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
             for text, format, hyperlink in elements:
                 if text:
-                    doc.add_text(
-                        label=DocItemLabel.TEXT,
+                    self._add_run_item(
+                        doc,
                         parent=new_parent,
                         text=text,
                         formatting=format,
                         hyperlink=hyperlink,
-                        content_layer=self.content_layer,
                     )
         return elem_ref
 
@@ -4387,8 +4513,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         left_indent: int,
         elements: list,
         is_numbered: bool = False,
+        text: str = "",
+        equations: list[str] | None = None,
     ) -> list[RefItem]:
-        """Add a regular list item without inline equations.
+        """Add a list item. Its inline equations are runs, like its other runs.
 
         Args:
             doc: The DoclingDocument being constructed.
@@ -4397,10 +4525,24 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             left_indent: The paragraph's effective left indentation in twips.
             elements: List of (text, formatting, hyperlink) tuples representing the paragraph content.
             is_numbered: Whether this is a numbered list (True) or bulleted list (False).
+            text: The paragraph text with equation placeholders, for equations that
+                are not in ``elements``.
+            equations: The equations of the paragraph text.
 
         Returns:
             List of references to created document elements.
         """
+        if equations and not self._has_all_formulas(elements, equations):
+            # Equations nested deeper than the runs: text and formulas only.
+            return self._add_list_item_with_equations(
+                doc=doc,
+                numid=numid,
+                ilevel=ilevel,
+                left_indent=left_indent,
+                text=text,
+                equations=equations,
+                is_numbered=is_numbered,
+            )
         if not elements:
             return []
 
@@ -4787,6 +4929,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     fm = MsWordDocumentBackend._get_format_from_run(item)
                     if fm != Formatting():
                         return True
+            # A link, an equation or a code span is a run that a TableCell cannot hold.
+            for text, _format, hyperlink in self._get_paragraph_elements(
+                Paragraph(para, self.docx_obj)
+            ):
+                if hyperlink is not None or isinstance(text, _FormulaText | _CodeText):
+                    return True
 
         # Walk a non-empty code-styled cell as rich content so it can emit a
         # CodeItem; the font fallback never fires inside cells.

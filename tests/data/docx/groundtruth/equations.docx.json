@@ -370,7 +370,14 @@
       "label": "text",
       "prov": [],
       "orig": "This is a word document and this is an inline equation: ",
-      "text": "This is a word document and this is an inline equation: "
+      "text": "This is a word document and this is an inline equation: ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/1",
@@ -394,7 +401,14 @@
       "label": "text",
       "prov": [],
       "orig": ".",
-      "text": "."
+      "text": ".",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/3",
@@ -424,7 +438,14 @@
       "label": "text",
       "prov": [],
       "orig": "First item with inline equation: ",
-      "text": "First item with inline equation: "
+      "text": "First item with inline equation: ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/5",
@@ -448,7 +469,14 @@
       "label": "text",
       "prov": [],
       "orig": " is the area formula.",
-      "text": " is the area formula."
+      "text": " is the area formula.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/7",
@@ -478,7 +506,14 @@
       "label": "text",
       "prov": [],
       "orig": "Second item with equations: ",
-      "text": "Second item with equations: "
+      "text": "Second item with equations: ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/9",
@@ -502,7 +537,14 @@
       "label": "text",
       "prov": [],
       "orig": " and ",
-      "text": " and "
+      "text": " and ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/11",
@@ -526,7 +568,14 @@
       "label": "text",
       "prov": [],
       "orig": " are physics formulas.",
-      "text": " are physics formulas."
+      "text": " are physics formulas.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/13",
@@ -556,7 +605,14 @@
       "label": "text",
       "prov": [],
       "orig": "The formula ",
-      "text": "The formula "
+      "text": "The formula ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/15",
@@ -580,7 +636,14 @@
       "label": "text",
       "prov": [],
       "orig": " is the Pythagorean theorem.",
-      "text": " is the Pythagorean theorem."
+      "text": " is the Pythagorean theorem.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/17",
@@ -752,7 +815,14 @@
       "label": "text",
       "prov": [],
       "orig": "This is a word document and this is an inline equation: ",
-      "text": "This is a word document and this is an inline equation: "
+      "text": "This is a word document and this is an inline equation: ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/29",
@@ -776,7 +846,14 @@
       "label": "text",
       "prov": [],
       "orig": ". If instead, I want an equation by line, I can do this:",
-      "text": ". If instead, I want an equation by line, I can do this:"
+      "text": ". If instead, I want an equation by line, I can do this:",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/31",
@@ -953,7 +1030,14 @@
       "label": "text",
       "prov": [],
       "orig": "This is a word document and these are inline equations: ",
-      "text": "This is a word document and these are inline equations: "
+      "text": "This is a word document and these are inline equations: ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/44",
@@ -977,7 +1061,14 @@
       "label": "text",
       "prov": [],
       "orig": "/",
-      "text": "/"
+      "text": "/",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/46",
@@ -1001,7 +1092,14 @@
       "label": "text",
       "prov": [],
       "orig": "​. If instead, I want an equation by line, I can do this:",
-      "text": "​. If instead, I want an equation by line, I can do this:"
+      "text": "​. If instead, I want an equation by line, I can do this:",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/48",

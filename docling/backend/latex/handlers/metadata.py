@@ -128,9 +128,11 @@ class LatexMetadataHandler:
             if isinstance(optional, LatexGroupNode) and optional.nodelist:
                 nodes = [*optional.nodelist, LatexCharsNode(chars=" "), *nodes]
         segments = self._split_on_and(nodes) if role in _SPLIT_ROLES else [nodes]
+        # The title is a block of the body, as in the other backends (see AGENTS.md);
+        # the other front matter stays in its metadata group.
         role_parent = (
             parent
-            if role == "footnote" and not in_preamble
+            if (role == "footnote" and not in_preamble) or role == "title"
             else self._parent_for_role(doc, parent, role)
         )
         for segment in segments:

@@ -1,0 +1,78 @@
+\title{Flat document}
+
+\documentclass{article}
+\usepackage[normalem]{ulem}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\begin{document}
+
+\maketitle
+
+\section{Formatting}
+
+All combinations: $_{sub}$, $^{sup}$, \sout{strike}, $_{\sout{strike sub}}$, $^{\sout{strike sup}}$, \underline{underline}, $_{\underline{underline sub}}$, $^{\underline{underline sup}}$, \sout{\underline{underline strike}}, $_{\sout{\underline{underline strike sub}}}$, $^{\sout{\underline{underline strike sup}}}$, \textit{italic}, $_{\textit{italic sub}}$, $^{\textit{italic sup}}$, \sout{\textit{italic strike}}, $_{\sout{\textit{italic strike sub}}}$, $^{\sout{\textit{italic strike sup}}}$, \underline{\textit{italic underline}}, $_{\underline{\textit{italic underline sub}}}$, $^{\underline{\textit{italic underline sup}}}$, \sout{\underline{\textit{italic underline strike}}}, $_{\sout{\underline{\textit{italic underline strike sub}}}}$, $^{\sout{\underline{\textit{italic underline strike sup}}}}$, \textbf{bold}, $_{\textbf{bold sub}}$, $^{\textbf{bold sup}}$, \sout{\textbf{bold strike}}, $_{\sout{\textbf{bold strike sub}}}$, $^{\sout{\textbf{bold strike sup}}}$, \underline{\textbf{bold underline}}, $_{\underline{\textbf{bold underline sub}}}$, $^{\underline{\textbf{bold underline sup}}}$, \sout{\underline{\textbf{bold underline strike}}}, $_{\sout{\underline{\textbf{bold underline strike sub}}}}$, $^{\sout{\underline{\textbf{bold underline strike sup}}}}$, \textit{\textbf{bold italic}}, $_{\textit{\textbf{bold italic sub}}}$, $^{\textit{\textbf{bold italic sup}}}$, \sout{\textit{\textbf{bold italic strike}}}, $_{\sout{\textit{\textbf{bold italic strike sub}}}}$, $^{\sout{\textit{\textbf{bold italic strike sup}}}}$, \underline{\textit{\textbf{bold italic underline}}}, $_{\underline{\textit{\textbf{bold italic underline sub}}}}$, $^{\underline{\textit{\textbf{bold italic underline sup}}}}$, \sout{\underline{\textit{\textbf{bold italic underline strike}}}}, $_{\sout{\underline{\textit{\textbf{bold italic underline strike sub}}}}}$, $^{\sout{\underline{\textit{\textbf{bold italic underline strike sup}}}}}$.
+
+Inline: \textbf{bold} text, code \texttt{print(1)}, a formula $a+b$, an external \href{https://example.com/docs}{link} and a reference to \href{\#lists}{the lists}.
+
+\subsection{Heading with \textbf{bold}, \textit{italic}, \texttt{code}, $x^{2}$ and \href{https://example.com/h}{a link}}
+
+\subsubsection{Third level with \sout{strike} and H$_{2}$O}
+
+Text under the third level.
+
+\section{Lists}
+
+\begin{itemize}
+\item 
+Level one with \textbf{bold} and \texttt{code}
+  \begin{itemize}
+\item 
+Level two with \textit{italic} and $a+b$
+    \begin{itemize}
+\item Level three with a \href{https://example.com/l}{link} and \underline{underline}
+    \end{itemize}
+\item Level two again
+  \end{itemize}
+\item Level one again
+\end{itemize}
+
+\begin{enumerate}
+\item 
+First with \sout{strike}
+  \begin{enumerate}
+\item 
+Nested with x$^{2}$
+    \begin{enumerate}
+\item Third level with \href{\#formatting}{a reference}
+    \end{enumerate}
+\item Nested second
+  \end{enumerate}
+\item Second
+\end{enumerate}
+
+\section{Tables}
+
+\begin{table}[h]
+\begin{tabular}{|l|l|}
+\hline
+Feature & Example \\ \hline
+Formatting & \textbf{bold} and \textit{italic} \\ \hline
+Code & call \texttt{x = 1} \\ \hline
+Formula & $$a+b$$ \\ \hline
+Link & \href{https://example.com/t}{link} \\ \hline
+Reference & \href{\#code}{the code} \\ \hline
+Mixed & \textbf{b} \texttt{c} $d$ \href{https://example.com/e}{e} \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Code}
+
+A code block:
+
+\begin{verbatim}
+def add(a, b):
+    return a + b
+\end{verbatim}
+
+\end{document}

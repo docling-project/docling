@@ -22,6 +22,7 @@ from docling_core.types.doc.document import (
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.utils.code_language import normalize_code_language
 
 if TYPE_CHECKING:
     from concurrent.futures import Future, ThreadPoolExecutor
@@ -44,6 +45,23 @@ except ImportError:
 
 _log = logging.getLogger(__name__)
 _TIKZ_END_PATTERN = re.compile(r"\\end\s*\{\s*tikzpicture\s*\}")
+
+
+_LISTING_OPTIONS = re.compile(r"\\begin\{lstlisting\}\s*\[([^\]]*)\]")
+_LISTING_LANGUAGE = re.compile(r"language\s*=\s*\{?\s*(?:\[[^\]]*\])?\s*([^,}\]\s]+)")
+_MINTED_LANGUAGE = re.compile(r"\\begin\{minted\}\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}")
+
+
+def _code_language(source: str, env_name: str) -> CodeLanguageLabel:
+    """The language of a ``lstlisting`` (``language=`` option) or ``minted`` block."""
+    language = ""
+    if env_name == "minted":
+        if match := _MINTED_LANGUAGE.match(source):
+            language = match.group(1)
+    elif env_name == "lstlisting" and (options := _LISTING_OPTIONS.match(source)):
+        if match := _LISTING_LANGUAGE.search(options.group(1)):
+            language = match.group(1)
+    return normalize_code_language(language.strip())
 
 
 class EnvironmentHandlerMixin:
@@ -74,6 +92,7 @@ class EnvironmentHandlerMixin:
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _add_formula(self, doc: Any, parent: Any, text: str) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
+        def _item_term(self, node: Any) -> str: ...
         def _add_caption(
             self, node: Any, doc: Any, parent: Any, formatting: Any = ...
         ) -> None: ...
@@ -183,10 +202,13 @@ class EnvironmentHandlerMixin:
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
 
         elif node.envname in ["verbatim", "lstlisting", "minted"]:
-            code_text = self._extract_verbatim_content(
-                node.latex_verbatim(), node.envname
+            source = node.latex_verbatim()
+            code_text = self._extract_verbatim_content(source, node.envname)
+            doc.add_code(
+                parent=parent,
+                text=code_text,
+                code_language=_code_language(source, node.envname),
             )
-            doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
@@ -368,6 +390,8 @@ class EnvironmentHandlerMixin:
                     leading.append(n)
 
         enumerated = node.envname == "enumerate"
+        # In these lists, \item[...] sets the marker; in a description it is a term.
+        term_is_marker = node.envname in ("itemize", "enumerate")
 
         # Whitespace, comments and macros such as ``\setlength`` before the
         # first ``\item`` add nothing; stray text there becomes a list item.
@@ -383,7 +407,12 @@ class EnvironmentHandlerMixin:
         # numbering matches the document.
         for item_nodes in items:
             self._process_list_item(
-                item_nodes, doc, list_group, formatting, enumerated=enumerated
+                item_nodes,
+                doc,
+                list_group,
+                formatting,
+                enumerated=enumerated,
+                term_is_marker=term_is_marker,
             )
 
     def _splice_list_inputs(self, nodes) -> list:
@@ -417,6 +446,7 @@ class EnvironmentHandlerMixin:
         list_group: NodeItem,
         formatting: Formatting | None = None,
         enumerated: bool = False,
+        term_is_marker: bool = False,
     ):
         """Add the content of one ``\\item`` to ``list_group`` as one list item.
 
@@ -441,8 +471,22 @@ class EnvironmentHandlerMixin:
                 )
             nodes.append(n)
 
+        marker = ""
+        if (
+            term_is_marker
+            and nodes
+            and isinstance(nodes[0], LatexMacroNode)
+            and nodes[0].macroname == "item"
+        ):
+            marker = self._item_term(nodes[0])
+            if marker:
+                nodes = nodes[1:]
         list_item = doc.add_list_item(
-            text="", enumerated=enumerated, parent=list_group, formatting=formatting
+            text="",
+            enumerated=enumerated,
+            marker=marker,
+            parent=list_group,
+            formatting=formatting,
         )
         self._process_nodes(nodes, doc, list_item, formatting)
 

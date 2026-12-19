@@ -3,9 +3,16 @@
 
 """All backends build the same flat `DoclingDocument` for the same document (see AGENTS.md).
 
-One document, written in each source format: a title, a heading with formatting, a
-plain paragraph, a paragraph with formatting and a link, a list, and a subsection.
+One short document, written in each source format: a title, a heading with formatting,
+a plain paragraph, a paragraph with formatting and a link, a list, and a subsection.
 Each backend must give the same tree, and its DocLang must be the same valid text.
+
+One long document, `flat_document`, holds the corner cases, in the source data of each
+backend (written by `tests/generate_flat_document.py`): every combination of bold,
+italic, underline and strikethrough on the baseline, as subscript and as superscript;
+inline code, inline formulas, external links and links to a section, in text, in
+headings, in nested lists and in table cells; and a code block. Each backend must give
+its reference DocLang, and the references of all backends must be the same.
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ from docling_core.types.doc.document import ContentLayer, InlineGroup
 
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.document_converter import DocumentConverter
+
+from .test_data_gen_flag import GEN_TEST_DATA
 
 LINK = "https://x.org/t"
 
@@ -254,27 +263,14 @@ def _structure(doc: DoclingDocument) -> list:
 
 
 def _doclang(doc: DoclingDocument) -> str:
-    params = DocLangParams(include_version=False, pretty_indentation=None)
+    """The DocLang of the body, as `_structure`: a LaTeX preamble is furniture."""
+    params = DocLangParams(
+        include_version=False, pretty_indentation=None, layers={ContentLayer.BODY}
+    )
     return DocLangDocSerializer(doc=doc, params=params).serialize().text
 
 
-# Known gaps: these backends do not build the flat structure yet. With strict
-# xfail, a fixed backend makes the test fail until its mark is removed.
-GAPS = {
-    "latex": (
-        "The LaTeX backend drops inline formatting and links (one plain text per "
-        "paragraph) and puts the title in a group."
-    ),
-}
-CASES = [
-    pytest.param(
-        source,
-        marks=pytest.mark.xfail(reason=GAPS[source], strict=True)
-        if source in GAPS
-        else (),
-    )
-    for source in SOURCES
-]
+CASES = list(SOURCES)
 
 
 @pytest.fixture(scope="module")
@@ -305,11 +301,16 @@ def test_backends_build_the_same_flat_document(
 def test_backends_give_the_same_valid_doclang(
     converter: DocumentConverter, source: str, tmp_path: Path
 ):
-    from doclang import validate
-
     doc = _convert(converter, source)
 
     assert _doclang(doc) == EXPECTED_DOCLANG
+    _validate_doclang(doc, tmp_path)
+
+
+def _validate_doclang(doc: DoclingDocument, tmp_path: Path) -> None:
+    """Check the full DocLang of the document against the DocLang schema."""
+    from doclang import validate
+
     path = tmp_path / "doc.dclg.xml"
     path.write_text(
         DocLangDocSerializer(doc=doc, params=DocLangParams(include_namespace=True))
@@ -318,3 +319,50 @@ def test_backends_give_the_same_valid_doclang(
         encoding="utf-8",
     )
     validate(path, xsd_only=True)
+
+
+DATA = Path(__file__).parent / "data"
+
+FLAT_DOCUMENTS = {
+    "html": DATA / "html" / "sources" / "flat_document.html",
+    "latex": DATA / "latex" / "sources" / "flat_document.tex",
+    "docx": DATA / "docx" / "sources" / "flat_document.docx",
+}
+
+
+def _flat_reference(source: str) -> Path:
+    return DATA / source / "groundtruth" / "flat_document.dclg"
+
+
+def _body_doclang(doc: DoclingDocument) -> str:
+    """The pretty DocLang of the body: furniture, such as a LaTeX preamble, is left out."""
+    params = DocLangParams(include_version=False, layers={ContentLayer.BODY})
+    return DocLangDocSerializer(doc=doc, params=params).serialize().text + "\n"
+
+
+@pytest.mark.parametrize("source", list(FLAT_DOCUMENTS))
+def test_flat_document_gives_its_reference_doclang(
+    converter: DocumentConverter, source: str, tmp_path: Path
+):
+    doc = converter.convert(FLAT_DOCUMENTS[source]).document
+    _validate_doclang(doc, tmp_path)
+    doclang = _body_doclang(doc)
+    reference = _flat_reference(source)
+    if GEN_TEST_DATA:
+        reference.write_text(doclang, encoding="utf-8")
+    assert doclang == reference.read_text(encoding="utf-8")
+    # Flattening the result changes nothing: the backend built it flat.
+    flattened = copy.deepcopy(doc)
+    flattened._flatten()
+    assert _body_doclang(flattened) == doclang
+
+
+def test_flat_document_references_are_the_same():
+    references = {
+        source: _flat_reference(source).read_text(encoding="utf-8")
+        for source in FLAT_DOCUMENTS
+    }
+    first = next(iter(references.values()))
+    assert {
+        source: text == first for source, text in references.items()
+    } == dict.fromkeys(references, True)

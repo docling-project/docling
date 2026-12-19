@@ -1,17 +1,22 @@
 item-0 at level 0: unspecified: group _root_
-  item-1 at level 1: unspecified: group metadata
-    item-2 at level 2: title: Sample Document
+  item-1 at level 1: title: Sample Document
+  item-2 at level 1: unspecified: group metadata
     item-3 at level 2: unspecified: group authors
       item-4 at level 3: text: Test Author
   item-5 at level 1: section_header: Introduction
   item-6 at level 1: text: This is the first paragraph of the introduction.
   item-7 at level 1: section_header: Background
-  item-8 at level 1: text: Some background information here with bold and italic text.
-  item-9 at level 1: list: group list
-    item-10 at level 2: list_item: First item in unordered list
-    item-11 at level 2: list_item: Second item in unordered list
-  item-12 at level 1: list: group list
-    item-13 at level 2: list_item: First item in ordered list
-    item-14 at level 2: list_item: Second item in ordered list
-  item-15 at level 1: section_header: Nested Section
-  item-16 at level 1: text: A subsection with more content.
+  item-8 at level 1: inline: group group
+    item-9 at level 2: text: Some background information here with 
+    item-10 at level 2: text: bold
+    item-11 at level 2: text:  and 
+    item-12 at level 2: text: italic
+    item-13 at level 2: text:  text.
+  item-14 at level 1: list: group list
+    item-15 at level 2: list_item: First item in unordered list
+    item-16 at level 2: list_item: Second item in unordered list
+  item-17 at level 1: list: group list
+    item-18 at level 2: list_item: First item in ordered list
+    item-19 at level 2: list_item: Second item in ordered list
+  item-20 at level 1: section_header: Nested Section
+  item-21 at level 1: text: A subsection with more content.

@@ -17,7 +17,11 @@ from docling.backend.latex.constants import MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
-from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
+from docling.backend.latex.handlers.math import (
+    InlineFormula,
+    InlinePart,
+    MathHandlerMixin,
+)
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
@@ -302,83 +306,13 @@ class LatexDocumentBackend(
         if nodes is None:
             return
 
-        text_buffer: list[str | InlineFormula] = []
+        text_buffer: list[InlinePart] = []
 
         def flush_text_buffer():
             if text_buffer:
-                if any(isinstance(part, InlineFormula) for part in text_buffer):
-                    parts: list[str | InlineFormula] = []
-                    for part in text_buffer:
-                        if (
-                            isinstance(part, str)
-                            and parts
-                            and isinstance(parts[-1], str)
-                        ):
-                            parts[-1] += part
-                        else:
-                            parts.append(part)
-                    if heading_level is not None:
-                        paragraph = doc.add_heading(
-                            parent=parent,
-                            text="",
-                            level=heading_level,
-                            formatting=formatting,
-                        )
-                        inline_group = doc.add_inline_group(parent=paragraph)
-                        continues_line = False
-                    else:
-                        inline_group, continues_line = self._open_inline_group(
-                            doc, parent, text_label or DocItemLabel.TEXT, formatting
-                        )
-                    # Text that continues the line of a list item keeps its
-                    # leading whitespace: serializers join the runs of an
-                    # inline group without a separator.
-                    if isinstance(parts[0], str) and not continues_line:
-                        parts[0] = parts[0].lstrip()
-                    if isinstance(parts[-1], str):
-                        parts[-1] = parts[-1].rstrip()
-                    text_run = ""
-                    for part in parts:
-                        if isinstance(part, InlineFormula):
-                            if text_run:
-                                doc.add_text(
-                                    parent=inline_group,
-                                    label=DocItemLabel.TEXT,
-                                    text=text_run,
-                                )
-                                text_run = ""
-                            doc.add_formula(
-                                parent=inline_group,
-                                text=collapse_source_layout_whitespace(
-                                    part.text
-                                ).strip(),
-                            )
-                        else:
-                            text_run += part
-                    if text_run:
-                        doc.add_text(
-                            parent=inline_group,
-                            label=DocItemLabel.TEXT,
-                            text=text_run,
-                        )
-                else:
-                    combined_text = "".join(text_buffer)
-                    if combined_text.strip():
-                        if heading_level is not None:
-                            doc.add_heading(
-                                parent=parent,
-                                text=combined_text.strip(),
-                                level=heading_level,
-                                formatting=formatting,
-                            )
-                        else:
-                            self._add_text(
-                                doc,
-                                parent,
-                                text_label or DocItemLabel.TEXT,
-                                combined_text,
-                                formatting,
-                            )
+                self._add_inline_parts(
+                    doc, parent, text_buffer, formatting, text_label, heading_level
+                )
                 text_buffer.clear()
 
         idx = 0

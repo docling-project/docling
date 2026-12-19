@@ -34,6 +34,8 @@ Follow input through the affected code to the user-visible result.
   item must be inline content of that item. A new format with headings or
   inline formatting must be in `tests/test_flat_document_structure.py`. A
   backend that calls `DoclingDocument._flatten()` after parsing is a finding.
+  The `groundtruth/flat_document.dclg` files of all formats must stay the same:
+  a change to one of them only is a finding.
 - For a bug fix, run a small case on base and head when practical. The regression
   test must fail for the original defect and pass with the fix. State any limit.
 - Check public types, Python 3.10 support, defaults, error paths, and optional

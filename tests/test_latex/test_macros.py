@@ -350,10 +350,9 @@ C \\emph{em}x and \\textit{it}.
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
-        "A it text. B bf more.",
-        "C emx and it.",
-    ]
+    assert (
+        doc.export_to_markdown() == "A *it* text. B **bf** more.\n\nC *em*x and *it*."
+    )
 
 
 def test_latex_marginpar():
@@ -464,11 +463,8 @@ def test_latex_long_run_of_sibling_macros():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    expected = " ".join(["a-b w"] * count)
-    headings = [t.text for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
-    paragraphs = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
-    assert headings == [expected]
-    assert paragraphs[-1] == expected
+    expected = " ".join(["a-b **w**"] * count)
+    assert doc.export_to_markdown() == f"## {expected}\n\n{expected}"
 
 
 def extract_macro_name_old(raw_string):
@@ -628,7 +624,7 @@ This is \\myterm and the value is \\myvalue.
 
 
 def test_latex_href_macro():
-    """Test \\href{url}{display} emits a markdown-style link."""
+    """Test \\href{url}{display} gives a linked run in the paragraph."""
     latex_content = rb"""\documentclass{article}
 \begin{document}
 Visit \href{https://example.com}{Example Site} for more.
@@ -643,9 +639,18 @@ Visit \href{https://example.com}{Example Site} for more.
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
-        "Visit [Example Site](https://example.com) for more."
+    assert [
+        (t.text, str(t.hyperlink) if t.hyperlink else None)
+        for t in doc.texts
+        if t.content_layer == ContentLayer.BODY
+    ] == [
+        ("Visit ", None),
+        ("Example Site", "https://example.com/"),
+        (" for more.", None),
     ]
+    assert doc.export_to_markdown() == (
+        "Visit [Example Site](https://example.com/) for more."
+    )
 
 
 def test_latex_href_keeps_text_together():
@@ -670,14 +675,23 @@ Go \href[pdfnewwindow=true]{https://example.com/my_page#top}{there} now.
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    # each link stays in place and its item keeps its kind
-    assert [
-        (t.label, t.text) for t in doc.texts if t.content_layer == ContentLayer.BODY
-    ] == [
-        (DocItemLabel.SECTION_HEADER, "About [us](https://example.com)"),
-        (DocItemLabel.TEXT, "Go [there](https://example.com/my_page#top) now."),
-        (DocItemLabel.LIST_ITEM, "See [the site](https://example.com) here"),
+    # each link is a run in its heading, paragraph or list item
+    def holder(run) -> str:
+        # A run is in the inline group of its heading, list item or paragraph.
+        holder = run.parent.resolve(doc).parent.resolve(doc)
+        return "body" if holder is doc.body else holder.label
+
+    links = [t for t in doc.texts if t.hyperlink is not None]
+    assert [(t.text, str(t.hyperlink), holder(t)) for t in links] == [
+        ("us", "https://example.com/", DocItemLabel.SECTION_HEADER),
+        ("there", "https://example.com/my_page#top", "body"),
+        ("the site", "https://example.com/", DocItemLabel.LIST_ITEM),
     ]
+    assert doc.export_to_markdown() == (
+        "## About [us](https://example.com/)\n\n"
+        "Go [there](https://example.com/my_page#top) now.\n\n"
+        "- See [the site](https://example.com/) here"
+    )
 
 
 def test_latex_textcolor_macro():

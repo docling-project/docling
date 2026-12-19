@@ -87,10 +87,20 @@ change to a backend.
   child holds the runs. Do not remove formatting to get plain text.
 - Build this structure in the parser. Do not build a nested structure and then
   call `DoclingDocument._flatten()`. That is a second pass over the document.
-- `tests/test_flat_document_structure.py` writes one document in each source
-  format. It checks that each backend gives the same tree and the same DocLang.
-  If you add a backend for a format with headings or inline formatting, add the
-  format to this test.
+- An `InlineGroup` holds the runs only when there are two or more, or when a
+  heading or list item holds a formula or code. One run with formatting or a
+  link is one item with its `formatting` and `hyperlink`.
+- `tests/test_flat_document_structure.py` writes one short document in each
+  source format. It checks that each backend gives the same tree and the same
+  DocLang. If you add a backend for a format with headings or inline
+  formatting, add the format to this test.
+- `tests/generate_flat_document.py` writes `flat_document` in
+  `tests/data/<format>/sources/` for HTML, LaTeX, and DOCX. It holds the corner
+  cases: all combinations of formatting, and inline code, formulas, and links
+  in text, headings, nested lists, and table cells. The test compares the
+  DocLang of each backend with `tests/data/<format>/groundtruth/flat_document.dclg`,
+  and these files must be the same. If you add a case, add it to the generator
+  for each format.
 
 ## Security: input documents are not trusted
 

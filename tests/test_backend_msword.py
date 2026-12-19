@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     Formatting,
     GroupItem,
+    InlineGroup,
     ListGroup,
     ListItem,
     PictureClassificationLabel,
@@ -2193,7 +2194,13 @@ def _add_code_style(document, name: str = "Source Code", font: str | None = None
 
 
 def _code_items(doc: DoclingDocument) -> list[CodeItem]:
-    return [it for it in doc.texts if isinstance(it, CodeItem)]
+    """The code blocks: inline code is a run in the InlineGroup of a paragraph."""
+    return [
+        it
+        for it in doc.texts
+        if isinstance(it, CodeItem)
+        and not isinstance(it.parent.resolve(doc), InlineGroup)
+    ]
 
 
 def _plain_texts(doc: DoclingDocument) -> set[str]:
@@ -2227,8 +2234,18 @@ def test_docx_code_blocks():
         "        a, b = b, a + b\n    return a"
     ), "Consecutive monospaced paragraphs should merge with indentation preserved"
 
+    # A monospaced word in prose is inline code, not a code block.
+    printf = next(
+        it for it in doc.texts if isinstance(it, CodeItem) and it.text == "printf"
+    )
+    runs = [ref.resolve(doc) for ref in printf.parent.resolve(doc).children]
+    assert [(type(run).__name__, run.text) for run in runs] == [
+        ("TextItem", "Call the "),
+        ("CodeItem", "printf"),
+        ("TextItem", " function to print formatted output to standard out."),
+    ]
+
     negative_texts = {
-        "Call the printf function to print formatted output to standard out.",
         "See the original source for details.",
         "Listing 3.2",
         "This memo is set in a typewriter face for a vintage look and feel throughout.",
@@ -3405,7 +3422,8 @@ def test_equation_next_to_symbol_font_text_is_kept(tmp_path):
     assert ("sym \N{GREEK SMALL LETTER ALPHA}", DocItemLabel.TEXT) in texts
     assert ("\N{GREEK SMALL LETTER BETA}", DocItemLabel.TEXT) in texts
     formulas = [text for text, label in texts if label == DocItemLabel.FORMULA]
-    assert formulas == ["x=1", "x=1"]
+    # Two paragraphs and the rich cell each keep the equation as a formula.
+    assert formulas == ["x=1", "x=1", "x=1"]
     cell_texts = [cell.text for cell in doc.tables[0].data.table_cells]
     assert cell_texts == ["\N{GREEK SMALL LETTER ALPHA}$x=1$", "b"]
 

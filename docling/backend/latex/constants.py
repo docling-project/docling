@@ -22,7 +22,25 @@ MACROS_METADATA = frozenset(
 
 MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
-MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
+# Each macro gives its argument this formatting; \texttt makes it inline code.
+TEXT_FORMATTING_BY_MACRO: dict[str, dict[str, object]] = {
+    "textbf": {"bold": True},
+    "textit": {"italic": True},
+    "emph": {"italic": True},
+    "underline": {"underline": True},
+    "uline": {"underline": True},
+    "sout": {"strikethrough": True},
+    "st": {"strikethrough": True},
+    "textsubscript": {"script": "sub"},
+    "textsuperscript": {"script": "super"},
+}
+
+MACROS_CODE = frozenset(["texttt"])
+
+MACROS_TEXT_FORMATTING = frozenset(TEXT_FORMATTING_BY_MACRO) | MACROS_CODE
+
+# \href{url}{text}, \url{url} and \hyperref[label]{text}.
+MACROS_LINK = frozenset(["href", "url", "hyperref"])
 
 MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"])
 

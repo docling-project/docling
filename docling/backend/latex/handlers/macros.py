@@ -27,6 +27,7 @@ from docling.backend.latex.constants import (
     MACROS_IGNORED,
     MACROS_INLINE_VERBATIM,
     MACROS_LEGACY_FORMATTING,
+    MACROS_LINK,
     MACROS_METADATA,
     MACROS_NEWCOMMAND,
     MACROS_SPACING,
@@ -35,7 +36,7 @@ from docling.backend.latex.constants import (
     MACROS_TEXT_STYLE,
 )
 from docling.backend.latex.context import MacroExpansionBudget
-from docling.backend.latex.handlers.math import InlineFormula
+from docling.backend.latex.handlers.math import InlineFormula, InlinePart
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
@@ -227,6 +228,26 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
+        def _append_formatted_runs(
+            self,
+            node: Any,
+            doc: Any,
+            parent: Any,
+            formatting: Any,
+            text_label: Any,
+            text_buffer: Any,
+            flush_fn: Any,
+        ) -> None: ...
+        def _append_link_runs(
+            self,
+            node: Any,
+            doc: Any,
+            parent: Any,
+            formatting: Any,
+            text_label: Any,
+            text_buffer: Any,
+            flush_fn: Any,
+        ) -> None: ...
 
     def _read_input(self, node) -> tuple[str, list] | None:
         """Parse the file of an ``\\input`` or ``\\include`` macro.
@@ -598,7 +619,7 @@ class MacroHandlerMixin:
     def _process_item_macro_inline(
         self,
         node: LatexMacroNode,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         siblings: list,
         next_index: int,
     ) -> None:
@@ -617,7 +638,7 @@ class MacroHandlerMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ) -> bool:
         if r"\ensuremath" not in expansion and "$" not in expansion:
@@ -638,7 +659,7 @@ class MacroHandlerMixin:
         return True
 
     def _append_ensuremath(
-        self, node: LatexMacroNode, text_buffer: list[str | InlineFormula]
+        self, node: LatexMacroNode, text_buffer: list[InlinePart]
     ) -> None:
         if not node.nodeargd or not node.nodeargd.argnlist:
             return
@@ -655,7 +676,7 @@ class MacroHandlerMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
         siblings: list,
         next_index: int,
@@ -676,9 +697,13 @@ class MacroHandlerMixin:
         elif node.macroname == " ":
             text_buffer.append(" ")
         elif node.macroname in MACROS_TEXT_FORMATTING:
-            formatted_text = self._extract_macro_arg(node)
-            if formatted_text:
-                text_buffer.append(formatted_text)
+            self._append_formatted_runs(
+                node, doc, parent, formatting, text_label, text_buffer, flush_fn
+            )
+        elif node.macroname in MACROS_LINK:
+            self._append_link_runs(
+                node, doc, parent, formatting, text_label, text_buffer, flush_fn
+            )
         elif node.macroname == "ensuremath":
             self._append_ensuremath(node, text_buffer)
         elif node.macroname in self._custom_macros:
@@ -710,9 +735,7 @@ class MacroHandlerMixin:
             ref_arg = self._extract_macro_arg(node)
             if ref_arg:
                 text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname in ("url", "href") or node.macroname in (
-            MACROS_GLOSSARY_FIELDS
-        ):
+        elif node.macroname in MACROS_GLOSSARY_FIELDS:
             link_text = self._link_or_glossary_text(node)
             if link_text:
                 text_buffer.append(link_text)

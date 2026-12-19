@@ -3554,9 +3554,11 @@ def test_html_line_break_at_list_item_edge_is_trimmed():
     )
     doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
+    # The space between the two runs is in neither run in the source.
     assert [item.text for item in doc.texts] == [
         "",
-        "Bold ",
+        "Bold",
+        " ",
         "italic",
         "",
         "plain ",
