@@ -4,6 +4,7 @@
 import ctypes
 import logging
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
@@ -16,7 +17,6 @@ from latex2mathml.symbols_parser import convert_symbol
 
 from docling.utils.locks import pypdfium2_lock
 from docling.utils.pdf_char_geometry import (
-    PdfChar,
     PdfPageChars,
     open_pdf,
     pypdfium2_available,
@@ -26,6 +26,13 @@ from docling.utils.pdf_char_geometry import (
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
 
+_MAX_URI_BYTES = 4096
+_MAX_PAGE_ANNOTATIONS = 256
+_MAX_DOCUMENT_ANNOTATIONS = 4096
+_MAX_PAGE_CHARS = 65536
+_MAX_ROW_CHARS = 1024
+_MAX_LABEL_LENGTH = 32
+_MAX_CONTEXT_HITS = 128
 _CONTEXT_LENGTH = 8
 _TARGET_PREFIX_LENGTH = 12
 _log = logging.getLogger(__name__)
@@ -62,8 +69,14 @@ class _MarkerEvidence:
     native: str = ""
     urls: tuple[str, ...] = ()
 
+    @property
+    def context(self) -> str:
+        return self.before + _project(self.label)[0] + self.after
 
-def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
+
+def _page_links(
+    pdf: "pdfium.PdfDocument", page_index: int, remaining: int
+) -> tuple[list[_PdfLink], int] | None:
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
 
@@ -71,8 +84,11 @@ def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
     with pypdfium2_lock:
         page = pdf[page_index]
         try:
-            if page.get_rotation():
-                return links
+            count = raw.FPDFPage_GetAnnotCount(page)
+            if not 0 <= count <= min(_MAX_PAGE_ANNOTATIONS, remaining):
+                return None
+            if not count or page.get_rotation():
+                return links, count
             position = ctypes.c_int()
             link = raw.FPDF_LINK()
             while raw.FPDFLink_Enumerate(
@@ -119,7 +135,7 @@ def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
                     )
         finally:
             page.close()
-    return links
+    return links, count
 
 
 def _project(text: str) -> tuple[str, list[int]]:
@@ -138,16 +154,65 @@ def _unique_occurrence(text: str, context: str) -> int | None:
     return index if index >= 0 and text.find(context, index + 1) < 0 else None
 
 
+class _PageIndex:
+    def __init__(self, page: PdfPageChars) -> None:
+        self.chars = page.chars
+        self.centers = sorted(
+            ((char.top + char.bottom) / 2, i)
+            for i, char in enumerate(page.chars)
+            if char.text.strip()
+        )
+        self.baselines = sorted(
+            (char.baseline, i) for i, char in enumerate(page.chars) if char.horizontal
+        )
+
+    def select(self, rect: tuple[float, float, float, float]) -> list[int]:
+        left, bottom, right, top = rect
+        return sorted(
+            i
+            for _, i in _rows(self.centers, bottom, top)
+            if left <= (self.chars[i].left + self.chars[i].right) / 2 <= right
+        )
+
+
+def _rows(
+    points: list[tuple[float, int]], bottom: float, top: float
+) -> list[tuple[float, int]]:
+    start = bisect_left(points, (bottom, -1))
+    stop = bisect_right(points, (top, _MAX_PAGE_CHARS))
+    if stop - start > _MAX_ROW_CHARS:
+        return []
+    return points[start:stop]
+
+
+class _Contexts:
+    def __init__(self, text: str, queries: set[str]) -> None:
+        # Index complete matches, even when many markers share a prefix.
+        self.positions: dict[str, list[int]] = {q: [] for q in queries}
+        lengths: dict[str, set[int]] = defaultdict(set)
+        for query in queries:
+            lengths[query[:_CONTEXT_LENGTH]].add(len(query))
+        for i in range(len(text) - _CONTEXT_LENGTH + 1):
+            for size in lengths.get(text[i : i + _CONTEXT_LENGTH], ()):
+                if i + size > len(text):
+                    continue
+                hits = self.positions.get(text[i : i + size])
+                if hits is not None and len(hits) <= _MAX_CONTEXT_HITS:
+                    hits.append(i)
+
+    def unique(self, value: str) -> int | None:
+        hits = self.positions[value]
+        return hits[0] if len(hits) == 1 else None
+
+
 def _target_evidence(
-    chars: list[PdfChar], link: _PdfLink, label: str
+    page: _PageIndex, link: _PdfLink, label: str
 ) -> tuple[_MarkerKind, str] | None:
     matches: set[tuple[_MarkerKind, str]] = set()
-    for index, char in enumerate(chars):
-        if (
-            not char.horizontal
-            or abs(char.left - link.target_x) > 8
-            or not 0 <= link.target_y - char.baseline <= 22
-        ):
+    chars = page.chars
+    for _, index in _rows(page.baselines, link.target_y - 22, link.target_y):
+        char = chars[index]
+        if abs(char.left - link.target_x) > 8:
             continue
         text = "".join(item.text for item in chars[index : index + 80])
         kind: _MarkerKind
@@ -180,7 +245,7 @@ def _reference_details(
 
     chars: list[str] = []
     styled: list[str] = []
-    urls: set[str] = set()
+    urls: list[tuple[int, str]] = []
     with (
         pypdfium2_lock,
         closing(pdf[index]) as page,
@@ -212,16 +277,28 @@ def _reference_details(
             if flags & _HIDDEN_ANNOTATION_FLAGS:
                 continue
             length = raw.FPDFAction_GetURIPath(pdf, action, None, 0)
-            if length <= 1:
+            if not 1 < length <= _MAX_URI_BYTES + 1:
+                continue
+            rect = raw.FS_RECTF()
+            if not raw.FPDFLink_GetAnnotRect(link, rect):
+                continue
+            at = raw.FPDFText_GetCharIndexAtPos(
+                text, (rect.left + rect.right) / 2, (rect.bottom + rect.top) / 2, 2, 2
+            )
+            if at < 0:
                 continue
             buffer = ctypes.create_string_buffer(length)
             raw.FPDFAction_GetURIPath(pdf, action, buffer, length)
             url = buffer.value.decode("utf-8", errors="replace")
             if re.fullmatch(r"https?://[^\s<>\[\]()]+", url):
-                urls.add(url)
+                urls.append((at, url))
 
     native = "".join(chars)
     entries = list(_REFERENCE.finditer(native))
+    starts = [entry.start(2) for entry in entries]
+    entry_urls: dict[int, set[str]] = defaultdict(set)
+    for at, url in urls:
+        entry_urls[bisect_right(starts, at) - 1].add(url)
     details = {}
     for i, entry in enumerate(entries):
         end = entries[i + 1].start() if i + 1 < len(entries) else len(chars)
@@ -235,7 +312,7 @@ def _reference_details(
         details[key] = (
             tuple(run.strip() for run in runs if run.strip()),
             body,
-            tuple(sorted(url for url in urls if _url_span(url_text, url))),
+            tuple(sorted(url for url in entry_urls[i] if _url_span(url_text, url))),
         )
     return details
 
@@ -245,8 +322,15 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
     with open_pdf(pdf_path) as pdf:
 
         @lru_cache(maxsize=16)
-        def page_chars(index: int) -> PdfPageChars:
-            return read_page_chars(pdf, index)
+        def page_chars(index: int) -> _PageIndex | None:
+            with (
+                pypdfium2_lock,
+                closing(pdf[index]) as page,
+                closing(page.get_textpage()) as text,
+            ):
+                if page.get_rotation() or not 0 < text.count_chars() <= _MAX_PAGE_CHARS:
+                    return None
+            return _PageIndex(read_page_chars(pdf, index))
 
         @lru_cache(maxsize=16)
         def page_references(
@@ -256,23 +340,27 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
 
         with pypdfium2_lock:
             page_count = len(pdf)
+        by_page = {}
+        remaining = _MAX_DOCUMENT_ANNOTATIONS
         for page_index in range(page_count):
-            links = _page_links(pdf, page_index)
-            if not links:
-                continue
+            result = _page_links(pdf, page_index, remaining)
+            if result is None:
+                # Partial evidence could turn an ambiguous citation into a unique one.
+                return set()
+            links, count = result
+            remaining -= count
+            if links:
+                by_page[page_index] = links
+        for page_index, links in by_page.items():
             source = page_chars(page_index)
+            if source is None:
+                continue
             native = "".join(char.text for char in source.chars)
-            projected = _project(native)[0]
+            projected, offsets = _project(native)
+            markers: set[_MarkerEvidence] = set()
             for link in links:
-                left, bottom, right, top = link.rect
-                selected = [
-                    index
-                    for index, char in enumerate(source.chars)
-                    if char.text.strip()
-                    and left <= (char.left + char.right) / 2 <= right
-                    and bottom <= (char.bottom + char.top) / 2 <= top
-                ]
-                if not selected:
+                selected = source.select(link.rect)
+                if not selected or selected[-1] - selected[0] >= _MAX_LABEL_LENGTH:
                     continue
                 label = native[selected[0] : selected[-1] + 1]
                 if ".." in label or not (
@@ -284,34 +372,29 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                     continue
                 target = page_chars(link.target_page)
                 if (
-                    target.rotation
-                    or (matched := _target_evidence(target.chars, link, label)) is None
+                    target is None
+                    or (matched := _target_evidence(target, link, label)) is None
                 ):
                     continue
                 kind, prefix = matched
-                preceding = native[: selected[0]]
-                following = native[selected[-1] + 1 :]
+                start = bisect_left(offsets, selected[0])
+                stop = bisect_right(offsets, selected[-1])
+                following = native[selected[-1] + 1 : selected[-1] + 81]
                 # A paragraph-final reference can precede a relocated footnote.
                 if kind == "section" and re.match(r"[.!?][ \t]*[\r\n]", following):
-                    before = _project(preceding)[0][-2 * _CONTEXT_LENGTH :]
+                    before = projected[max(0, start - 2 * _CONTEXT_LENGTH) : start]
                     after = ""
                 else:
-                    before = _project(preceding)[0][-_CONTEXT_LENGTH:]
-                    after = _project(following)[0][:_CONTEXT_LENGTH]
-                if (
-                    len(before) + len(after) < _CONTEXT_LENGTH
-                    or _unique_occurrence(
-                        projected, before + _project(label)[0] + after
-                    )
-                    is None
-                ):
+                    before = projected[max(0, start - _CONTEXT_LENGTH) : start]
+                    after = projected[stop : stop + _CONTEXT_LENGTH]
+                if len(before) + len(after) < _CONTEXT_LENGTH:
                     continue
                 italics, native_body, urls = (
                     page_references(link.target_page).get((label, prefix), ((), "", ()))
                     if kind == "citation"
                     else ((), "", ())
                 )
-                evidence.add(
+                markers.add(
                     _MarkerEvidence(
                         label,
                         link.target_page + 1,
@@ -323,6 +406,11 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                         native_body,
                         urls,
                     )
+                )
+            if markers:
+                contexts = _Contexts(projected, {m.context for m in markers})
+                evidence.update(
+                    m for m in markers if contexts.unique(m.context) is not None
                 )
     return evidence
 
@@ -528,10 +616,10 @@ def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
 
 
 def _marker_position(
-    markdown: str, projected: str, offsets: list[int], marker: _MarkerEvidence
+    markdown: str, contexts: _Contexts, offsets: list[int], marker: _MarkerEvidence
 ) -> tuple[int, str] | None:
     left = marker.before + _project(marker.label)[0]
-    index = _unique_occurrence(projected, left + marker.after)
+    index = contexts.unique(marker.context)
     if index is not None:
         offset = offsets[index + len(marker.before)]
         end = offset + len(marker.label)
@@ -553,8 +641,11 @@ def _marker_position(
         return None
     # Text inside a subsequent figure can be absent from the export.
     trailing = []
-    for occurrence in re.finditer(re.escape(left), projected):
-        offset = offsets[occurrence.start() + len(marker.before)]
+    occurrences = contexts.positions[left]
+    if len(occurrences) > _MAX_CONTEXT_HITS:
+        return None
+    for occurrence in occurrences:
+        offset = offsets[occurrence + len(marker.before)]
         end = offset + len(marker.label)
         if (
             offset
@@ -565,9 +656,9 @@ def _marker_position(
             trailing.append(offset)
     if len(trailing) == 1:
         return trailing[0], marker.label
-    if trailing or len(marker.after) != _CONTEXT_LENGTH or left in projected:
+    if trailing or len(marker.after) != _CONTEXT_LENGTH or occurrences:
         return None
-    gap = _unique_occurrence(projected, marker.before + marker.after)
+    gap = contexts.unique(marker.before + marker.after)
     if gap is None:
         return None
     right = gap + len(marker.before)
@@ -600,6 +691,12 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
         for number in re.finditer(r"[0-9]+", match[1])
     }
     projected, offsets = _markdown_projection(markdown)
+    queries = {m.context for m in evidence}
+    for marker in evidence:
+        if marker.kind == "note" and len(marker.before) == _CONTEXT_LENGTH:
+            queries.add(marker.before + _project(marker.label)[0])
+            queries.add(marker.before + marker.after)
+    contexts = _Contexts(projected, queries)
     candidates: dict[int, set[tuple[int, str, str]]] = defaultdict(set)
     existing_anchors = set(re.findall(r'id="([^"]+)"', markdown))
     existing_anchors.update(re.findall(r"\[\^([^\]\s]+)\]", markdown))
@@ -612,7 +709,7 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
         ]
         if len(matching) != 1:
             continue
-        located = _marker_position(markdown, projected, offsets, marker)
+        located = _marker_position(markdown, contexts, offsets, marker)
         if located is None:
             continue
         offset, label = located
