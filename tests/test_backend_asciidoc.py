@@ -373,6 +373,69 @@ def test_source_listing_block_becomes_code_item() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        b"[,python]",
+        b"[source%linenums,python]",
+        b"[%linenums,python]",
+        b"[,python,linenums]",
+        b"[source#hello.example,python]",
+    ],
+)
+def test_source_block_attribute_forms_keep_the_language(attribute: bytes) -> None:
+    # Asciidoctor reads a listing as a source block when the style is "source"
+    # or when the style is empty and a language is given, and the style can
+    # carry "%option", "#id" and ".role" shorthands. Only "[source,lang]" was
+    # read, so these forms lost the language.
+    doc = _convert_adoc(attribute + b"\n----\nx = 1\n----\n")
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_source_language_attribute_sets_the_default_language() -> None:
+    # ":source-language:" sets the language of the source blocks after it,
+    # and of a listing without an attribute line. An explicit language wins,
+    # a literal block stays without a language, and ":source-language!:"
+    # removes the default.
+    src = (
+        b"----\nbefore = 1\n----\n\n"
+        b":source-language: java\n\n"
+        b"[source]\n----\nsource_style = 1\n----\n\n"
+        b"----\nplain_listing = 1\n----\n\n"
+        b"[source,python]\n----\nexplicit = 1\n----\n\n"
+        b"....\nliteral = 1\n....\n\n"
+        b":source-language!:\n\n"
+        b"[source]\n----\nafter_unset = 1\n----\n"
+    )
+    doc = _convert_adoc(src)
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [(item.text, item.code_language) for item in code_items] == [
+        ("before = 1", CodeLanguageLabel.UNKNOWN),
+        ("source_style = 1", CodeLanguageLabel.JAVA),
+        ("plain_listing = 1", CodeLanguageLabel.JAVA),
+        ("explicit = 1", CodeLanguageLabel.PYTHON),
+        ("literal = 1", CodeLanguageLabel.UNKNOWN),
+        ("after_unset = 1", CodeLanguageLabel.UNKNOWN),
+    ]
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_non_source_attribute_does_not_open_a_source_block() -> None:
+    # A styled block ("[quote,...]") or a named attribute ('cols="1,2"') before
+    # a listing is not a source block, so the listing keeps no language.
+    doc = _convert_adoc(
+        b'[quote,python]\n----\nx = 1\n----\n\n[cols="1,python"]\n----\ny = 2\n----\n'
+    )
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [(item.text, item.code_language) for item in code_items] == [
+        ("x = 1", CodeLanguageLabel.UNKNOWN),
+        ("y = 2", CodeLanguageLabel.UNKNOWN),
+    ]
+
+
 def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
     # A listing block opens on four or more hyphens and a literal block on four
     # or more dots, so a valid marker is not always exactly four characters
