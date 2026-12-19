@@ -27,8 +27,7 @@ from docling.pipeline.vlm_pipeline import VlmPipeline
 source = "https://arxiv.org/pdf/2501.17887"
 
 # Default: AUTO_INLINE picks MLX, vLLM or Transformers from the local environment.
-# The 258M `granite_docling` preset remains the CLI/SDK default; this example
-# selects the 500M doclang model explicitly.
+# This preset is also the CLI/SDK default; this example selects it explicitly.
 vlm_options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
 
 # Extract only tables, with their bounding boxes:
