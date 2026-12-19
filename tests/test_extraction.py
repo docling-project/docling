@@ -233,6 +233,61 @@ def test_threaded_model_stage_preserves_existing_failed_item_category() -> None:
     assert result[1].failure.category == FailureCategory.INFERENCE_FAILURE
 
 
+def test_threaded_model_stage_passes_on_failed_item_batched_with_valid_item() -> None:
+    """A page that failed earlier must leave the stage also when the model succeeds
+    on the rest of the batch. Otherwise it is reported as "pipeline terminated
+    early" and its in-flight page slot is never released."""
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import (
+        DoclingComponentType,
+        ErrorItem,
+        FailureCategory,
+        Page,
+    )
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    prior_failure = ErrorItem(
+        component_type=DoclingComponentType.DOCUMENT_BACKEND,
+        module_name="preprocess",
+        error_message="Page 1 failed to parse.",
+        category=FailureCategory.BACKEND_FAILURE,
+        page_no=1,
+    )
+    stage = ThreadedPipelineStage(
+        name="layout",
+        model=lambda _conv_res, pages: pages,
+        batch_size=2,
+        batch_timeout=0.0,
+        queue_max_size=1,
+    )
+    already_failed = ThreadedItem(
+        payload=Page(page_no=1),
+        run_id=1,
+        page_no=1,
+        conv_res=SimpleNamespace(),
+        error=RuntimeError("Page 1 failed to parse."),
+        failure=prior_failure,
+        is_failed=True,
+    )
+    valid = ThreadedItem(
+        payload=Page(page_no=2),
+        run_id=1,
+        page_no=2,
+        conv_res=SimpleNamespace(),
+    )
+
+    out = stage._process_batch([already_failed, valid])
+    result = {item.page_no: item for item in out}
+
+    assert sorted(item.page_no for item in out) == [1, 2]
+    assert result[1].failure == prior_failure
+    assert not result[2].is_failed
+
+
 def test_standard_pipeline_integrate_preserves_failed_page_category() -> None:
     from types import SimpleNamespace
 

@@ -415,6 +415,8 @@ class ThreadedPipelineStage:
                             conv_res=good[idx].conv_res,
                         )
                     )
+                # Pages that failed in an earlier stage pass on unchanged.
+                result.extend(i for i in items if i.is_failed)
             except Exception as exc:
                 _log.error(
                     "Stage %s failed for run %d: %s", self.name, rid, exc, exc_info=True
