@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel, GroupLabel
+from docling_core.types.doc import CodeItem, CodeLanguageLabel, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
@@ -156,6 +156,47 @@ def test_latex_code_environment_skips_its_arguments(opening):
 
     code_texts = [t.text for t in doc.texts if t.label == DocItemLabel.CODE]
     assert code_texts == ["    x = 1"]
+
+
+@pytest.mark.parametrize(
+    ("opening", "language"),
+    [
+        ("\\begin{minted}{python}", CodeLanguageLabel.PYTHON),
+        ("\\begin{minted}[linenos]{c++}", CodeLanguageLabel.C_PLUS_PLUS),
+        (
+            "\\begin{lstlisting}[caption={A, B}, language=Java]",
+            CodeLanguageLabel.JAVA,
+        ),
+        ("\\begin{lstlisting}[language={[Sharp]C}]", CodeLanguageLabel.C_SHARP),
+        ("\\begin{lstlisting}[caption=x]", CodeLanguageLabel.UNKNOWN),
+        ("\\begin{verbatim}", CodeLanguageLabel.UNKNOWN),
+    ],
+)
+def test_latex_code_environment_keeps_its_language(opening, language):
+    """The language that minted or lstlisting declares is the code's language.
+
+    The code alone does not tell its language, as for a Markdown fence.
+    """
+    env_name = opening[len("\\begin{") : opening.index("}")]
+    latex_content = (
+        "\\documentclass{article}\n"
+        "\\begin{document}\n"
+        f"{opening}\n"
+        "x = 1\n"
+        f"\\end{{{env_name}}}\n"
+        "\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    code_items = [t for t in doc.texts if isinstance(t, CodeItem)]
+    assert [(t.text, t.code_language) for t in code_items] == [("x = 1", language)]
 
 
 def test_latex_subequations_environment():

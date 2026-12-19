@@ -78,6 +78,8 @@ addresses, and dates is stored as text items. Inline formulas remain formula
 children. The `metadata`, `authors`, and `affiliations` groups record source roles.
 `\thanks` and `\altaffiliation` use footnote items in these groups. Retained
 source commands use the furniture layer and do not appear in default Markdown.
+Code items from `minted` and `lstlisting` keep the language that the environment
+declares, such as `\begin{minted}{python}` or `[language=Python]`.
 
 Schema-specific support:
 
