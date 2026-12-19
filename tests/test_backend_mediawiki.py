@@ -879,3 +879,16 @@ def test_redirect_directive_after_the_start_stays_a_list_item():
     doc = _converter().convert(stream).document
 
     assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
+
+
+@pytest.mark.parametrize(
+    ("marker", "tag"),
+    [("*", "li"), ("#", "li"), (";", "dt"), (":", "dd")],
+)
+def test_mediawiki_wiki_list_markers_inside_table_cell(marker: str, tag: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    wikitext = "{|\n|-\n|\n" + marker + " item\n|}"
+    assert render_wikitext(wikitext) == (
+        f"<table><tr><td>\n<{tag}></{tag}> item\n</td></tr></table>"
+    )
