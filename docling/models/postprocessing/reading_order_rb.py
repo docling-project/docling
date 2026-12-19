@@ -407,6 +407,40 @@ def build_page_separators(
     ]
 
 
+def column_gutter_separators(
+    *,
+    page_no: int,
+    page_size: Size,
+    gutters: list[BoundingBox],
+    first_cid: int = -1,
+) -> list[SeparatorElement]:
+    """Vertical separators down the middle of column gutters (top-left boxes).
+
+    A gutter is the clear strip between two columns of lines that the layout
+    postprocessor split into one cluster per column. Like a drawn vertical
+    rule, it stops the elements on its two sides from being read left to
+    right. The cids count down from `first_cid`.
+    """
+    separators = []
+    for index, gutter in enumerate(gutters):
+        box = _as_bottom_left_box(gutter, page_size)
+        x = (box.l + box.r) / 2
+        separators.append(
+            SeparatorElement(
+                cid=first_cid - index,
+                page_no=page_no,
+                page_size=page_size,
+                orientation="vertical",
+                l=x,
+                r=x,
+                b=box.b,
+                t=box.t,
+                coord_origin=CoordOrigin.BOTTOMLEFT,
+            )
+        )
+    return separators
+
+
 @dataclass
 class _ReadingOrderPredictorState:
     """
