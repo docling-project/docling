@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -33,16 +32,34 @@ from docling.models.utils.generation_utils import (
     GenerationStopper,
 )
 from docling.models.utils.hf_model_download import HuggingFaceModelDownloadMixin
+from docling.models.utils.mlx_lock import MLX_GLOBAL_LOCK
 
 if TYPE_CHECKING:
+    from mlx_vlm.models.granite_docling import Model as GraniteDoclingModel
+
     from docling.datamodel.stage_model_specs import EngineModelConfig
 
 _log = logging.getLogger(__name__)
 
 
-# Global lock for MLX model calls - MLX models are not thread-safe
-# All MLX models share this lock to prevent concurrent MLX operations
-_MLX_GLOBAL_LOCK = threading.Lock()
+def _density_router_model(model: Any) -> GraniteDoclingModel | None:
+    """Return the model when it is a Granite Docling model with a density router.
+
+    With fine_route="auto", this router chooses the connector path of each
+    page. For other models, and for Granite Docling checkpoints without a
+    router (the 2B model), the result is None and the pages use the default
+    path.
+    """
+    try:
+        from mlx_vlm.models.granite_docling import Model as GraniteDoclingModel
+    except ImportError:  # mlx-vlm < 0.8.1 has no Granite Docling
+        return None
+    if not isinstance(model, GraniteDoclingModel):
+        return None
+    if model.config.density_router_hidden_size is None:
+        return None
+    return model
+
 
 # mlx-vlm injects enable_thinking=False into processor.apply_chat_template for any
 # processor whose signature accepts **kwargs. Models whose chat template does not
@@ -107,6 +124,9 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         # These will be set during initialization
         # MLX types are complex and external, using Any with type: ignore
         self.vlm_model: Any = None
+        self.density_router_model: GraniteDoclingModel | None = None
+        self.draft_model: Any = None
+        self.draft_kind: str | None = None
         self.processor: Any = None
         self.config: Any = None
         self.apply_chat_template: Any = None
@@ -210,10 +230,36 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             language_model.args.tie_word_embeddings = True
             del language_model.lm_head
         self.config = load_config(artifacts_path)
+        self.density_router_model = _density_router_model(self.vlm_model)
+        if self.model_config and self.model_config.extra_config.get(
+            "mlx_mtp_drafter", False
+        ):
+            self._load_mtp_drafter(artifacts_path, repo_id)
         load_time = time.monotonic() - start_time
 
         _log.info(
             f"Loaded MLX model {repo_id} (revision: {revision}) in {load_time:.2f} sec."
+        )
+
+    def _load_mtp_drafter(self, artifacts_path: Path, repo_id: str) -> None:
+        """Load the multi-token prediction heads of the checkpoint as a drafter.
+
+        The model verifies each draft token, so greedy output does not change.
+        """
+        from mlx_vlm.speculative.drafters import load_drafter
+        from mlx_vlm.speculative.drafters.mtp_split import get_mtp_splitter
+
+        # Without a splitter for this model, load_drafter would load the full
+        # model as the drafter.
+        if get_mtp_splitter(source_config=self.config) is None:
+            _log.info(
+                "The installed mlx-vlm cannot load the MTP heads of %s. "
+                "Update mlx-vlm for faster decoding.",
+                repo_id,
+            )
+            return
+        self.draft_model, self.draft_kind = load_drafter(
+            str(artifacts_path), kind="mtp"
         )
 
     def predict_batch(self, input_batch: List[VlmEngineInput]) -> List[VlmEngineOutput]:
@@ -256,7 +302,7 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         )
 
         # MLX models are not thread-safe - use global lock to serialize access
-        with _MLX_GLOBAL_LOCK:
+        with MLX_GLOBAL_LOCK:
             _log.debug("MLX model: Acquired global lock for thread safety")
 
             for input_data in input_batch:
@@ -270,6 +316,10 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
                         self.processor, self.config, input_data.prompt, num_images=1
                     )
 
+                # Prefill the reply: the model continues from the prefix.
+                response_prefix = input_data.response_prefix or ""
+                formatted_prompt += response_prefix
+
                 retry_penalty = input_data.extra_generation_config.get(
                     "retry_repetition_penalty"
                 )
@@ -281,8 +331,19 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
 
                 start_time = time.time()
                 _log.debug("Starting MLX generation...")
+                # mlx-vlm forwards these to the processor, for example
+                # fine_route for Granite Docling v2.
+                processor_kwargs = dict(
+                    input_data.extra_generation_config.get("extra_processor_kwargs", {})
+                )
+                if processor_kwargs.get("fine_route") == "auto":
+                    del processor_kwargs["fine_route"]
+                    processor_kwargs["fine_route"] = self._predict_fine_route(
+                        image, formatted_prompt, processor_kwargs
+                    )
+                fine_route = processor_kwargs.get("fine_route")
                 output_text, num_tokens, stop_reason = self._generate(
-                    input_data, formatted_prompt, image, stoppers
+                    input_data, formatted_prompt, image, stoppers, processor_kwargs
                 )
 
                 # A looping generation (e.g. runs of empty pictures) is retried
@@ -300,6 +361,7 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
                         formatted_prompt,
                         image,
                         valid_end_stoppers,
+                        processor_kwargs,
                         retry_penalty,
                     )
                     num_tokens += retry_tokens
@@ -326,6 +388,11 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
                             "model": self.model_config.repo_id
                             if self.model_config
                             else "unknown",
+                            **(
+                                {"fine_route": bool(fine_route)}
+                                if fine_route is not None
+                                else {}
+                            ),
                         },
                     )
                 )
@@ -371,6 +438,7 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         formatted_prompt: str,
         image: Image,
         custom_stoppers: List[GenerationStopper],
+        processor_kwargs: dict[str, Any],
         repetition_penalty: float | None = None,
     ) -> tuple[str, int, str]:
         """Stream one generation with stop string and stopper support.
@@ -380,6 +448,7 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             formatted_prompt: The prompt after the chat template.
             image: The preprocessed page image.
             custom_stoppers: The stoppers checked after each token.
+            processor_kwargs: The resolved processor settings for the page.
             repetition_penalty: A penalty that replaces the engine-level
                 `repetition_penalty` for this generation only.
 
@@ -391,16 +460,28 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             "verbose": False,
             "temperature": input_data.temperature,
         }
-        if self.options.repetition_penalty is not None:
-            generation_kwargs["repetition_penalty"] = self.options.repetition_penalty
-        if self.options.repetition_context_size is not None:
-            generation_kwargs["repetition_context_size"] = (
-                self.options.repetition_context_size
+        generation_kwargs.update(processor_kwargs)
+        for key in ("repetition_penalty", "repetition_context_size"):
+            if key in input_data.extra_generation_config:
+                generation_kwargs[key] = input_data.extra_generation_config[key]
+        generation_kwargs.update(
+            self.options.model_dump(
+                include={"repetition_penalty", "repetition_context_size"},
+                exclude_none=True,
             )
+        )
         if repetition_penalty is not None:
             generation_kwargs["repetition_penalty"] = repetition_penalty
+        # Speculative decoding skips the logits processors, so a
+        # repetition penalty turns it off.
+        if (
+            self.draft_model is not None
+            and "repetition_penalty" not in generation_kwargs
+        ):
+            generation_kwargs["draft_model"] = self.draft_model
+            generation_kwargs["draft_kind"] = self.draft_kind
 
-        output_text = ""
+        output_text = input_data.response_prefix or ""
         num_tokens = 0
         stop_reason = "unspecified"
 
@@ -451,8 +532,39 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
 
         return output_text, num_tokens, stop_reason
 
+    def _predict_fine_route(
+        self, image: Any, formatted_prompt: str, processor_kwargs: dict[str, Any]
+    ) -> bool:
+        """Ask the model's density router whether a page needs the fine path.
+
+        Args:
+            image: The page image
+            formatted_prompt: The prompt with its image placeholder
+            processor_kwargs: Processor settings of the page, without fine_route
+
+        Returns:
+            True for the fine connector path; False when the model has no router
+        """
+        if self.density_router_model is None:
+            return False
+
+        import mlx.core as mx
+        import numpy as np
+
+        # The same processor call as for generation, on the default path.
+        inputs = self.processor(
+            images=[image], text=formatted_prompt, **processor_kwargs
+        )
+        needs_fine = self.density_router_model.predict_fine_route(
+            mx.array(np.asarray(inputs["pixel_values"])),
+            mx.array(np.asarray(inputs["pixel_attention_mask"])),
+        )
+        return bool(np.asarray(needs_fine).reshape(-1)[0])
+
     def cleanup(self) -> None:
         """Clean up model resources."""
+        self.density_router_model = None
+        self.draft_model = None
         if self.vlm_model is not None:
             del self.vlm_model
             self.vlm_model = None

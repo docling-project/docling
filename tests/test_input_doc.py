@@ -49,6 +49,7 @@ from docling.document_converter import (
     OdsFormatOption,
     OdtFormatOption,
     PdfFormatOption,
+    XBRLFormatOption,
 )
 from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline
 
@@ -412,6 +413,17 @@ def test_guess_format_markdown_extension(tmp_path):
     assert dci._guess_format(markdown_path) is InputFormat.MD
 
 
+@pytest.mark.parametrize(
+    "name", ["./notes.md", "../docs/notes.md", ".cache/notes.md", ".notes.md"]
+)
+def test_guess_format_stream_name_with_leading_dot(name):
+    # A stream name keeps its extension when it starts with a dot, as a Path does.
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    stream = DocumentStream(name=name, stream=BytesIO(b"# Title\n"))
+
+    assert dci._guess_format(stream) is InputFormat.MD
+
+
 _HTML_PAST_SNIFF_WINDOW = (
     b"<!--\n"
     b"  A licence header comment, longer than the sniff window, that\n"
@@ -502,6 +514,34 @@ def test_guess_format_latex_without_tex_extension(tmp_path, name, content, expec
     assert dci._guess_format(stream) is expected
 
 
+_ICS = (
+    b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:a;b,c\r\nEND:VEVENT\r\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        ("invite", _ICS, InputFormat.CALENDAR),
+        ("invite", b"\xef\xbb\xbf" + _ICS, InputFormat.CALENDAR),
+        ("invite", b"\r\n\r\n" + _ICS.lower(), InputFormat.CALENDAR),
+        ("invite", _ICS.decode().encode("utf-16"), InputFormat.CALENDAR),
+        ("busy.ifb", _ICS, InputFormat.CALENDAR),
+        ("invite.txt", _ICS, InputFormat.MD),
+        ("notes", b"Agenda\r\nBEGIN:VCALENDAR\r\n", None),
+    ],
+)
+def test_guess_format_calendar(tmp_path, name, content, expected):
+    """An iCalendar file is recognized by its first line when the name does not say."""
+    doc_path = tmp_path / name
+    doc_path.write_bytes(content)
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+
+    assert dci._guess_format(doc_path) is expected
+    stream = DocumentStream(name=name, stream=BytesIO(content))
+    assert dci._guess_format(stream) is expected
+
+
 @pytest.mark.parametrize(
     ("suffix", "content", "expected"),
     [
@@ -509,6 +549,7 @@ def test_guess_format_latex_without_tex_extension(tmp_path, name, content, expec
         ("ADOC", b"= Title\n\nSome text\n", InputFormat.ASCIIDOC),
         ("HTML", b"<p>no doctype and no html tag</p>\n", InputFormat.HTML),
         ("EML", b"From: a@b.c\nTo: d@e.f\nSubject: hi\n\nbody\n", InputFormat.EMAIL),
+        ("ICS", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", InputFormat.CALENDAR),
     ],
 )
 def test_guess_format_upper_case_extension_path(tmp_path, suffix, content, expected):
@@ -587,6 +628,82 @@ def test_guess_format_odf_mimetype_member(tmp_path, mimetype, expected):
     stream = DocumentStream(name="upload", stream=BytesIO(data))
     assert dci._guess_format(stream) == expected
     assert stream.stream.tell() == 0
+
+
+_IXBRL_NS = b"http://www.xbrl.org/2013/inlineXBRL"
+_LATE_NAMESPACES = b"".join(
+    b' xmlns:p%d="http://example.org/ns/%d"' % (i, i) for i in range(30)
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        (
+            "late_namespace.htm",
+            b'<?xml version="1.0"?><!-- header -->\n<html xmlns="http://www.w3.org/1999/xhtml"'
+            + _LATE_NAMESPACES
+            + b' xmlns:ix="'
+            + _IXBRL_NS
+            + b'"><body/></html>',
+            InputFormat.XML_XBRL,
+        ),
+        (
+            "single_quotes.html",
+            b"<html xmlns:ixbrl='http://www.xbrl.org/2008/inlineXBRL'><body/></html>",
+            InputFormat.XML_XBRL,
+        ),
+        (
+            "tutorial.html",
+            b'<html><body><p>Declare xmlns:ix="' + _IXBRL_NS + b'" on the root.</p>'
+            b"</body></html>",
+            InputFormat.HTML,
+        ),
+        (
+            "commented.html",
+            b'<!-- <html xmlns:ix="' + _IXBRL_NS + b'"> --><html><body/></html>',
+            InputFormat.HTML,
+        ),
+        (
+            "nested_namespace.html",
+            b'<html><body><div xmlns:ix="' + _IXBRL_NS + b'"/></body></html>',
+            InputFormat.HTML,
+        ),
+        (
+            "plain.html",
+            b"<!DOCTYPE html><html><body>text</body></html>",
+            InputFormat.HTML,
+        ),
+    ],
+)
+def test_guess_format_ixbrl_markers(tmp_path, name, content, expected):
+    """Only a root element that declares the inline XBRL namespace is iXBRL."""
+    doc_path = tmp_path / name
+    doc_path.write_bytes(content)
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+
+    assert dci._guess_format(doc_path) == expected
+    stream = DocumentStream(name=name, stream=BytesIO(content))
+    assert dci._guess_format(stream) == expected
+
+
+_IXBRL_REPORT = (
+    b'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="'
+    + _IXBRL_NS
+    + b'"><head><title>Report</title></head><body><p>Hello</p></body></html>'
+)
+
+
+def test_html_only_converter_skips_ixbrl_report(tmp_path):
+    """An iXBRL report is not silently converted as HTML when XBRL is not allowed."""
+    doc_path = tmp_path / "report.htm"
+    doc_path.write_bytes(_IXBRL_REPORT)
+    converter = DocumentConverter(allowed_formats=[InputFormat.HTML])
+
+    result = converter.convert(doc_path, raises_on_error=False)
+
+    assert result.input.format == InputFormat.XML_XBRL
+    assert result.status == ConversionStatus.SKIPPED
 
 
 def test_guess_format(tmp_path):
@@ -813,11 +930,25 @@ def test_guess_format(tmp_path):
     doc_path = Path("./tests/data/jats/sources/elife-56337.txt")
     assert dci._guess_format(doc_path) == InputFormat.XML_JATS
 
+    # XBRL instance file
     buf = BytesIO(Path("./tests/data/xbrl/sources/mlac-20251231.xml").open("rb").read())
     stream = DocumentStream(name="mlac-20251231.xml", stream=buf)
     assert dci._guess_format(stream) == InputFormat.XML_XBRL
     doc_path = Path("./tests/data/xbrl/sources/mlac-20251231.xml")
     assert dci._guess_format(doc_path) == InputFormat.XML_XBRL
+
+    # iXBRL (.htm with inline XBRL namespace markers)
+    ixbrl_head = (
+        b"<?xml version='1.0' encoding='UTF-8'?>"
+        b'<html xmlns="http://www.w3.org/1999/xhtml"'
+        b' xmlns:ix="http://www.xbrl.org/2013/inlineXBRL">'
+        b"<head><title>Test iXBRL</title></head><body></body></html>"
+    )
+    ixbrl_path = temp_dir / "report.htm"
+    ixbrl_path.write_bytes(ixbrl_head)
+    assert dci._guess_format(ixbrl_path) == InputFormat.XML_XBRL
+    stream = DocumentStream(name="report.htm", stream=BytesIO(ixbrl_head))
+    assert dci._guess_format(stream) == InputFormat.XML_XBRL
 
     # Valid XML, non-supported flavor
     xml_content = (
@@ -939,6 +1070,57 @@ def test_guess_format_xml_with_undecodable_head(tmp_path):
     doc_path = temp_dir / "doclang_split.xml"
     doc_path.write_bytes(split_utf8)
     assert dci._guess_format(doc_path) == InputFormat.XML_DOCLANG
+
+
+@pytest.mark.parametrize(
+    ("source", "name", "expected"),
+    [
+        ("pdf/sources/multi_page.pdf", "upload", InputFormat.PDF),
+        ("docx/sources/word_sample.docx", "upload", InputFormat.DOCX),
+        ("html/sources/example_01.html", "upload", InputFormat.HTML),
+        ("epub/sources/epub_purvis_poetry.epub", None, InputFormat.EPUB),
+        ("uspto/sources/ipa20110039701.xml", None, InputFormat.XML_USPTO),
+        ("jats/sources/elife-56337.nxml", None, InputFormat.XML_JATS),
+    ],
+)
+def test_guess_format_stream_not_at_start(source, name, expected):
+    """A stream is sniffed from its start, wherever its position is.
+
+    The backends read a stream from position 0, so a stream that was just
+    written to, or one that an earlier conversion left at its end, must get
+    the same format as a rewound one.
+    """
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    path = Path("./tests/data") / source
+    data = path.read_bytes()
+    stream = BytesIO()
+    stream.write(data)  # left at the end, as after writing a download
+    doc_stream = DocumentStream(name=name or path.name, stream=stream)
+
+    assert dci._guess_format(doc_stream) == expected
+    assert stream.tell() == 0
+
+    stream.seek(len(data) // 2)  # partially read
+    assert dci._guess_format(doc_stream) == expected
+    assert stream.tell() == 0
+
+
+def test_convert_same_stream_twice():
+    """Converting a DocumentStream again gives the same single result."""
+    path = Path("./tests/data/epub/sources/epub_purvis_poetry.epub")
+    doc_stream = DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+    converter = DocumentConverter(allowed_formats=[InputFormat.EPUB])
+
+    first = list(converter.convert_all([doc_stream], raises_on_error=False))
+    second = list(converter.convert_all([doc_stream], raises_on_error=False))
+
+    assert len(first) == len(second) == 1
+    assert first[0].status == second[0].status == ConversionStatus.SUCCESS
+    assert second[0].input.file.name == path.name
+    assert (
+        second[0].document.export_to_markdown()
+        == first[0].document.export_to_markdown()
+    )
 
 
 def _make_input_doc(path):

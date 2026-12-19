@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Type, Union
 import numpy as np
 from docling_core.types.doc import (
     BoundingBox,
+    CodeLanguageLabel,
     DocItemLabel,
     NodeItem,
     PictureDataType,
@@ -120,6 +121,7 @@ class InputFormat(str, Enum):
     XML_DOCLANG = "xml_doclang"
     DCLX = "dclx"
     METS_GBS = "mets_gbs"
+    MEDIAWIKI = "mediawiki"
     JSON_DOCLING = "json_docling"
     AUDIO = "audio"
     VIDEO = "video"
@@ -133,6 +135,7 @@ class InputFormat(str, Enum):
     IWORK_NUMBERS = "iwork_numbers"
     EBCDIC = "ebcdic"
     AFP = "afp"
+    CALENDAR = "calendar"
 
 
 class OutputFormat(str, Enum):
@@ -161,7 +164,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.HTML: ["html", "htm", "xhtml"],
     InputFormat.MHTML: ["mhtml", "mht"],
     InputFormat.XML_JATS: ["xml", "nxml"],
-    InputFormat.XML_XBRL: ["xml", "xbrl"],
+    InputFormat.XML_XBRL: ["xml", "xbrl", "htm", "html", "xhtml"],
     InputFormat.XML_DOCLANG: ["dclg", "dclg.xml"],
     InputFormat.DCLX: ["dclx"],
     InputFormat.IMAGE: ["jpg", "jpeg", "png", "tif", "tiff", "bmp", "webp", "gif"],
@@ -174,6 +177,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.ODP: ["odp", "otp"],
     InputFormat.XML_USPTO: ["xml", "txt"],
     InputFormat.METS_GBS: ["tar.gz"],
+    InputFormat.MEDIAWIKI: ["wiki", "wikitext", "xml.gz", "wiki.gz", "wikitext.gz"],
     InputFormat.JSON_DOCLING: ["json"],
     InputFormat.AUDIO: ["wav", "mp3", "m4a", "aac", "ogg", "flac"],
     InputFormat.VIDEO: ["mp4", "avi", "mov", "mkv", "webm"],
@@ -187,6 +191,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.IWORK_NUMBERS: ["numbers"],
     InputFormat.EBCDIC: ["ebc", "ebcdic"],
     InputFormat.AFP: ["afp"],
+    InputFormat.CALENDAR: ["ics", "ical", "icalendar", "ifb"],
 }
 
 FormatToMimeType: dict[InputFormat, list[str]] = {
@@ -249,6 +254,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     ],
     InputFormat.XML_USPTO: ["application/xml", "text/plain"],
     InputFormat.METS_GBS: ["application/mets+xml"],
+    InputFormat.MEDIAWIKI: ["text/plain", "application/xml"],
     InputFormat.JSON_DOCLING: ["application/json"],
     InputFormat.AUDIO: [
         "audio/x-wav",
@@ -289,6 +295,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     ],
     InputFormat.EBCDIC: ["application/x-ebcdic"],
     InputFormat.AFP: ["application/vnd.ibm.modcap", "application/x-afp"],
+    InputFormat.CALENDAR: ["text/calendar"],
 }
 
 MimeTypeToFormat: dict[str, list[InputFormat]] = {
@@ -316,6 +323,7 @@ class VlmStopReason(str, Enum):
     STOP_SEQUENCE = "stop_sequence"  # Custom stopping criteria met
     END_OF_SEQUENCE = "end_of_sequence"  # Model generated end-of-text token
     CONTENT_FILTERED = "content_filter"  # Content filtered by API provider
+    REPETITION = "repetition"  # Generation stopped by repetition detection
     INFERENCE_ERROR = "inference_error"  # Inference call failed (remote API or local engine), no output
     UNSPECIFIED = "unspecified"  # Defaul none value
 
@@ -369,6 +377,7 @@ class Cluster(BaseModel):
     bbox: BoundingBox
     confidence: float = 1.0
     cells: list[TextCell] = []
+    code_language: CodeLanguageLabel | None = None
     children: list["Cluster"] = []  # Add child cluster support
 
     @field_serializer("confidence")
@@ -416,6 +425,9 @@ class VlmPrediction(BaseModel):
     generated_tokens: list[VlmPredictionToken] = []
     generation_time: float = -1
     num_tokens: int | None = None
+    # Tokens of the model input, when the engine counts them itself. An API
+    # engine reports them in ``usage`` instead.
+    num_input_tokens: int | None = None
     usage: Any | None = None
     stop_reason: VlmStopReason = VlmStopReason.UNSPECIFIED
     input_prompt: str | None = None
@@ -433,6 +445,7 @@ class ApiImageRequestResult:
     usage: Any | None = None
     logprobs: Any | None = None
     error: str | None = None  # set when stop_reason is INFERENCE_ERROR
+    tool_calls: tuple["OpenAiToolCall", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -445,6 +458,7 @@ class ApiImageStreamingRequestResult:
     logprobs: Any | None = None
     error: str | None = None  # set when the request failed and produced no output
     stop_reason: VlmStopReason = VlmStopReason.UNSPECIFIED
+    tool_calls: tuple["OpenAiToolCall", ...] = ()
 
 
 class FieldValuePrediction(BaseModel):
@@ -653,13 +667,23 @@ class Page(BaseModel):
 ## OpenAI API Request / Response Models ##
 
 
+class OpenAiFunctionCall(BaseModel):
+    name: str | None = None
+    # A JSON string whose schema belongs to the tool the client sent.
+    arguments: str = ""
+
+
+class OpenAiToolCall(BaseModel):
+    id: str | None = None
+    type: str = "function"
+    function: OpenAiFunctionCall
+
+
 class OpenAiChatMessage(BaseModel):
     role: str
     content: str | None = None
-    # Some reasoning-style servers (e.g. LM Studio serving chandra-ocr-2) leave
-    # content empty and place the actual answer in reasoning_content.
-    reasoning_content: str | None = None
-    tool_calls: list[dict[str, Any]] | None = None
+    refusal: str | None = None
+    tool_calls: list[OpenAiToolCall] | None = None
 
 
 class OpenAiTopLogprob(BaseModel):

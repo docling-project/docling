@@ -70,15 +70,20 @@ from docling.utils.vlm_utils import normalize_section_header_levels
 
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
+# Any DocTags tag other than a <loc_N> coordinate.
+_DOCTAGS_ELEMENT_TAG_RE = re.compile(r"</?(?!loc_)[a-z][a-z0-9_]*>")
 # Formats whose mappers keep raw heading depths per page; the joined document is normalized.
 _RAW_HEADING_DEPTH_FORMATS = frozenset(
     {
         ResponseFormat.CHANDRA_HTML,
         ResponseFormat.DEEPSEEKOCR_MARKDOWN,
         ResponseFormat.DOTS_JSON,
+        ResponseFormat.LIGHTONOCR_MARKDOWN,
         ResponseFormat.NEMOTRON_PARSE_V2,
         ResponseFormat.NEMOTRON_PARSE_V3_5,
+        ResponseFormat.SURYA_HTML,
         ResponseFormat.UNLIMITED_OCR_MARKDOWN,
+        ResponseFormat.UNLIMITED_OCR2,
     }
 )
 
@@ -465,7 +470,8 @@ class VlmPipeline(PaginatedPipeline):
 
         Extends the base implementation to detect partial failures from VLM
         inference: a failed inference call (INFERENCE_ERROR), truncated output
-        (LENGTH) or filtered content (CONTENT_FILTERED).
+        (LENGTH), filtered content (CONTENT_FILTERED) or a generation stopped by
+        repetition detection (REPETITION).
         """
         status = conv_res.status
         if status in {ConversionStatus.PENDING, ConversionStatus.STARTED}:
@@ -501,6 +507,7 @@ class VlmPipeline(PaginatedPipeline):
             elif vlm_response.stop_reason in (
                 VlmStopReason.LENGTH,
                 VlmStopReason.CONTENT_FILTERED,
+                VlmStopReason.REPETITION,
             ):
                 conv_res.errors.append(
                     ErrorItem(
@@ -551,6 +558,23 @@ class VlmPipeline(PaginatedPipeline):
         assert page.size is not None
 
         if response_format == ResponseFormat.DOCTAGS:
+            if predicted_text.strip() and not _DOCTAGS_ELEMENT_TAG_RE.search(
+                predicted_text
+            ):
+                # The DocTags tags are special tokens. A server that drops
+                # special tokens from its output leaves only the text and the
+                # <loc_N> coordinates, and the page parses as empty.
+                conv_res.errors.append(
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=self.__class__.__name__,
+                        error_message="No DocTags element tags found in VLM "
+                        "response. The server may drop special tokens from "
+                        "its output (skip_special_tokens).",
+                        category=FailureCategory.INFERENCE_FAILURE,
+                        page_no=page.page_no,
+                    )
+                )
             document = self._doctags_page_document(predicted_text, image)
         elif response_format == ResponseFormat.DOCLANG:
             document = self._doclang_page_document(conv_res, page, predicted_text)
@@ -567,6 +591,28 @@ class VlmPipeline(PaginatedPipeline):
             from docling.utils.deepseekocr_utils import parse_unlimited_ocr_markdown
 
             document = parse_unlimited_ocr_markdown(
+                content=predicted_text,
+                original_page_size=page.size,
+                page_no=page.page_no,
+                filename=conv_res.input.file.name or "file",
+                page_image=page.image,
+                normalize_heading_levels=False,
+            )
+        elif response_format == ResponseFormat.UNLIMITED_OCR2:
+            from docling.utils.unlimited_ocr2_utils import parse_unlimited_ocr2
+
+            document = parse_unlimited_ocr2(
+                content=predicted_text,
+                original_page_size=page.size,
+                page_no=page.page_no,
+                filename=conv_res.input.file.name or "file",
+                page_image=page.image,
+                normalize_heading_levels=False,
+            )
+        elif response_format == ResponseFormat.LIGHTONOCR_MARKDOWN:
+            from docling.utils.lightonocr_utils import parse_lightonocr_markdown
+
+            document = parse_lightonocr_markdown(
                 content=predicted_text,
                 original_page_size=page.size,
                 page_no=page.page_no,
@@ -600,6 +646,29 @@ class VlmPipeline(PaginatedPipeline):
                         component_type=DoclingComponentType.PIPELINE,
                         module_name=self.__class__.__name__,
                         error_message=f"Invalid Chandra response: {exc}",
+                        category=FailureCategory.INFERENCE_FAILURE,
+                        page_no=page.page_no,
+                    )
+                )
+                document = DoclingDocument(name=f"page_{page.page_no}")
+        elif response_format == ResponseFormat.SURYA_HTML:
+            from docling.utils.surya_utils import parse_surya_html
+
+            try:
+                document = parse_surya_html(
+                    content=predicted_text,
+                    original_page_size=page.size,
+                    page_no=page.page_no,
+                    filename=conv_res.input.file.name or "file",
+                    page_image=page.image,
+                    normalize_heading_levels=False,
+                )
+            except ValueError as exc:
+                conv_res.errors.append(
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name=self.__class__.__name__,
+                        error_message=f"Invalid Surya response: {exc}",
                         category=FailureCategory.INFERENCE_FAILURE,
                         page_no=page.page_no,
                     )

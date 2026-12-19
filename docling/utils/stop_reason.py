@@ -6,21 +6,22 @@
 from docling.datamodel.base_models import VlmStopReason
 
 # Finish reasons used by OpenAI compatible chat completion endpoints. The model
-# ran out of tokens / hit the context window, refused to answer because of a
-# content policy, or the request was aborted before it could finish. All of them
-# leave the output incomplete.
+# ran out of tokens / hit the context window, stopped repeating itself, refused
+# to answer because of a content policy, or the request was aborted before it
+# could finish. All of them leave the output incomplete.
 _INCOMPLETE_FINISH_REASONS = {
     "length": VlmStopReason.LENGTH,
     "max_tokens": VlmStopReason.LENGTH,
+    "repetition": VlmStopReason.REPETITION,
     "content_filter": VlmStopReason.CONTENT_FILTERED,
     "abort": VlmStopReason.INFERENCE_ERROR,
     "error": VlmStopReason.INFERENCE_ERROR,
 }
 
-# Finish reasons that mean the model emitted its end-of-text token on its own,
-# i.e. the output is complete.
+# Finish reasons that mean the model completed its response.
 _COMPLETE_FINISH_REASONS = {
     "stop": VlmStopReason.END_OF_SEQUENCE,
+    "tool_calls": VlmStopReason.END_OF_SEQUENCE,
     "end": VlmStopReason.END_OF_SEQUENCE,
     "end_of_sequence": VlmStopReason.END_OF_SEQUENCE,
 }

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
+
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import get_default_latex_context_db
     from pylatexenc.macrospec import EnvironmentSpec, MacroSpec
@@ -26,6 +28,10 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-tables",
         environments=[EnvironmentSpec("longtable", "[{")],
+        macros=[
+            MacroSpec("multicolumn", "{{{"),
+            MacroSpec("multirow", "[{[{[{"),
+        ],
         prepend=True,
     )
     db.add_context_category(
@@ -49,6 +55,35 @@ def _build_context_db() -> Any:
             MacroSpec("newtheorem", "*{[{["),
         ],
         environments=[EnvironmentSpec("thebibliography", "{")],
+        prepend=True,
+    )
+    # pylatexenc does not know hyperref's \href[options]{URL}{text}, so its two
+    # arguments would stay in the body and be read as text glued together.
+    db.add_context_category(
+        "docling-links",
+        macros=[MacroSpec("href", "[{{")],
+        prepend=True,
+    )
+    # Consume \tabularnewline's optional star and length so they do not enter cells.
+    db.add_context_category(
+        "docling-tabularnewline",
+        macros=[MacroSpec("tabularnewline", "*[")],
+        prepend=True,
+    )
+    # pylatexenc does not know \index[name]{entry}, so the entry would stay in the
+    # body and be read as text. An index entry is not printed where it is written.
+    db.add_context_category(
+        "docling-index",
+        macros=[MacroSpec("index", "[{")],
+        prepend=True,
+    )
+    db.add_context_category(
+        "docling-glossaries",
+        macros=[
+            MacroSpec("newacronym", "*[{{{"),
+            MacroSpec("newglossaryentry", "*{{"),
+            *[MacroSpec(name, "[{") for name in MACROS_GLOSSARY_FIELDS],
+        ],
         prepend=True,
     )
     return db
