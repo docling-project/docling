@@ -64,6 +64,12 @@ _BRACED_GROUP = r"\{(?:[^{}]|\{[^{}]*\})*\}"
 # A [...] optional argument whose braced values may contain brackets,
 # as in [caption={A [b] c}].
 _OPTIONAL_ARGUMENT = rf"\[(?:[^\[\]{{}}]|{_BRACED_GROUP})*\]"
+# A listings dialect that names another language than its base language.
+_LISTINGS_DIALECT_LANGUAGES = {
+    ("sharp", "c"): "c#",
+    ("objective", "c"): "objective-c",
+    ("visual", "basic"): "vb",
+}
 
 
 def iter_child_nodelists(node: Any) -> Iterator[list]:
@@ -82,6 +88,7 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
         def _process_nodes(
@@ -100,6 +107,9 @@ class TextHelperMixin:
             self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
+        def _parse_custom_macro_expansion(
+            self, macro_name: str, expansion: str
+        ) -> str: ...
         def _glossary_macro_to_text(self, node: Any) -> str | None: ...
 
     def _add_text(
@@ -498,6 +508,55 @@ class TextHelperMixin:
             return re.sub(r"\A(?:[ \t]*\r?\n)+", "", match.group(1)).rstrip()
         return latex_str
 
+    @staticmethod
+    def _code_environment_language(latex_str: str, env_name: str) -> str | None:
+        """Return the language that a code environment declares, if any.
+
+        minted names it in its mandatory argument. lstlisting names it in the
+        ``language`` key of its optional argument, with an optional dialect, as
+        in ``language={[Sharp]C}``.
+        """
+        name = re.escape(env_name)
+        match = re.search(
+            rf"\\begin\{{{name}\}}(?P<options>{_OPTIONAL_ARGUMENT})?"
+            rf"(?P<language>{_BRACED_GROUP})?",
+            latex_str,
+        )
+        if match is None:
+            return None
+        if env_name == "minted":
+            language = match.group("language")
+            return language[1:-1].strip() if language else None
+        if env_name != "lstlisting" or not match.group("options"):
+            return None
+
+        # Split the key=value list at the commas outside braces.
+        options = match.group("options")[1:-1]
+        value: str | None = None
+        depth = 0
+        start = 0
+        for index, char in enumerate(options + ","):
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth = max(depth - 1, 0)
+            elif char == "," and depth == 0:
+                key, sep, item = options[start:index].partition("=")
+                if sep and key.strip() == "language":
+                    value = item.strip()
+                start = index + 1
+        if value is None:
+            return None
+        if value.startswith("{") and value.endswith("}"):
+            value = value[1:-1].strip()
+        dialect = re.fullmatch(r"\[([^\]]*)\](.*)", value, re.DOTALL)
+        if dialect is None:
+            return value
+        base = dialect.group(2).strip()
+        return _LISTINGS_DIALECT_LANGUAGES.get(
+            (dialect.group(1).strip().lower(), base.lower()), base
+        )
+
     def _item_term(self, node: LatexMacroNode) -> str:
         """Return the text of the ``\\item[...]`` term, or ``""`` if it has none."""
         if node.nodeargd and node.nodeargd.argnlist:
@@ -550,9 +609,10 @@ class TextHelperMixin:
             expansion, consumed = self._expand_custom_macro_invocation(
                 node, siblings, next_index
             )
-            if self._custom_macro_num_args.get(node.macroname, 0) > 0:
-                return (self._parse_latex_fragment_to_text(expansion), consumed)
-            return (expansion, consumed)
+            return (
+                self._parse_custom_macro_expansion(node.macroname, expansion),
+                consumed,
+            )
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []
