@@ -133,6 +133,7 @@ nav:
       - _generated/examples/line_based_chunking.md
       - _generated/examples/advanced_chunking_and_serialization.md
       - "Trivial chunker": _generated/examples/trivial_chunking.md
+      - "Source URLs in RAG chunks": _generated/examples/source_urls_rag.md
     - 📤 Information extraction:
       - _generated/examples/extraction.md
     - 🤖 RAG with AI dev frameworks:
