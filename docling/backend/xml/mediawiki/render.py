@@ -275,7 +275,7 @@ def _is_block(node: Syntax) -> bool:
         )
     if isinstance(node.start, tokens.TagOpenOpen):
         return not _list_marker(node) and _tag(node).name in (
-            _BLOCK_TAGS | {"references"}
+            _BLOCK_TAGS | {"gallery", "references"}
         )
     return False
 
@@ -325,10 +325,12 @@ class _Renderer:
         wiki_base: str | None,
         reference_mode: Literal["omit", "inline", "list"],
         reference_budget: InlineReferenceBudget,
+        work_budget: TokenizerWorkBudget | None,
     ) -> None:
         self.wiki_base = wiki_base
         self.reference_mode = reference_mode
         self._reference_budget = reference_budget
+        self._work_budget = work_budget
         self._inline_references: dict[tuple[str, str], tuple[str, int]] = {}
         self._reference_nodes: dict[int, tuple[str, str]] = {}
         self._reference_bodies: dict[tuple[str, str], Sequence[Node]] = {}
@@ -707,6 +709,26 @@ class _Renderer:
             href = urljoin(self.wiki_base, href)
         return _link(href, visible, allow_relative=True) if href else visible
 
+    def _gallery(self, body: Sequence[Node]) -> str:
+        figures: list[str] = []
+        for line in _plain(body).splitlines():
+            entry = line.strip()
+            if not entry.lower().startswith(("file:", "image:")):
+                continue
+            nodes = parse_wikitext(f"[[{entry}]]", work_budget=self._work_budget)
+            if len(nodes) != 1:
+                continue
+            link = nodes[0]
+            if not isinstance(link, Syntax) or not isinstance(
+                link.start, tokens.WikilinkOpen
+            ):
+                continue
+            target = _plain(_split(link.children, tokens.WikilinkSeparator)[0])
+            namespace, _, filename = target.strip().partition(":")
+            if namespace.lower() in {"file", "image"} and filename.strip():
+                figures.append(self._wiki_link(link.children))
+        return "".join(figures)
+
     def _render_tag(self, tag: _Tag, content: str | None = None) -> str:
         name = _EMPHASIS_ALIASES.get(tag.name, tag.name)
         if name in _HIDDEN_TAGS:
@@ -728,6 +750,8 @@ class _Renderer:
             return f"<code>{escape(_plain(tag.body), quote=False)}</code>"
         if name == "table":
             return self._table(tag.body)
+        if name == "gallery":
+            return self._gallery(tag.body)
         if content is None:
             content = self.inlines(tag.body)
         if name == "a":
@@ -787,7 +811,7 @@ def render_wikitext(
     nodes = parse_wikitext(source, work_budget=work_budget)
     if reference_budget is None:
         reference_budget = InlineReferenceBudget(16 * 1024 * 1024)
-    renderer = _Renderer(wiki_base, reference_mode, reference_budget)
+    renderer = _Renderer(wiki_base, reference_mode, reference_budget, work_budget)
     if reference_mode != "omit":
         renderer.collect_references(nodes)
         for keys in renderer._reference_order.values():
