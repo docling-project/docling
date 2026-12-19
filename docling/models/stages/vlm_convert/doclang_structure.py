@@ -162,26 +162,33 @@ def _end_mark(lines: list[BoundingBox], end: BoundingBox, width: float) -> bool:
         for b in lines
         if b.l > max(end.r, width * 0.8)
         and abs(b.b - end.b) < end.height
-        and end.height * 0.45 < max(b.width, b.height) < end.height
+        and end.height * 0.45 < max(b.width, b.height) < 1.25 * end.height
     ]
     if len(edges) != 4:
         return False
     box = BoundingBox.enclosing_bbox(edges)
-    return abs(box.height - box.width) < 1 and all(
-        any(abs(edge - value) < 0.5 and length > side - 1 for edge, length in segments)
-        for segments, side, values in (
-            (
-                [(b.l, b.height) for b in edges if b.width < 0.5],
-                box.height,
-                (box.l, box.r),
-            ),
-            (
-                [(b.t, b.width) for b in edges if b.height < 0.5],
-                box.width,
-                (box.t, box.b),
-            ),
+    return (
+        end.t <= (box.t + box.b) / 2 <= end.b
+        and abs(box.height - box.width) < 1
+        and all(
+            any(
+                abs(edge - value) < 0.5 and length > side - 1
+                for edge, length in segments
+            )
+            for segments, side, values in (
+                (
+                    [(b.l, b.height) for b in edges if b.width < 0.5],
+                    box.height,
+                    (box.l, box.r),
+                ),
+                (
+                    [(b.t, b.width) for b in edges if b.height < 0.5],
+                    box.width,
+                    (box.t, box.b),
+                ),
+            )
+            for value in values
         )
-        for value in values
     )
 
 

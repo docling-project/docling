@@ -179,6 +179,10 @@ def test_only_closed_square_is_a_proof_end():
     ]
     assert _end_mark(lines, end, 200)
     assert not _end_mark(lines[:-1], end, 200)
+    preceding = BoundingBox(l=120, r=145, t=40, b=50)
+    assert not _end_mark(lines, preceding, 200)
+    short_word = BoundingBox(l=120, r=145, t=51.5, b=58)
+    assert _end_mark(lines, short_word, 200)
 
 
 @pytest.mark.parametrize("y,joined", [(174, True), (120, False)])
