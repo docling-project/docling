@@ -304,12 +304,13 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     amount = Decimal(str(abs(value)))
     if not amount.is_finite():
         return str(value)
-    if "%" in normalized:
-        amount *= 100
     decimals = len(match.group("decimals") or "")
-    # A local context also keeps large finite values from failing quantize.
+    # A local context stops the caller's precision from rounding the percent
+    # value and keeps large finite values from failing quantize.
     with localcontext() as context:
-        context.prec = max(28, amount.adjusted() + decimals + 2)
+        context.prec = max(28, amount.adjusted() + decimals + 4)
+        if "%" in normalized:
+            amount *= 100
         rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     grouping = "," if "," in match.group("number") else ""
     sign = "-" if value < 0 and section_index == 0 else ""
