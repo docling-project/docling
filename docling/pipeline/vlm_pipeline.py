@@ -70,9 +70,10 @@ from docling.utils.vlm_utils import normalize_section_header_levels
 
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
+# Consume an unterminated region once so its contents cannot become tags.
 _DOCLANG_TAG_RE = re.compile(
-    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|"
-    r"<(?P<closing>/)?(?P<name>[A-Za-z_][\w:.-]*)[^<>]*>",
+    r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)|<\?.*?(?:\?>|\Z)|"
+    r"<(?P<closing>/)?(?P<name>[A-Za-z_][\w:.-]*)(?=[\s/>])[^<>]*>",
     re.DOTALL,
 )
 # Any DocTags tag other than a <loc_N> coordinate.
@@ -794,6 +795,8 @@ class VlmPipeline(PaginatedPipeline):
             ):
                 continue
             body = match[0]
+            if not body.endswith("]]>"):
+                break
             end = body.find("</formula><ldiv><marker>")
             next_formula = body.find("<formula><![CDATA[")
             if end < 0 or next_formula < end:

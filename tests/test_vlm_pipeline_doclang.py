@@ -163,6 +163,15 @@ def test_doclang_literal_markup_in_cdata_is_unchanged() -> None:
     assert doc.texts[0].text == "Example </formula><ldiv> and <formula><![CDATA[x"
 
 
+@pytest.mark.parametrize("opener", ["<![CDATA[", "<!--", "<?"])
+def test_doclang_unclosed_markup_hides_nested_tags(opener: str) -> None:
+    fragment = (
+        "<doclang>" + opener * 512 + "<picture><caption>sample</picture></doclang>"
+    )
+
+    assert VlmPipeline._close_doclang_picture_captions(fragment) == fragment
+
+
 def test_doclang_missing_picture_caption_closes_are_repaired() -> None:
     page = _page(1.0)
     assert page.predictions.vlm_response is not None
