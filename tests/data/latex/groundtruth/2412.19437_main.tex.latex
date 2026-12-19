@@ -68,8 +68,12 @@
 \def\paragraphautorefname{Paragraph}
 \def\tableautorefname{Table}
 \def\equationautorefname{Equation}
-\newenvironment
-\setlength{\leftmargin}{#1}
+\newenvironment{indentchunk}[1]%
+ {\begin{list}{}%
+         {\setlength{\leftmargin}{#1}}%
+         \item[]%
+ }
+ {\end{list}}
 \bibliographystyle{abbrvnat}
 \renewcommand{\today}{}
 \newcommand{\dsvi}{DeepSeek 67B}

@@ -81,6 +81,10 @@ source commands use the furniture layer and do not appear in default Markdown.
 Code items from `minted` and `lstlisting` keep the language that the environment
 declares, such as `\begin{minted}{python}` or `[language=Python]`.
 
+The LaTeX backend reads the body of files included with `\subfile` and
+`\subfileinclude`. It keeps code from literal FancyVerb environments declared
+with `\DefineVerbatimEnvironment` as code items.
+
 Schema-specific support:
 
 | Format | Description |

@@ -189,11 +189,12 @@
   </text>
   <text>
     <layer value="furniture"/>
-    \newenvironment
-  </text>
-  <text>
-    <layer value="furniture"/>
-    \setlength{\leftmargin}{#1}
+    <content>\newenvironment{indentchunk}[1]%
+ {\begin{list}{}%
+         {\setlength{\leftmargin}{#1}}%
+         \item[]%
+ }
+ {\end{list}}</content>
   </text>
   <text>
     <layer value="furniture"/>

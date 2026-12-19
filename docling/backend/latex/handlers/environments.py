@@ -40,6 +40,7 @@ try:  # pragma: no cover - import-time guard
         LatexEnvironmentNode,
         LatexMacroNode,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -199,6 +200,10 @@ class EnvironmentHandlerMixin:
                     else None
                 ),
             )
+
+        elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+            code_text = node.nodeargd.verbatim_text.lstrip("\r\n").rstrip()
+            doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
