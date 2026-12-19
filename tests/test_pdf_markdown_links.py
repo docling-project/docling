@@ -3,7 +3,11 @@
 
 import pytest
 
-from docling.utils.pdf_markdown_links import _apply_evidence, _MarkerEvidence
+from docling.utils.pdf_markdown_links import (
+    _apply_evidence,
+    _MarkerEvidence,
+    _read_evidence,
+)
 
 
 def test_verified_pdf_citation_and_footnote_get_distinct_anchors() -> None:
@@ -196,3 +200,80 @@ def test_ambiguous_or_formatted_reference_titles_are_unchanged(body: str) -> Non
     }
 
     assert _apply_evidence(markdown, evidence) == markdown
+
+
+def _citation_pdf(path, counts):
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids ["
+        + b" ".join(f"{6 + i} 0 R".encode() for i in range(len(counts)))
+        + f"] /Count {len(counts)} >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+        b"<< /Type /Annot /Subtype /Link /Rect [106 199 112 209] "
+        b"/Dest [6 0 R /XYZ 10 108 0] >>",
+    ]
+    stream = (
+        b"BT /F1 10 Tf 10 200 Td (Read the paper [7] for more details.) Tj "
+        b"0 -100 Td ([7] Author Example. URL https://example.org/ page.) Tj ET"
+    )
+    objects.append(
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"
+    )
+    for count in counts:
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 250] "
+            b"/Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots ["
+            + b"4 0 R " * count
+            + b"] >>"
+        )
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, obj in enumerate(objects, 1):
+        offsets.append(len(data))
+        data.extend(b"%d 0 obj\n" % number + obj + b"\nendobj\n")
+    start = len(data)
+    data.extend(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    for offset in offsets:
+        data.extend(b"%010d 00000 n \n" % offset)
+    data.extend(
+        b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+        % (len(objects) + 1, start)
+    )
+    path.write_bytes(data)
+
+
+@pytest.mark.parametrize("counts", [[1], [256], [257], [256] * 16, [256] * 17])
+def test_link_evidence_limits(tmp_path, counts):
+    pytest.importorskip("pypdfium2")
+    path = tmp_path / "links.pdf"
+    _citation_pdf(path, counts)
+    evidence = _read_evidence(path)
+    if len(counts) <= 16 and max(counts) <= 256:
+        assert [
+            (
+                item.label,
+                item.kind,
+                item.target_page,
+                item.target_prefix,
+                item.before,
+                item.after,
+            )
+            for item in evidence
+        ] == [("7", "citation", 1, "authorexampl", "thepaper", "formored")]
+    else:
+        assert evidence == set()
+
+
+def test_common_prefix_keeps_unique_citation_context():
+    repeated = "The paper on a different subject. " * 300
+    source = (
+        repeated
+        + "Read the paper [7] for more details.\n\n[7] Author Example. A useful reference.\n"
+    )
+    evidence = {
+        _MarkerEvidence("7", 4, "citation", "authorexampl", "thepaper", "formored")
+    }
+    assert _apply_evidence(source, evidence) == (
+        repeated + "Read the paper [[7](#ref-7)] for more details.\n\n"
+        '<a id="ref-7"></a>\n[7] Author Example. A useful reference.\n'
+    )
