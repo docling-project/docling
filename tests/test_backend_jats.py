@@ -2086,6 +2086,23 @@ def test_jats_rich_table_cell_keeps_the_boundary_between_blocks():
     assert "a2 b" in markdown
 
 
+def test_jats_table_cell_keeps_line_breaks():
+    doc = convert_jats_body(
+        """<table-wrap id="t1"><table><tbody>
+        <tr><td>61.2<break/>60</td><td><bold>0.5</bold><break/>0.01</td></tr>
+        <tr><td>Maximum<break/></td><td>n</td></tr>
+        </tbody></table></table-wrap>"""
+    )
+
+    plain, rich, trailing, _ = doc.tables[0].data.table_cells
+    assert plain.text == "61.2\n60"
+    assert rich.text == "0.5\n0.01"
+    assert trailing.text == "Maximum"
+
+    assert isinstance(rich, RichTableCell)
+    assert "**0.5** 0.01" in doc.export_to_markdown()
+
+
 def test_jats_table_cell_with_only_a_blank_script_stays_plain():
     doc = convert_jats_body(
         """<table-wrap id="t1"><table><tbody>
