@@ -7,6 +7,7 @@ from itertools import pairwise
 
 from docling_core.types.doc.document import Script
 
+from docling.utils.font_style import parse_font_style
 from docling.utils.pdf_char_geometry import PdfChar
 from docling.utils.script_position import (
     MAX_SCRIPT_SIZE,
@@ -63,12 +64,14 @@ def _malformed_math(latex: str, projected: str | None) -> bool:
     return braces != 0 or delimiters != 0
 
 
-def _typeset(text: str, positions: Sequence[_Role]) -> str:
+def _typeset(
+    text: str, positions: Sequence[_Role], styled: dict[int, str] | None = None
+) -> str:
     pieces: list[str] = []
     current: tuple[Script, ...] = ()
     attached: set[Script] = set()
     target: tuple[Script, ...]
-    for char, role in zip(text, positions, strict=True):
+    for index, (char, role) in enumerate(zip(text, positions, strict=True)):
         if char.isspace():
             continue
         if not pieces or role is None or role == Script.BASELINE:
@@ -91,7 +94,7 @@ def _typeset(text: str, positions: Sequence[_Role]) -> str:
         for script in target[len(current) :]:
             pieces.append("_{" if script == Script.SUB else "^{")
         current = target
-        pieces.append(_SYMBOLS.get(char, char))
+        pieces.append((styled or {}).get(index, _SYMBOLS.get(char, char)))
     latex = "".join(pieces) + "}" * len(current)
     latex = latex.replace("\u0338=", r"\neq ").replace("/∈", r"\notin ")
     latex = latex.replace("=⇒", r"\Longrightarrow ").replace("⇐=", r"\Longleftarrow ")
@@ -275,7 +278,7 @@ def _glyph_cases(
         or abs(upper_chars[0].left - lower_chars[0].left) > 2
     ):
         return None
-    phrase = re.search(r"\s+([A-Za-z]{2,}(?: [A-Za-z]{2,})+)\s+", head)
+    phrase = re.search(r"\s+([A-Za-z]{2,}(?: [A-Za-z]{2,})*)\s+", head)
     if phrase is None or "".join(head.split()) != "".join(c.text for c in head_chars):
         return None
     left_count = len("".join(head[: phrase.start()].split()))
@@ -336,6 +339,225 @@ def _glyph_cases(
     for letter in script_letters:
         latex = latex.replace(letter, r"\mathscr{" + letter + "}")
     return latex
+
+
+def _math_font(char: PdfChar) -> str | None:
+    font = char.font_name.split("+")[-1].lstrip("/").lower()
+    if re.fullmatch(r"rsfs\d+", font):
+        return "mathscr"
+    if re.fullmatch(r"(?:lm)?mathsymbols\d+-regular|cmsy\d+", font):
+        return "mathcal"
+    if re.fullmatch(r"(?:lm)?mathitalic\d+-regular|cmmi\d+|msa[m]?\d+", font):
+        return ""
+    style = parse_font_style(char.font_name)
+    if style.known and style.weight == 400:
+        return "" if style.italic else "roman"
+    return None
+
+
+def _font_runs(text: str, chars: list[PdfChar]) -> list[tuple[int, int, bool]] | None:
+    if "".join(text.split()) != "".join(c.text for c in chars):
+        return None
+    if not chars or any(not c.horizontal for c in chars):
+        return None
+    mapping = _align(text, chars)
+    if not mapping or len(mapping) != len(chars):
+        return None
+    fonts = {i: _math_font(chars[j]) for i, j in mapping.items()}
+    if any(f is None for f in fonts.values()):
+        return None
+    runs: list[tuple[int, int, bool]] = []
+    for word in re.finditer(r"\S+", text):
+        letters = [
+            i
+            for i in range(word.start(), word.end())
+            if text[i].isascii() and text[i].isalpha()
+        ]
+        prose = (
+            bool(letters)
+            and all(
+                fonts[i] == "roman"
+                or (
+                    parse_font_style(chars[mapping[i]].font_name).italic
+                    and "math" not in chars[mapping[i]].font_name.lower()
+                    and len(letters) >= 3
+                )
+                for i in letters
+            )
+            and bool(
+                re.fullmatch(
+                    r"[A-Za-z][A-Za-z-]*[.,;:]?|\(?[A-Za-z][A-Za-z-]*\)?", word[0]
+                )
+            )
+        )
+        if not letters and re.fullmatch(r"\d+[.]?", word[0]) and runs and runs[-1][2]:
+            prose = True
+        if runs and runs[-1][2] == prose:
+            runs[-1] = (runs[-1][0], word.end(), prose)
+        else:
+            runs.append((word.start(), word.end(), prose))
+    return runs
+
+
+def _styled_formula(text: str, chars: list[PdfChar]) -> str | None:
+    if not re.fullmatch(
+        r"[A-Za-z0-9\u0391-\u03f5\s(),.:/+\-=<>\\{}\[\]|"
+        r"\u20d7\u2190-\u22ff\u25b7\u25e6\u2022\u00b7\u0338]+",
+        text,
+    ) or "".join(text.split()) != "".join(c.text for c in chars):
+        return None
+    mapping = _align(text, chars)
+    if (
+        not mapping
+        or len(mapping) != len(chars)
+        or any(not c.horizontal for c in chars)
+    ):
+        return None
+    roles = _glyph_roles(text, chars, mapping)
+    baseline = [
+        chars[j].baseline for i, j in mapping.items() if roles[i] == Script.BASELINE
+    ]
+    if not baseline or max(baseline) - min(baseline) > 0.5:
+        return None
+    if any(
+        right.left - left.right > max(left.size, right.size)
+        for left, right in pairwise(chars)
+    ):
+        return None
+    styled = {}
+    for i, j in mapping.items():
+        char = chars[j]
+        font = _math_font(char)
+        if font is None:
+            return None
+        if (
+            font in ("mathscr", "mathcal")
+            and char.text.isascii()
+            and char.text.isupper()
+        ):
+            styled[i] = "\\" + font + "{" + char.text + "}"
+        elif font == "roman" and char.text.isascii() and char.text.isalpha():
+            styled[i] = r"\mathrm{" + char.text + "}"
+    latex = _typeset(text, roles, styled)
+    if not latex or "\u20d7" in latex or "\u0338" in latex:
+        return None
+    return (
+        latex.replace("\u21d0\u21d2", r"\Longleftrightarrow ")
+        .replace("∈/", r"\notin ")
+        .replace("\u2192", r"\to ")
+        .replace("∈", r"\in ")
+        .replace("⊆", r"\subseteq ")
+        .replace("⊕", r"\oplus ")
+        .replace("∩", r"\cap ")
+        .replace(r"\cdot \cdot \cdot ", r"\cdots ")
+        .replace("...", r"\ldots ")
+        .replace("\u2212", "-")
+    )
+
+
+def _mixed_formula(text: str, chars: list[PdfChar]) -> str | None:
+    runs = _font_runs(text, chars)
+    if not runs:
+        return None
+    result = []
+    for start, end, prose in runs:
+        value = text[start:end]
+        first = len("".join(text[:start].split()))
+        count = len("".join(value.split()))
+        glyphs = chars[first : first + count]
+        if prose:
+            if any(abs(char.baseline - chars[0].baseline) > 0.5 for char in glyphs):
+                return None
+            result.append(
+                r"\text{"
+                + (" " if start else "")
+                + value
+                + (" " if end < len(text) else "")
+                + "}"
+            )
+        else:
+            formula = _styled_formula(value, glyphs)
+            if not formula:
+                return None
+            result.append(formula)
+    return "".join(result)
+
+
+def _font_derivation(rows: list[list[tuple[str, list[PdfChar]]]]) -> str | None:
+    if len(rows) < 3 or any(
+        len(row) not in (1, 2) or any(not chars for _, chars in row) for row in rows
+    ):
+        return None
+    relation = "=<>\u2286"
+    alignment = rows[1][0][1][0].left
+    formulas = []
+    for row in rows:
+        text, chars = row[0]
+        runs = _font_runs(text, chars)
+        if not runs or runs[0][2]:
+            return None
+        end = runs[0][1]
+        first_count = len("".join(text[:end].split()))
+        math_chars = chars[:first_count]
+        matches = [
+            i
+            for i, c in enumerate(math_chars)
+            if c.text in relation and abs(c.left - alignment) <= 2
+        ]
+        if not matches and not formulas and len(row) == 1 and end == len(text):
+            if not 0 < math_chars[0].left - alignment <= math_chars[0].size:
+                return None
+            formula = _styled_formula(text, chars)
+            if formula is None:
+                return None
+            formulas.append(r"&\phantom{=}" + formula)
+            continue
+        if len(matches) != 1 or (formulas and matches[0] != 0):
+            return None
+        split = matches[0]
+        math_text = "".join(c.text for c in math_chars)
+        left = _styled_formula(math_text[:split], math_chars[:split]) if split else ""
+        right = _styled_formula(math_text[split:], math_chars[split:])
+        if left is None or not right:
+            return None
+        note = text[end:].strip()
+        note_chars = chars[first_count:]
+        if len(row) == 2:
+            if note or not row[1][1]:
+                return None
+            note, note_chars = row[1]
+        if (
+            not note
+            or not note_chars
+            or note_chars[0].left - math_chars[-1].right < 0.3 * math_chars[-1].size
+        ):
+            return None
+        if abs(note_chars[0].baseline - math_chars[0].baseline) > 0.5:
+            return None
+        annotation = _mixed_formula(note, note_chars)
+        if not annotation or not annotation.startswith(r"\text{"):
+            return None
+        formulas.append(left + "&" + right + "&&" + annotation)
+    return r"\begin{aligned}" + r"\\".join(formulas) + r"\end{aligned}"
+
+
+def _font_equivalences(rows: list[list[tuple[str, list[PdfChar]]]]) -> str | None:
+    if len(rows) < 2 or any(len(row) != 1 for row in rows):
+        return None
+    formulas = []
+    centers = []
+    for row in rows:
+        text, chars = row[0]
+        if text.count("\u21d0\u21d2") < 2:
+            return None
+        formula = _styled_formula(text, chars)
+        if formula is None:
+            return None
+        formulas.append(formula)
+        centers.append((chars[0].left + chars[-1].right) / 2)
+    if max(centers) - min(centers) > 2:
+        return None
+    return r"\begin{gathered}" + r"\\".join(formulas) + r"\end{gathered}"
 
 
 def _math_fragments(

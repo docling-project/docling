@@ -41,13 +41,18 @@ from docling.models.stages.vlm_convert.doclang_hybrid import (
     _script_spans,
 )
 from docling.models.stages.vlm_convert.doclang_inline import (
+    _font_derivation,
+    _font_equivalences,
+    _font_runs,
     _glyph_cases,
     _glyph_derivation,
     _glyph_display,
+    _styled_formula,
 )
 from docling.models.stages.vlm_convert.vlm_convert_model import VlmConvertModel
 from docling.utils.font_style import parse_font_style
 from docling.utils.layout_postprocessor import LayoutPostprocessor
+from docling.utils.pdf_char_geometry import PdfChar
 from docling.utils.text_quality import is_broken_text_layer
 
 _log = logging.getLogger(__name__)
@@ -211,9 +216,12 @@ def _source_display(page: Page, box: BoundingBox, geometry: _Page) -> str | None
     for word in words:
         font = word.font_name.lower().lstrip("/")
         if re.search(r"(?:^|\+)rsfs\d+$", font):
-            if not re.fullmatch(r"[A-Z]", word.text):
+            if not re.match(r"[A-Z]", word.text):
                 return None
-            script_letters[word.text] += 1
+            if re.fullmatch(r"[A-Z]", word.text):
+                script_letters[word.text] += 1
+            elif not any(char.font_name for char in geometry.chars):
+                return None
             continue
         if word.text.startswith("{") and (
             "mathextension" in font or re.search(r"(?:^|\+)cmex\d+$", font)
@@ -252,6 +260,16 @@ def _source_display(page: Page, box: BoundingBox, geometry: _Page) -> str | None
         rows.append((bounds, text, [geometry.chars[i] for i in indexes]))
     if used != expected:
         return None
+    if any(geometry.chars[i].font_name for i in used):
+        script_letters = Counter(
+            geometry.chars[i].text
+            for i in used
+            if re.search(
+                r"(?:^|\+)rsfs\d+$", geometry.chars[i].font_name.lower().lstrip("/")
+            )
+        )
+        if any(not re.fullmatch(r"[A-Z]", letter) for letter in script_letters):
+            return None
     if any(
         sum(text.count(letter) for _, text, _ in rows) != count
         for letter, count in script_letters.items()
@@ -284,6 +302,179 @@ def _source_display(page: Page, box: BoundingBox, geometry: _Page) -> str | None
     )
 
 
+def _source_rows(
+    page: Page, box: BoundingBox, geometry: _Page
+) -> list[list[tuple[str, list[PdfChar]]]]:
+    assert page.size is not None
+    if (
+        page._backend is None
+        or page.parsed_page is None
+        or geometry.page.rotation
+        or page._backend.has_content_in(bbox=box, chars=False) is not False
+    ):
+        return []
+    height = page.size.height
+    cells = []
+    for cell in page.cells:
+        bounds = cell.rect.to_bounding_box().to_top_left_origin(height)
+        if cell.text.strip() and bounds.intersection_over_self(box) >= 0.9:
+            cells.append((bounds, cell.text.strip()))
+    groups: list[list[tuple[BoundingBox, str]]] = []
+    for bounds, text in sorted(cells, key=lambda row: (row[0].t, row[0].l)):
+        if not groups or bounds.t >= max(b.b for b, _ in groups[-1]):
+            groups.append([])
+        groups[-1].append((bounds, text))
+    rows = []
+    used: set[int] = set()
+    for group in groups:
+        row = []
+        group_indexes: set[int] = set()
+        overlap = False
+        for bounds, text in sorted(group, key=lambda part: part[0].l):
+            expanded = BoundingBox(
+                l=bounds.l - 2, r=bounds.r + 2, t=bounds.t - 2, b=bounds.b + 2
+            )
+            indexes = [
+                i
+                for i in geometry.indexes_in(expanded.to_bottom_left_origin(height))
+                if geometry.chars[i].text.strip()
+            ]
+            overlap |= bool(group_indexes.intersection(indexes))
+            group_indexes.update(indexes)
+            row.append((text, [geometry.chars[i] for i in indexes]))
+        if used.intersection(group_indexes):
+            return []
+        used.update(group_indexes)
+        if overlap:
+            chars = [geometry.chars[i] for i in sorted(group_indexes)]
+            native = "".join(
+                "".join(text.split())
+                for _, text in sorted(group, key=lambda part: part[0].l)
+            )
+            glyphs = "".join(char.text for char in chars)
+            if native.replace("/∈", "∈/").replace("-", "\u2212") != glyphs:
+                return []
+            row = [(glyphs, chars)]
+        rows.append(row)
+    expected = {
+        i
+        for i in geometry.indexes_in(box.to_bottom_left_origin(height))
+        if geometry.chars[i].text.strip()
+    }
+    return rows if used == expected else []
+
+
+def _source_prose(
+    rows: list[list[tuple[str, list[PdfChar]]]],
+) -> tuple[str, list[tuple[int, int, str]]] | None:
+    if len(rows) != 1 or len(rows[0]) != 1:
+        return None
+    text, chars = rows[0][0]
+    if not text.endswith("."):
+        return None
+    runs = _font_runs(text, chars)
+    if (
+        not runs
+        or sum(
+            len(re.findall(r"[A-Za-z]{2,}", text[a:b])) for a, b, prose in runs if prose
+        )
+        < 3
+    ):
+        return None
+    spans = []
+    for start, end, prose in runs:
+        first = len("".join(text[:start].split()))
+        count = len("".join(text[start:end].split()))
+        glyphs = chars[first : first + count]
+        if prose:
+            if max(c.baseline for c in glyphs) - min(c.baseline for c in glyphs) > 0.5:
+                return None
+            continue
+        latex = _styled_formula(text[start:end], glyphs)
+        if latex is None:
+            return None
+        spans.append((start, end, latex))
+    return text, spans
+
+
+def _display_crop(page: Page, box: BoundingBox) -> BoundingBox:
+    assert page.size is not None
+    return BoundingBox(
+        l=max(0, box.l - 4),
+        t=max(0, box.t - 4),
+        r=min(page.size.width, box.r + 4),
+        b=min(page.size.height, box.b + 4),
+    )
+
+
+def _merge_derivations(
+    page: Page, doc: DoclingDocument, result: ConversionResult
+) -> set[int]:
+    assert page.size is not None
+    geometry = None
+    recovered: set[int] = set()
+    removed = []
+    for item in list(doc.texts):
+        if not isinstance(item, FormulaItem) or item.children or len(item.prov) != 1:
+            continue
+        if item in removed or item.parent is None:
+            continue
+        parent = item.parent.resolve(doc)
+        index = parent.children.index(item.get_ref())
+        siblings = [ref.resolve(doc) for ref in parent.children[index + 1 : index + 3]]
+        if not siblings:
+            continue
+        if isinstance(siblings[0], FormulaItem):
+            siblings = siblings[:1]
+        elif not isinstance(siblings[0], TextItem):
+            continue
+        last = siblings[-1]
+        if not isinstance(last, FormulaItem) or any(
+            not isinstance(node, TextItem) or node.children or len(node.prov) != 1
+            for node in siblings
+        ):
+            continue
+        first_box = item.prov[0].bbox.to_top_left_origin(page.size.height)
+        last_box = last.prov[0].bbox.to_top_left_origin(page.size.height)
+        if (
+            abs(first_box.l - last_box.l) > 2
+            or first_box.t >= last_box.t
+            or first_box.b >= last_box.b
+            or first_box.intersection_over_self(last_box) < 0.25
+        ):
+            continue
+        box = _display_crop(page, BoundingBox.enclosing_bbox([first_box, last_box]))
+        if any(
+            node.prov[0]
+            .bbox.to_top_left_origin(page.size.height)
+            .intersection_over_self(box)
+            < 0.95
+            for node in siblings
+        ):
+            continue
+        if geometry is None:
+            geometry = _script_geometry(page, result)
+        if geometry is None:
+            return set()
+        rows = _source_rows(page, box, geometry)
+        formula = _font_derivation(rows)
+        if not formula:
+            continue
+        # Every intervening annotation must be a verified row in the merged derivation.
+        if any(
+            not any(node.orig == text for row in rows for text, _ in row)
+            for node in siblings[:-1]
+        ):
+            continue
+        _replace_text(item, formula)
+        item.prov[0].bbox = box
+        recovered.add(id(item))
+        removed.extend(siblings)
+    if removed:
+        doc.delete_items(node_items=removed)
+    return recovered
+
+
 def _recognize_displays(
     page: Page,
     doc: DoclingDocument,
@@ -293,8 +484,13 @@ def _recognize_displays(
 ) -> None:
     assert page.size is not None
     geometry = None
+    merged = _merge_derivations(page, doc, result)
     for item in list(doc.texts):
-        if not isinstance(item, FormulaItem) or len(item.prov) != 1:
+        if (
+            not isinstance(item, FormulaItem)
+            or len(item.prov) != 1
+            or id(item) in merged
+        ):
             continue
         native = item.orig
         box = item.prov[0].bbox.to_top_left_origin(page.size.height)
@@ -302,12 +498,7 @@ def _recognize_displays(
         if diagram:
             _replace_text(item, diagram)
             continue
-        crop = BoundingBox(
-            l=max(0, box.l - 4),
-            t=max(0, box.t - 4),
-            r=min(page.size.width, box.r + 4),
-            b=min(page.size.height, box.b + 4),
-        )
+        crop = _display_crop(page, box)
         image = page.get_image(scale=2, cropbox=crop)
         if image is None or not native:
             item.text = item.orig
@@ -318,7 +509,27 @@ def _recognize_displays(
         if geometry is None:
             geometry = _script_geometry(page, result)
         if geometry is not None:
-            recovered = _source_display(page, crop, geometry)
+            rows = _source_rows(page, crop, geometry)
+            prose = _source_prose(rows)
+            if prose is not None and not item.children:
+                text, spans = prose
+                replacement = TextItem(
+                    self_ref=item.self_ref,
+                    label=DocItemLabel.TEXT,
+                    orig=text,
+                    text=text,
+                    prov=[item.prov[0].model_copy(update={"charspan": (0, len(text))})],
+                    content_layer=item.content_layer,
+                )
+                doc.replace_item(old_item=item, new_item=replacement)
+                if spans:
+                    _insert_inline(doc, replacement, spans)
+                continue
+            recovered = (
+                _source_display(page, crop, geometry)
+                or _font_derivation(rows)
+                or _font_equivalences(rows)
+            )
             if recovered:
                 _replace_text(item, recovered)
                 continue
