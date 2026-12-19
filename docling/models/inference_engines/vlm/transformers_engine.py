@@ -595,6 +595,13 @@ class TransformersVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             **inputs,
             "generation_config": merged_generation_config,
         }
+        # Granite Docling v2: in Transformers 5.23 to 5.26, the processor tells
+        # the model the fine path with tile_fine_mask. From Transformers 5.27.0
+        # (transformers#51383), the processor only builds the fine prompt, and
+        # the model needs fine_route too. Without it, the model builds coarse
+        # image features for the fine prompt and fails.
+        if fine_route and "tile_fine_mask" not in inputs:
+            gen_kwargs["fine_route"] = True
 
         if stopping_criteria_list:
             gen_kwargs["stopping_criteria"] = stopping_criteria_list
