@@ -380,6 +380,64 @@ def test_odt_hidden_text_is_left_out(tmp_path: Path):
     )
 
 
+def _odf_hidden_paragraph(hidden: str) -> str:
+    return f'<text:hidden-paragraph text:condition="ooow:1" text:is-hidden="{hidden}"/>'
+
+
+def _odf_hidden_text(text: str, hidden: str) -> str:
+    return (
+        f'<text:hidden-text text:condition="ooow:1" text:string-value="{text}"'
+        f' text:is-hidden="{hidden}">{text}</text:hidden-text>'
+    )
+
+
+def test_odt_hidden_fields_are_left_out(tmp_path: Path):
+    """Text hidden by a Hidden Paragraph or Hidden Text field is left out.
+
+    Writer saves the result of the field condition as ``text:is-hidden``. A
+    paragraph or heading with a hidden Hidden Paragraph field goes to
+    ``ContentLayer.INVISIBLE``, or is dropped in a list item or a note, like
+    one hidden by its style. The text of a hidden Hidden Text field is dropped.
+    """
+    source = OdfDocument("text")
+    source.body.clear()
+    for xml in [
+        f"<text:p>{_odf_hidden_paragraph('true')}Hidden paragraph</text:p>",
+        f"<text:p>{_odf_hidden_paragraph('false')}Shown paragraph</text:p>",
+        f'<text:h text:outline-level="1">{_odf_hidden_paragraph("true")}'
+        "Hidden heading</text:h>",
+        f"<text:p>Dear{_odf_hidden_text(' Dr.', 'true')}"
+        f"{_odf_hidden_text(' Ms.', 'false')} Smith</text:p>",
+        f"<text:p>{_odf_hidden_paragraph('true')}Hidden"
+        f"{_odf_hidden_text(' with field', 'true')}</text:p>",
+        "<text:list><text:list-item>"
+        f"<text:p>Item</text:p><text:p>{_odf_hidden_paragraph('true')}Hidden</text:p>"
+        "</text:list-item></text:list>",
+        '<text:p>Note<text:note text:id="ftn1" text:note-class="footnote">'
+        "<text:note-citation>1</text:note-citation><text:note-body>"
+        f"<text:p>{_odf_hidden_paragraph('true')}Hidden note</text:p>"
+        "<text:p>Shown note</text:p>"
+        "</text:note-body></text:note></text:p>",
+    ]:
+        source.body.append(Element.from_tag(xml))
+
+    document = _convert_odt_source(source, tmp_path / "hidden_fields.odt")
+
+    hidden_texts = [
+        item.text
+        for item, _ in document.iterate_items(
+            included_content_layers={ContentLayer.INVISIBLE}
+        )
+        if isinstance(item, TextItem)
+    ]
+    assert hidden_texts == ["Hidden paragraph", "Hidden heading", "Hidden with field"]
+    assert "Hidden note" not in [item.text for item in document.texts]
+    assert "Shown note" in [item.text for item in document.texts]
+    assert document.export_to_markdown() == (
+        "Shown paragraph\n\nDear Ms. Smith\n\n- Item\n\nNote"
+    )
+
+
 def test_ods_conversion(ods_path: Path):
     res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(ods_path)
     doc = res.document
