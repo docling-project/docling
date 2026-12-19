@@ -11,6 +11,7 @@ pixel-diff tests run without ffmpeg using synthetic PIL images.
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,44 @@ def test_mean_abs_diff_red_vs_green_is_significant():
     assert SimpleSceneChangeFrameSampler._mean_abs_diff(a, b) == pytest.approx(
         2 / 3, abs=1e-6
     )
+
+
+def test_scene_change_smoothing_window_longer_than_clip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe_size = 4
+    thumbnails = [
+        Image.new("RGB", (probe_size, probe_size), color).tobytes()
+        for color in ("black", "white", "black", "white")
+    ]
+
+    def stream_thumbnails(
+        _argv: list[str],
+        _what: str,
+        sink: Callable[[bytes], None],
+        *,
+        chunk_size: int,
+    ) -> bool:
+        for thumbnail in thumbnails:
+            sink(thumbnail)
+        return True
+
+    runner = FfmpegRunner()
+    monkeypatch.setattr(runner, "run", stream_thumbnails)
+    video = Path("short.mp4")
+    wide_window = SimpleSceneChangeFrameSampler(
+        probe_size=probe_size, smooth_window=12, prominence=0.03, runner=runner
+    )
+    clip_window = SimpleSceneChangeFrameSampler(
+        probe_size=probe_size,
+        smooth_window=len(thumbnails) - 1,
+        prominence=0.03,
+        runner=runner,
+    )
+
+    expected_scenes = [VideoScene(scene_id=0, start_time=0.0, end_time=3.0)]
+    assert wide_window.detect_scenes(video) == expected_scenes
+    assert clip_window.detect_scenes(video) == expected_scenes
 
 
 # --------------------------------------------------------------------------- #
