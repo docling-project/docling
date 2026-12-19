@@ -9,6 +9,7 @@ import time
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path, PurePath
+from typing import Optional
 from unittest.mock import Mock, mock_open, patch
 from urllib.parse import quote
 
@@ -22,6 +23,7 @@ from docling_core.types.doc import (
     ImageRefMode,
     PictureItem,
     RichTableCell,
+    TextItem,
 )
 from docling_core.types.doc.document import ContentLayer
 from docling_core.utils.settings import settings
@@ -2971,6 +2973,80 @@ def test_anchor_fragment_links_with_source_uri():
         "[Example](https://example.com)" in md
         or "[Example](https://example.com/)" in md
     )
+
+
+def _link_targets(html: str, source_uri: Optional[str] = None) -> dict[str, str]:
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.HTML: HTMLFormatOption(
+                backend_options=HTMLBackendOptions(source_uri=source_uri)
+            )
+        }
+    )
+    stream = DocumentStream(name="page.html", stream=BytesIO(html.encode()))
+    doc = converter.convert(stream).document
+    return {
+        item.text: str(item.hyperlink)
+        for item, _ in doc.iterate_items()
+        if isinstance(item, TextItem) and item.hyperlink is not None
+    }
+
+
+_BASE_HREF_HTML = """<html><head><base href="{base}"></head><body>
+<p><a href="install.html">Install</a></p>
+<p><a href="/about">About</a></p>
+<p><a href="#top">Top</a></p>
+<p><a href="https://other.example.com/x">Other</a></p>
+</body></html>"""
+
+
+@pytest.mark.parametrize(
+    "source_uri", [None, "https://example.org/blog/2024/post.html"]
+)
+def test_links_resolve_against_base_href(source_uri):
+    """Relative links resolve against <base href>, as in a browser."""
+    html = _BASE_HREF_HTML.format(base="https://example.org/docs/v2/")
+
+    targets = _link_targets(html, source_uri)
+
+    assert targets == {
+        "Install": "https://example.org/docs/v2/install.html",
+        "About": "https://example.org/about",
+        "Top": "#top",
+        "Other": "https://other.example.com/x",
+    }
+
+
+def test_malformed_base_href_with_source_uri_keeps_conversion():
+    """A malformed <base href> does not fail the conversion."""
+    targets = _link_targets(
+        _BASE_HREF_HTML.format(base="http://["), "https://example.org/blog/post.html"
+    )
+
+    assert targets["Install"] == "https://example.org/blog/install.html"
+    assert targets["Top"] == "#top"
+
+
+def test_relative_base_href_resolves_against_source_uri():
+    """A relative <base href>, such as Angular's "/", uses the document URL."""
+    html = _BASE_HREF_HTML.format(base="/")
+
+    targets = _link_targets(html, "https://example.org/app/orders/42")
+
+    assert targets["Install"] == "https://example.org/install.html"
+    assert targets["About"] == "https://example.org/about"
+    assert targets["Top"] == "#top"
+
+
+@pytest.mark.parametrize(
+    "base", ["/", "javascript:void(0)", "file:///etc/", "http://[", "//["]
+)
+def test_unusable_base_href_keeps_links_as_written(base):
+    """A <base href> that does not give an http(s) URL, or is malformed, is ignored."""
+    targets = _link_targets(_BASE_HREF_HTML.format(base=base))
+
+    assert targets["Install"] == "install.html"
+    assert targets["About"] == "/about"
 
 
 def test_path_traversal_blocked_in_resolve_relative_path():
