@@ -610,6 +610,37 @@ def test_jats_section_heading_keeps_title_next_to_label():
     assert "## 4.\n\nEmpty title text." in md
 
 
+@pytest.mark.parametrize(
+    ("group_title", "expected"),
+    [
+        (
+            "<title>Appendices</title>",
+            "## Appendices\n\n### Appendix A. Derivation\n\nAppendix A text.\n\n"
+            "### Extra tables\n\nAppendix B text.",
+        ),
+        (
+            "",
+            "## Appendix A. Derivation\n\nAppendix A text.\n\n"
+            "## Extra tables\n\nAppendix B text.",
+        ),
+    ],
+)
+def test_jats_appendix_heading_keeps_label_and_title(group_title, expected):
+    xml = JATS_WRAPPER.format(
+        content="<front><article-meta><title-group><article-title>Appendix Test"
+        "</article-title></title-group></article-meta></front>"
+        "<body><sec><title>Methods</title><p>Methods text.</p></sec></body>"
+        f"<back><app-group>{group_title}"
+        "<app><label>Appendix A.</label><title>Derivation</title>"
+        "<p>Appendix A text.</p></app>"
+        "<app><title>Extra tables</title><p>Appendix B text.</p></app>"
+        "</app-group></back>"
+    )
+    stream = DocumentStream(name="appendix-test.nxml", stream=BytesIO(xml.encode()))
+    md = get_converter().convert(stream).document.export_to_markdown()
+    assert f"## Methods\n\nMethods text.\n\n{expected}" in md
+
+
 def test_jats_abstract_section_heading_keeps_title_next_to_label():
     doc = convert_jats_article_meta(
         """
