@@ -312,6 +312,41 @@ def test_outline_level_on_the_paragraph_is_detected_without_a_heading_style(tmp_
     assert lines == ["### Larger channel bandwidth", "Body text."]
 
 
+def test_custom_style_based_on_a_heading_inherits_its_outline_level(tmp_path):
+    """A style based on a heading style is a heading at the same level.
+
+    Templates add styles such as ``Appendix Heading 2`` based on ``Heading 2``
+    without an outline level of their own; Word reads it from the ``basedOn``
+    chain. Without that, these paragraphs got the wrong level or became bold
+    body text, and the body text after them moved under the previous heading.
+    """
+    doc = Document()
+    for name, base in (
+        ("Appendix Heading 2", "Heading 2"),
+        ("Chapter Heading", "Heading 2"),
+        ("Annex", "Appendix Heading 2"),
+    ):
+        style = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        style.base_style = doc.styles[base]
+    doc.add_paragraph("Introduction").style = doc.styles["Heading 1"]
+    for name in ("Appendix Heading 2", "Chapter Heading", "Annex"):
+        doc.add_paragraph(name).style = doc.styles[name]
+        doc.add_paragraph("Body text.")
+
+    markdown = _markdown(doc, tmp_path, "based_on_heading")
+
+    lines = [line for line in markdown.splitlines() if line.strip()]
+    assert lines == [
+        "## Introduction",
+        "### Appendix Heading 2",
+        "Body text.",
+        "### Chapter Heading",
+        "Body text.",
+        "### Annex",
+        "Body text.",
+    ]
+
+
 def test_numbered_paragraph_with_outline_level_is_a_heading_not_a_list_item(tmp_path):
     """The #3312 shape: ``w:numPr`` and ``w:outlineLvl`` on a paragraph with no style.
 
