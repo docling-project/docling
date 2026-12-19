@@ -1197,6 +1197,10 @@ class DocLangOptions(BaseModel):
             "no effect. None converts the full page."
         ),
     )
+    hybrid: bool = Field(
+        default=False,
+        description="Reconcile full-page DocLang with native PDF text and targeted formula crops.",
+    )
 
     @field_validator("tasks", mode="after")
     @classmethod
@@ -1264,14 +1268,15 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
     @model_validator(mode="after")
     def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
         if (
-            self.doclang.tasks is not None
-            and self.model_spec.response_format != ResponseFormat.DOCLANG
-        ):
+            self.doclang.tasks is not None or self.doclang.hybrid
+        ) and self.model_spec.response_format != ResponseFormat.DOCLANG:
             raise ValueError(
                 "doclang.tasks needs a model with the doclang response format, "
                 f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
                 f"{self.model_spec.response_format.value}"
             )
+        if self.doclang.hybrid and self.doclang.tasks is not None:
+            raise ValueError("DocLang hybrid requires full-page conversion")
         return self
 
     def page_prompt(self) -> str:
