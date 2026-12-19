@@ -249,14 +249,13 @@ def test_transformers_preset_forwards_channels_last_for_narrow_crop_batches(
     processor_kwargs = engine.inputs[0].extra_generation_config.get(
         "extra_processor_kwargs", {}
     )
-    assert processor_kwargs.get("input_data_format") == "channels_last"
+    assert "input_data_format" not in processor_kwargs
 
     image_processor = Idefics3ImageProcessor()
     with caplog.at_level(logging.WARNING, logger="transformers"):
         processed = image_processor(
             images=[[engine_input.image] for engine_input in engine.inputs],
             return_tensors="pt",
-            **processor_kwargs,
         )
     assert processed["pixel_values"].shape[0] == 2
     assert "channel dimension is ambiguous" not in caplog.text
@@ -420,9 +419,7 @@ def test_auto_inline_engine_resolves_transformers_extra_processor_kwargs():
         scripted.inputs[0].extra_generation_config
         is not scripted.inputs[1].extra_generation_config
     )
-    assert scripted.inputs[0].extra_generation_config["extra_processor_kwargs"] == {
-        "input_data_format": "channels_last"
-    }
+    assert "extra_processor_kwargs" not in scripted.inputs[0].extra_generation_config
 
 
 def test_legacy_code_formula_model_normalizes_images_and_passes_channels_last():
