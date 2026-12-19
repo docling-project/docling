@@ -1613,3 +1613,48 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+def _body_and_notes(doc: DoclingDocument) -> tuple[list[str], list[str]]:
+    body = [item.text for item in doc.texts if item.label != DocItemLabel.FOOTNOTE]
+    notes = [item.text for item in doc.texts if item.label == DocItemLabel.FOOTNOTE]
+    assert all(
+        item.content_layer == ContentLayer.FURNITURE
+        for item in doc.texts
+        if item.label == DocItemLabel.FOOTNOTE
+    )
+    return body, notes
+
+
+def test_footnote_macros_become_footnote_items() -> None:
+    # Before, the macro and its note text stayed in the sentence as written.
+    doc = _convert_adoc(
+        b"Text.footnote:[A *bold* note with https://example.org[a link].] More"
+        b" footnote:disc[Disclaimer.] words.\n"
+        b"\n"
+        b"Again.footnote:disc[] Old footnoteref:[r1,Ref note.] and"
+        b" footnoteref:[r1].\n"
+        b"\n"
+        b"* item footnote:[List note.]\n"
+    )
+
+    body, notes = _body_and_notes(doc)
+
+    assert body == ["Text. More words.", "Again. Old and.", "item"]
+    assert notes == [
+        "A bold note with a link.",
+        "Disclaimer.",
+        "Ref note.",
+        "List note.",
+    ]
+
+
+def test_escaped_footnote_and_code_stay_as_written() -> None:
+    doc = _convert_adoc(
+        b"Write \\footnote:[text] for a note.\n\n----\nx = 'footnote:[no]'\n----\n"
+    )
+
+    body, notes = _body_and_notes(doc)
+
+    assert body == ["Write footnote:[text] for a note.", "x = 'footnote:[no]'"]
+    assert notes == []
