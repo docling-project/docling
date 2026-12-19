@@ -57,6 +57,8 @@ from docling.datamodel.pipeline_options_asr_model import (
 )
 from docling.exceptions import OperationNotAllowed
 from docling.models.utils.mlx_lock import MLX_GLOBAL_LOCK
+from docling.pipeline.asr_api_response import normalize_response
+from docling.pipeline.asr_api_schemas import ASR_SCHEMAS
 from docling.pipeline.asr_conversation import _ConversationItem, _ConversationWord
 from docling.pipeline.asr_mlx_audio import MlxAudioAsrDecoder, metal_is_usable
 from docling.pipeline.asr_transformers import TransformersAsrDecoder
@@ -934,20 +936,16 @@ class _WhisperS2TModel:
 
 
 class _ApiAsrModel:
-    """Transcriber that sends the audio to an OpenAI-compatible transcription API.
-
-    Nothing is loaded in this process: the file is posted to ``/audio/transcriptions``
-    (a Whisper server of its own, or a hosted service) with
-    ``response_format=verbose_json`` and the timed segments of the answer become the
-    conversation. FFmpeg is not needed, the server decodes the audio.
-    """
+    """Send audio through one multipart transport with an explicit response schema."""
 
     def __init__(self, asr_options: ApiAsrOptions):
         self.asr_options = asr_options
 
     def _form_fields(self) -> list[tuple[str, str]]:
         options = self.asr_options
-        fields: list[tuple[str, str]] = [("response_format", "verbose_json")]
+        schema = ASR_SCHEMAS[options.response_schema]
+        fields = list(schema.form_fields)
+        fixed_keys = {key for key, _ in schema.form_fields}
         if options.model:
             fields.append(("model", options.model))
         if options.language:
@@ -958,8 +956,8 @@ class _ApiAsrModel:
             fields.append(("timestamp_granularities[]", "segment"))
             fields.append(("timestamp_granularities[]", "word"))
         for key, value in options.params.items():
-            # `response_format` stays verbose_json: the timed segments are needed
-            if key != "response_format":
+            # A caller cannot override fields required by the selected schema.
+            if key not in fixed_keys:
                 fields.append(
                     (key, str(value).lower() if isinstance(value, bool) else str(value))
                 )
@@ -982,55 +980,21 @@ class _ApiAsrModel:
                 + (f": {detail}" if detail else "")
             )
         try:
-            return response.json()
+            answer = response.json()
         except ValueError as err:
             raise RuntimeError(
-                "The transcription service did not answer with JSON; it must "
-                "support response_format=verbose_json"
+                "The transcription service did not answer with JSON"
             ) from err
 
-    @staticmethod
-    def _to_conversation(answer: dict) -> list[_ConversationItem]:
-        segments = answer.get("segments")
-        if not isinstance(segments, list):
+        if not isinstance(answer, dict):
             raise RuntimeError(
-                "The transcription service gave no timed segments; it must "
-                "support response_format=verbose_json"
+                "The transcription service did not answer with a JSON object"
             )
-        # OpenAI puts the words in a list of their own, other servers inside each
-        # segment: take both, and give a word to the segment it falls in.
-        top_level_words = [
-            _ConversationWord(
-                start_time=w.get("start"), end_time=w.get("end"), text=w.get("word", "")
-            )
-            for w in answer.get("words") or []
-        ]
-        convo: list[_ConversationItem] = []
-        for seg in segments:
-            start, end = seg.get("start"), seg.get("end")
-            words = [
-                _ConversationWord(
-                    start_time=w.get("start"),
-                    end_time=w.get("end"),
-                    text=w.get("word", ""),
-                )
-                for w in seg.get("words") or []
-            ]
-            if not words and top_level_words and start is not None and end is not None:
-                words = [
-                    w
-                    for w in top_level_words
-                    if w.start_time is not None and start <= w.start_time < end
-                ]
-            convo.append(
-                _ConversationItem(
-                    start_time=start,
-                    end_time=end,
-                    text=str(seg.get("text", "")).strip(),
-                    words=words,
-                )
-            )
-        return convo
+        return answer
+
+    def _to_conversation(self, answer: dict) -> list[_ConversationItem]:
+        schema = ASR_SCHEMAS[self.asr_options.response_schema]
+        return normalize_response(schema.parser(answer))
 
     def transcribe(self, fpath: Path) -> list[_ConversationItem]:
         return self._to_conversation(self._post(fpath.name, fpath.read_bytes()))
