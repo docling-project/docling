@@ -3,6 +3,7 @@
 
 import base64
 import os
+import random
 import threading
 import time
 from contextlib import nullcontext
@@ -23,6 +24,7 @@ from docling_core.types.doc import (
     RichTableCell,
 )
 from docling_core.types.doc.document import ContentLayer
+from docling_core.utils.settings import settings
 from PIL import Image
 from pydantic import AnyUrl, ValidationError
 
@@ -486,6 +488,317 @@ def test_table_rowspan_shifts_later_cells_into_the_table():
         ["North", "Q2", "20"],
     ]
     assert "10" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><td rowspan="2">a</td><td rowspan="2">b</td></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["a", "b"], ["a", "b"], ["c", "d"]],
+            id="full-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b"<table><tr></tr>"
+            b"<tr><td>a</td><td>b</td></tr>"
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr>"
+            b"<tr></tr></table>",
+            [["a", "b"], ["c", "d"]],
+            id="uncovered-rows-add-nothing",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">a</td><td>b</td></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["a", "b"], ["a", ""], ["c", "d"]],
+            id="partial-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b'<table><tr><th rowspan="2">A</th><th rowspan="2">B</th></tr>'
+            b"<tr></tr>"
+            b"<tr><td>c</td><td>d</td></tr></table>",
+            [["A", "B"], ["c", "d"]],
+            id="th-header-rowspan-covers-the-row",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="3">a</td></tr>'
+            b"<tr></tr>"
+            b'<tr><th rowspan="2">C</th></tr>'
+            b"<tr><td>c</td></tr></table>",
+            [["a", "", ""], ["a", "", ""], ["a", "C", "c"]],
+            id="th-row-header-after-the-row",
+        ),
+    ],
+)
+def test_table_row_without_cells(html: bytes, expected_grid: list[list[str]]):
+    """Count a row without cells only when a rowspan covers it.
+
+    A row without cells that a rowspan covers is a row of the table, so the rows
+    after it keep their place. A row without cells that no rowspan covers holds
+    no content and adds no row. An all-`<th>` header row is read as the column
+    header, and the grid still has room for every data row. A row of `<th>`
+    cells that all span several rows is a row header that shares its grid row
+    with the next data row, and the grid is wide enough for the cells of both.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (len(expected_grid), len(expected_grid[0]))
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def test_table_rows_without_cells_stay_proportional_to_the_rows_with_cells():
+    """Keep the grid proportional to the cells, not to the rows without them.
+
+    A rowspan covers every `<tr>` without cells after it. A table keeps at most
+    as many rows without cells as it has rows with cells, so one wide row and
+    many empty `<tr>` elements cannot make the grid grow with the product of
+    the two.
+    """
+    num_cells = 1000
+    row = '<tr><td rowspan="65534">a</td>' + "<td>x</td>" * (num_cells - 1) + "</tr>"
+    doc = _convert_html(f"<table>{row}{'<tr></tr>' * 2000}</table>".encode())
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, num_cells)
+    assert len(data.table_cells) == num_cells
+    assert "a" in doc.export_to_markdown()
+
+
+def test_table_ending_with_a_row_header_row_keeps_its_cells():
+    """Give the grid a row for the row headers that follow the last data row."""
+    doc = _convert_html(
+        b'<table><tr><td>a</td></tr><tr><th rowspan="2">x</th></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == [["a"], ["x"]]
+    assert "x" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><td rowspan="2">t1</td></tr>'
+            b'<tr><th rowspan="2">t3</th></tr>'
+            b'<tr><td rowspan="2">t4</td><td rowspan="3">t5</td></tr>'
+            b'<tr><td rowspan="3">t8</td><td>t9</td><td rowspan="2">t10</td></tr>'
+            b"</table>",
+            [
+                ["t1", "", "", "", ""],
+                ["t1", "t3", "t4", "t5", ""],
+                ["t8", "t9", "t4", "t5", "t10"],
+            ],
+            id="row-header-shifts-the-cells-of-later-rows",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x4</td></tr>'
+            b'<tr><th rowspan="3">x5</th></tr>'
+            b'<tr><td>x6</td><th rowspan="3">x7</th></tr>'
+            b'<tr><th rowspan="2">x9</th><td rowspan="3">x10</td><td>x11</td></tr>'
+            b"</table>",
+            [
+                ["x4", "", "", "", ""],
+                ["x4", "x5", "x6", "x7", ""],
+                ["x9", "x5", "x10", "x7", "x11"],
+            ],
+            id="rowspans-cover-the-columns-past-the-declared-width",
+        ),
+    ],
+)
+def test_table_width_keeps_cells_shifted_past_the_declared_width(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Keep the cells that rowspans shift past the width the rows declare.
+
+    A cell that starts past the declared width still covers the columns below
+    it, so it shifts the cells of the rows it reaches. The table is wide enough
+    for all of them, and no cell starts outside the grid.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def test_table_width_keeps_a_cell_that_starts_past_the_declared_width():
+    """Keep a cell that starts after the columns the rows declare.
+
+    The widest row of this table declares seven columns, but the rowspans of
+    the rows above push the last cells of the third row to column fourteen. The
+    grid has room for them, so no text is lost.
+    """
+    doc = _convert_html(
+        b'<table><tr><td colspan="3" rowspan="4">c4</td></tr>'
+        b"<tr></tr>"
+        b'<tr><td colspan="3" rowspan="6">c9</td>'
+        b'<td colspan="4" rowspan="4">c10</td></tr>'
+        b'<tr><td colspan="4" rowspan="2">c15</td><td>c16</td></tr></table>'
+    )
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (4, 15)
+    assert [cell.text for cell in data.grid[3]] == (
+        ["c4"] * 3 + ["c9"] * 3 + ["c10"] * 4 + ["c15"] * 4 + ["c16"]
+    )
+    assert all(cell.start_col_offset_idx < data.num_cols for cell in data.table_cells)
+    assert "c16" in doc.export_to_markdown()
+
+
+def test_table_width_stays_within_the_grid_cell_limit():
+    """Keep a table with large declared spans within the grid cell limit.
+
+    Every row declares the widest colspan and rowspans over the whole table, so
+    each row shifts the next one sideways. The width stops at the number of
+    columns that keeps the grid within the cell limit, so the table cannot grow
+    with the product of the declared spans and the rows they reach.
+    """
+    num_rows, cells_per_row = 100, 51
+    row = '<tr><td colspan="1000" rowspan="65534">a</td>' + (
+        '<td rowspan="65534">b</td>' * (cells_per_row - 1)
+    )
+    doc = _convert_html(f"<table>{row * num_rows}</table>".encode())
+
+    data = doc.tables[0].data
+    assert data.num_rows == num_rows
+    assert data.num_rows * data.num_cols <= settings.max_table_cells
+
+
+@pytest.mark.parametrize(
+    ("html", "expected_grid"),
+    [
+        pytest.param(
+            b'<table><tr><th rowspan="3">x1</th></tr>'
+            b'<tr><th rowspan="3">x2</th></tr>'
+            b'<tr><td rowspan="2">x3</td></tr></table>',
+            [["x1", "", ""], ["x1", "x2", "x3"]],
+            id="data-cell-rowspan-reaches-a-row-header",
+        ),
+        pytest.param(
+            b'<table><tr><td rowspan="2">x1</td></tr>'
+            b'<tr><th rowspan="3" colspan="2">x2</th></tr>'
+            b'<tr><th rowspan="3" colspan="2">x3</th></tr></table>',
+            [["x1", ""], ["x1", "x2"], ["x3", "x2"]],
+            id="row-headers-with-colspan-share-a-column",
+        ),
+    ],
+)
+def test_table_cells_do_not_cover_the_slots_of_other_cells(
+    html: bytes, expected_grid: list[list[str]]
+):
+    """Give each slot of the grid to one cell, so that no text is hidden.
+
+    The row headers share their grid rows with the data rows after them, so the
+    declared rowspan of a cell can reach a slot that another cell holds. The
+    spans of the recorded cell stop before such a slot.
+
+    Args:
+        html: The HTML source of the table.
+        expected_grid: The text expected in each slot of the grid.
+    """
+    doc = _convert_html(html)
+
+    data = doc.tables[0].data
+    slots = [
+        (row, col)
+        for cell in data.table_cells
+        for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx)
+        for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx)
+    ]
+    assert len(slots) == len(set(slots))
+    assert [[cell.text for cell in row] for row in data.grid] == expected_grid
+    markdown = doc.export_to_markdown()
+    for text in {text for row in expected_grid for text in row if text}:
+        assert text in markdown
+
+
+def _random_table_html(rng: random.Random) -> tuple[bytes, set[str]]:
+    """Build a small table with random spans, and the text of each of its cells.
+
+    The table mixes data rows, row headers that span several rows, cells with
+    rowspan and colspan, and rows without cells.
+
+    Args:
+        rng: The random generator, so that a failure can be reproduced.
+
+    Returns:
+        The HTML source of the table, and the text of each cell of the source.
+    """
+    parts = ["<table>"]
+    texts: set[str] = set()
+    counter = 0
+    for _ in range(rng.randint(1, 6)):
+        if rng.random() < 0.2:
+            parts.append("<tr></tr>")
+            continue
+        cells: list[str] = []
+        is_row_header = rng.random() < 0.3
+        for _ in range(rng.randint(1, 2) if is_row_header else rng.randint(1, 4)):
+            counter += 1
+            text = f"{'h' if is_row_header else 'c'}{counter}"
+            texts.add(text)
+            name = "th" if is_row_header or rng.random() < 0.2 else "td"
+            attributes = ""
+            if is_row_header:
+                attributes += f' rowspan="{rng.randint(2, 4)}"'
+            else:
+                if rng.random() < 0.4:
+                    attributes += f' rowspan="{rng.randint(2, 4)}"'
+                if rng.random() < 0.4:
+                    attributes += f' colspan="{rng.randint(2, 3)}"'
+            if is_row_header and rng.random() < 0.3:
+                attributes += f' colspan="{rng.randint(2, 3)}"'
+            cells.append(f"<{name}{attributes}>{text}</{name}>")
+        parts.append("<tr>" + "".join(cells) + "</tr>")
+    parts.append("</table>")
+    return "".join(parts).encode(), texts
+
+
+def test_random_tables_keep_every_cell_in_the_grid():
+    """Keep every cell of a random table on a slot of its own inside the grid.
+
+    Whatever the spans and the rows without cells declare, the grid holds the
+    text of every cell of the source, no cell record reaches past the grid, and
+    no two cells hold the same slot. Otherwise the export hides text.
+    """
+    rng = random.Random(20241202)
+    for _ in range(150):
+        html, source_texts = _random_table_html(rng)
+        data = _convert_html(html).tables[0].data
+
+        grid_texts = {cell.text for row in data.grid for cell in row if cell.text}
+        assert source_texts <= grid_texts, html
+
+        slots: set[tuple[int, int]] = set()
+        for cell in data.table_cells:
+            assert 0 <= cell.start_row_offset_idx < cell.end_row_offset_idx, html
+            assert 0 <= cell.start_col_offset_idx < cell.end_col_offset_idx, html
+            assert cell.end_row_offset_idx <= data.num_rows, html
+            assert cell.end_col_offset_idx <= data.num_cols, html
+            for row in range(cell.start_row_offset_idx, cell.end_row_offset_idx):
+                for col in range(cell.start_col_offset_idx, cell.end_col_offset_idx):
+                    assert (row, col) not in slots, html
+                    slots.add((row, col))
 
 
 def test_table_row_header_rowspan_keeps_the_row_cells():
@@ -2914,12 +3227,17 @@ def test_browser_request_block_reason_local_fetch_confined_to_source_directory()
 def test_coerce_base_url():
     backend = _make_html_backend()
 
-    # Remote and file:// URLs are passed through unchanged
+    # Remote and file:// URLs are passed through unchanged (RFC 3986 case-insensitive schemes)
     assert (
         backend._coerce_base_url("http://example.com/a.html")
         == "http://example.com/a.html"
     )
+    assert (
+        backend._coerce_base_url("HTTPS://example.com/a.html")
+        == "HTTPS://example.com/a.html"
+    )
     assert backend._coerce_base_url("file:///tmp/a.html") == "file:///tmp/a.html"
+    assert backend._coerce_base_url("FILE:///tmp/a.html") == "FILE:///tmp/a.html"
 
     # A local filesystem path is normalized to a file URI
     assert backend._coerce_base_url(

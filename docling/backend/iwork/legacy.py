@@ -14,11 +14,12 @@ import logging
 import zipfile
 import zlib
 from collections.abc import Callable
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 from xml.etree.ElementTree import Element
 
 import defusedxml.ElementTree as ET
 from docling_core.types.doc import (
+    DocItemLabel,
     Formatting,
     Script,
     TableCell,
@@ -33,6 +34,7 @@ from docling.backend.iwork.content import (
     Geometry,
     ListLabel,
     ListStyle,
+    Paragraph,
     Picture,
     Run,
     build_formatting,
@@ -744,6 +746,51 @@ def legacy_formatting(style: Element) -> Formatting | None:
             script = SCRIPTS.get(as_int(number))
 
     return build_formatting(active, script)
+
+
+class Styles(NamedTuple):
+    """The style lookups a drawable's text is read against.
+
+    They are built once for the whole document and carried down to every
+    paragraph, since the text of a slide or a sheet is styled from the theme
+    rather than from anything the drawable itself holds.
+    """
+
+    characters: dict[str | None, Formatting | None]
+    lists: dict[str, ListStyle]
+    inherited: dict[str, str]
+
+
+def legacy_text_styles(root: Element) -> Styles:
+    """Read the character and list styles of an iWork '09 document once."""
+    return Styles(
+        characters=legacy_styles(root, SF_CHARACTER_STYLE, legacy_formatting),
+        lists=legacy_list_styles(root),
+        inherited=legacy_inherited_lists(root),
+    )
+
+
+def element_paragraphs(
+    element: Element, label: DocItemLabel, styles: Styles
+) -> list[Paragraph]:
+    """Read the paragraphs of a placeholder, a text box or the presenter notes.
+
+    Args:
+        element: The element holding the text.
+        label: The label to give every paragraph of it.
+        styles: The document's style lookups.
+
+    Returns:
+        The non-empty paragraphs, in document order.
+    """
+    paragraphs: list[Paragraph] = []
+    for para in element.iter(SF_PARAGRAPH):
+        runs = legacy_runs(para, styles.characters)
+        if not runs:
+            continue
+        list_label = legacy_list_label(para, styles.lists, styles.inherited)
+        paragraphs.append(Paragraph(runs, label, None, list_label))
+    return paragraphs
 
 
 def as_int(number: str) -> int:

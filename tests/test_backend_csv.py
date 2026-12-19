@@ -713,3 +713,44 @@ def test_field_over_default_csv_limit_is_kept():
     assert (table.num_rows, table.num_cols) == (3, 2)
     assert table.table_cells[3].text == long_text
     assert csv.field_size_limit() == limit_before
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("url", "https://example.com/page"),
+        ("time", "10:30"),
+        ("timestamp", "2026-11-01T10:30:00"),
+    ],
+)
+def test_colon_in_single_column_values_is_not_a_delimiter(header, value):
+    # csv.Sniffer only accepts a delimiter missing from the header if enough
+    # rows contain it: at least 22 here on Python 3.11. Use 30 to be safe.
+    rows = [header, *[value] * 30]
+
+    result = get_converter().convert(
+        DocumentStream(name="single.csv", stream=BytesIO("\n".join(rows).encode()))
+    )
+
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (31, 1)
+    assert [cell.text for cell in table.table_cells] == rows
+    assert result.document.export_to_markdown().count(value) == 30
+
+
+def test_colon_delimiter_after_quoted_multiline_header_field():
+    """The first physical line has no colon, but the header record does."""
+    payload = '"full\nname":uid\n' + "".join(f"user{i}:{i}\n" for i in range(30))
+
+    result = get_converter().convert(
+        DocumentStream(name="colon.csv", stream=BytesIO(payload.encode()))
+    )
+
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (31, 2)
+    assert [cell.text for cell in table.table_cells[:4]] == [
+        "full\nname",
+        "uid",
+        "user0",
+        "0",
+    ]

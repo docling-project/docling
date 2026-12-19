@@ -19,8 +19,10 @@ import plistlib
 import zipfile
 from xml.etree.ElementTree import Element
 
+from docling_core.types.doc import DocItemLabel
+
 from docling.backend.iwork.charts import LEGACY_CHART_TYPES, ChartType
-from docling.backend.iwork.content import Chart, ChartKind, ChartSeries
+from docling.backend.iwork.content import Block, Chart, ChartKind, ChartSeries
 from docling.backend.iwork.legacy import (
     SF_ATTR_HEADER_ROWS,
     SF_ATTR_NAME,
@@ -34,10 +36,13 @@ from docling.backend.iwork.legacy import (
     SF_TABULAR_MODEL,
     SFA_NAMESPACE,
     SPANNED_CELL,
+    Styles,
+    element_paragraphs,
     int_attr,
     legacy_cell_value,
     legacy_geometry,
     legacy_picture,
+    legacy_text_styles,
     parse_index,
 )
 from docling.backend.iwork.numbers_content import (
@@ -46,6 +51,7 @@ from docling.backend.iwork.numbers_content import (
     Comment,
     PlacedChart,
     PlacedPicture,
+    PlacedText,
     Sheet,
     Table,
     sheet_order,
@@ -74,6 +80,7 @@ SF_CHART_COLUMN_NAMES = f"{{{SF_NAMESPACE}}}chart-column_names"
 SF_CHART_ROW_NAMES = f"{{{SF_NAMESPACE}}}chart-row_names"
 SF_ENTITY_ID = f"{{{SF_NAMESPACE}}}entity-id"
 SF_STICKY_NOTE = f"{{{SF_NAMESPACE}}}sticky-note"
+SF_SHAPE = f"{{{SF_NAMESPACE}}}shape"
 SF_LAYERS = f"{{{SF_NAMESPACE}}}layers"
 SF_LAYER = f"{{{SF_NAMESPACE}}}layer"
 SF_DRAWABLES = f"{{{SF_NAMESPACE}}}drawables"
@@ -81,8 +88,9 @@ SF_DRAWABLES = f"{{{SF_NAMESPACE}}}drawables"
 SHEET_DRAWABLES = f"{LS_PAGE_INFO}/{SF_LAYERS}/{SF_LAYER}/{SF_DRAWABLES}"
 """Path from a workspace to the lists of what its sheet draws.
 
-A picture is read only from these lists, as on a Keynote '09 slide.
-Renditions that an image keeps below it are not read as pictures of their own.
+A picture and a text box are read only from these lists, as on a Keynote '09
+slide. Renditions that an image keeps below it are not read as pictures of their
+own.
 """
 
 SF_ATTR_HEADER_COLS = f"{{{SF_NAMESPACE}}}num-header-columns"
@@ -143,6 +151,7 @@ def read_content(
     """
     root = parse_index(archive, member, max_total_bytes, document_hash, NUMBERS_KIND)
     shares = read_chart_shares(archive, max_file_bytes)
+    styles = legacy_text_styles(root)
 
     sheets: list[Sheet] = []
     for workspace in root.iter(LS_WORKSPACE):
@@ -162,6 +171,12 @@ def read_content(
             for drawable in drawables
             if (picture := read_picture(drawable, archive)) is not None
         ]
+        texts = [
+            text
+            for drawables in workspace.iterfind(SHEET_DRAWABLES)
+            for drawable in drawables
+            if (text := read_text(drawable, styles)) is not None
+        ]
         comments = [
             comment
             for note in workspace.iter(SF_STICKY_NOTE)
@@ -170,6 +185,7 @@ def read_content(
         tables.sort(key=sheet_order)
         charts.sort(key=sheet_order)
         pictures.sort(key=sheet_order)
+        texts.sort(key=sheet_order)
         comments.sort(key=sheet_order)
         sheets.append(
             Sheet(
@@ -177,6 +193,7 @@ def read_content(
                 tables=tables,
                 charts=charts,
                 pictures=pictures,
+                texts=texts,
                 comments=comments,
             )
         )
@@ -489,6 +506,28 @@ def read_picture(drawable: Element, archive: zipfile.ZipFile) -> PlacedPicture |
     if picture is None:
         return None
     return PlacedPicture(picture=picture, geometry=legacy_geometry(drawable))
+
+
+def read_text(drawable: Element, styles: Styles) -> PlacedText | None:
+    """Build the text of one shape or text box on a sheet, and say where it sits.
+
+    Its paragraphs are body text whatever paragraph style they use, as the 2013
+    reader reads them.
+
+    Args:
+        drawable: One element of the drawables of the sheet.
+        styles: The document's style lookups.
+
+    Returns:
+        The text and the shape's frame, or None when the drawable is not an
+        ``sf:shape`` or holds no text.
+    """
+    if drawable.tag != SF_SHAPE:
+        return None
+    blocks: list[Block] = [*element_paragraphs(drawable, DocItemLabel.TEXT, styles)]
+    if not blocks:
+        return None
+    return PlacedText(blocks=blocks, geometry=legacy_geometry(drawable))
 
 
 def read_comment(note: Element) -> Comment | None:

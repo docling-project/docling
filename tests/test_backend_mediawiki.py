@@ -90,14 +90,16 @@ def _archive(mode: str, members: dict[str, bytes]) -> bytes:
 
 
 @pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+# mtime=0: the gzip header holds the time, and the test ids hold the bytes, so
+# pytest-xdist workers that collect at different seconds disagree.
 @pytest.mark.parametrize(
     ("name", "contents"),
     [
         ("page.wiki", WIKITEXT.encode()),
         ("page.WIKITEXT", WIKITEXT.encode("utf-16")),
-        ("page.wiki.gz", gzip.compress(WIKITEXT.encode())),
+        ("page.wiki.gz", gzip.compress(WIKITEXT.encode(), mtime=0)),
         ("export.xml", _export()),
-        ("export.xml.gz", gzip.compress(_export())),
+        ("export.xml.gz", gzip.compress(_export(), mtime=0)),
     ],
 )
 def test_mediawiki_preserves_structure(
@@ -297,10 +299,10 @@ def test_mediawiki_rejects_a_dtd() -> None:
 @pytest.mark.parametrize(
     ("name", "contents", "option", "limit"),
     [
-        ("large.wiki.gz", gzip.compress(b"A" * 48), "max_total_bytes", 32),
+        ("large.wiki.gz", gzip.compress(b"A" * 48, mtime=0), "max_total_bytes", 32),
         ("large.wiki", b"A" * 48, "max_file_bytes", 32),
         ("large.wiki", ("é" * 48).encode(), "max_page_chars", 32),
-        ("large.xml.gz", gzip.compress(_export()), "max_total_bytes", 32),
+        ("large.xml.gz", gzip.compress(_export(), mtime=0), "max_total_bytes", 32),
         ("large.xml", _export(), "max_page_chars", 32),
     ],
 )
@@ -447,6 +449,60 @@ def test_wiki_quote_state_does_not_consume_following_sections() -> None:
     assert "[*The Daily Telegraph*](The_Daily_Telegraph)'s text." in markdown
     assert "## New section" in markdown
     assert "Normal text and *real italics*." in markdown
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("'''bold to end of line\nplain", "<p><b>bold to end of line</b>\nplain</p>"),
+        ("''italic to end\nplain", "<p><i>italic to end</i>\nplain</p>"),
+        ("'''''both to end\nplain", "<p><b><i>both to end</i></b>\nplain</p>"),
+        ("Text ''italic to the end", "<p>Text <i>italic to the end</i></p>"),
+        ("'''bold start\nnext line'''", "<p><b>bold start</b>\nnext line</p>"),
+        (
+            "* '''term to end\n* next",
+            "<ul><li><b>term to end</b></li><li>next</li></ul>",
+        ),
+        ("'''a ''b'' c", "<p><b>a <i>b</i> c</b></p>"),
+        ("'''''a'' b", "<p><b><i>a</i> b</b></p>"),
+        # With an odd number of both kinds, a bold quote is an apostrophe and
+        # italics, as before.
+        ("L'''amour'' est", "<p>L'<i>amour</i> est</p>"),
+    ],
+)
+def test_unclosed_wiki_quote_ends_at_line_end(source: str, expected: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected
+
+
+def test_unclosed_wiki_quote_keeps_enclosing_markup() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(
+        "[[Target|''label]] after\n\n== '''Heading ==\n\n"
+        "{|\n| '''one || two\n|}\n\n; '''term : definition"
+    )
+    assert '<a href="Target">' in html
+    assert "</a> after" in html
+    assert "</h2>" in html
+    assert html.count("<td>") == 2
+    assert "<dd>definition</dd>" in html
+
+
+def test_unclosed_wiki_quote_formats_document_text() -> None:
+    converter = DocumentConverter()
+
+    def texts(source: str) -> list[tuple[str, bool]]:
+        doc = converter.convert_string(source, format=InputFormat.MEDIAWIKI).document
+        return [
+            (item.text, bool(item.formatting and item.formatting.bold))
+            for item in doc.texts
+        ]
+
+    unclosed = texts("'''Bold to the end\nplain")
+    assert unclosed == texts("'''Bold to the end'''\nplain")
+    assert ("plain", False) in unclosed
 
 
 def test_reference_groups_and_forward_definitions() -> None:
@@ -816,3 +872,37 @@ def test_mediawiki_render_ends_tags_without_end_tags(source, expected):
     from docling.backend.xml.mediawiki.render import render_wikitext
 
     assert expected in render_wikitext(source)
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "target", "link"),
+    [
+        ("#REDIRECT [[Other page]]\n", "Other page", "Other_page"),
+        (
+            "  #redirect:[[Other page#Section|shown]]\n\n[[Category:Redirects]]\n",
+            "Other page#Section",
+            "Other_page#Section",
+        ),
+    ],
+)
+def test_redirect_page_links_to_its_target(wikitext: str, target: str, link: str):
+    # Before, the leading "#" made the directive a numbered list item.
+    stream = DocumentStream(name="redirect.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Redirect to: "),
+        (DocItemLabel.TEXT, target),
+    ]
+    assert str(doc.texts[1].hyperlink) == link
+
+
+def test_redirect_directive_after_the_start_stays_a_list_item():
+    stream = DocumentStream(
+        name="list.wiki", stream=BytesIO(b"Text\n#REDIRECT [[B]]\n")
+    )
+
+    doc = _converter().convert(stream).document
+
+    assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
