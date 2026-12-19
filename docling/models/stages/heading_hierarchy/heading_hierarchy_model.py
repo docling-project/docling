@@ -23,7 +23,10 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    by font size first -- with near-equal sizes merged, since the size is measured from the cells
    and the same font measures taller on a heading that has descenders -- and then by font weight,
    slant and letter case, so that headings sharing a size are still separated (bold above
-   regular, upright above italic, all-caps above mixed).
+   regular, upright above italic, all-caps above mixed). When the document also has numbered
+   headings, an unnumbered heading is placed on the numbering scale by comparing its style with
+   theirs: it takes the level of the numbered headings that share its style, or the upper of the
+   two levels whose styles it falls between.
 
 Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
 levels -- it never adds, removes or reorders items. The core
@@ -37,7 +40,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from statistics import median
+from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 from docling_core.types.doc.document import ListItem, SectionHeaderItem
@@ -365,6 +368,72 @@ def _infer_from_style(
     return {i: ranked[key] for i, key in keys.items()}
 
 
+# A single numbered heading is weak evidence ("U.S. Citizens" reads as the marker "U."), and its
+# style alone would decide the level of every unnumbered heading.
+_MIN_ANCHOR_HEADINGS = 2
+
+
+def _anchored_level(rank: int, anchors: list[tuple[int, int]]) -> int | None:
+    """Numbering level for an unnumbered heading of the given style rank.
+
+    ``anchors`` are ``(numbering level, style rank)`` pairs, top level first. Returns ``None``
+    when the heading is less prominent than every anchor.
+    """
+    upper = anchors[0][0]
+    for level, anchor in anchors:
+        if anchor == rank:
+            return level
+        if anchor > rank:
+            return upper
+        upper = level
+    return None
+
+
+def _align_style_to_numbering(
+    numbering_levels: dict[int, int], style_ranks: dict[int, int]
+) -> dict[int, int]:
+    """Place the unnumbered headings on the scale of the numbering levels.
+
+    Each signal compresses its own keys into levels that start at 1, so style level 3 and
+    numbering level 3 are not the same depth. Each numbering level is therefore anchored at the
+    typical style rank of its headings. An unnumbered heading takes the level of the numbered
+    headings that share its style. A heading styled between two levels takes the upper one, so
+    it holds the numbered headings that follow it, and a heading more prominent than every
+    numbered heading takes the top level. Only headings less prominent than every level get new
+    levels, below the deepest one. The numbered headings keep their levels.
+    """
+    ranks_by_level: dict[int, list[int]] = {}
+    for i, level in numbering_levels.items():
+        if i in style_ranks:
+            ranks_by_level.setdefault(level, []).append(style_ranks[i])
+    if sum(len(ranks) for ranks in ranks_by_level.values()) < _MIN_ANCHOR_HEADINGS:
+        return {
+            **{i: r for i, r in style_ranks.items() if i not in numbering_levels},
+            **numbering_levels,
+        }
+    anchors = sorted(
+        (level, median_low(ranks)) for level, ranks in ranks_by_level.items()
+    )
+
+    levels = dict(numbering_levels)
+    below: dict[int, int] = {}
+    for i, rank in style_ranks.items():
+        if i in levels:
+            continue
+        level = _anchored_level(rank, anchors)
+        if level is None:
+            below[i] = rank
+        else:
+            levels[i] = level
+    deepest = max(numbering_levels.values())
+    below_levels = {
+        rank: level
+        for level, rank in enumerate(sorted(set(below.values())), start=deepest + 1)
+    }
+    levels.update({i: below_levels[rank] for i, rank in below.items()})
+    return levels
+
+
 # --------------------------------------------------------------------------------- bookmarks
 
 
@@ -584,9 +653,11 @@ class HeadingHierarchyModel:
         """Assign heading levels in place from the configured signals.
 
         Precedence: bookmarks (when confidently matched) > numbering > style. The bookmark pass
-        may promote a mis-classified list-item to a heading. Headings with no applicable signal
-        keep their existing level. ``parsed_pages`` (page number -> parsed page) is only needed
-        for the style fallback; ``outline`` (PDF bookmarks) for bookmark inference.
+        may promote a mis-classified list-item to a heading. Style levels are placed on the
+        numbering scale, so an unnumbered heading lands beside or below the numbered headings
+        according to its style. Headings with no applicable signal keep their existing level.
+        ``parsed_pages`` (page number -> parsed page) is only needed for the style fallback;
+        ``outline`` (PDF bookmarks) for bookmark inference.
         """
         # Bookmark pass first: it may promote list-items, changing the set of headings, so it
         # has to run before the heading list is collected.
@@ -608,17 +679,18 @@ class HeadingHierarchyModel:
             level = bookmark_levels.get(id(heading))
             if level is not None:
                 levels[i] = level
+        numbering_levels: dict[int, int] = {}
         if self.options.use_numbering:
             numbering_levels = _infer_from_numbering(
                 headings, self.options, self._lexicon
             )
-            for i, level in numbering_levels.items():
-                levels.setdefault(i, level)  # do not override a bookmark-derived level
+        style_ranks: dict[int, int] = {}
         if self.options.use_style and parsed_pages:
-            for i, level in _infer_from_style(
-                headings, parsed_pages, self.options
-            ).items():
-                levels.setdefault(i, level)  # do not override bookmark/numbering levels
+            style_ranks = _infer_from_style(headings, parsed_pages, self.options)
+        for i, level in _align_style_to_numbering(
+            numbering_levels, style_ranks
+        ).items():
+            levels.setdefault(i, level)  # do not override a bookmark-derived level
 
         for i, heading in enumerate(headings):
             level = levels.get(i)

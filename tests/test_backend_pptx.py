@@ -78,8 +78,11 @@ def get_pptx_paths():
     # Define the directory you want to search
     directory = Path("./tests/data/pptx/sources/")
 
-    # List all PPTX files in the directory and its subdirectories
-    pptx_files = sorted(directory.rglob("*.pptx"))
+    # List all PPTX files in the directory and its subdirectories, skipping the
+    # lock files that PowerPoint creates while a source is open.
+    pptx_files = sorted(
+        path for path in directory.rglob("*.pptx") if not path.name.startswith("~$")
+    )
     return pptx_files
 
 
@@ -1437,9 +1440,7 @@ def test_pptx_whitespace_only_shapes_are_skipped(tmp_path: Path):
 
     doc = get_converter().convert(pptx_path).document
 
-    assert [(item.label, item.text) for item in doc.texts] == [
-        ("paragraph", "Real line")
-    ]
+    assert [(item.label, item.text) for item in doc.texts] == [("text", "Real line")]
 
 
 @pytest.mark.parametrize(

@@ -49,7 +49,9 @@ STYLE_ITALICS = 1 << 19
 STYLE_BOLD = 1 << 20
 STYLE_PASS_AGAIN = 1 << 21
 STYLE_SECOND_PASS = 1 << 22
-STYLE = STYLE_ITALICS + STYLE_BOLD + STYLE_PASS_AGAIN + STYLE_SECOND_PASS
+# Close the style at the end of its line, as MediaWiki does for an unclosed quote.
+STYLE_TO_EOL = 1 << 37
+STYLE = STYLE_ITALICS + STYLE_BOLD + STYLE_PASS_AGAIN + STYLE_SECOND_PASS + STYLE_TO_EOL
 
 DL_TERM = 1 << 23
 
@@ -104,3 +106,9 @@ UNSAFE = (
 DOUBLE = TEMPLATE_PARAM_KEY + TAG_CLOSE + TABLE_ROW_OPEN
 NO_WIKILINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK_URI
 NO_EXT_LINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK
+# Inside these, a style route does not see the closer of the enclosing markup (or
+# the ":" of a definition term), so closing it at the end of the line would take
+# that closer into the style.
+NO_STYLE_TO_EOL = (
+    TEMPLATE + ARGUMENT + WIKILINK + EXT_LINK_TITLE + HEADING + TAG + TABLE + DL_TERM
+)

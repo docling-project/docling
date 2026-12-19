@@ -326,23 +326,19 @@ def test_latex_multicolumn_table():
     \end{tabular}
     \end{document}
     """
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(latex_content),
-        format=InputFormat.LATEX,
-        backend=LatexDocumentBackend,
-        filename="test.tex",
-    )
-    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
+    doc = _convert_latex_table(latex_content)
 
-    assert len(doc.tables) >= 1
-    table = doc.tables[0]
-
-    # The table should have 2 rows and 3 columns ( hopefullyyy )
-    assert table.data.num_rows >= 1
-    assert table.data.num_cols >= 2
-    cells = [c.text.strip() for c in table.data.table_cells]
-    assert any("Merged Header" in c for c in cells)
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Merged Header", "Merged Header", "Right"],
+        ["A", "B", "C"],
+    ]
+    merged = next(c for c in table.table_cells if c.text == "Merged Header")
+    assert merged.col_span == 2
+    assert merged.row_span == 1
 
 
 def test_latex_multirow_table():
@@ -356,18 +352,19 @@ def test_latex_multirow_table():
     \end{tabular}
     \end{document}
     """
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(latex_content),
-        format=InputFormat.LATEX,
-        backend=LatexDocumentBackend,
-        filename="test.tex",
-    )
-    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
+    doc = _convert_latex_table(latex_content)
 
-    assert len(doc.tables) >= 1
-    cells = [c.text.strip() for c in doc.tables[0].data.table_cells]
-    assert any("Tall Cell" in c for c in cells)
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert table.num_cols == 2
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Tall Cell", "Top"],
+        ["Tall Cell", "Bottom"],
+    ]
+    tall = next(c for c in table.table_cells if c.text == "Tall Cell")
+    assert tall.row_span == 2
+    assert tall.col_span == 1
 
 
 def _convert_latex_table(latex_content: bytes) -> DoclingDocument:
@@ -428,6 +425,22 @@ def test_latex_table_tabularnewline_row_end(row_end: bytes) -> None:
     ]
 
 
+def test_latex_table_escaped_ampersand_stays_in_cell() -> None:
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{cc}"
+        rb"Johnson \& Johnson & Pharma \\"
+        rb"Acme&R\&D \\"
+        rb"\end{tabular}\end{document}"
+    )
+
+    table = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["Johnson & Johnson", "Pharma"],
+        ["Acme", "R&D"],
+    ]
+
+
 @pytest.mark.parametrize(
     "latex_content",
     [
@@ -444,6 +457,25 @@ def test_latex_multicolumn_span_is_clamped(latex_content: bytes):
     table = doc.tables[0].data
     assert table.num_cols < 2 * MAX_COLSPAN
     assert all(c.end_col_offset_idx <= table.num_cols for c in table.table_cells)
+
+
+@pytest.mark.parametrize(
+    "latex_content",
+    [
+        b"\\begin{tabular}{cc}\nA & B \\\\\n1 & 2 \\\\\n\\end{tabular}",
+        b"\\begin{tabular}{cc}\n\\hline\nA & B \\\\ \\hline\n1 & 2 \\\\\n\\hline\n"
+        b"\\end{tabular}",
+        b"\\begin{tabular}{cc}\n\\toprule\nA & B \\\\\n\\midrule\n1 & 2 \\\\ % last row\n"
+        b"\\bottomrule\n\\end{tabular}",
+    ],
+    ids=["trailing-row-break", "hline", "booktabs-and-comment"],
+)
+def test_latex_trailing_row_break_adds_no_empty_row(latex_content: bytes):
+    doc = _convert_latex_table(latex_content)
+
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert [c.text for c in table.table_cells] == ["A", "B", "1", "2"]
 
 
 def test_latex_table_formatting_in_cells():
@@ -463,24 +495,108 @@ def test_latex_table_formatting_in_cells():
     \end{tabular}
     \end{document}
     """
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(latex_content),
-        format=InputFormat.LATEX,
-        backend=LatexDocumentBackend,
-        filename="test.tex",
-    )
-    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
+    doc = _convert_latex_table(latex_content)
 
-    assert len(doc.tables) >= 1
-    cells = [c.text.strip() for c in doc.tables[0].data.table_cells]
-
-    # Formatting macros should be stripped, leaving only text content
-    assert any("Bold Header" in c for c in cells), f"cells: {cells}"
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 6
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Bold Header", "Bold Header", "Plain"],
+        ["Italic Header", "Italic Header", "Other"],
+        ["Small Text", "Small Text", "More"],
+        ["Both", "Both", "End"],
+        ["Bold Cell", "A", "B"],
+        ["Bold Cell", "C", "D"],
+    ]
+    cells = [c.text.strip() for c in table.table_cells]
     assert not any("\\textbf" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Italic Header" in c for c in cells), f"cells: {cells}"
     assert not any("\\textit" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Small Text" in c for c in cells), f"cells: {cells}"
     assert not any("\\tiny" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Both" in c for c in cells), f"cells: {cells}"
-    assert any("Bold Cell" in c for c in cells), f"cells: {cells}"
+
+
+def test_latex_multicolumn_and_multirow_with_preceding_text():
+    """Regression test for issue #5588: preceding text must not break spans."""
+    latex_content = rb"""
+    \documentclass{article}
+    \usepackage{multirow}
+    \begin{document}
+    \section{Results}
+    This introductory paragraph precedes the table and shifts AST node offsets
+    well past zero, which previously broke source-relative brace slicing.
+
+    \begin{tabular}{llc}
+    \multicolumn{2}{c}{Grouped} & Score \\
+    Model & Variant & BLEU \\
+    \multirow{2}{*}{BERT} & Base & 28.4 \\
+     & Large & 30.1 \\
+    \end{tabular}
+    \end{document}
+    """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 4
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Grouped", "Grouped", "Score"],
+        ["Model", "Variant", "BLEU"],
+        ["BERT", "Base", "28.4"],
+        ["BERT", "Large", "30.1"],
+    ]
+    grouped = next(c for c in table.table_cells if c.text == "Grouped")
+    assert grouped.col_span == 2
+    assert grouped.row_span == 1
+    bert = next(c for c in table.table_cells if c.text == "BERT")
+    assert bert.row_span == 2
+    assert bert.col_span == 1
+
+
+def test_latex_span_macros_optional_args_shorthand_nesting_and_math():
+    """Test \\multirow optional args, shorthand syntax, nested spans, and math."""
+    latex_content = rb"""
+    \documentclass{article}
+    \usepackage{multirow}
+    \begin{document}
+    Some text before the table.
+    \begin{tabular}{ccc}
+    \multicolumn{2}{c}{\multirow[t]{2}[1]{*}[1mm]{Big}} & Top \\
+    \multicolumn{2}{c}{} & Mid \\
+    \multicolumn2c{Compact} & \multirow{2}{*}{$x^2$} \\
+    A & B & \\
+    \end{tabular}
+    \end{document}
+    """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 4
+    assert table.num_cols == 3
+
+    big = next(c for c in table.table_cells if c.text == "Big")
+    assert (big.col_span, big.row_span) == (2, 2)
+
+    compact = next(c for c in table.table_cells if c.text == "Compact")
+    assert (compact.col_span, compact.row_span) == (2, 1)
+
+    math_cell = table.grid[2][2]
+    assert math_cell.row_span >= 1
+    # Underlying cell spans rows 2..4 and col 2..3 (stored as RichTableCell).
+    span_math_cells = [
+        c
+        for c in table.table_cells
+        if c.start_row_offset_idx == 2 and c.start_col_offset_idx == 2
+    ]
+    assert len(span_math_cells) == 1
+    assert span_math_cells[0].row_span == 2
+    assert span_math_cells[0].col_span == 1
+    assert table.grid[0][0].text == "Big"
+    assert table.grid[1][0].text == "Big"
+    assert table.grid[1][1].text == "Big"
+    assert table.grid[1][2].text == "Mid"
+    assert table.grid[2][0].text == "Compact"
+    assert table.grid[3][0].text == "A"
+    assert table.grid[3][1].text == "B"
+    assert "x^2" in doc.export_to_markdown()

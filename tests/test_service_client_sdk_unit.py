@@ -4761,3 +4761,30 @@ async def test_async_client_stamps_accept_doc_version_header() -> None:
         assert (
             client._async_client.headers[_ACCEPT_DOC_VERSION_HEADER] == CURRENT_VERSION
         )
+
+
+def test_sync_client_stamps_accept_extraction_version_header() -> None:
+    from docling.datamodel.extraction import EXTRACTION_RESULT_VERSION
+    from docling.datamodel.service.extraction_compat import (
+        ACCEPT_EXTRACTION_VERSION_HEADER,
+    )
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        assert (
+            client._http_client.headers[ACCEPT_EXTRACTION_VERSION_HEADER]
+            == EXTRACTION_RESULT_VERSION
+        )
+
+
+@pytest.mark.anyio
+async def test_async_client_stamps_accept_extraction_version_header() -> None:
+    from docling.datamodel.extraction import EXTRACTION_RESULT_VERSION
+    from docling.datamodel.service.extraction_compat import (
+        ACCEPT_EXTRACTION_VERSION_HEADER,
+    )
+
+    async with AsyncDoclingServiceClient(url=TEST_BASE_URL) as client:
+        assert (
+            client._async_client.headers[ACCEPT_EXTRACTION_VERSION_HEADER]
+            == EXTRACTION_RESULT_VERSION
+        )
