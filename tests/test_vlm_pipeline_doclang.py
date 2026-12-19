@@ -117,6 +117,104 @@ def test_doclang_locations_are_scaled_to_the_page(images_scale: float) -> None:
     assert (bbox.l, bbox.t, bbox.r, bbox.b) == pytest.approx((0, 0, 153, 99))
 
 
+def test_doclang_unescaped_latex_alignment_is_preserved() -> None:
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    page.predictions.vlm_response.text = (
+        r"<doclang><text><formula>\begin{cases}x&y\end{cases}</formula>"
+        "</text></doclang>"
+    )
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+
+    doc = _pipeline(1.0)._finalize_page_document(conv_res, page)
+
+    assert not conv_res.errors
+    assert doc.export_to_markdown() == r"$\begin{cases}x&y\end{cases}$"
+
+
+def test_doclang_unclosed_formula_cdata_keeps_the_next_list_item() -> None:
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    page.predictions.vlm_response.text = (
+        "<doclang><list><ldiv><marker>•</marker></ldiv>"
+        "First <formula><![CDATA[x=1</formula><ldiv><marker>•</marker></ldiv>"
+        '<location value="10"/><location value="20"/><location value="120"/><location value="40"/>'
+        "Second <formula><![CDATA[y=2]]></formula></list></doclang>"
+    )
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+    doc = _pipeline(1.0)._finalize_page_document(conv_res, page)
+    assert not conv_res.errors
+    assert doc.export_to_markdown() == "- First $x=1$\n- Second $y=2$"
+
+
+def test_doclang_literal_markup_in_cdata_is_unchanged() -> None:
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    page.predictions.vlm_response.text = "<doclang><text><![CDATA[Example </formula><ldiv> and <formula><![CDATA[x]]></text></doclang>"
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+    doc = _pipeline(1.0)._finalize_page_document(conv_res, page)
+    assert not conv_res.errors
+    assert doc.texts[0].text == "Example </formula><ldiv> and <formula><![CDATA[x"
+
+
+@pytest.mark.parametrize("opener", ["<![CDATA[", "<!--", "<?"])
+def test_doclang_unclosed_markup_hides_nested_tags(opener: str) -> None:
+    fragment = (
+        "<doclang>" + opener * 512 + "<picture><caption>sample</picture></doclang>"
+    )
+
+    assert VlmPipeline._close_doclang_picture_captions(fragment) == fragment
+
+
+def test_doclang_missing_picture_caption_closes_are_repaired() -> None:
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    locations = (
+        '<location value="0"/><location value="0"/>'
+        '<location value="256"/><location value="256"/>'
+    )
+    page.predictions.vlm_response.text = (
+        f"<doclang><picture>{locations}<caption>First <formula>x</formula></picture>"
+        f"<picture>{locations}<caption>Second <formula>y</formula></picture>"
+        f"<picture>{locations}<caption>Third</caption></picture>"
+        "<text>Following text</text></doclang>"
+    )
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+
+    doc = _pipeline(1.0)._finalize_page_document(conv_res, page)
+    markdown = doc.export_to_markdown()
+
+    assert not conv_res.errors
+    assert len(doc.pictures) == 3
+    assert all(len(picture.captions) == 1 for picture in doc.pictures)
+    assert markdown.index("First $x$") < markdown.index("Second $y$")
+    assert markdown.index("Second $y$") < markdown.index("Third")
+    assert markdown.endswith("Following text")
+
+
+def test_doclang_unrelated_malformed_tags_are_reported() -> None:
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    page.predictions.vlm_response.text = "<doclang><text>Broken</picture></doclang>"
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+
+    doc = _pipeline(1.0)._finalize_page_document(conv_res, page)
+
+    assert not doc.texts
+    assert len(conv_res.errors) == 1
+    assert "mismatched tag" in conv_res.errors[0].error_message
+
+
 @pytest.mark.parametrize("grid", [None, Size(width=1024, height=2048)])
 @pytest.mark.parametrize("rich_cell", [False, True])
 @pytest.mark.parametrize("table_location", [False, True])
