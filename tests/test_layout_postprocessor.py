@@ -2,8 +2,16 @@
 # SPDX-License-Identifier: MIT
 
 import pytest
-from docling_core.types.doc import DocItemLabel, Size
-from docling_core.types.doc.page import BoundingRectangle, TextCell
+from docling_core.types.doc import CoordOrigin, DocItemLabel, Size
+from docling_core.types.doc.page import (
+    BoundingRectangle,
+    PdfCellRenderingMode,
+    PdfPageBoundaryType,
+    PdfPageGeometry,
+    PdfTextCell,
+    SegmentedPdfPage,
+    TextCell,
+)
 
 from docling.datamodel.base_models import BoundingBox, Cluster, Page
 from docling.datamodel.pipeline_options import LayoutPostprocessorOptions
@@ -538,3 +546,220 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+def _pdf_cell(
+    index: int,
+    bbox: BoundingBox,
+    text: str,
+    font_name: str,
+) -> PdfTextCell:
+    return PdfTextCell(
+        index=index,
+        rect=BoundingRectangle.from_bounding_box(bbox),
+        text=text,
+        orig=text,
+        rendering_mode=PdfCellRenderingMode.FILL_TEXT,
+        widget=False,
+        font_key=font_name,
+        font_name=font_name,
+    )
+
+
+def _styled_words(
+    text: str,
+    bbox: BoundingBox,
+    bold_prefix: str,
+    start_index: int,
+) -> tuple[list[PdfTextCell], float]:
+    words: list[PdfTextCell] = []
+    cursor = 0
+    bold_right = bbox.l
+    bold_words = len(bold_prefix.split())
+    for word_index, word in enumerate(text.split()):
+        position = text.find(word, cursor)
+        cursor = position + len(word)
+        left = bbox.l + bbox.width * position / len(text)
+        right = bbox.l + bbox.width * cursor / len(text)
+        font_name = "Helvetica-Bold" if word_index < bold_words else "Helvetica"
+        if word_index < bold_words:
+            bold_right = right
+        words.append(
+            _pdf_cell(
+                start_index + word_index,
+                BoundingBox(
+                    l=left, t=bbox.t, r=right, b=bbox.b, coord_origin=bbox.coord_origin
+                ),
+                word,
+                font_name,
+            )
+        )
+    return words, bold_right
+
+
+def _pdf_page(cells: list[TextCell], words: list[TextCell]) -> Page:
+    full = BoundingBox(l=0, t=0, r=600, b=800, coord_origin=CoordOrigin.TOPLEFT)
+    geometry = PdfPageGeometry(
+        angle=0,
+        boundary_type=PdfPageBoundaryType.CROP_BOX,
+        rect=BoundingRectangle.from_bounding_box(full),
+        art_bbox=full,
+        bleed_bbox=full,
+        crop_bbox=full,
+        media_bbox=full,
+        trim_bbox=full,
+    )
+    parsed = SegmentedPdfPage(
+        dimension=geometry,
+        textline_cells=cells,
+        char_cells=[],
+        word_cells=words,
+        has_chars=False,
+        has_words=bool(words),
+        has_lines=True,
+    )
+    return Page(page_no=1, size=Size(width=600, height=800), parsed_page=parsed)
+
+
+def test_section_header_excludes_regular_word_on_same_visual_line() -> None:
+    line2_bbox = BoundingBox(l=72, t=114, r=540, b=126)
+    bold_prefix = (
+        "existing framework remains effective across different business areas."
+    )
+    line2_text = f"{bold_prefix} The"
+    words, bold_right = _styled_words(
+        line2_text, line2_bbox, bold_prefix, start_index=100
+    )
+    line1 = _pdf_cell(
+        0,
+        BoundingBox(l=72, t=100, r=527, b=112),
+        "The organization regularly reviews its operational procedures to ensure that the",
+        "Helvetica-Bold",
+    )
+    line2 = _pdf_cell(1, line2_bbox, line2_text, "Helvetica-Bold")
+    line3 = _pdf_cell(
+        2,
+        BoundingBox(l=72, t=130, r=500, b=142),
+        "organization manages these procedures in accordance with its internal policies.",
+        "Helvetica",
+    )
+    page = _pdf_page([line1, line2, line3], words)
+    header = _cluster(
+        0,
+        BoundingBox(l=72, t=98, r=bold_right, b=128),
+        DocItemLabel.SECTION_HEADER,
+    )
+    body = _cluster(1, BoundingBox(l=72, t=128, r=540, b=160))
+
+    result = LayoutPostprocessor(
+        page, [header, body], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    header_out = next(
+        cluster for cluster in result if cluster.label == DocItemLabel.SECTION_HEADER
+    )
+    assert page.cells == [line1, line2, line3]
+    assert [cell.text for cell in header_out.cells] == [line1.text, bold_prefix]
+    line1_right = line1.rect.to_bounding_box().r
+    assert header_out.bbox.r == pytest.approx(max(line1_right, bold_right))
+    assert header_out.bbox.r < line2_bbox.r
+    assert "The" not in [cell.text for cell in header_out.cells]
+    assert line2_text not in [cell.text for cell in header_out.cells]
+    assert any(
+        cluster.label == DocItemLabel.TEXT
+        and "The" in [cell.text for cell in cluster.cells]
+        for cluster in result
+    )
+
+
+def test_section_header_keeps_emphasized_sentence_after_regular_text_begins() -> None:
+    line3_bbox = BoundingBox(l=72, t=128, r=540, b=140)
+    bold_prefix = "adjustments where necessary."
+    regular_suffix = "The remaining calculations follow the standard procedure."
+    line3_text = f"{bold_prefix} {regular_suffix}"
+    words, bold_right = _styled_words(
+        line3_text, line3_bbox, bold_prefix, start_index=200
+    )
+    line1 = _pdf_cell(
+        0,
+        BoundingBox(l=72, t=100, r=470, b=112),
+        "The performance estimates for the newly introduced processing modules are",
+        "Helvetica-Bold",
+    )
+    line2 = _pdf_cell(
+        1,
+        BoundingBox(l=72, t=114, r=510, b=126),
+        "derived by extrapolating the results of existing modules with expert",
+        "Helvetica-Bold",
+    )
+    line3 = _pdf_cell(2, line3_bbox, line3_text, "Helvetica-Bold")
+    line4 = _pdf_cell(
+        3,
+        BoundingBox(l=72, t=142, r=350, b=154),
+        "procedure applies in every case.",
+        "Helvetica",
+    )
+    page = _pdf_page([line1, line2, line3, line4], words)
+    header = _cluster(
+        0,
+        BoundingBox(l=72, t=98, r=bold_right, b=156),
+        DocItemLabel.SECTION_HEADER,
+    )
+    body = _cluster(1, BoundingBox(l=72, t=128, r=540, b=160))
+
+    result = LayoutPostprocessor(
+        page, [header, body], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    header_out = next(
+        cluster for cluster in result if cluster.label == DocItemLabel.SECTION_HEADER
+    )
+    assert page.cells == [line1, line2, line3, line4]
+    assert [cell.text for cell in header_out.cells] == [
+        line1.text,
+        line2.text,
+        bold_prefix,
+    ]
+    assert all(regular_suffix not in cell.text for cell in header_out.cells)
+    assert any(
+        regular_suffix in cell.text
+        for cluster in result
+        if cluster.label == DocItemLabel.TEXT
+        for cell in cluster.cells
+    )
+
+
+@pytest.mark.parametrize(
+    "label", [DocItemLabel.CODE, DocItemLabel.TEXT, DocItemLabel.SECTION_HEADER]
+)
+def test_mixed_style_line_inside_cluster_stays_whole(label: DocItemLabel) -> None:
+    bbox = BoundingBox(l=72, t=100, r=540, b=112)
+    line = _pdf_cell(42, bbox, "Bold regular", "Helvetica-Bold")
+    words, _ = _styled_words(line.text, bbox, "Bold", start_index=100)
+    page = _pdf_page([line], words)
+    cluster = _cluster(0, BoundingBox(l=70, t=98, r=542, b=114), label)
+
+    result = LayoutPostprocessor(
+        page, [cluster], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert [cell for cluster in result for cell in cluster.cells] == [line]
+    assert page.cells == [line]
+
+
+def test_unsplit_line_keeps_first_cluster_on_equal_overlap() -> None:
+    bbox = BoundingBox(l=72, t=100, r=150, b=112)
+    line = _pdf_cell(42, bbox, "Plain text", "Helvetica")
+    page = _pdf_page([line], [])
+    body = _cluster(0, BoundingBox(l=70, t=98, r=500, b=150))
+    header = _cluster(
+        1, BoundingBox(l=70, t=98, r=160, b=114), DocItemLabel.SECTION_HEADER
+    )
+
+    result = LayoutPostprocessor(
+        page, [body, header], LayoutPostprocessorOptions()
+    ).postprocess()
+
+    assert [(cluster.label, cluster.cells) for cluster in result] == [
+        (DocItemLabel.TEXT, [line])
+    ]
