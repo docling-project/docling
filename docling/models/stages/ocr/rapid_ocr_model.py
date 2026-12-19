@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import platform
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -329,6 +330,21 @@ def _resolve_rapidocr(lang: str, backend: str) -> _RapidOcrModelSpec:
     )
 
 
+def _onnxruntime_dml_available() -> bool:
+    """Whether ONNX Runtime can load DirectML, which only exists on Windows.
+
+    Asking RapidOCR for DirectML anywhere else makes it log warnings for every
+    session before it falls back to another provider.
+    """
+    if platform.system() != "Windows":
+        return False
+    try:
+        import onnxruntime
+    except ImportError:
+        return False
+    return "DmlExecutionProvider" in onnxruntime.get_available_providers()
+
+
 def _backend_to_engine_type(backend: str) -> "EngineType":
     """Map a docling backend name onto the rapidocr EngineType it stands for."""
     from rapidocr.utils.typings import EngineType
@@ -522,7 +538,13 @@ class RapidOcrModel(BaseOcrModel):
             # Decide the accelerator devices
             device = decide_device(accelerator_options.device)
             use_cuda = str(AcceleratorDevice.CUDA.value).lower() in device
-            use_dml = accelerator_options.device == AcceleratorDevice.AUTO
+            # RapidOCR puts DirectML ahead of CUDA, so only ask for it when CUDA was not selected.
+            use_dml = (
+                accelerator_options.device == AcceleratorDevice.AUTO
+                and not use_cuda
+                and self.options.backend == "onnxruntime"
+                and _onnxruntime_dml_available()
+            )
             intra_op_num_threads = accelerator_options.num_threads
             gpu_id = 0
             if use_cuda and ":" in device:
@@ -657,6 +679,15 @@ class RapidOcrModel(BaseOcrModel):
                 "EngineConfig.onnxruntime.intra_op_num_threads": intra_op_num_threads,
                 "EngineConfig.onnxruntime.use_cuda": use_cuda,
                 "EngineConfig.onnxruntime.cuda_ep_cfg.device_id": gpu_id,
+                # RapidOCR defaults to EXHAUSTIVE, which searches the convolution
+                # algorithms again for every new input shape. Recognition runs one
+                # text-line crop at a time, so the shape changes on nearly every
+                # call and the search makes CUDA slower than the CPU. HEURISTIC
+                # still searches; only DEFAULT skips it. RapidOCR shares one engine
+                # config across Det/Cls/Rec, so it cannot be set per model.
+                "EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search": "DEFAULT",
+                # The onnxruntime engine reads use_dml here, not from Det/Cls/Rec.
+                "EngineConfig.onnxruntime.use_dml": use_dml,
                 # Engine-level OpenVINO settings
                 "EngineConfig.openvino.inference_num_threads": intra_op_num_threads,
                 # Detection model settings
