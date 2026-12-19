@@ -510,6 +510,10 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
 
                 return rows
 
+            def is_dot_leader(cell: TextCell) -> bool:
+                text = "".join(cell.text.split())
+                return len(text) >= 3 and text.count(".") == len(text)
+
             def merge_row(row: List[TextCell]) -> List[TextCell]:
                 merged = []
                 current_group = [row[0]]
@@ -522,7 +526,12 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                     # Gap on either side: a run set left of the previous one
                     # (right-to-left text) must not merge across a wide gap.
                     gap = max(bbox.l - prev_bbox.r, prev_bbox.l - bbox.r)
-                    if gap <= avg_height * horizontal_threshold_factor:
+                    # A standalone dot leader separates the title and page number.
+                    if (
+                        gap <= avg_height * horizontal_threshold_factor
+                        and not is_dot_leader(prev_cell)
+                        and not is_dot_leader(cell)
+                    ):
                         current_group.append(cell)
                     else:
                         merged.append(merge_group(current_group))
