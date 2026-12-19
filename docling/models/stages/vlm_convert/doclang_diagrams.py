@@ -3,6 +3,8 @@
 
 import logging
 import re
+from collections import Counter
+from itertools import pairwise
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -10,24 +12,30 @@ from docling_core.types.doc import (
     DoclingDocument,
     FormulaItem,
     ListItem,
+    PictureItem,
     ProvenanceItem,
     TextItem,
 )
-from docling_core.types.doc.document import InlineGroup, NodeItem, Script
+from docling_core.types.doc.document import InlineGroup, NodeItem
 
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import Page
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.spatial import BoundingBoxSpatialIndex
 from docling.models.stages.script_position.script_position_model import _Page
-from docling.models.stages.vlm_convert.doclang_pictures import _capture, _padded_box
+from docling.models.stages.vlm_convert.doclang_inline import _math_font
+from docling.models.stages.vlm_convert.doclang_pictures import (
+    _can_reframe,
+    _capture,
+    _padded_box,
+)
 from docling.utils.locks import pypdfium2_lock
 from docling.utils.pdf_char_geometry import (
+    PdfChar,
     open_pdf,
     pypdfium2_available,
     read_page_chars,
 )
-from docling.utils.script_position import script_positions
 
 _log = logging.getLogger(__name__)
 
@@ -35,7 +43,7 @@ _log = logging.getLogger(__name__)
 def _arrow(line: BoundingBox, heads: list[BoundingBox]) -> str | None:
     horizontal = line.width > line.height
     start, end = (line.l, line.r) if horizontal else (line.t, line.b)
-    counts = [0, 0]
+    matches: list[list[BoundingBox]] = [[], []]
     for head in heads:
         if horizontal:
             if (
@@ -53,25 +61,36 @@ def _arrow(line: BoundingBox, heads: list[BoundingBox]) -> str | None:
             center = (head.t + head.b) / 2
         for i, endpoint in enumerate((start, end)):
             if abs(center - endpoint) <= 3:
-                counts[i] += 1
-    if bool(counts[0]) == bool(counts[1]):
+                matches[i].append(head)
+    if bool(matches[0]) == bool(matches[1]):
         return None
+    found = matches[0] or matches[1]
     if horizontal:
-        if max(counts) == 2:
-            return r"\twoheadleftarrow" if counts[0] else r"\twoheadrightarrow"
-        if max(counts) == 1:
-            return r"\longleftarrow" if counts[0] else r"\longrightarrow"
-    elif max(counts) == 1:
-        if counts[1] and any(
-            abs(head.l - line.l) < 0.5
+        if len(found) == 2:
+            arrow = r"\twoheadleftarrow" if matches[0] else r"\twoheadrightarrow"
+        elif len(found) == 1:
+            arrow = r"\longleftarrow" if matches[0] else r"\longrightarrow"
+        else:
+            return None
+    elif len(found) == 1:
+        hooks = [
+            head
+            for head in heads
+            if head not in found
+            and abs(head.l - line.l) < 0.5
             and head.t < line.t < head.b
             and head.width > head.height
             and head.width < 4
-            for head in heads
-        ):
-            return r"\mathrlap{\kern.25em\overset{\scriptscriptstyle\frown}{\phantom{X}}}\Big\downarrow"
-        return r"\Big\uparrow" if counts[0] else r"\Big\downarrow"
-    return None
+        ]
+        arrow = r"\Big\uparrow" if matches[0] else r"\Big\downarrow"
+        if matches[1] and len(hooks) == 1:
+            arrow = r"\overset{\kern.4em\scriptscriptstyle\frown}{" + arrow + "}"
+            found.extend(hooks)
+    else:
+        return None
+    for head in found:
+        heads.remove(head)
+    return arrow
 
 
 def _array(
@@ -80,67 +99,244 @@ def _array(
     heads: list[BoundingBox],
     labels: list[tuple[float, float, str]],
 ) -> str | None:
-    y1, y2 = min(line.t for line in horizontal), max(line.t for line in horizontal)
-    if y2 - y1 < 10 or any(
-        min(abs(line.t - y1), abs(line.t - y2)) > 2 for line in horizontal
+    # A pair of nearby horizontal shafts belongs to the same node row.
+    levels: list[list[float]] = []
+    for y in sorted(line.t for line in horizontal):
+        if not levels or y - levels[-1][0] > 5:
+            levels.append([])
+        levels[-1].append(y)
+    rows = [sum(level) / len(level) for level in levels]
+    if any(b - a < 16 for a, b in pairwise(rows)):
+        return None
+    nodes: list[tuple[int, float, str]] = []
+    edge_labels: dict[int, tuple[float, float, str]] = {}
+    shafts = horizontal + vertical
+    for x, y, text in labels:
+        matches = [i for i, row in enumerate(rows) if abs(y - row) <= 5]
+        if len(matches) == 1 and not any(
+            abs(line.t - rows[matches[0]]) <= 5 and line.l < x < line.r
+            for line in horizontal
+        ):
+            nodes.append((matches[0], x, text))
+            continue
+        candidates = [
+            (abs(y - line.t), i)
+            for i, line in enumerate(horizontal)
+            if abs(x - (line.l + line.r) / 2) <= 6 and 2 < abs(y - line.t) <= 10
+        ] + [
+            (abs(x - line.l), i + len(horizontal))
+            for i, line in enumerate(vertical)
+            if abs(y - (line.t + line.b) / 2) <= 5 and 2 < abs(x - line.l) <= 30
+        ]
+        candidates.sort()
+        if not candidates or (
+            len(candidates) > 1 and candidates[1][0] - candidates[0][0] < 1
+        ):
+            return None
+        index = candidates[0][1]
+        if index in edge_labels:
+            return None
+        edge_labels[index] = (x, y, text)
+    if edge_labels and len(edge_labels) != len(shafts):
+        return None
+
+    columns: list[list[float]] = []
+    for x in sorted(x for _, x, _ in nodes):
+        if not columns or x - columns[-1][0] > 6:
+            columns.append([])
+        columns[-1].append(x)
+    if not 2 <= len(columns) <= 32 or len(rows) > 16:
+        return None
+    xs = [sum(col) / len(col) for col in columns]
+    grid = [[""] * (2 * len(xs) - 1) for _ in range(2 * len(rows) - 1)]
+    for row, x, text in nodes:
+        col = min(range(len(xs)), key=lambda i: abs(xs[i] - x))
+        if grid[2 * row][2 * col]:
+            return None
+        grid[2 * row][2 * col] = text
+
+    heads = heads.copy()
+    horizontal_edges: dict[tuple[int, int], list[tuple[float, str]]] = {}
+    used_nodes: set[tuple[int, int]] = set()
+    for index, line in enumerate(shafts):
+        arrow = _arrow(line, heads)
+        if arrow is None:
+            return None
+        label = edge_labels.get(index)
+        if index < len(horizontal):
+            row = min(range(len(rows)), key=lambda i: abs(rows[i] - line.t))
+            left = [i for i, x in enumerate(xs) if x < line.l and grid[2 * row][2 * i]]
+            right = [i for i, x in enumerate(xs) if x > line.r and grid[2 * row][2 * i]]
+            if not left or not right:
+                return None
+            a, b = left[-1], right[0]
+            if b != a + 1 or line.l - xs[a] > 35 or xs[b] - line.r > 35:
+                return None
+            used_nodes.update(((row, a), (row, b)))
+            if label:
+                command = "overset" if label[1] < line.t else "underset"
+                arrow = rf"\{command}{{{label[2]}}}{{{arrow}}}"
+            horizontal_edges.setdefault((row, a), []).append((line.t, arrow))
+        else:
+            cols = [i for i, x in enumerate(xs) if abs(x - line.l) <= 6]
+            above = [i for i, y in enumerate(rows) if y < line.t]
+            below = [i for i, y in enumerate(rows) if y > line.b]
+            if len(cols) != 1 or not above or not below:
+                return None
+            col, a, b = cols[0], above[-1], below[0]
+            if (
+                b != a + 1
+                or not grid[2 * a][2 * col]
+                or not grid[2 * b][2 * col]
+                or grid[2 * a + 1][2 * col]
+                or line.t - rows[a] > 16
+                or rows[b] - line.b > 16
+            ):
+                return None
+            used_nodes.update(((a, col), (b, col)))
+            if label:
+                text = rf"{{\scriptstyle {label[2]}}}"
+                phantom = rf"\hphantom{text}"
+                arrow = (
+                    text + arrow + phantom
+                    if label[0] < line.l
+                    else phantom + arrow + text
+                )
+            grid[2 * a + 1][2 * col] = arrow
+    if heads or len(used_nodes) != len(nodes):
+        return None
+    for (row, col), edges in horizontal_edges.items():
+        edges.sort()
+        if len(edges) == 1:
+            arrow = edges[0][1]
+        elif len(edges) == 2 and 2 < edges[1][0] - edges[0][0] <= 5:
+            arrow = (
+                r"\begin{array}{c}"
+                + edges[0][1]
+                + r"\\[-1em]"
+                + edges[1][1]
+                + r"\end{array}"
+            )
+        else:
+            return None
+        grid[2 * row][2 * col + 1] = arrow
+    for col in range(len(xs) - 1):
+        if not any(row[2 * col + 1] for row in grid):
+            grid[0][2 * col + 1] = r"\quad"
+    body = r" \\ ".join(" & ".join(row) for row in grid)
+    return r"\begin{array}{" + "c" * len(grid[0]) + "}" + body + r"\end{array}"
+
+
+def _diagram_text(chars: list[PdfChar]) -> str | None:
+    if not chars:
+        return None
+    size = max(char.size for char in chars)
+    baseline = next(char.baseline for char in chars if char.size == size)
+    out: list[str] = []
+    scripts: dict[str, list[PdfChar]] = {}
+    vector = False
+    parentheses = 0
+
+    def flush() -> bool:
+        for role, run in scripts.items():
+            text = _diagram_text(run)
+            if text is None:
+                return False
+            out.append(role + "{" + text + "}")
+        scripts.clear()
+        return True
+
+    for char in chars:
+        if size * 0.85 >= char.size and abs(char.baseline - baseline) >= 0.4:
+            if not out or vector:
+                return None
+            role = "^" if char.baseline > baseline else "_"
+            scripts.setdefault(role, []).append(char)
+            continue
+        if abs(char.baseline - baseline) > 1.5 and char.text != "\u20d7":
+            return None
+        if not flush():
+            return None
+        if char.text == "\u20d7" and not vector:
+            vector = True
+            continue
+        text = {
+            "⊵": r"\unrhd ",
+            "◦": r"\circ ",
+            "⊕": r"\oplus ",
+            "∅": r"\varnothing ",
+        }.get(char.text, char.text)
+        if text == char.text and not re.fullmatch(
+            r"[A-Za-z0-9\u0391-\u03a9\u03b1-\u03c9()]", text
+        ):
+            return None
+        font = _math_font(char)
+        if char.text.isalpha() and font in {"mathcal", "mathscr"}:
+            if not re.fullmatch(r"[A-Z]", char.text):
+                return None
+            text = rf"\{font}{{{text}}}"
+        if char.text == "(":
+            parentheses += 1
+        elif char.text == ")":
+            parentheses -= 1
+            if parentheses < 0:
+                return None
+        if vector:
+            if not char.text.isalpha():
+                return None
+            text = r"\vec{" + text + "}"
+            vector = False
+        out.append(text)
+    if vector or parentheses or not flush():
+        return None
+    return "".join(out)
+
+
+def _diagram_labels(
+    geometry: _Page, box: BoundingBox, height: float, native: str
+) -> list[tuple[float, float, str]] | None:
+    chars = [
+        geometry.chars[i]
+        for i in geometry.indexes_in(box.to_bottom_left_origin(height))
+        if geometry.chars[i].text.strip()
+    ]
+    if (
+        not chars
+        or len(chars) > 256
+        or any(not c.horizontal or c.size <= 0 for c in chars)
     ):
         return None
-    columns = sorted(vertical, key=lambda line: line.l)
-    top, middle, bottom = [], [], []
-    remaining = labels.copy()
-
-    def take(
-        x: float, y: float, dx: float, dy: float
-    ) -> tuple[float, float, str] | None:
-        found = [p for p in remaining if abs(p[0] - x) <= dx and abs(p[1] - y) <= dy]
-        if len(found) != 1:
-            return None
-        remaining.remove(found[0])
-        return found[0]
-
-    edges = horizontal.copy()
-    for i, line in enumerate(columns):
-        if not y1 < line.t < line.b < y2:
-            return None
-        x = line.l
-        up = take(x, y1, 6, 5)
-        down = take(x, y2, 6, 5)
-        label = take(x, (line.t + line.b) / 2, 14, 5)
-        arrow = _arrow(line, heads)
-        if not up or not down or not label or not arrow:
-            return None
-        top.append(up[2])
-        bottom.append(down[2])
-        if label[0] < x:
-            middle.append(rf"\mathllap{{\scriptstyle {label[2]}}}{arrow}")
-        else:
-            middle.append(rf"{arrow}\mathrlap{{\scriptstyle {label[2]}}}")
-        if i + 1 == len(columns):
-            break
-        next_x = columns[i + 1].l
-        between = sorted(
-            [e for e in edges if x < e.l < e.r < next_x], key=lambda e: e.t
-        )
-        if not between:
-            top.append(r"\quad")
-            bottom.append("")
-        elif len(between) == 2 and between[1].t - between[0].t > 5:
-            for edge, row, command in zip(
-                between, (top, bottom), ("overset", "underset"), strict=True
-            ):
-                text = take((edge.l + edge.r) / 2, edge.t, 5, 9)
-                arrow = _arrow(edge, heads)
-                if not text or not arrow:
-                    return None
-                row.append(rf"\{command}{{{text[2]}}}{{{arrow}}}")
-                edges.remove(edge)
-        else:
-            return None
-        middle.append("")
-    if edges or remaining:
+    if Counter("".join(c.text for c in chars)) != Counter(native):
         return None
-    rows = r" \\ ".join(" & ".join(row) for row in (top, middle, bottom))
-    return r"\begin{array}{" + "c" * len(top) + "}" + rows + r"\end{array}"
+    groups: list[list[PdfChar]] = []
+    for char in chars:
+        adjacent = [
+            group
+            for group in groups
+            if any(
+                max(0, char.left - peer.right, peer.left - char.right)
+                <= 0.4 * max(char.size, peer.size)
+                and abs(char.baseline - peer.baseline)
+                <= 0.65 * max(char.size, peer.size)
+                for peer in group
+            )
+        ]
+        if len(adjacent) > 1:
+            return None
+        if adjacent:
+            adjacent[0].append(char)
+        else:
+            groups.append([char])
+    labels = []
+    for group in groups:
+        text = _diagram_text(group)
+        if text is None:
+            return None
+        largest = max(group, key=lambda c: c.size)
+        x = (min(c.left for c in group) + max(c.right for c in group)) / 2
+        y = height - largest.baseline - largest.size / 4
+        labels.append((x, y, text))
+    return labels
 
 
 def _diagram_lines(
@@ -164,8 +360,10 @@ def diagram_latex(page: Page, box: BoundingBox, result: ConversionResult) -> str
     if not lines:
         return None
     vertical, horizontal, count = _diagram_lines(lines, box)
-    if not 2 <= len(vertical) <= 32 or not 2 <= len(horizontal) <= 2 * (
-        len(vertical) - 1
+    if len(vertical) > 32 or not 2 <= len(horizontal) <= 64:
+        return None
+    if count != len(vertical) + len(horizontal) or any(
+        bitmap.overlaps(box) for bitmap in page._backend.get_bitmap_rects()
     ):
         return None
     parsed = page._backend.get_segmented_page()
@@ -186,7 +384,8 @@ def diagram_latex(page: Page, box: BoundingBox, result: ConversionResult) -> str
             if geometry.page.rotation:
                 return None
             height = geometry.page.display_size.height
-            heads = []
+            heads: list[BoundingBox] = []
+            shafts = vertical + horizontal
             with pypdfium2_lock:
                 p = pdf[page.page_no - 1]
                 try:
@@ -194,60 +393,184 @@ def diagram_latex(page: Page, box: BoundingBox, result: ConversionResult) -> str
                         left, bottom, right, top = geometry.page.to_display_frame(
                             path.get_bounds()
                         )
-                        if (
-                            box.l <= left
-                            and right <= box.r
-                            and box.t <= height - top
-                            and height - bottom <= box.b
-                            and min(right - left, top - bottom) > 1
-                            and max(right - left, top - bottom) >= 10
+                        bounds = BoundingBox(
+                            l=left, t=height - top, r=right, b=height - bottom
+                        )
+                        if not bounds.overlaps(box):
+                            continue
+                        if not (
+                            box.l <= bounds.l <= bounds.r <= box.r
+                            and box.t <= bounds.t <= bounds.b <= box.b
                         ):
                             return None
                         if (
-                            box.l <= left
-                            and right <= box.r
-                            and box.t <= height - top
-                            and height - bottom <= box.b
-                            and 1 < min(right - left, top - bottom)
-                            and max(right - left, top - bottom) < 10
+                            1 < min(bounds.width, bounds.height)
+                            and max(bounds.width, bounds.height) < 10
                         ):
-                            heads.append(
-                                BoundingBox(
-                                    l=left, t=height - top, r=right, b=height - bottom
-                                )
-                            )
+                            heads.append(bounds)
                             if len(heads) > 2 * count:
                                 return None
+                            continue
+                        candidates = [
+                            line
+                            for line in shafts
+                            if all(
+                                abs(a - b) <= 1
+                                for a, b in zip(
+                                    line.as_tuple(), bounds.as_tuple(), strict=True
+                                )
+                            )
+                        ]
+                        if len(candidates) != 1:
+                            return None
+                        shafts.remove(candidates[0])
+                    if shafts:
+                        return None
                 finally:
                     p.close()
     except Exception as exc:
         _log.debug("Diagram geometry unavailable: %s", exc)
         return None
-    labels = []
+    native = []
     for word in parsed.word_cells:
         bounds = word.rect.to_bounding_box().to_top_left_origin(height)
-        if bounds.intersection_over_self(box) < 0.8:
+        if not bounds.overlaps(box):
             continue
-        if not re.fullmatch(
-            r"[A-Za-z\u0391-\u03a9\u03b1-\u03c9][A-Za-z\u0391-\u03a9\u03b1-\u03c90-9]*",
-            word.text,
-        ):
+        if bounds.intersection_over_self(box) < 0.99:
             return None
-        chars = [
-            geometry.chars[j]
-            for j in geometry.indexes_in(bounds.to_bottom_left_origin(height))
-            if geometry.chars[j].text.strip()
-        ]
-        if "".join(c.text for c in chars) != word.text:
-            return None
-        text = word.text
-        if len(text) > 1:
-            roles = script_positions(chars)
-            if set(roles[1:]) != {Script.SUB}:
-                return None
-            text = text[0] + "_{" + text[1:] + "}"
-        labels.append(((bounds.l + bounds.r) / 2, (bounds.t + bounds.b) / 2, text))
+        native.append("".join(word.text.split()))
+    labels = _diagram_labels(geometry, box, height, "".join(native))
+    if labels is None:
+        return None
     return _array(vertical, horizontal, heads, labels)
+
+
+def recover_picture_diagrams(
+    page: Page, document: DoclingDocument, result: ConversionResult
+) -> None:
+    if page.size is None:
+        return
+    for picture in list(document.pictures):
+        if (
+            picture.parent != document.body.get_ref()
+            or len(picture.prov) != 1
+            or not _can_reframe(picture)
+        ):
+            continue
+        prov = picture.prov[0]
+        box = prov.bbox.to_top_left_origin(page.size.height)
+        captions: list[TextItem] = []
+        formulas: list[FormulaItem] = []
+        crop = box
+        for ref in picture.children:
+            child = ref.resolve(document)
+            if (
+                not isinstance(child, (TextItem, PictureItem))
+                or len(child.prov) != 1
+                or child.prov[0].page_no != prov.page_no
+            ):
+                break
+            child_box = child.prov[0].bbox.to_top_left_origin(page.size.height)
+            if ref in picture.captions:
+                if child.label != DocItemLabel.CAPTION or child_box.overlaps(box):
+                    break
+                captions.append(child)
+            elif isinstance(child, FormulaItem) and not child.children:
+                if child_box.intersection_over_self(box) < 0.99:
+                    break
+                formulas.append(child)
+            elif isinstance(child, PictureItem):
+                if (
+                    child.children
+                    or child.captions
+                    or not _can_reframe(child)
+                    or child_box.l < box.l - 3
+                    or child_box.r > box.r + 3
+                    or child_box.t < box.t - 3
+                    or child_box.b > box.b + 3
+                ):
+                    break
+                crop = BoundingBox(
+                    l=min(crop.l, child_box.l),
+                    t=min(crop.t, child_box.t),
+                    r=max(crop.r, child_box.r),
+                    b=max(crop.b, child_box.b),
+                )
+            elif not _diagram_child(page, document, child, box):
+                break
+        else:
+            if len(formulas) > 1 or len(captions) != len(picture.captions):
+                continue
+            latex = diagram_latex(page, crop, result)
+            if latex is None:
+                continue
+            # Keep the original caption subtrees, including their inline math.
+            formula_prov = prov.model_copy(
+                update={
+                    "bbox": prov.bbox if crop == box else crop,
+                    "charspan": (0, len(latex)),
+                }
+            )
+            formula = document.insert_formula(
+                sibling=picture,
+                text=latex,
+                prov=formula_prov,
+                content_layer=picture.content_layer,
+            )
+            before, after = [], []
+            for caption in captions:
+                ref = caption.get_ref()
+                picture.children.remove(ref)
+                picture.captions.remove(ref)
+                caption.parent = document.body.get_ref()
+                caption_box = caption.prov[0].bbox.to_top_left_origin(page.size.height)
+                (before if caption_box.b <= box.t else after).append(ref)
+            index = document.body.children.index(formula.get_ref())
+            document.body.children[index : index + 1] = [
+                *before,
+                formula.get_ref(),
+                *after,
+            ]
+            document.delete_items(node_items=[picture])
+
+
+def _diagram_child(
+    page: Page, document: DoclingDocument, child: TextItem, box: BoundingBox
+) -> bool:
+    if (
+        page._backend is None
+        or page.size is None
+        or child.label != DocItemLabel.TEXT
+        or child.meta is not None
+        or not child.orig
+    ):
+        return False
+    child_box = child.prov[0].bbox.to_top_left_origin(page.size.height)
+    if child_box.intersection_over_self(box) < 0.99:
+        return False
+    if child.children:
+        if len(child.children) != 1:
+            return False
+        group = child.children[0].resolve(document)
+        if not isinstance(group, InlineGroup) or len(group.children) != 1:
+            return False
+        formula = group.children[0].resolve(document)
+        if not isinstance(formula, FormulaItem) or formula.children or formula.prov:
+            return False
+    elif child.text != child.orig:
+        return False
+    parsed = page._backend.get_segmented_page()
+    if parsed is None:
+        return False
+    native = "".join(
+        word.text
+        for word in parsed.word_cells
+        if word.rect.to_bounding_box()
+        .to_top_left_origin(page.size.height)
+        .intersection_over_self(child_box)
+        >= 0.95
+    )
+    return "".join(native.split()) == "".join(child.orig.split())
 
 
 def _missing_arrows(text: str, lines: list[BoundingBox], box: BoundingBox) -> bool:

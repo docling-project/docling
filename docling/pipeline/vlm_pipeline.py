@@ -68,6 +68,7 @@ from docling.models.stages.layout.layout_object_detection_model import (
 )
 from docling.models.stages.vlm_convert.doclang_diagrams import (
     preserve_unverified_displays,
+    recover_picture_diagrams,
 )
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     join_doclang_paragraphs,
@@ -543,6 +544,7 @@ class VlmPipeline(PaginatedPipeline):
                     options.doclang.hybrid or options.doclang.native_first
                 ):
                     restore_inline_math(page, document, conv_res)
+                    recover_picture_diagrams(page, document, conv_res)
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)

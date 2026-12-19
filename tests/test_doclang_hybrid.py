@@ -163,7 +163,8 @@ def test_diagram_preserves_edge_labels_and_direction():
     ]
     assert _array(vertical, horizontal, heads, labels) == (
         r"\begin{array}{ccc}A & \overset{f}{\twoheadrightarrow} & B \\ "
-        r"\mathllap{\scriptstyle u}\Big\downarrow &  & \Big\uparrow\mathrlap{\scriptstyle v} \\ "
+        r"{\scriptstyle u}\Big\downarrow\hphantom{\scriptstyle u} &  & "
+        r"\hphantom{\scriptstyle v}\Big\uparrow{\scriptstyle v} \\ "
         r"C & \underset{g}{\longleftarrow} & D\end{array}"
     )
     assert _array(vertical, horizontal, heads[:-1], labels) is None
