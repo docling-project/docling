@@ -559,13 +559,7 @@ class _Renderer:
             tag = _tag(node)
             # A list item or table cell without a body, such as a lone <li> in a
             # template argument, has nothing to show and would split the paragraph.
-            if (
-                not tag.marker
-                and tag.name in _BODILESS_HIDDEN_TAGS
-                and not any(
-                    isinstance(child, tokens.TagCloseOpen) for child in node.children
-                )
-            ):
+            if tag.name in _BODILESS_HIDDEN_TAGS and node.start.get("enclosing_syntax"):
                 return ""
             if tag.name == "ref":
                 return self._reference(node, tag)

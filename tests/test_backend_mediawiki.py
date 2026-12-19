@@ -892,3 +892,20 @@ def test_mediawiki_wiki_list_markers_inside_table_cell(marker: str, tag: str) ->
     assert render_wikitext(wikitext) == (
         f"<table><tr><td>\n<{tag}></{tag}> item\n</td></tr></table>"
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<li>text", "<li></li><p>text</p>"),
+        ("Before <li>text", "<p>Before</p><li></li><p>text</p>"),
+        ("Use {{plainlist|\n* item}} tag.", "<p>Use <li></li> item tag.</p>"),
+        ("Use {{plainlist|\n# item}} tag.", "<p>Use <li></li> item tag.</p>"),
+    ],
+)
+def test_mediawiki_other_implicit_tags_keep_rendering(
+    source: str, expected: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected

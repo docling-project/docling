@@ -774,7 +774,7 @@ class Tokenizer:
         self._head -= 1  # Offset displacement done by _handle_tag_close_open
         return self._pop()
 
-    def _handle_single_tag_end(self):
+    def _handle_single_tag_end(self, *, enclosing_syntax: bool = False):
         """Handle the stream end when inside a single-supporting HTML tag."""
         stack = self._stack
         # We need to find the index of the TagCloseOpen token corresponding to
@@ -797,6 +797,8 @@ class Tokenizer:
             raise ParserError("_handle_single_tag_end() missed a TagCloseOpen")
         padding = stack[index].get("padding")
         stack[index] = tokens.TagCloseSelfclose(padding=padding, implicit=True)
+        if enclosing_syntax:
+            stack[0]["enclosing_syntax"] = True
         return self._pop()
 
     def _really_parse_tag(self):
@@ -1373,7 +1375,7 @@ class Tokenizer:
                 this, nxt
             ):
                 self._head -= 1  # The enclosing syntax reads the closer next
-                return self._handle_single_tag_end()
+                return self._handle_single_tag_end(enclosing_syntax=True)
             if this == nxt == "{":
                 if self._can_recurse():
                     self._parse_template_or_argument()
