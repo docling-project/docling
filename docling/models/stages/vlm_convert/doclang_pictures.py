@@ -230,8 +230,7 @@ def reconcile_doclang_pictures(
         p for p in document.pictures if len(p.prov) == 1 and p.image is not None
     ]
     expanded = _expand_layout_regions(page, pictures, prediction, shapes, cells)
-    if page.assembled is not None:
-        _fit_panel_labels(page, document, pictures, shapes)
+    _fit_panel_labels(page, document, pictures, shapes)
     split = sum(
         _split_vertical_panels(page, document, picture, shapes, cells)
         for picture in pictures
