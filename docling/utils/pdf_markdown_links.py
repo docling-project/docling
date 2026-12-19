@@ -59,6 +59,8 @@ class _MarkerEvidence:
     before: str
     after: str
     italics: tuple[str, ...] = ()
+    native: str = ""
+    urls: tuple[str, ...] = ()
 
 
 def _page_links(pdf: "pdfium.PdfDocument", page_index: int) -> list[_PdfLink]:
@@ -171,13 +173,14 @@ def _target_evidence(
     return next(iter(matches)) if len(matches) == 1 else None
 
 
-def _reference_italics(
+def _reference_details(
     pdf: "pdfium.PdfDocument", index: int
-) -> dict[tuple[str, str], tuple[str, ...]]:
+) -> dict[tuple[str, str], tuple[tuple[str, ...], str, tuple[str, ...]]]:
     import pypdfium2.raw as raw
 
     chars: list[str] = []
     styled: list[str] = []
+    urls: set[str] = set()
     with (
         pypdfium2_lock,
         closing(pdf[index]) as page,
@@ -193,15 +196,48 @@ def _reference_italics(
                 char if char.isspace() or flags.value & _ITALIC_FONT_FLAG else "|"
             )
 
+        position = ctypes.c_int()
+        link = raw.FPDF_LINK()
+        while raw.FPDFLink_Enumerate(page, ctypes.byref(position), ctypes.byref(link)):
+            action = raw.FPDFLink_GetAction(link)
+            if not action or raw.FPDFAction_GetType(action) != raw.PDFACTION_URI:
+                continue
+            annotation = raw.FPDFLink_GetAnnot(page, link)
+            if not annotation:
+                continue
+            try:
+                flags = raw.FPDFAnnot_GetFlags(annotation)
+            finally:
+                raw.FPDFPage_CloseAnnot(annotation)
+            if flags & _HIDDEN_ANNOTATION_FLAGS:
+                continue
+            length = raw.FPDFAction_GetURIPath(pdf, action, None, 0)
+            if length <= 1:
+                continue
+            buffer = ctypes.create_string_buffer(length)
+            raw.FPDFAction_GetURIPath(pdf, action, buffer, length)
+            url = buffer.value.decode("utf-8", errors="replace")
+            if re.fullmatch(r"https?://[^\s<>\[\]()]+", url):
+                urls.add(url)
+
     native = "".join(chars)
     entries = list(_REFERENCE.finditer(native))
-    titles = {}
+    details = {}
     for i, entry in enumerate(entries):
         end = entries[i + 1].start() if i + 1 < len(entries) else len(chars)
         runs = "".join(styled[entry.start(2) : end]).split("|")
         key = entry[1], _project(entry[2])[0][:_TARGET_PREFIX_LENGTH]
-        titles[key] = tuple(run.strip() for run in runs if run.strip())
-    return titles
+        body = native[entry.start(2) : end]
+        # PDFium may expose discretionary hyphens as control characters.
+        url_text = (
+            body.replace("\x02", " ").replace("\ufffe", " ").replace("\u00ad", " ")
+        )
+        details[key] = (
+            tuple(run.strip() for run in runs if run.strip()),
+            body,
+            tuple(sorted(url for url in urls if _url_span(url_text, url))),
+        )
+    return details
 
 
 def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
@@ -213,8 +249,10 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
             return read_page_chars(pdf, index)
 
         @lru_cache(maxsize=16)
-        def page_italics(index: int) -> dict[tuple[str, str], tuple[str, ...]]:
-            return _reference_italics(pdf, index)
+        def page_references(
+            index: int,
+        ) -> dict[tuple[str, str], tuple[tuple[str, ...], str, tuple[str, ...]]]:
+            return _reference_details(pdf, index)
 
         with pypdfium2_lock:
             page_count = len(pdf)
@@ -268,10 +306,10 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                     is None
                 ):
                     continue
-                italics = (
-                    page_italics(link.target_page).get((label, prefix), ())
+                italics, native_body, urls = (
+                    page_references(link.target_page).get((label, prefix), ((), "", ()))
                     if kind == "citation"
-                    else ()
+                    else ((), "", ())
                 )
                 evidence.add(
                     _MarkerEvidence(
@@ -282,6 +320,8 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                         before,
                         after,
                         italics,
+                        native_body,
+                        urls,
                     )
                 )
     return evidence
@@ -328,8 +368,9 @@ def _emphasize_titles(body: str, titles: tuple[str, ...]) -> str:
         if index is None:
             continue
         start, end = offsets[index], offsets[index + len(text) - 1] + 1
-        if title.endswith(")") and body.startswith(")", end):
-            end += 1
+        suffix = re.search(r"[^\w\s]+$", title)
+        if suffix and body.startswith(suffix[0], end):
+            end += len(suffix[0])
         if body[max(0, start - 1) : start].isalnum() or body[end : end + 1].isalnum():
             continue
         spans.append((start, end))
@@ -344,22 +385,108 @@ def _emphasize_titles(body: str, titles: tuple[str, ...]) -> str:
     return "".join([*parts, body[cursor:]])
 
 
+def _url_span(body: str, url: str) -> tuple[int, int] | None:
+    authority = re.match(r"https?://[^/?#]+", url)
+    if authority is None:
+        return None
+    matches = []
+    for scheme in re.finditer(r"(?<!\w)https?://", body):
+        if not url.startswith(scheme[0]):
+            continue
+        position = end = scheme.end()
+        missing_hyphen = False
+        for index in range(len(scheme[0]), len(url)):
+            while position < len(body) and body[position].isspace():
+                position += 1
+            if position < len(body) and body[position] == url[index]:
+                position += 1
+                end = position
+            elif index >= authority.end() and url[index] == "-":
+                missing_hyphen = True
+            else:
+                break
+        else:
+            if not re.match(r"(?:$|\s|[.,;!?)](?=\s|$))", body[end:]):
+                continue
+            if missing_hyphen and not any(
+                char.isspace() for char in body[scheme.start() : end]
+            ):
+                continue
+            matches.append((scheme.start(), end))
+
+    return matches[0] if len(matches) == 1 else None
+
+
+def _format_reference(
+    body: str, titles: tuple[str, ...], native: str, urls: tuple[str, ...]
+) -> str:
+    if re.search(r"[*_`$<>\[\]\\]", body):
+        return body
+    matches = [
+        (*span, url) for url in urls if (span := _url_span(body, url)) is not None
+    ]
+    for left, right, url in sorted(matches, reverse=True):
+        if (
+            any(char.isspace() for char in body[left:right])
+            and sum(start < right and end > left for start, end, _ in matches) == 1
+        ):
+            body = body[:left] + url + body[right:]
+
+    url_start = re.search(r"https?://", body)
+    end = url_start.start() if url_start else len(body)
+    prose, suffix = body[:end], body[end:]
+    for match in re.finditer(r"(?<![\w.])(\d+)([\u2013-])(\d+)(?![\w.])", native):
+        separated = f"{match[1]} {match[3]}"
+        candidates = list(re.finditer(rf"(?<![\w.]){separated}(?![\w.])", prose))
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            prose = prose[: candidate.start()] + match[0] + prose[candidate.end() :]
+
+    for match in re.finditer(r"(\d+)[ \t\r\n]*\((\d+)\):", native):
+        spaced = f"{match[1]} ({match[2]}):"
+        candidates = list(re.finditer(rf"(?<!\d){re.escape(spaced)}", prose))
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            prose = (
+                prose[: candidate.start()]
+                + f"{match[1]}({match[2]}):"
+                + prose[candidate.end() :]
+            )
+
+    if native:
+        prose = re.sub(r"(?<=\w)[ \t]+(?=[.,;:](?:\s|$))", "", prose)
+    body = prose + suffix
+    return _emphasize_titles(body, titles)
+
+
 def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
-    prefixes: dict[tuple[str, str], set[tuple[str, ...]]] = defaultdict(set)
+    prefixes: dict[
+        tuple[str, str], set[tuple[tuple[str, ...], str, tuple[str, ...]]]
+    ] = defaultdict(set)
     for marker in evidence:
         if marker.kind == "citation":
-            prefixes[marker.label, marker.target_prefix].add(marker.italics)
+            prefixes[marker.label, marker.target_prefix].add(
+                (marker.italics, marker.native, marker.urls)
+            )
     if not prefixes:
         return markdown
     entries = list(_REFERENCE.finditer(markdown))
     counts = Counter(entry[1] for entry in entries)
 
-    def format_entry(match: re.Match[str]) -> str:
+    def reference_details(
+        match: re.Match[str],
+    ) -> tuple[tuple[str, ...], str, tuple[str, ...]] | None:
         key = match[1], _project(match[2])[0][:_TARGET_PREFIX_LENGTH]
-        titles = prefixes.get(key)
-        if counts[match[1]] != 1 or not titles or len(titles) != 1:
+        details = prefixes.get(key)
+        if counts[match[1]] == 1 and details and len(details) == 1:
+            return next(iter(details))
+        return None
+
+    def format_entry(match: re.Match[str]) -> str:
+        details = reference_details(match)
+        if details is None:
             return match[0]
-        body = _emphasize_titles(match[2], next(iter(titles)))
+        body = _format_reference(match[2], *details)
         return match[0][: match.start(2) - match.start()] + body
 
     edits = []
@@ -376,18 +503,14 @@ def _align_references(markdown: str, evidence: set[_MarkerEvidence]) -> str:
                 continue
         block = entries[start : i + 1]
         start = i + 1
-        if len({m[0].startswith("[") for m in block}) == 2 and (
-            sum(
-                (m[1], _project(m[2])[0][:_TARGET_PREFIX_LENGTH]) in prefixes
-                for m in block
-            )
-            >= 2
+        if any(not m[0].startswith("[") for m in block) and (
+            sum(reference_details(m) is not None for m in block) >= 2
         ):
             edits.append(
                 (
                     block[0].start(),
                     entry.end(),
-                    "\n\n".join(format_entry(m)[m[0].index("[") :] for m in block),
+                    "\n".join("- " + format_entry(m)[m[0].index("[") :] for m in block),
                 )
             )
         else:
@@ -540,7 +663,15 @@ def _apply_evidence(markdown: str, evidence: set[_MarkerEvidence]) -> str:
             edits[target] = (note.start(2) - target, f"[^{anchor}]: ")
         else:
             edits[offset] = (len(label), f"[{label}](#{anchor})")
-            edits[target] = (0, f'<a id="{anchor}"></a>\n')
+            if anchor.startswith("ref-") and markdown[target : target + 2] in {
+                "- ",
+                "* ",
+                "+ ",
+            }:
+                bullet = markdown[target : target + 2]
+                edits[target] = (2, f'{bullet}<a id="{anchor}"></a>')
+            else:
+                edits[target] = (0, f'<a id="{anchor}"></a>\n')
 
     parts = []
     start = 0

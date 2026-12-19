@@ -46,7 +46,7 @@ def test_ambiguous_or_protected_pdf_markers_are_unchanged(markdown: str) -> None
     assert _apply_evidence(markdown, evidence) == markdown
 
 
-def test_mixed_reference_markers_use_consistent_paragraphs():
+def test_mixed_reference_markers_use_consistent_bullets():
     source = (
         "- [3] Prior results.\n[4] Example book title.\n- [5] Other source material."
     )
@@ -56,7 +56,7 @@ def test_mixed_reference_markers_use_consistent_paragraphs():
     }
 
     assert _apply_evidence(source, evidence) == (
-        "[3] Prior results.\n\n[4] Example book title.\n\n[5] Other source material."
+        "- [3] Prior results.\n- [4] Example book title.\n- [5] Other source material."
     )
     assert _apply_evidence(source, {next(iter(evidence))}) == source
 
@@ -196,3 +196,139 @@ def test_ambiguous_or_formatted_reference_titles_are_unchanged(body: str) -> Non
     }
 
     assert _apply_evidence(markdown, evidence) == markdown
+
+
+def test_reference_list_is_compact_and_anchors_belong_to_items() -> None:
+    markdown = (
+        "Read the paper [1] for more details. Also see [3] for background.\n\n"
+        "- Unrelated item\n\n"
+        "- Another unrelated item\n\n"
+        "## References\n\n"
+        "- [1] Author Example. Journal of Research.\n\n"
+        "- [2] Other Author. Other results.\n\n"
+        "[3] Third Author. Final results.\n\n"
+        "- [4] Last Author. Further results.\n\n"
+        "## Appendix\n\n"
+        "- [5] Unrelated numbered item."
+    )
+    evidence = {
+        _MarkerEvidence(
+            "1",
+            4,
+            "citation",
+            "authorexampl",
+            "thepaper",
+            "formored",
+            ("Journal of Research.",),
+        ),
+        _MarkerEvidence("3", 5, "citation", "thirdauthorf", "salsosee", "forbackg"),
+    }
+    expected = (
+        "Read the paper [[1](#ref-1)] for more details. Also see [[3](#ref-3)] for background.\n\n"
+        "- Unrelated item\n\n"
+        "- Another unrelated item\n\n"
+        "## References\n\n"
+        '- <a id="ref-1"></a>[1] Author Example. *Journal of Research.*\n'
+        "- [2] Other Author. Other results.\n"
+        '- <a id="ref-3"></a>[3] Third Author. Final results.\n'
+        "- [4] Last Author. Further results.\n\n"
+        "## Appendix\n\n"
+        "- [5] Unrelated numbered item."
+    )
+
+    linked = _apply_evidence(markdown, evidence)
+
+    assert linked == expected
+    assert _apply_evidence(linked, evidence) == linked
+
+
+@pytest.mark.parametrize(
+    "body,uri,expected",
+    [
+        (
+            "Author Example. URL https://www. example.org/path/.",
+            "https://www.example.org/path/",
+            "Author Example. URL https://www.example.org/path/.",
+        ),
+        (
+            "Author Example. URL https://example.org/ longpath/.",
+            "https://example.org/long-path/",
+            "Author Example. URL https://example.org/long-path/.",
+        ),
+        (
+            "Author Example. URL https://example.org/ otherpath/.",
+            "https://example.org/long-path/",
+            "Author Example. URL https://example.org/ otherpath/.",
+        ),
+        (
+            "Author Example. URL https://example.org/path/extra.",
+            "https://example.org/path/",
+            "Author Example. URL https://example.org/path/extra.",
+        ),
+        (
+            "Author Example. URL https://www. examplehost.org/path/.",
+            "https://www.example-host.org/path/",
+            "Author Example. URL https://www. examplehost.org/path/.",
+        ),
+        (
+            "Author Example. URL https://example.org/longpath/.",
+            "https://example.org/long-path/",
+            "Author Example. URL https://example.org/longpath/.",
+        ),
+        (
+            "Author Example. URL https://www. example-host.org/path/.",
+            "https://www.example-host.org/path/",
+            "Author Example. URL https://www.example-host.org/path/.",
+        ),
+    ],
+)
+def test_reference_urls_require_matching_annotation(body, uri, expected):
+    evidence = {
+        _MarkerEvidence(
+            "7",
+            4,
+            "citation",
+            "authorexampl",
+            "unlinked",
+            "evidence",
+            urls=(uri,),
+        )
+    }
+
+    assert _apply_evidence(f"- [7] {body}", evidence) == f"- [7] {expected}"
+
+
+def test_reference_spacing_uses_native_punctuation():
+    evidence = {
+        _MarkerEvidence(
+            "7",
+            4,
+            "citation",
+            "authorexampl",
+            "unlinked",
+            "evidence",
+            native="Author Example. Journal, 66\r\n(6): 834\u2013881, 2020.",
+        )
+    }
+    source = "- [7] Author Example. Journal, 66 (6): 834 881, 2020."
+
+    assert _apply_evidence(source, evidence) == (
+        "- [7] Author Example. Journal, 66(6): 834\u2013881, 2020."
+    )
+
+
+def test_conflicting_reference_urls_remain_unchanged():
+    source = "- [7] Author Example. URL https://example.org/ longpath/."
+    evidence = {
+        _MarkerEvidence(
+            "7",
+            4,
+            "citation",
+            "authorexampl",
+            "unlinked",
+            "evidence",
+            urls=("https://example.org/long-path/", "https://example.org/longpath/"),
+        )
+    }
+
+    assert _apply_evidence(source, evidence) == source
