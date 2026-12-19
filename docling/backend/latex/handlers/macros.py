@@ -51,6 +51,8 @@ try:  # pragma: no cover - import-time guard
         LatexEnvironmentNode,
         LatexGroupNode,
         LatexMacroNode,
+        LatexMathNode,
+        LatexSpecialsNode,
         LatexWalker,
         LatexWalkerParseError,
     )
@@ -209,6 +211,7 @@ class MacroHandlerMixin:
         _input_stack: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _active_macro_expansions: set[str]
         _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
         _suppress_image_path_caption: bool
@@ -701,15 +704,14 @@ class MacroHandlerMixin:
                     if node.latex_verbatim()[-1].isspace():
                         text_buffer.append(" ")
                     return consumed
-                if self._custom_macro_num_args.get(node.macroname, 0) > 0:
-                    text_buffer.append(self._parse_latex_fragment_to_text(expansion))
-                else:
-                    text_buffer.append(expansion)
+                text_buffer.append(
+                    self._parse_custom_macro_expansion(node.macroname, expansion)
+                )
             return consumed
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                text_buffer.append(f"[{ref_arg}]")
+            citation = self._citation_text(node)
+            if citation:
+                text_buffer.append(citation)
         elif node.macroname in ("url", "href") or node.macroname in (
             MACROS_GLOSSARY_FIELDS
         ):
@@ -794,10 +796,9 @@ class MacroHandlerMixin:
                     )
 
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                ref_text = f"[{ref_arg}]"
-                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=ref_text)
+            citation = self._citation_text(node)
+            if citation:
+                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=citation)
 
         elif node.macroname == "url":
             url_text = self._extract_macro_arg(node)
@@ -976,6 +977,32 @@ class MacroHandlerMixin:
                 return arg.latex_verbatim().strip("{} ")
         return ""
 
+    def _citation_text(self, node: LatexMacroNode) -> str:
+        """``[key]`` for a citation or reference, with the notes of ``\\cite``.
+
+        ``\\cite[chap. 2]{key}`` gives ``[key, chap. 2]``. With two optional
+        arguments, as in ``\\citep[see][p. 3]{key}``, the first is the note
+        before the key: ``[see key, p. 3]``. This is the order of natbib and
+        biblatex. An empty note is left out.
+        """
+        key = self._extract_macro_arg(node)
+        if not key:
+            return ""
+        notes = [
+            self._nodes_to_text(arg.nodelist).strip()
+            for arg in (node.nodeargd.argnlist[:-1] if node.nodeargd else [])
+            if isinstance(arg, LatexGroupNode) and arg.delimiters == ("[", "]")
+        ]
+        prenote, postnote = "", ""
+        if len(notes) == 1:
+            postnote = notes[0]
+        elif len(notes) >= 2:
+            prenote, postnote = notes[0], notes[1]
+        text = f"{prenote} {key}" if prenote else key
+        if postnote:
+            text = f"{text}, {postnote}"
+        return f"[{text}]"
+
     def _extract_macro_arg_by_index(self, node: LatexMacroNode, index: int) -> str:
         if node.nodeargd and node.nodeargd.argnlist:
             if 0 <= index < len(node.nodeargd.argnlist):
@@ -1090,7 +1117,11 @@ class MacroHandlerMixin:
                 continue
 
             if isinstance(next_node, LatexGroupNode):
-                arg_values.append(self._nodes_to_text(next_node.nodelist or []))
+                # The expansion is parsed again as LaTeX, so the argument is
+                # substituted as written: as text, \% would start a comment.
+                arg_values.append(
+                    "".join(n.latex_verbatim() for n in next_node.nodelist or [])
+                )
                 consumed += 1
                 continue
 
@@ -1118,6 +1149,86 @@ class MacroHandlerMixin:
         if len(expansion) > max_length:
             return None
         return expansion
+
+    def _parse_custom_macro_expansion(self, macro_name: str, expansion: str) -> str:
+        if self._custom_macro_num_args.get(macro_name, 0) > 0:
+            return self._parse_latex_fragment_to_text(expansion)
+        if macro_name in self._active_macro_expansions:
+            return expansion
+        if len(self._active_macro_expansions) >= 100:
+            return expansion
+        self._active_macro_expansions.add(macro_name)
+        try:
+            if self._expansion_budget.is_exhausted():
+                return expansion
+            try:
+                parsed_nodes, _, _ = LatexWalker(
+                    expansion,
+                    tolerant_parsing=True,
+                    latex_context=LATEX_CONTEXT_DB,
+                ).get_latex_nodes()
+            except LatexWalkerParseError:
+                return expansion
+            return self._custom_expansion_nodes_to_text(parsed_nodes)
+        finally:
+            self._active_macro_expansions.discard(macro_name)
+
+    def _custom_expansion_nodes_to_text(self, nodes) -> str:
+        """Render a zero-argument macro definition without dropping unknown parts.
+
+        Commands known to the backend, such as spacing, formatting and nested
+        document macros, are processed. Unknown commands and special characters
+        stay as written so a definition that uses an external package macro does
+        not lose text.
+        """
+        text_parts: list[str] = []
+        idx = 0
+        while idx < len(nodes):
+            node = nodes[idx]
+            consumed = 0
+            if isinstance(node, LatexCharsNode):
+                text_parts.append(node.chars)
+            elif isinstance(node, LatexSpecialsNode):
+                text_parts.append(node.latex_verbatim())
+            elif isinstance(node, LatexGroupNode):
+                text_parts.append(
+                    self._custom_expansion_nodes_to_text(node.nodelist or [])
+                )
+            elif isinstance(node, LatexMacroNode):
+                if node.macroname in self._custom_macros:
+                    macro_expansion, consumed = self._expand_custom_macro_invocation(
+                        node, nodes, idx + 1
+                    )
+                    text_parts.append(
+                        self._parse_custom_macro_expansion(
+                            node.macroname, macro_expansion
+                        )
+                    )
+                else:
+                    text, consumed = self._macro_node_to_text(node, nodes, idx + 1)
+                    if text:
+                        text_parts.append(text)
+                    elif (
+                        node.macroname not in MACROS_SPACING
+                        and node.macroname not in MACROS_IGNORED
+                    ):
+                        text_parts.append(node.latex_verbatim())
+            elif isinstance(node, LatexMathNode):
+                text_parts.append(self._expand_macros(node.latex_verbatim()))
+            elif isinstance(node, LatexEnvironmentNode):
+                if node.envname in ["equation", "align", "gather"]:
+                    text_parts.append(node.latex_verbatim())
+                else:
+                    text_parts.append(
+                        self._custom_expansion_nodes_to_text(node.nodelist or [])
+                    )
+            idx += 1 + consumed
+
+        result = "".join(text_parts)
+        result = re.sub(r" +", " ", result)
+        result = re.sub(r"\n\n+", "\n\n", result)
+        # Keep edge whitespace when the expansion is inserted into surrounding text.
+        return result
 
     def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str:
         # Past the budget, the fragment is kept as written: parsing it again

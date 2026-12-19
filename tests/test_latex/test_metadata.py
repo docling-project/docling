@@ -127,6 +127,15 @@ def test_latex_preamble_author_keeps_group_and_formula():
     assert "<formula>^1</formula>" in doc.export_to_doclang()
 
 
+def test_latex_footnote_of_each_author_follows_that_author():
+    doc = _convert(
+        rb"\documentclass{article}\author{A\thanks{n1} \and B\altaffiliation{n2}}"
+        rb"\begin{document}Body.\end{document}"
+    )
+
+    assert doc.export_to_markdown() == "A\n\nn1\n\nB\n\nn2\n\nBody."
+
+
 def test_latex_author_inst_markers_are_inline_formulas():
     source = rb"""\documentclass{article}
 \begin{document}
