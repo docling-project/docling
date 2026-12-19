@@ -177,6 +177,31 @@ def test_scene_change_detects_three_scenes(three_scene_video: Path):
 
 
 @pytest.mark.skipif(not _HAS_FFMPEG, reason="ffmpeg not available")
+def test_scene_change_samples_clip_with_one_probe(tmp_path: Path):
+    path = tmp_path / "short.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=32x24:r=10:d=0.8",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    frames = SimpleSceneChangeFrameSampler(probe_fps=1.0).sample(path)
+
+    assert len(frames) == 1
+    assert frames[0].scene_id == 0
+    assert frames[0].timestamp == 0.0
+    assert frames[0].image.size == (32, 24)
+
+
+@pytest.mark.skipif(not _HAS_FFMPEG, reason="ffmpeg not available")
 def test_scene_change_representative_frames_are_correct_colors(
     three_scene_video: Path,
 ):
