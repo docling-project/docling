@@ -380,6 +380,72 @@ def test_odt_hidden_text_is_left_out(tmp_path: Path):
     )
 
 
+def test_odt_hidden_fields_are_handled(tmp_path: Path):
+    """Writer's Hidden Paragraph and Hidden Text fields hide their content.
+
+    A Hidden Paragraph field with ``text:is-hidden="true"`` hides the whole
+    paragraph and moves it to the invisible layer. A Hidden Text field with
+    ``text:is-hidden="true"`` drops its own text and keeps the surrounding
+    text. A field with ``text:is-hidden="false"`` stays visible.
+    """
+    source = OdfDocument("text")
+    body = source.body
+    body.clear()
+    for xml in [
+        "<text:p>Shown</text:p>",
+        '<text:p><text:hidden-paragraph text:condition="ooow:1" '
+        'text:is-hidden="true"/>Hidden paragraph</text:p>',
+        '<text:p>Dear<text:hidden-text text:condition="ooow:1" '
+        'text:string-value=" Dr." text:is-hidden="true"> Dr.</text:hidden-text>'
+        " Smith</text:p>",
+        '<text:p><text:hidden-paragraph text:condition="ooow:1" '
+        'text:is-hidden="false"/>Shown paragraph field</text:p>',
+        '<text:p>Shown<text:hidden-text text:condition="ooow:1" '
+        'text:string-value=" shown" text:is-hidden="false"> shown</text:hidden-text>'
+        " text field</text:p>",
+    ]:
+        body.append(Element.from_tag(xml))
+    item_xml = (
+        "<text:list><text:list-item><text:p>Item"
+        '<text:hidden-text text:condition="ooow:1" text:is-hidden="true">'
+        " hidden</text:hidden-text></text:p></text:list-item></text:list>"
+    )
+    body.append(Element.from_tag(item_xml))
+    cell_xml = (
+        '<table:table table:name="Table1"><table:table-row>'
+        "<table:table-cell><text:p>Shown cell</text:p></table:table-cell>"
+        "<table:table-cell><text:p>Shown paragraph</text:p><text:p>"
+        '<text:hidden-paragraph text:condition="ooow:1" '
+        'text:is-hidden="true"/>Hidden cell</text:p>'
+        "</table:table-cell></table:table-row></table:table>"
+    )
+    body.append(Element.from_tag(cell_xml))
+
+    document = _convert_odt_source(source, tmp_path / "hidden_fields.odt")
+
+    assert document.export_to_markdown(compact_tables=True) == (
+        "Shown\n\n"
+        "Dear Smith\n\n"
+        "Shown paragraph field\n\n"
+        "Shown shown text field\n\n"
+        "- Item\n\n"
+        "| Shown cell | Shown paragraph |\n"
+        "| - | - |"
+    )
+    hidden_texts = [
+        item.text
+        for item, _ in document.iterate_items(
+            included_content_layers={ContentLayer.INVISIBLE}
+        )
+        if isinstance(item, TextItem)
+    ]
+    assert hidden_texts == ["Hidden paragraph"]
+    assert [cell.text for cell in document.tables[0].data.table_cells] == [
+        "Shown cell",
+        "Shown paragraph",
+    ]
+
+
 def test_ods_conversion(ods_path: Path):
     res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(ods_path)
     doc = res.document
