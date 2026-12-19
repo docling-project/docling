@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 import subprocess
+import sys
+import tempfile
 from io import BytesIO
 from pathlib import Path
 
@@ -157,6 +159,105 @@ def test_isolated_profile_seeds_registrymodifications(monkeypatch):
 def test_get_libreoffice_cmd_honors_env_var(monkeypatch):
     monkeypatch.setenv("DOCLING_LIBREOFFICE_CMD", "/opt/custom/soffice")
     assert drawingml_utils.get_libreoffice_cmd() == "/opt/custom/soffice"
+
+
+def _install_libreoffice_cmd(
+    monkeypatch, tmp_path: Path, name: str, launcher: str
+) -> Path:
+    """Install a fake LibreOffice command that is a link to ``launcher``.
+
+    snapd installs each command of a snap as a link to its ``snap`` launcher. A
+    distribution package links the command to its own ``soffice`` program.
+
+    Returns:
+        The home directory that the test uses.
+    """
+    target = tmp_path / "usr" / "bin" / launcher
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\n", encoding="utf-8")
+    target.chmod(0o755)
+    cmd = tmp_path / "cmd" / "bin" / name
+    cmd.parent.mkdir(parents=True)
+    cmd.symlink_to(target)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DOCLING_LIBREOFFICE_CMD", str(cmd))
+    return home
+
+
+needs_symlinks = pytest.mark.skipif(
+    sys.platform == "win32", reason="snaps and their command links are Linux only"
+)
+
+
+@needs_symlinks
+@pytest.mark.parametrize("name", ["libreoffice", "libreoffice.writer"])
+def test_snap_libreoffice_works_in_the_data_directory_of_the_snap(
+    monkeypatch, tmp_path, name
+):
+    """A snap has a private /tmp, so its files go to a directory it can read."""
+    home = _install_libreoffice_cmd(monkeypatch, tmp_path, name, launcher="snap")
+    snap_dir = home / "snap" / "libreoffice" / "common"
+
+    work_dir = drawingml_utils.make_libreoffice_temp_dir()
+    try:
+        assert work_dir.parent == snap_dir
+    finally:
+        work_dir.rmdir()
+
+    # LibreOffice must find the throwaway profile too.
+    with drawingml_utils._isolated_libreoffice_profile() as profile_arg:
+        assert profile_arg.startswith(
+            f"-env:UserInstallation={snap_dir.as_uri()}/docling_lo_profile_"
+        )
+    assert list(snap_dir.iterdir()) == []
+
+
+@needs_symlinks
+def test_other_libreoffice_works_in_the_default_temp_directory(monkeypatch, tmp_path):
+    """A command that is a link to another program is not a snap."""
+    home = _install_libreoffice_cmd(
+        monkeypatch, tmp_path, "libreoffice", launcher="soffice"
+    )
+
+    work_dir = drawingml_utils.make_libreoffice_temp_dir()
+    try:
+        assert work_dir.parent == Path(tempfile.gettempdir())
+    finally:
+        work_dir.rmdir()
+    assert not (home / "snap").exists()
+
+
+@needs_symlinks
+def test_convert_to_modern_format_gives_a_snap_a_copy_of_the_source(
+    monkeypatch, tmp_path
+):
+    """The snap cannot read each directory, so a source path is copied for it."""
+    home = _install_libreoffice_cmd(
+        monkeypatch, tmp_path, "libreoffice", launcher="snap"
+    )
+    snap_dir = home / "snap" / "libreoffice" / "common"
+    source = tmp_path / "not-readable-for-the-snap" / "report.doc"
+    source.parent.mkdir()
+    source.write_bytes(b"legacy doc bytes")
+
+    def side_effect(args):
+        input_path = Path(args[-1])
+        outdir = Path(args[args.index("--outdir") + 1])
+        assert input_path.parent.parent == snap_dir
+        assert outdir.parent == snap_dir
+        assert input_path.read_bytes() == b"legacy doc bytes"
+        (outdir / f"{input_path.stem}.docx").write_bytes(b"PK\x03\x04")
+
+    _install_fake_popen(monkeypatch, side_effect=side_effect)
+
+    result = drawingml_utils.convert_to_modern_format(source, "doc", "docx")
+
+    assert result.getvalue() == b"PK\x03\x04"
+    assert source.read_bytes() == b"legacy doc bytes"
+    assert list(snap_dir.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------

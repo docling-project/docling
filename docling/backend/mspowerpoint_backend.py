@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
-from tempfile import mkdtemp
 from typing import (
     Any,
     Callable,
@@ -66,6 +65,7 @@ from docling.backend.docx.drawingml.utils import (
     convert_to_modern_format,
     crop_whitespace,
     get_docx_to_pdf_converter,
+    make_libreoffice_temp_dir,
     render_pdf_page_as_pil,
 )
 from docling.backend.docx.latex.omml import oMath2Latex
@@ -1721,7 +1721,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return None
 
         suffix = ".wmf" if image_bytes[:4] == WMF_PLACEABLE_MAGIC else ".emf"
-        temp_dir = Path(mkdtemp())
+        temp_dir = make_libreoffice_temp_dir()
         try:
             input_path = temp_dir / f"image{suffix}"
             output_path = temp_dir / "image.pdf"
@@ -2604,7 +2604,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         if converter is None:
             return None
 
-        temp_dir = Path(mkdtemp())
+        temp_dir = make_libreoffice_temp_dir()
         try:
             input_path = temp_dir / "chart.pptx"
             output_path = temp_dir / "chart.pdf"
