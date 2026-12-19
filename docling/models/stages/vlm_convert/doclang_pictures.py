@@ -500,8 +500,7 @@ def reconcile_doclang_pictures(
                 picture.prov[0].bbox = fitted
                 picture.image = image
                 expanded += 1
-    if page.assembled is not None:
-        _fit_panel_labels(page, document, pictures, shapes, max_pixels)
+    _fit_panel_labels(page, document, pictures, shapes, max_pixels)
     split = sum(
         _split_vertical_panels(page, document, picture, shapes, cells, max_pixels)
         for picture in pictures
