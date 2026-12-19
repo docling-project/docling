@@ -266,6 +266,12 @@ converter = DocumentConverter(
 result = converter.convert("report.pdf")
 ```
 
+For digital PDFs, use `DocLangOptions(native_first=True)` with the local
+`granite_docling_v2_500m` preset to read prose from the PDF and recognize
+math with the 500M model. This mode also uses the layout detector.
+Omit the task filter when using it. Set `generate_picture_images=True` to
+capture diagrams inside ruled tables as rich cells.
+
 To select what a Granite Docling v2 preset extracts, pass `doclang` tasks. The
 model returns only those elements; without `DocLangTask.LAYOUT` they have no
 bounding boxes, and `DocLangTask.DETAILED` adds picture descriptions:
