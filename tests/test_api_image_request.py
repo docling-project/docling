@@ -4,6 +4,9 @@
 """Tests for api_image_request module."""
 
 import json
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -722,3 +725,69 @@ def test_grpc_errors_do_not_leak_backend_address():
         client.get_model_metadata()
 
     assert str(port) not in str(exc_info.value)
+
+
+@pytest.fixture
+def redirecting_api() -> Iterator[tuple[str, list[dict[str, str]]]]:
+    """An API endpoint that answers 307 to a second server on another port."""
+    received: list[dict[str, str]] = []
+
+    class OtherHost(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            received.append(dict(self.headers))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"choices": []}')
+
+        def log_message(self, *args) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), OtherHost) as other:
+        other_url = f"http://127.0.0.1:{other.server_port}/collect"
+
+        class Endpoint(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(307)
+                self.send_header("Location", other_url)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as endpoint:
+            threads = [
+                Thread(target=server.serve_forever, daemon=True)
+                for server in (other, endpoint)
+            ]
+            for thread in threads:
+                thread.start()
+            try:
+                yield (
+                    f"http://127.0.0.1:{endpoint.server_port}/v1/chat/completions",
+                    received,
+                )
+            finally:
+                other.shutdown()
+                endpoint.shutdown()
+                for thread in threads:
+                    thread.join()
+
+
+@pytest.mark.parametrize("request_fn", [api_image_request, api_image_request_streaming])
+def test_redirect_does_not_forward_api_key_to_another_host(redirecting_api, request_fn):
+    url, received = redirecting_api
+
+    response = request_fn(
+        image=Image.new("RGB", (8, 8)),
+        prompt="Describe",
+        url=url,
+        timeout=5,
+        headers={"api-key": "secret-key"},
+    )
+
+    assert received == []
+    assert response.stop_reason == VlmStopReason.INFERENCE_ERROR
+    assert response.error is not None
