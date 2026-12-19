@@ -9,6 +9,8 @@ be inert when profiling is off, and must enforce their interval state machine
 when it is on.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from docling.datamodel.settings import settings
@@ -21,10 +23,12 @@ from docling.utils.profiling import (
 
 
 class _StubConversionResult:
-    """Minimal stand-in exposing the only attribute the recorders touch."""
+    """Minimal stand-in exposing the only attributes the recorders touch."""
 
     def __init__(self) -> None:
         self.timings: dict[str, ProfilingItem] = {}
+        # TimeRecorder reads the OTel context of the input document.
+        self.input = SimpleNamespace(_otel_context=None)
 
 
 @pytest.fixture
@@ -84,6 +88,17 @@ def test_time_recorder_defaults_to_page_scope(profiling_enabled):
         pass
 
     assert conv_res.timings["assemble"].scope == ProfilingScope.PAGE
+
+
+def test_time_recorder_tolerates_stub_without_input(profiling_enabled):
+    # Existing tests pass SimpleNamespace(timings={}) as conv_res; the
+    # recorder must not require conv_res.input._otel_context to exist.
+    conv_res = SimpleNamespace(timings={})
+
+    with TimeRecorder(conv_res, "layout"):
+        pass
+
+    assert conv_res.timings["layout"].count == 1
 
 
 def test_time_recorder_is_inert_when_profiling_is_disabled(profiling_disabled):

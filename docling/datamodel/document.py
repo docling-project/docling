@@ -17,6 +17,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import (
     TYPE_CHECKING,
     Annotated,
+    Any,
     Literal,
     NamedTuple,
     Optional,
@@ -158,6 +159,9 @@ class InputDocument(BaseModel):
     _backend: Optional[AbstractDocumentBackend] = None
     # Reason this input was flagged invalid, if any (transient, not serialized).
     _rejection: Optional[InputRejection] = PrivateAttr(default=None)
+    # OpenTelemetry context of the document span, for the stage spans that run
+    # on pipeline worker threads, which do not inherit it (transient).
+    _otel_context: Any = PrivateAttr(default=None)
 
     def __init__(
         self,

@@ -134,6 +134,7 @@ from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline
 from docling.pipeline.video_pipeline import VideoPipeline
 from docling.utils.pipeline_cache import create_pipeline_options_hash
 from docling.utils.progress import ProgressPrinter
+from docling.utils.telemetry import current_context, set_span_attribute, start_span
 from docling.utils.utils import chunkify
 
 _log = logging.getLogger(__name__)
@@ -1109,26 +1110,45 @@ class DocumentConverter:
         raises_on_error: bool,
         progress: Optional[ProgressReporter] = None,
     ) -> ConversionResult:
-        valid = (
-            self.allowed_formats is not None and in_doc.format in self.allowed_formats
-        )
-        if valid:
-            conv_res = self._execute_pipeline(
-                in_doc, raises_on_error=raises_on_error, progress=progress
+        with start_span(
+            "docling.convert",
+            attributes={"docling.input.format": in_doc.format.value},
+        ) as span:
+            # Page stages run on pipeline worker threads, which do not inherit
+            # the OTel context: keep it on the input document for their spans.
+            in_doc._otel_context = current_context()
+            valid = (
+                self.allowed_formats is not None
+                and in_doc.format in self.allowed_formats
             )
-        else:
-            error_message = f"File format not allowed: {in_doc.file}"
-            error_item = ErrorItem(
-                component_type=DoclingComponentType.USER_INPUT,
-                module_name="",
-                error_message=error_message,
-                category=FailureCategory.POLICY,
-            )
-            conv_res = ConversionResult(
-                input=in_doc, status=ConversionStatus.SKIPPED, errors=[error_item]
-            )
+            if valid:
+                conv_res = self._execute_pipeline(
+                    in_doc, raises_on_error=raises_on_error, progress=progress
+                )
+            else:
+                error_message = f"File format not allowed: {in_doc.file}"
+                error_item = ErrorItem(
+                    component_type=DoclingComponentType.USER_INPUT,
+                    module_name="",
+                    error_message=error_message,
+                    category=FailureCategory.POLICY,
+                )
+                conv_res = ConversionResult(
+                    input=in_doc, status=ConversionStatus.SKIPPED, errors=[error_item]
+                )
 
-        return conv_res
+            if span is not None:
+                span.set_attribute("docling.status", conv_res.status.value)
+                span.set_attribute("docling.page_count", len(conv_res.pages))
+                span.set_attribute("docling.error_count", len(conv_res.errors))
+                # Keep the event count bounded on a badly broken document.
+                for error in conv_res.errors[:10]:
+                    span.add_event(
+                        "docling.error",
+                        attributes={"docling.error.message": error.error_message},
+                    )
+
+            return conv_res
 
     def _unload_input_document(self, in_doc: InputDocument) -> None:
         backend = getattr(in_doc, "_backend", None)
@@ -1148,6 +1168,7 @@ class DocumentConverter:
                     progress.phase_started(ConversionPhase.INITIALIZE)
                 pipeline = self._get_pipeline(in_doc.format)
                 if pipeline is not None:
+                    set_span_attribute("docling.pipeline", type(pipeline).__name__)
                     pipeline_started = True
                     conv_res = pipeline.execute(
                         in_doc, raises_on_error=raises_on_error, progress=progress
