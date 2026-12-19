@@ -1778,3 +1778,69 @@ def test_image_caption_is_parented_under_its_picture():
 
     assert list_picture.parent.cref != "#/body"
     assert table_picture.parent.cref != "#/body"
+
+
+def test_footnotes_keep_marker_and_note_text():
+    """A GFM footnote is not read as a link reference definition.
+
+    Before, `[^1]: Note.` defined a link, so `[^1]` became a link to the
+    relative path "Note." and the note text was lost.
+    """
+    markdown = (
+        "Text[^1] and more[^Note].\n"
+        "\n"
+        "[^1]: First **note** with `code`.\n"
+        "[^Note]: Second note\n"
+        "    continued.\n"
+        "\n"
+        "    Second paragraph.\n"
+        "\n"
+        "After.\n"
+    )
+
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert [(t.label, t.text, t.hyperlink) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Text[^1] and more[^Note].", None),
+        (DocItemLabel.FOOTNOTE, "[^1]: First note with code.", None),
+        (
+            DocItemLabel.FOOTNOTE,
+            "[^Note]: Second note continued.\nSecond paragraph.",
+            None,
+        ),
+        (DocItemLabel.TEXT, "After.", None),
+    ]
+
+
+def test_footnote_marker_without_definition_stays_text():
+    doc = _convert_markdown("Unused[^x] marker.", MarkdownBackendOptions())
+
+    assert [(t.label, t.text, t.hyperlink) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Unused[^x] marker.", None),
+    ]
+
+
+def test_footnote_definition_in_list_continuation_does_not_hang():
+    """A definition after a list item line ends the item, as on GitHub."""
+    doc = _convert_markdown("- a[^1]\n[^1]: note\n", MarkdownBackendOptions())
+
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.LIST_ITEM, "a[^1]"),
+        (DocItemLabel.FOOTNOTE, "[^1]: note"),
+    ]
+
+
+def test_footnote_keeps_link_destinations():
+    markdown = (
+        "Text[^1].\n"
+        "\n"
+        "[^1]: See [the docs](https://example.org/docs), <https://example.org>"
+        " and ![a chart](chart.png).\n"
+    )
+
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.FOOTNOTE] == [
+        "[^1]: See the docs (https://example.org/docs), https://example.org"
+        " and a chart."
+    ]
