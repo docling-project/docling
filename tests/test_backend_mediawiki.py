@@ -819,6 +819,35 @@ def test_mediawiki_parser_limits_recover_per_page(
 
 
 @pytest.mark.parametrize(
+    ("wikitext", "expected"),
+    [
+        ("Use the {{Code|<li>}} tag.", "Use the tag."),
+        ("Use the {{{1|<td>}}} tag.", "Use the tag."),
+        ("See [[Page|the <li> tag]] here.", "See [the tag](Page) here."),
+    ],
+    ids=["template", "argument", "wikilink"],
+)
+def test_mediawiki_unclosed_tag_inside_template_or_link(
+    wikitext: str, expected: str
+) -> None:
+    """An unclosed <li> or <td> must not swallow the "}}" or "]]" around it."""
+    source = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+    markdown = _converter().convert(source).document.export_to_markdown()
+
+    assert markdown == expected
+
+
+def test_mediawiki_unclosed_tag_in_template_keeps_the_table() -> None:
+    wikitext = '{| class="wikitable"\n|-\n| {{Code|<td>}} || Cell\n|}'
+    source = DocumentStream(name="page.wiki", stream=BytesIO(wikitext.encode()))
+    document = _converter().convert(source).document
+
+    assert len(document.tables) == 1
+    assert [cell.text for cell in document.tables[0].data.table_cells] == ["", "Cell"]
+    assert "{{" not in document.export_to_markdown()
+
+
+@pytest.mark.parametrize(
     ("wikitext", "target", "link"),
     [
         ("#REDIRECT [[Other page]]\n", "Other page", "Other_page"),
@@ -850,3 +879,33 @@ def test_redirect_directive_after_the_start_stays_a_list_item():
     doc = _converter().convert(stream).document
 
     assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
+
+
+@pytest.mark.parametrize(
+    ("marker", "tag"),
+    [("*", "li"), ("#", "li"), (";", "dt"), (":", "dd")],
+)
+def test_mediawiki_wiki_list_markers_inside_table_cell(marker: str, tag: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    wikitext = "{|\n|-\n|\n" + marker + " item\n|}"
+    assert render_wikitext(wikitext) == (
+        f"<table><tr><td>\n<{tag}></{tag}> item\n</td></tr></table>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<li>text", "<li></li><p>text</p>"),
+        ("Before <li>text", "<p>Before</p><li></li><p>text</p>"),
+        ("Use {{plainlist|\n* item}} tag.", "<p>Use <li></li> item tag.</p>"),
+        ("Use {{plainlist|\n# item}} tag.", "<p>Use <li></li> item tag.</p>"),
+    ],
+)
+def test_mediawiki_other_implicit_tags_keep_rendering(
+    source: str, expected: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected
