@@ -373,9 +373,15 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 item = self._parse_title(line)
                 level = item["level"]
 
-                parents[level] = doc.add_text(
-                    text=item["text"], label=DocItemLabel.TITLE
+                runs = self._mixed_runs(item["text"])
+                title = doc.add_text(
+                    text="" if runs else item["text"], label=DocItemLabel.TITLE
                 )
+                self._add_inline_runs(doc=doc, parent=title, runs=runs)
+                # The structure is flat: the content after the title is in the
+                # body, not under the title (see AGENTS.md). The body fills the
+                # slot of the level, which counts the levels.
+                parents[level] = doc.body
 
             # Section headers
             elif self._is_section_header(line):
@@ -394,9 +400,16 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     (parents[k] for k in range(level - 1, -1, -1) if parents[k]),
                     None,
                 )
-                parents[level] = doc.add_heading(
-                    text=item["text"], level=item["level"], parent=ancestor
+                runs = self._mixed_runs(item["text"])
+                heading = doc.add_heading(
+                    text="" if runs else item["text"],
+                    level=item["level"],
+                    parent=ancestor,
                 )
+                self._add_inline_runs(doc=doc, parent=heading, runs=runs)
+                # The structure is flat: the content of the section follows the
+                # heading in the same container, not under the heading.
+                parents[level] = ancestor or doc.body
                 for k, v in parents.items():
                     if k > level:
                         parents[k] = None
@@ -461,12 +474,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 )
 
                 list_parent = self._get_current_parent(parents)
+                runs = self._mixed_runs(item["text"])
                 last_list_item = doc.add_list_item(
-                    item["text"],
+                    "" if runs else item["text"],
                     enumerated=item["numbered"],
                     marker=self._list_item_marker(item, list_parent, next_list_numbers),
                     parent=list_parent,
                 )
+                self._add_inline_runs(doc=doc, parent=last_list_item, runs=runs)
                 list_continuation = False
 
             elif in_list and stripped_line == "+":
@@ -1059,6 +1074,27 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             return []
         # Mixed formatting and links need one item per run, kept together in an
         # inline group like the Markdown backend does.
+        AsciiDocBackend._add_inline_runs(doc=doc, parent=parent, runs=runs)
+        return []
+
+    @staticmethod
+    def _mixed_runs(text: str) -> list[_InlineRun] | None:
+        """The runs of a line with formatting, links or code, else None."""
+        runs = AsciiDocBackend._parse_inline(text)
+        if any(run.bold or run.italic or run.code or run.hyperlink for run in runs):
+            return runs
+        return None
+
+    @staticmethod
+    def _add_inline_runs(
+        *,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        runs: list[_InlineRun] | None,
+    ) -> None:
+        """Add runs in an InlineGroup under parent (see AGENTS.md); none: nothing."""
+        if not runs:
+            return
         # Runs keep their boundary whitespace (docling-core joins them with ""); a
         # code run's edge whitespace moves out into a plain run of its own.
         spaced: list[_InlineRun] = []
@@ -1093,7 +1129,6 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     ),
                     hyperlink=hyperlink,
                 )
-        return []
 
     @staticmethod
     def _parse_inline(

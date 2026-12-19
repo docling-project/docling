@@ -65,10 +65,11 @@ def test_heading_equation_has_inline_content(
     assert formulas[0].text == formulas[0].orig == "y=2"
     assert all(item.parent == inline.get_ref() for item in content)
     body = next(item for item in doc.texts if item.text == "Body under it.")
-    assert body.parent == header.get_ref()
+    # The structure is flat: the body follows its heading in the same container.
+    assert body.parent == header.parent
     assert next_header.text == "Next heading"
     next_body = next(item for item in doc.texts if item.text == "Next body.")
-    assert next_body.parent == next_header.get_ref()
+    assert next_body.parent == next_header.parent
     assert all(
         "<eq>" not in item.text and "</eq>" not in item.text for item in doc.texts
     )

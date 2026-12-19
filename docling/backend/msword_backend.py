@@ -3654,21 +3654,36 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 self.parents[key] = None
             # Same reason as for headings below: the parents stack is cleared here.
             self.level_at_new_list = None
+            rich = not equations and self._has_mixed_runs(paragraph_elements)
             te = doc.add_text(
                 parent=None,
                 label=DocItemLabel.TITLE,
-                text=text,
+                text="" if rich else text,
                 content_layer=self.content_layer,
             )
-            self.parents[0] = te
+            # The structure is flat: the content that follows the title is in the
+            # body, not under the title (see AGENTS.md). The body fills the slot
+            # of level 0, which counts the levels.
+            self.parents[0] = doc.body
             elem_ref.append(te.get_ref())
+            if rich:
+                self._add_heading_runs(
+                    doc=doc, heading=te, elements=paragraph_elements, elem_ref=elem_ref
+                )
         elif "Heading" in p_style_id:
             # _add_heading clears the parents tail; reset list context so the
             # next list item opens fresh under this heading.
             self.level_at_new_list = None
             is_numbered_style = self._is_numbered_heading(paragraph)
             h1 = self._add_heading(
-                doc, p_level, text, is_numbered_style, numid, ilevel, equations
+                doc,
+                p_level,
+                text,
+                is_numbered_style,
+                numid,
+                ilevel,
+                equations,
+                elements=paragraph_elements,
             )
             elem_ref.extend(h1)
 
@@ -3831,6 +3846,36 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         return elem_ref
 
+    @staticmethod
+    def _has_mixed_runs(elements: list) -> bool:
+        """Whether the runs of a paragraph differ in formatting or hyperlink."""
+        runs = [(f, h) for text, f, h in elements if text.strip()]
+        return any(run != runs[0] for run in runs)
+
+    def _add_heading_runs(
+        self,
+        *,
+        doc: DoclingDocument,
+        heading: NodeItem,
+        elements: list,
+        elem_ref: list[RefItem],
+    ) -> None:
+        """Add the runs of a title or heading in a leading InlineGroup of it."""
+        group = doc.add_inline_group(parent=heading, content_layer=self.content_layer)
+        elem_ref.append(group.get_ref())
+        for text, formatting, hyperlink in elements:
+            if not text:
+                continue
+            run = doc.add_text(
+                label=DocItemLabel.TEXT,
+                parent=group,
+                text=text,
+                formatting=formatting,
+                hyperlink=hyperlink,
+                content_layer=self.content_layer,
+            )
+            elem_ref.append(run.get_ref())
+
     def _add_heading(
         self,
         doc: DoclingDocument,
@@ -3840,20 +3885,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         numid: int | None = None,
         ilevel: int | None = None,
         equations: list[str] | None = None,
+        elements: list | None = None,
     ) -> list[RefItem]:
         elem_ref: list[RefItem] = []
+        own_text = text
         level = self._get_level()
         if isinstance(curr_level, int):
             if curr_level > level:
-                # add invisible group
+                # A skipped level has no item: its content stays in the same
+                # container. The container fills the slot, which counts the levels.
                 for i in range(level, curr_level):
-                    gr1 = doc.add_group(
-                        parent=self.parents[i - 1],
-                        label=GroupLabel.SECTION,
-                        name=f"header-{i}",
-                    )
-                    elem_ref.append(gr1.get_ref())
-                    self.parents[i] = gr1
+                    self.parents[i] = self.parents[i - 1] or doc.body
 
             elif curr_level < level:
                 # remove the tail
@@ -3942,14 +3984,28 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 if marker is not None:
                     text = f"{marker} {unnumbered_text}".strip()
 
+        rich = not equations and self._has_mixed_runs(elements or [])
         hd = doc.add_heading(
             parent=self.parents[parent_level],
-            text="" if equations else text,
+            text="" if equations or rich else text,
             level=add_level,
             content_layer=self.content_layer,
         )
-        self.parents[current_level] = hd
+        # The structure is flat: the content of the section follows the heading in
+        # the same container, not under the heading (see AGENTS.md).
+        self.parents[current_level] = self.parents[parent_level] or doc.body
         elem_ref.append(hd.get_ref())
+        if rich:
+            # A numbering added above is plain text before the runs.
+            prefix = (
+                text[: len(text) - len(own_text)] if text.endswith(own_text) else ""
+            )
+            self._add_heading_runs(
+                doc=doc,
+                heading=hd,
+                elements=[(prefix, None, None), *(elements or [])],
+                elem_ref=elem_ref,
+            )
         if equations:
             inline_group = doc.add_inline_group(
                 parent=hd, content_layer=self.content_layer

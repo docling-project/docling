@@ -55,7 +55,14 @@ from docling_core.types.doc import (
     TableItem,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
+from docling_core.types.doc.document import (
+    ContentLayer,
+    Formatting,
+    ImageRef,
+    Script,
+    SectionHeaderItem,
+    TitleItem,
+)
 from docling_core.utils.settings import settings
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import AnyUrl, BaseModel
@@ -610,8 +617,11 @@ class AnnotatedTextList(list):
         """Collapse boundary whitespace across runs and trim the block edge.
 
         Whitespace at a run boundary collapses to exactly one space. That covers the
-        whitespace in either run and in a whitespace-only run between them. The left run
-        carries the space, so it sits outside the right run's formatting. The block's
+        whitespace in either run and in a whitespace-only run between them. The space
+        stays in the run where the source has it: a space at the start of a run stays
+        there, as in `<b>scale</b> describes`; a space at the end of a run, or a
+        whitespace-only run, goes to the run before it. Code and formula runs never get
+        boundary whitespace. The block's
         outer edges are trimmed once, here, so no downstream emitter needs to strip
         anything. Do not use it for preformatted content, where every space and newline is
         significant.
@@ -629,9 +639,12 @@ class AnnotatedTextList(list):
                 # A whitespace-only run contributes a boundary, nothing else.
                 space_pending = True
                 continue
-            if (space_pending or at.text[:1].isspace()) and kept:
+            leading_space = at.text[:1].isspace()
+            if (space_pending or leading_space) and kept:
                 # Keep boundary whitespace outside code and formula delimiters.
-                if not (kept[-1].code or kept[-1].formula):
+                if leading_space and not (at.code or at.formula):
+                    core = " " + core
+                elif not (kept[-1].code or kept[-1].formula):
                     kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
                 elif not (at.code or at.formula):
                     core = " " + core
@@ -3166,6 +3179,47 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         else:
             yield
 
+    def _add_heading_runs(
+        self,
+        *,
+        heading: TitleItem | SectionHeaderItem,
+        runs: AnnotatedTextList,
+        tag: Tag,
+        doc: DoclingDocument,
+    ) -> None:
+        """Add the runs of a heading in a leading InlineGroup of the heading."""
+        group = doc.add_inline_group(parent=heading, content_layer=self.content_layer)
+        for run in runs:
+            text = HTMLDocumentBackend._clean_unicode(run.text)
+            if not text:
+                continue
+            prov = self._make_text_prov_for_source_tag_ids(
+                text=text,
+                tag=tag,
+                source_tag_ids=[run.source_tag_id] if run.source_tag_id else [],
+            )
+            if run.code:
+                doc.add_code(
+                    parent=group,
+                    text=text,
+                    orig=run.text,
+                    content_layer=self.content_layer,
+                    formatting=run.formatting,
+                    hyperlink=run.hyperlink,
+                    prov=prov,
+                )
+            else:
+                doc.add_text(
+                    parent=group,
+                    label=DocItemLabel.TEXT,
+                    text=text,
+                    orig=run.text,
+                    content_layer=self.content_layer,
+                    formatting=run.formatting,
+                    hyperlink=run.hyperlink,
+                    prov=prov,
+                )
+
     def _handle_heading(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
         added_ref = []
         tag_name = tag.name.lower()
@@ -3184,34 +3238,39 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             tag=tag,
             source_tag_id=annotated_text.source_tag_id,
         )
+        # A heading with formatting or a link on only part of its text has no text of
+        # its own: a leading InlineGroup holds its runs (see AGENTS.md).
+        runs = (
+            annotated_text_list.simplify_text_elements()
+            .normalize_whitespace()
+            .simplify_text_elements()
+        )
+        rich = any(
+            run.formatting != runs[0].formatting
+            or run.hyperlink != runs[0].hyperlink
+            or run.code != runs[0].code
+            for run in runs
+        )
+        heading: TitleItem | SectionHeaderItem
         # the first level is for the title item
         if level == 1:
             for key in self.parents.keys():
                 self.parents[key] = None
             self.level = 0
-            self.parents[self.level + 1] = doc.add_title(
-                text_clean,
+            heading = doc.add_title(
+                "" if rich else text_clean,
                 content_layer=self.content_layer,
-                formatting=annotated_text.formatting,
-                hyperlink=annotated_text.hyperlink,
+                formatting=None if rich else annotated_text.formatting,
+                hyperlink=None if rich else annotated_text.hyperlink,
                 prov=prov,
             )
-            p1 = self.parents[self.level + 1]
-            if p1 is not None:
-                added_ref = [p1.get_ref()]
         # the other levels need to be lowered by 1 if a title was set
         else:
             level -= 1
             if level > self.level:
-                # add invisible group
+                # A skipped level has no item: its content stays in the same container.
                 for i in range(self.level, level):
-                    _log.debug(f"Adding invisible group to level {i}")
-                    self.parents[i + 1] = doc.add_group(
-                        name=f"header-{i + 1}",
-                        label=GroupLabel.SECTION,
-                        parent=self.parents[i],
-                        content_layer=self.content_layer,
-                    )
+                    self.parents[i + 1] = self.parents[i]
                 self.level = level
             elif level < self.level:
                 # remove the tail
@@ -3220,19 +3279,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         _log.debug(f"Remove the tail of level {key}")
                         self.parents[key] = None
                 self.level = level
-            self.parents[self.level + 1] = doc.add_heading(
+            heading = doc.add_heading(
                 parent=self.parents[self.level],
-                text=text_clean,
+                text="" if rich else text_clean,
                 orig=annotated_text.text,
                 level=self.level,
                 content_layer=self.content_layer,
-                formatting=annotated_text.formatting,
-                hyperlink=annotated_text.hyperlink,
+                formatting=None if rich else annotated_text.formatting,
+                hyperlink=None if rich else annotated_text.hyperlink,
                 prov=prov,
             )
-            p2 = self.parents[self.level + 1]
-            if p2 is not None:
-                added_ref = [p2.get_ref()]
+        if rich:
+            self._add_heading_runs(heading=heading, runs=runs, tag=tag, doc=doc)
+        added_ref = [heading.get_ref()]
+        # The structure is flat: the content of the section follows the heading in
+        # the same container, not under the heading.
+        self.parents[self.level + 1] = self.parents[self.level]
         self.level += 1
         for img_tag in tag("img"):
             if isinstance(img_tag, Tag):
