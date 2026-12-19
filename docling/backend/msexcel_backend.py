@@ -98,6 +98,7 @@ _OPENPYXL_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from openpyxl import Workbook
     from openpyxl.cell.cell import Cell, MergedCell
+    from openpyxl.cell.text import Text
     from openpyxl.chart import DoughnutChart, PieChart, PieChart3D, ProjectedPieChart
     from openpyxl.chart.data_source import AxDataSource, NumDataSource
     from openpyxl.chart.series import SeriesLabel
@@ -121,7 +122,8 @@ try:  # pragma: no cover - import-time guard
     from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
     from openpyxl.worksheet.merge import MergedCellRange
     from openpyxl.worksheet.worksheet import Worksheet
-    from openpyxl.xml.constants import IMAGE_NS
+    from openpyxl.xml.constants import IMAGE_NS, SHARED_STRINGS
+    from openpyxl.xml.functions import iterparse
 
     _OPENPYXL_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
@@ -173,6 +175,10 @@ _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
 _SECTION_LAYOUT_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|_.|\*.')
 _LITERAL_ONLY_SECTION_RE: Final[re.Pattern[str]] = re.compile(r'(?:"[^"]*"|\\.|[ ?])*')
 
+# An escaped character of a SpreadsheetML string, such as the ``_x000D_`` that
+# Excel writes for a carriage return.
+_ESCAPED_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"_x([0-9A-Fa-f]{4})_")
+
 
 # openpyxl's table of built-in formats lost the section separators of id 44
 # (Excel's "Accounting" format), so every cell using it reports this string.
@@ -217,16 +223,40 @@ def _literal_section_text(section: str) -> str:
     return " ".join(text.split())
 
 
+def _unescape_text(text: str) -> str:
+    """Decode the ``_xHHHH_`` escapes of a SpreadsheetML string.
+
+    Excel stores a character that XML 1.0 cannot hold, and a carriage return,
+    as ``_x`` and its four-digit hex code; ``_x005F_`` is an escaped underscore,
+    so ``_x005F_x000D_`` is the literal text ``_x000D_``. One pass from left to
+    right decodes both. A surrogate code stays escaped, as it is no character.
+    Carriage returns then become line feeds, as in the text that
+    ``decode_text`` reads.
+    """
+
+    def decode(match: re.Match[str]) -> str:
+        code = int(match.group(1), 16)
+        if 0xD800 <= code <= 0xDFFF:
+            return match.group(0)
+        return chr(code)
+
+    text = _ESCAPED_CHAR_RE.sub(decode, text)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _displayed_cell_text(cell: Cell | MergedCell) -> str:
     """Return the cell text as Excel would display it.
 
     ``data_only=True`` gives the cached computed value. Applying the stored
     number format keeps currency, percentages, and dates from collapsing to
-    ``str(value)`` (``12.5``, ``0.1``, ``2025-02-01 00:00:00``).
+    ``str(value)`` (``12.5``, ``0.1``, ``2025-02-01 00:00:00``). Text has its
+    ``_xHHHH_`` escapes decoded, so a carriage return is not ``_x000D_``.
     """
     value = cell.value
     if value is None:
         return ""
+    if isinstance(value, str):
+        return _unescape_text(value)
     return _format_excel_value(value, cell.number_format)
 
 
@@ -1110,20 +1140,49 @@ def _check_sheet_references(reader: ExcelReader, limits: ArchiveLimits) -> None:
     check_referenced_total(limits, references, archive.infolist())
 
 
+_SHARED_STRING_TAG: Final = f"{{{_NS_MAIN}}}si"
+
+
+def _read_escaped_shared_strings(reader: ExcelReader) -> list[str]:
+    """Read the shared strings of the workbook with their ``_xHHHH_`` escapes.
+
+    openpyxl reads them in the same way, but then removes every ``x005F_``.
+    That changes the escaped literal ``_x005F_x000D_`` into ``_x000D_``, which
+    then reads as a carriage return. openpyxl keeps all escapes in inline
+    strings, so with this reader ``_unescape_text`` decodes both kinds of text
+    one time.
+    """
+    part = reader.package.find(SHARED_STRINGS)
+    if part is None:
+        return []
+    strings: list[str] = []
+    with reader.archive.open(part.PartName[1:]) as source:
+        for _, node in iterparse(source):
+            if node.tag == _SHARED_STRING_TAG:
+                strings.append(Text.from_tree(node).content)
+                node.clear()
+    return strings
+
+
 def _load_workbook(filename: str | BytesIO, limits: ArchiveLimits) -> ExcelReader:
     """Load a workbook like ``load_workbook(filename, data_only=True)``.
 
     Merged cell and hyperlink ranges are clipped so that they cover a bounded
     number of cells. Before the worksheets are read, each sheet reference
-    counts against ``max_total_bytes``.
+    counts against ``max_total_bytes``. Shared strings keep their ``_xHHHH_``
+    escapes, as inline strings do.
     """
     reader = ExcelReader(filename, data_only=True)
     read_worksheets = reader.read_worksheets
+
+    def read_escaped_strings() -> None:
+        reader.shared_strings = _read_escaped_shared_strings(reader)
 
     def read_bounded_worksheets() -> None:
         _check_sheet_references(reader, limits)
         _read_worksheets_with_clipped_ranges(reader.wb, read_worksheets)
 
+    reader.read_strings = read_escaped_strings  # type: ignore[method-assign]
     # ``reader.wb`` and ``reader.parser`` exist once ``read`` has read the
     # workbook part, which openpyxl does before it reads the worksheets.
     reader.read_worksheets = read_bounded_worksheets  # type: ignore[method-assign]
@@ -2014,7 +2073,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             # Collect comment if present
             if cell.comment is not None:
                 author = cell.comment.author or ""
-                raw_text = str(cell.comment.text).strip() if cell.comment.text else ""
+                raw_text = (
+                    _unescape_text(str(cell.comment.text)).strip()
+                    if cell.comment.text
+                    else ""
+                )
                 timestamp = None
 
                 # Check if this is a threaded comment with better data in XML
@@ -3228,7 +3291,8 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         """Format a cell value of chart data as text.
 
         openpyxl reads a cell with a date format as a ``datetime``, which is
-        written in ISO 8601 with ``datetime_to_iso``.
+        written in ISO 8601 with ``datetime_to_iso``. Text has its ``_xHHHH_``
+        escapes decoded, as in the cells of a table.
 
         Args:
             value: A cell value.
@@ -3240,6 +3304,8 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             return ""
         if isinstance(value, datetime):
             return datetime_to_iso(value)
+        if isinstance(value, str):
+            return _unescape_text(value)
         return str(value)
 
     @staticmethod
