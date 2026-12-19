@@ -96,7 +96,8 @@ class PageAssembleModel(BasePageModel):
         except ValidationError:
             return Path(best_uri)
 
-    def sanitize_text(self, lines: List[str]) -> str:
+    @staticmethod
+    def sanitize_text(lines: List[str]) -> str:
         """Join the text lines of a cluster into a single normalized string.
 
         Lines are joined with a space, except across a hyphen that splits a
