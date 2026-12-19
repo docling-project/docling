@@ -18,7 +18,6 @@ from PIL import Image
 
 from docling.datamodel.base_models import Cluster, LayoutPrediction, Page
 from docling.models.stages.vlm_convert.doclang_pictures import (
-    _fit_panel_labels,
     reconcile_doclang_pictures,
 )
 
@@ -29,9 +28,10 @@ def test_panel_edge_preserves_complete_label(inside, bottom):
     size = Size(width=100, height=100)
     doc.add_page(page_no=1, size=size)
     picture = doc.add_picture(
+        image=ImageRef.from_pil(Image.new("RGB", (90, 45)), dpi=72),
         prov=ProvenanceItem(
             page_no=1, bbox=BoundingBox(l=5, t=5, r=95, b=50), charspan=(0, 0)
-        )
+        ),
     )
     doc.add_text(
         label=DocItemLabel.TEXT,
@@ -45,7 +45,10 @@ def test_panel_edge_preserves_complete_label(inside, bottom):
     page._backend = Mock()
     page._image_cache = {3.0: Image.new("RGB", (300, 300))}
 
-    _fit_panel_labels(page, doc, [picture], [])
+    page._backend.get_connected_shape_bounding_boxes.return_value = []
+    page._backend.get_visible_text_cells.return_value = []
+
+    reconcile_doclang_pictures(page, doc, LayoutPrediction())
 
     assert picture.prov[0].bbox.as_tuple() == (5, 5, 95, bottom)
     assert picture.image.pil_image.size == (270, 3 * (bottom - 5))
