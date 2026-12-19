@@ -170,3 +170,20 @@ def test_doclang_table_cells_keep_their_page_locations(
         table = reloaded.tables[0]
         assert table.prov[0].bbox.as_tuple() == pytest.approx((128, 128, 384, 384))
         assert table.data.table_cells[0].bbox == table.prov[0].bbox
+
+
+def test_doclang_response_without_closing_tag_is_parsed() -> None:
+    """An OpenAI-compatible server can strip the ``</doclang>`` stop string."""
+    pipeline = _pipeline(1.0)
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(file=PurePath("test.pdf")), errors=[]
+    )
+    page = _page(1.0)
+    assert page.predictions.vlm_response is not None
+    page.predictions.vlm_response.text = _DOCLANG.removesuffix("</doclang>")
+
+    doc = pipeline._finalize_page_document(conv_res, page)
+
+    assert conv_res.errors == []
+    assert [item.text for item in doc.texts if isinstance(item, TextItem)] == ["Hello"]
+    assert len(doc.pictures) == 1
