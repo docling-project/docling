@@ -54,9 +54,6 @@ _COMMENT_BLOCK_DELIMITER_RE = re.compile(r"/{4,}")
 # dots opens a literal block: the count is a minimum, so "-----" opens a listing
 # just as "----" does.
 _VERBATIM_DELIMITER_RE = re.compile(r"-{4,}|\.{4,}")
-# Only a hyphen run introduces a listing, i.e. a block that takes a
-# "[source,lang]" attribute.
-_LISTING_DELIMITER_RE = re.compile(r"-{4,}")
 # A two-line section title, as Asciidoctor's `setext_section_title?` reads it:
 # a line that holds a letter or digit and does not start with ".", underlined
 # by a run of one character whose length differs from the title by less than 2.
@@ -138,6 +135,20 @@ class _InlineRun:
     italic: bool = False
     code: bool = False
     hyperlink: str | None = None
+
+
+@dataclass(frozen=True)
+class _BlockAttributes:
+    """The block attribute lines above a block, combined as Asciidoctor does.
+
+    A later line replaces the values that it sets: the style (the first
+    positional attribute), the second positional attribute and the named
+    ``language`` attribute.
+    """
+
+    style: str | None = None
+    second: str | None = None
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -351,7 +362,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 re.match(r"^\[\[.+\]\]$", stripped_line)
                 or re.match(r"^\[[^\[\]]+\]$", stripped_line)
                 # ":name!:" and ":!name:" unset an attribute.
-                or re.match(r"^:!?[\w.-]+!?:(\s.*)?$", stripped_line)
+                or self._ATTRIBUTE_ENTRY_RE.match(stripped_line)
             ):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
@@ -589,10 +600,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     # A block attribute line such as "[source,python]", "[,python]" or
     # "[source%linenums,python]". The first positional attribute is the style,
     # which can carry "#id", ".role" and "%option" shorthands. The second
-    # positional attribute is the language.
+    # positional attribute is the language of a source block.
     _BLOCK_ATTR_LINE_RE = re.compile(r"^\[([^\[\]]*)\]$")
+    _BLOCK_ANCHOR_RE = re.compile(r"^\[\[.+\]\]$")
     _BLOCK_STYLE_RE = re.compile(r"([\w-]*)(?:[#.%].*)?")
+    _NAMED_ATTR_RE = re.compile(r"([\w-]+)\s*=\s*(.*)")
     _CODE_LANGUAGE_RE = re.compile(r"[\w+#.-]+")
+    _ATTRIBUTE_ENTRY_RE = re.compile(r"^:!?[\w.-]+!?:(\s.*)?$")
     # ":source-language: java" sets the default language of the source blocks
     # after it; ":source-language!:" and ":!source-language:" unset it.
     _SOURCE_LANGUAGE_ENTRY_RE = re.compile(
@@ -638,33 +652,95 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         text = "\n".join(comment_lines).strip()
         return _CommentBlock(text=text) if text else None
 
-    @classmethod
-    def _source_block_attr(cls, line: str) -> tuple[bool, str | None]:
-        """Read a block attribute line that can open a source block.
+    @staticmethod
+    def _split_attribute_list(text: str) -> list[str]:
+        """Split the text of an attribute list at the commas outside quotes."""
+        entries: list[str] = []
+        current: list[str] = []
+        quote: str | None = None
+        for char in text:
+            if quote is None and char == ",":
+                entries.append("".join(current).strip())
+                current = []
+                continue
+            if char in "\"'":
+                quote = None if quote == char else (quote or char)
+            current.append(char)
+        entries.append("".join(current).strip())
+        return entries
 
-        Asciidoctor reads a listing as a source block when the style is
-        ``source``, or when the style is empty and a language is given
-        (``[,python]``).
+    @classmethod
+    def _add_block_attributes(
+        cls, line: str, collected: _BlockAttributes | None
+    ) -> _BlockAttributes | None:
+        """Combine a block attribute line with the lines collected before it.
 
         Returns:
-            Whether the line marks a source block, and its language if given.
+            The combined attributes, or None if the line is no attribute list.
         """
         attr_line = cls._BLOCK_ATTR_LINE_RE.match(line)
         if attr_line is None:
-            return False, None
-        positional = [part.strip() for part in attr_line.group(1).split(",")]
-        style = cls._BLOCK_STYLE_RE.fullmatch(positional[0])
-        if style is None:
-            # A named attribute such as 'cols="1,2"', not a style.
-            return False, None
-        language = positional[1] if len(positional) > 1 else None
-        if language is not None and not cls._CODE_LANGUAGE_RE.fullmatch(language):
-            language = None
-        if style.group(1) == "source":
-            return True, language
-        if style.group(1) == "" and language is not None:
-            return True, language
-        return False, None
+            return None
+        result = collected or _BlockAttributes()
+        for index, entry in enumerate(cls._split_attribute_list(attr_line.group(1))):
+            named = cls._NAMED_ATTR_RE.fullmatch(entry)
+            if named is not None:
+                # A named attribute still takes its position in the list.
+                value = named.group(2).strip().strip("\"'")
+                if named.group(1) == "language" and cls._CODE_LANGUAGE_RE.fullmatch(
+                    value
+                ):
+                    result = replace(result, language=value)
+                continue
+            style = cls._BLOCK_STYLE_RE.fullmatch(entry)
+            if index == 0 and style is not None and style.group(1):
+                result = replace(result, style=style.group(1))
+            elif index == 1 and cls._CODE_LANGUAGE_RE.fullmatch(entry):
+                result = replace(result, second=entry)
+        return result
+
+    @classmethod
+    def _carry_block_attributes(
+        cls, stripped: str, collected: _BlockAttributes | None
+    ) -> _BlockAttributes | None:
+        """Keep the attributes for the next block past a line, or drop them.
+
+        As in Asciidoctor, the attribute lines apply to the next block across
+        blank lines, block titles, anchors, attribute entries and comments
+        (comments do not reach this method). Any other line drops them.
+        """
+        added = cls._add_block_attributes(stripped, collected)
+        if added is not None:
+            return added
+        if (
+            not stripped
+            or cls._is_caption(stripped)
+            or cls._BLOCK_ANCHOR_RE.match(stripped)
+            or cls._ATTRIBUTE_ENTRY_RE.match(stripped)
+        ):
+            return collected
+        return None
+
+    @staticmethod
+    def _block_language(
+        collected: _BlockAttributes | None,
+        default_language: str | None,
+        is_listing: bool,
+    ) -> str | None:
+        """Choose the language of a listing ("----") or literal ("....") block.
+
+        A "source" style takes the named language, else the second positional
+        attribute, else the ":source-language:" default. A listing without a
+        style is promoted to a source block in the same way. Any other style
+        (such as "listing" or "literal") opts out, so the block has no
+        language.
+        """
+        attributes = collected or _BlockAttributes()
+        if attributes.style == "source":
+            return attributes.language or attributes.second or default_language
+        if is_listing and attributes.style is None:
+            return attributes.second or default_language
+        return None
 
     @classmethod
     def _iter_blocks(
@@ -675,6 +751,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         block_language: str | None = None
         # The ":source-language:" attribute, the default for source blocks.
         default_language: str | None = None
+        # The block attribute lines that apply to the next block.
+        block_attrs: _BlockAttributes | None = None
         comment_data: list[str] | None = None
         comment_delimiter: str | None = None
         # Content block delimiters still waiting for their closer, innermost
@@ -736,14 +814,18 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 continue
 
             if _VERBATIM_DELIMITER_RE.fullmatch(stripped):
-                # "...." is a literal block; "----" a listing block. With no
-                # attribute line, Asciidoctor promotes a listing to a source
-                # block in the ":source-language:" default language.
+                # "...." is a literal block; "----" a listing block. The
+                # attribute lines collected above it choose its language.
                 block_data = []
                 block_delimiter = stripped
-                block_language = default_language if stripped[0] == "-" else None
+                block_language = cls._block_language(
+                    block_attrs, default_language, is_listing=stripped[0] == "-"
+                )
+                block_attrs = None
                 i += 1
                 continue
+
+            block_attrs = cls._carry_block_attributes(stripped, block_attrs)
 
             if open_content_blocks and stripped == open_content_blocks[-1]:
                 # Closer of the innermost content block. Yield a trailing blank
@@ -787,18 +869,6 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     and cls._CODE_LANGUAGE_RE.fullmatch(value)
                     else None
                 )
-
-            is_source, language = cls._source_block_attr(stripped)
-            if (
-                is_source
-                and i + 1 < n
-                and _LISTING_DELIMITER_RE.fullmatch(lines[i + 1].strip())
-            ):
-                block_data = []
-                block_delimiter = lines[i + 1].strip()
-                block_language = language or default_language
-                i += 2
-                continue
 
             yield line
             i += 1

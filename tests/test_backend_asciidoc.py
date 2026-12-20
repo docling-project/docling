@@ -436,6 +436,77 @@ def test_non_source_attribute_does_not_open_a_source_block() -> None:
     ]
 
 
+def _code_languages(src: bytes) -> list[CodeLanguageLabel]:
+    doc = _convert_adoc(src)
+    return [item.code_language for item in doc.texts if item.label == DocItemLabel.CODE]
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        b".Example\n",
+        b"[[example]]\n",
+        b"\n",
+        b"// a comment\n",
+        b"////\na comment block\n////\n",
+        b"[%linenums]\n",
+        b"[#example]\n",
+        b"[.highlight]\n",
+        b":icons: font\n",
+    ],
+)
+def test_source_attribute_applies_across_block_metadata(between: bytes) -> None:
+    # Asciidoctor applies the attribute lines to the next block across block
+    # titles, anchors, blank lines, comments, attribute entries and further
+    # attribute lines. Only the line directly above the listing was read, so
+    # these blocks lost the language. Expected values checked with
+    # Asciidoctor.js.
+    src = b"[source,python]\n" + between + b"----\nx = 1\n----\n"
+    assert _code_languages(src) == [CodeLanguageLabel.PYTHON]
+
+
+@pytest.mark.parametrize(
+    "attributes, expected",
+    [
+        # An explicit style other than "source" opts out of the default.
+        (b"[listing]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[literal]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[quote]\n", CodeLanguageLabel.UNKNOWN),
+        # An option, id or role is no style, so the listing takes the default.
+        (b"[%linenums]\n", CodeLanguageLabel.JAVA),
+        # A later attribute line replaces what an earlier one sets.
+        (b"[source,python]\n[listing]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[source,python]\n[source,c]\n", CodeLanguageLabel.C),
+        (b"[source,python]\n[,c]\n", CodeLanguageLabel.C),
+        # The named "language" attribute of a source block.
+        (b"[source,language=python]\n", CodeLanguageLabel.PYTHON),
+        # A comma inside quotes does not split the list, and the third
+        # positional attribute is no language, so the default applies.
+        (b'[source,role="a,b",python]\n', CodeLanguageLabel.JAVA),
+        # Attribute lines do not carry past a paragraph to the next block.
+        (b"[source,python]\nsome text\n\n", CodeLanguageLabel.JAVA),
+    ],
+)
+def test_block_attributes_choose_the_listing_language(
+    attributes: bytes, expected: CodeLanguageLabel
+) -> None:
+    # Expected values checked with Asciidoctor.js, with ":source-language:
+    # java" set before the block.
+    src = b":source-language: java\n\n" + attributes + b"----\nx = 1\n----\n"
+    assert _code_languages(src) == [expected]
+
+
+def test_source_style_sets_the_language_of_a_literal_block() -> None:
+    # The "source" style also applies to a "...." literal block, but the
+    # ":source-language:" default alone does not.
+    src = (
+        b":source-language: java\n\n"
+        b"[source,python]\n....\nx = 1\n....\n\n"
+        b"....\ny = 2\n....\n"
+    )
+    assert _code_languages(src) == [CodeLanguageLabel.PYTHON, CodeLanguageLabel.UNKNOWN]
+
+
 def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
     # A listing block opens on four or more hyphens and a literal block on four
     # or more dots, so a valid marker is not always exactly four characters
