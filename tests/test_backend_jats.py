@@ -26,6 +26,7 @@ from docling_core.types.doc import (
     ListItem,
     PictureItem,
     RichTableCell,
+    SectionHeaderItem,
     TextItem,
 )
 from docling_core.types.doc.document import Script
@@ -757,10 +758,25 @@ def test_jats_paragraph_after_subsection_stays_in_its_section():
         """
     )
 
-    closing = next(t for t in doc.texts if t.text == "Closing text.")
-    parent = closing.parent.resolve(doc)
-    assert isinstance(parent, TextItem)
-    assert parent.text == "Introduction"
+    # The structure is flat: the paragraph follows the subsection in the body,
+    # and the heading levels give the sections.
+    items = [item for item, _ in doc.iterate_items() if isinstance(item, TextItem)]
+    texts = [item.text for item in items]
+    assert texts[texts.index("Introduction") :] == [
+        "Introduction",
+        "Opening text.",
+        "Background",
+        "Background text.",
+        "Closing text.",
+    ]
+    assert all(item.parent.cref == "#/body" for item in items)
+    intro, background = (
+        items[texts.index("Introduction")],
+        items[texts.index("Background")],
+    )
+    assert isinstance(intro, SectionHeaderItem)
+    assert isinstance(background, SectionHeaderItem)
+    assert background.level == intro.level + 1
 
 
 def test_jats_content_after_reference_list_stays_out_of_the_list():

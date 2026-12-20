@@ -40,13 +40,18 @@ def convert_figure(graphic: str, options: JatsBackendOptions) -> DoclingDocument
 
 
 def assert_structure(doc: DoclingDocument) -> PictureItem:
-    title = doc.body.children[0].resolve(doc)
+    # The structure is flat: the content follows the title in the body, and the
+    # caption is just before its picture, as in the other backends.
+    title, before, caption_item, picture, after = [
+        ref.resolve(doc) for ref in doc.body.children
+    ]
     assert isinstance(title, TextItem) and title.text == "Figure test"
-    before, picture, after = [ref.resolve(doc) for ref in title.children]
+    assert not title.children
+    assert picture.captions == [caption_item.get_ref()]
     assert isinstance(before, TextItem) and before.text == "Before figure."
     assert isinstance(picture, PictureItem)
     assert isinstance(after, TextItem) and after.text == "After figure."
-    assert before.parent == picture.parent == after.parent == title.get_ref()
+    assert before.parent == picture.parent == after.parent == doc.body.get_ref()
     assert len(picture.captions) == 1
     caption = picture.captions[0].resolve(doc)
     assert isinstance(caption, TextItem) and caption.text == "Fig. 1 Green figure."

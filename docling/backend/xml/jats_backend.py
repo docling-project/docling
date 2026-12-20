@@ -305,13 +305,15 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
             # walk over the XML body
             body = self.tree.xpath(f"//body[{_NOT_IN_SUB_ARTICLE}]")
+            # The structure is flat: the content is in the body, after the title,
+            # not under the title (see AGENTS.md).
             if self.root and len(body) > 0:
-                self._walk_linear(doc, self.root, body[0])
+                self._walk_linear(doc, doc.body, body[0])
 
             # walk over the XML back matter
             back = self.tree.xpath(f"//back[{_NOT_IN_SUB_ARTICLE}]")
             if self.root and len(back) > 0:
-                self._walk_linear(doc, self.root, back[0])
+                self._walk_linear(doc, doc.body, back[0])
 
             # walk over the sub-articles
             sub_articles = self.tree.xpath(
@@ -321,7 +323,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             )
             if self.root:
                 for sub_article in sub_articles:
-                    self._add_sub_article(doc, self.root, sub_article)
+                    self._add_sub_article(doc, doc.body, sub_article)
             # add author footnotes and article statements as furniture
             self._add_statements(doc, xml_components)
         except Exception:
@@ -595,28 +597,24 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if not paragraphs and not sections:
                 continue
 
-            abstract_heading = doc.add_heading(
-                parent=self.root, text=title, level=self.hlevel + 1
-            )
+            # The structure is flat: the headings and paragraphs of the abstract
+            # are siblings in the body (see AGENTS.md).
+            doc.add_heading(parent=doc.body, text=title, level=self.hlevel + 1)
 
             # Inline-group serializer spacing is tracked in docling-core#693.
             for paragraph in paragraphs:
-                self._walk_linear(doc, abstract_heading, paragraph)
+                self._walk_linear(doc, doc.body, paragraph)
 
-            # Structured abstract: emit each <sec> as a sub-heading with
-            # its own paragraph(s) beneath the abstract heading.
+            # Structured abstract: emit each <sec> as a sub-heading followed by
+            # its own paragraph(s).
             for section in sections:
                 section_title = section["title"]
                 if section_title:
-                    section_parent: NodeItem = doc.add_heading(
-                        parent=abstract_heading,
-                        text=section_title,
-                        level=self.hlevel + 2,
+                    doc.add_heading(
+                        parent=doc.body, text=section_title, level=self.hlevel + 2
                     )
-                else:
-                    section_parent = abstract_heading
                 for paragraph in section["paragraphs"]:
-                    self._walk_linear(doc, section_parent, paragraph)
+                    self._walk_linear(doc, doc.body, paragraph)
 
         return
 
@@ -634,11 +632,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             segments = (
                 JatsDocumentBackend._walk_author_footnote(statement)
                 if statement.tag == "fn"
-                else self._walk_linear(doc, self.root, statement)
+                else self._walk_linear(doc, doc.body, statement)
             )
             JatsDocumentBackend._emit_inline(
                 doc,
-                self.root,
+                doc.body,
                 segments,
                 content_layer=ContentLayer.FURNITURE,
             )
@@ -666,13 +664,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         affiliations_str = "; ".join(list(dict.fromkeys(affiliations)))
         if authors_str:
             doc.add_text(
-                parent=self.root,
+                parent=doc.body,
                 text=authors_str,
                 label=DocItemLabel.PARAGRAPH,
             )
         if affiliations_str:
             doc.add_text(
-                parent=self.root,
+                parent=doc.body,
                 text=affiliations_str,
                 label=DocItemLabel.PARAGRAPH,
             )
@@ -1564,11 +1562,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             else DEFAULT_HEADER_FOOTNOTES
         )
         hlevel: int = self.hlevel + 1
-        heading = doc.add_heading(text=title_text, parent=parent, level=hlevel)
+        doc.add_heading(text=title_text, parent=parent, level=hlevel)
         footnote_group = doc.add_group(
             label=GroupLabel.LIST,
             name="footnotes",
-            parent=heading,
+            parent=parent,
         )
         for segments in footnote_segments:
             list_item = doc.add_list_item(parent=footnote_group, text="")
@@ -1599,14 +1597,15 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if title
             else ""
         )
-        new_parent = parent
         if text:
             self.hlevel += 1
-            new_parent = doc.add_heading(text=text, parent=parent, level=self.hlevel)
+            doc.add_heading(text=text, parent=parent, level=self.hlevel)
+        # The structure is flat: the content follows the heading in the same
+        # container, not under the heading (see AGENTS.md).
         for child in node.iterchildren("body", "back"):
-            self._walk_linear(doc, new_parent, child)
+            self._walk_linear(doc, parent, child)
         for child in node.iterchildren(*_SUB_ARTICLE_TAGS):
-            self._add_sub_article(doc, new_parent, child)
+            self._add_sub_article(doc, parent, child)
         if text:
             self.hlevel -= 1
 
@@ -1642,8 +1641,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         for child in list(node):
             stop_walk: bool = False
-            # The heading or group made for a child only holds that child's
-            # content, not the siblings after it.
+            # The group made for a child only holds that child's content, not the
+            # siblings after it. A heading holds nothing: the structure is flat,
+            # and the content of a section follows its heading (see AGENTS.md).
             new_parent: NodeItem = parent
 
             # flush pending inline content before a block child in a paragraph
@@ -1661,9 +1661,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     text = DEFAULT_HEADER_ACKNOWLEDGMENTS
                 if text:
                     self.hlevel += 1
-                    new_parent = doc.add_heading(
-                        text=text, parent=parent, level=self.hlevel
-                    )
+                    doc.add_heading(text=text, parent=parent, level=self.hlevel)
             elif child.tag == "list":
                 new_parent = doc.add_group(
                     label=GroupLabel.LIST, name="list", parent=parent
@@ -1720,9 +1718,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     if len(header) > 0
                     else DEFAULT_HEADER_REFERENCES
                 )
-                new_parent = doc.add_heading(text=text, parent=parent)
+                doc.add_heading(text=text, parent=parent)
                 new_parent = doc.add_group(
-                    parent=new_parent, label=GroupLabel.LIST, name="list"
+                    parent=parent, label=GroupLabel.LIST, name="list"
                 )
             elif child.tag == "element-citation":
                 text = self._parse_element_citation(child)

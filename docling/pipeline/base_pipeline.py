@@ -17,6 +17,8 @@ from docling_core.types.doc import (
     FormItem,
     KeyValueItem,
     NodeItem,
+    SectionHeaderItem,
+    TitleItem,
 )
 
 from docling.backend.abstract_backend import (
@@ -109,6 +111,7 @@ class BasePipeline(ABC):
                 # From this stage, all operations should rely only on conv_res.output
                 conv_res._progress.phase_started(ConversionPhase.ENRICH)
                 conv_res = self._enrich_document(conv_res)
+                self._structure_document(conv_res)
                 conv_res.status = self._determine_status(conv_res)
                 # A document that completed but recorded errors is not a clean
                 # success: never report SUCCESS while conv_res.errors is non-empty.
@@ -131,6 +134,46 @@ class BasePipeline(ABC):
             conv_res._progress = ProgressReporter()
 
         return conv_res
+
+    def _structure_document(self, conv_res: ConversionResult) -> None:
+        """Give the document the structure that the pipeline options ask for.
+
+        The structure is flat by default: the content of a section follows its
+        heading in the same container (see AGENTS.md). With
+        `hierarchical_document_structure`, the content is under its heading.
+        """
+        document = conv_res.document
+        if self.pipeline_options.hierarchical_document_structure:
+            document._hierarchize()
+        else:
+            self._flatten_keeping_notes(document)
+
+    @staticmethod
+    def _flatten_keeping_notes(document: DoclingDocument) -> None:
+        """Flatten the document, but keep the notes of a title or heading on it.
+
+        A comment on a heading is a child of the heading in the notes layer. It is
+        not content of the section, but `DoclingDocument._flatten()` moves every
+        child of a heading except a leading inline group.
+        """
+        kept: list[tuple[NodeItem, list[NodeItem]]] = []
+        for item in document.texts:
+            if not isinstance(item, TitleItem | SectionHeaderItem):
+                continue
+            notes = [
+                child
+                for child in (ref.resolve(document) for ref in item.children)
+                if child.content_layer == ContentLayer.NOTES
+            ]
+            if notes:
+                note_refs = {note.self_ref for note in notes}
+                item.children = [
+                    ref for ref in item.children if ref.cref not in note_refs
+                ]
+                kept.append((item, notes))
+        document._flatten()
+        for item, notes in kept:
+            item.children.extend(note.get_ref() for note in notes)
 
     @staticmethod
     def _concatenate_page_documents(

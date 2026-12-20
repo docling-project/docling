@@ -28,8 +28,10 @@ from docling_core.transforms.serializer.doclang import (
     DocLangParams,
 )
 from docling_core.types.doc import (
+    DocItemLabel,
     DoclingDocument,
     GroupItem,
+    GroupLabel,
     ListGroup,
     ListItem,
     NodeItem,
@@ -39,8 +41,16 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.document import ContentLayer, InlineGroup
 
+from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.datamodel.base_models import DocumentStream, InputFormat
-from docling.document_converter import DocumentConverter
+from docling.datamodel.document import InputDocument, _DocumentConversionInput
+from docling.datamodel.pipeline_options import ConvertPipelineOptions
+from docling.document_converter import (
+    DocumentConverter,
+    HTMLFormatOption,
+    _get_default_option,
+)
+from docling.pipeline.base_pipeline import BasePipeline
 
 from .test_data_gen_flag import GEN_TEST_DATA
 
@@ -273,35 +283,65 @@ def _doclang(doc: DoclingDocument) -> str:
 CASES = list(SOURCES)
 
 
-@pytest.fixture(scope="module")
-def converter() -> DocumentConverter:
-    return DocumentConverter()
+_FORMAT_GUESSER = _DocumentConversionInput(path_or_stream_iterator=[])
 
 
-def _convert(converter: DocumentConverter, source: str) -> DoclingDocument:
-    name, content = SOURCES[source]
-    stream = DocumentStream(name=name, stream=BytesIO(content()))
-    return converter.convert(stream).document
+def _backend_convert(source: Path | DocumentStream) -> DoclingDocument:
+    """Convert with the default backend of the format, without the pipeline.
+
+    The pipeline flattens its result (see `BasePipeline._structure_document`). These
+    tests check that the backend itself builds the flat structure.
+    """
+    input_format = _FORMAT_GUESSER._guess_format(source)
+    assert input_format is not None, f"no format for {source}"
+    option = _get_default_option(input_format)
+    if isinstance(source, DocumentStream):
+        source.stream.seek(0)
+        stream = BytesIO(source.stream.read())
+        input_doc = InputDocument(
+            path_or_stream=stream,
+            format=input_format,
+            backend=option.backend,
+            backend_options=option.backend_options,
+            filename=source.name,
+        )
+    else:
+        input_doc = InputDocument(
+            path_or_stream=source,
+            format=input_format,
+            backend=option.backend,
+            backend_options=option.backend_options,
+        )
+    if not input_doc.valid:
+        raise ValueError(f"the input is not valid: {source}")
+    backend = input_doc._backend
+    assert isinstance(backend, DeclarativeDocumentBackend)
+    return backend.convert()
 
 
-@pytest.mark.parametrize("source", CASES)
-def test_backends_build_the_same_flat_document(
-    converter: DocumentConverter, source: str
-):
-    doc = _convert(converter, source)
-
-    assert _structure(doc) == EXPECTED
-    # Flattening the result changes nothing: the backend built it flat.
+def _assert_flat(doc: DoclingDocument) -> None:
+    """Flattening the document changes nothing: the backend built it flat."""
     flattened = copy.deepcopy(doc)
     flattened._flatten()
-    assert _structure(flattened) == EXPECTED
+    assert flattened.export_to_dict() == doc.export_to_dict()
+
+
+def _convert(source: str) -> DoclingDocument:
+    name, content = SOURCES[source]
+    return _backend_convert(DocumentStream(name=name, stream=BytesIO(content())))
 
 
 @pytest.mark.parametrize("source", CASES)
-def test_backends_give_the_same_valid_doclang(
-    converter: DocumentConverter, source: str, tmp_path: Path
-):
-    doc = _convert(converter, source)
+def test_backends_build_the_same_flat_document(source: str):
+    doc = _convert(source)
+
+    assert _structure(doc) == EXPECTED
+    _assert_flat(doc)
+
+
+@pytest.mark.parametrize("source", CASES)
+def test_backends_give_the_same_valid_doclang(source: str, tmp_path: Path):
+    doc = _convert(source)
 
     assert _doclang(doc) == EXPECTED_DOCLANG
     _validate_doclang(doc, tmp_path)
@@ -341,20 +381,15 @@ def _body_doclang(doc: DoclingDocument) -> str:
 
 
 @pytest.mark.parametrize("source", list(FLAT_DOCUMENTS))
-def test_flat_document_gives_its_reference_doclang(
-    converter: DocumentConverter, source: str, tmp_path: Path
-):
-    doc = converter.convert(FLAT_DOCUMENTS[source]).document
+def test_flat_document_gives_its_reference_doclang(source: str, tmp_path: Path):
+    doc = _backend_convert(FLAT_DOCUMENTS[source])
     _validate_doclang(doc, tmp_path)
     doclang = _body_doclang(doc)
     reference = _flat_reference(source)
     if GEN_TEST_DATA:
         reference.write_text(doclang, encoding="utf-8")
     assert doclang == reference.read_text(encoding="utf-8")
-    # Flattening the result changes nothing: the backend built it flat.
-    flattened = copy.deepcopy(doc)
-    flattened._flatten()
-    assert _body_doclang(flattened) == doclang
+    _assert_flat(doc)
 
 
 def test_flat_document_references_are_the_same():
@@ -366,3 +401,89 @@ def test_flat_document_references_are_the_same():
     assert {
         source: text == first for source, text in references.items()
     } == dict.fromkeys(references, True)
+
+
+def _declarative_sources() -> list[Path]:
+    """The test sources that a declarative backend converts by default."""
+    sources = []
+    for path in sorted(DATA.glob("*/**/*")):
+        if not path.is_file() or "groundtruth" in path.parts:
+            continue
+        try:
+            input_format = _FORMAT_GUESSER._guess_format(path)
+        except Exception:
+            continue
+        if input_format is not None and issubclass(
+            _get_default_option(input_format).backend, DeclarativeDocumentBackend
+        ):
+            sources.append(path)
+    return sources
+
+
+@pytest.mark.parametrize(
+    "path", _declarative_sources(), ids=lambda path: str(path.relative_to(DATA))
+)
+def test_every_declarative_backend_builds_a_flat_document(path: Path):
+    """Each source in the test data gives a flat document, without the pipeline."""
+    try:
+        doc = _backend_convert(path)
+    except ImportError as error:
+        pytest.skip(f"optional dependency: {error}")
+    except AssertionError:
+        raise
+    except Exception as error:
+        # Not a document on its own, e.g. the layout file of an EBCDIC source.
+        pytest.skip(f"not a document on its own: {type(error).__name__}")
+    _assert_flat(doc)
+
+
+@pytest.mark.parametrize("hierarchical", [False, True])
+def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
+    """`hierarchical_document_structure` gives a tree of sections; else it is flat."""
+    options = ConvertPipelineOptions(hierarchical_document_structure=hierarchical)
+    converter = DocumentConverter(
+        format_options={InputFormat.HTML: HTMLFormatOption(pipeline_options=options)}
+    )
+    name, content = SOURCES["html"]
+    doc = converter.convert(
+        DocumentStream(name=name, stream=BytesIO(content()))
+    ).document
+
+    expected = _convert("html")
+    if hierarchical:
+        expected._hierarchize()
+    assert doc.export_to_dict() == expected.export_to_dict()
+    top = [ref.resolve(doc).label for ref in doc.body.children]
+    if hierarchical:
+        # The content is under the title.
+        assert top == [DocItemLabel.TITLE]
+    else:
+        assert _structure(doc) == EXPECTED
+
+
+def test_pipeline_flatten_keeps_the_notes_of_a_heading():
+    """A comment on a heading stays on it; the content of the section moves out."""
+    doc = DoclingDocument(name="notes")
+    heading = doc.add_heading(text="Budget", level=1)
+    comment = doc.add_group(
+        label=GroupLabel.COMMENT_SECTION,
+        parent=heading,
+        content_layer=ContentLayer.NOTES,
+    )
+    doc.add_text(
+        label=DocItemLabel.TEXT,
+        text="Rename",
+        parent=comment,
+        content_layer=ContentLayer.NOTES,
+    )
+    paragraph = doc.add_text(label=DocItemLabel.TEXT, text="Text.", parent=heading)
+
+    BasePipeline._flatten_keeping_notes(doc)
+
+    assert heading.children == [comment.get_ref()]
+    assert comment.parent == heading.get_ref()
+    assert paragraph.parent == doc.body.get_ref()
+    assert [ref.cref for ref in doc.body.children] == [
+        heading.self_ref,
+        paragraph.self_ref,
+    ]

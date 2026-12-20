@@ -29,7 +29,10 @@ PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN" "JAT
 
 
 def _text_items(doc: DoclingDocument) -> list[tuple[int, DocItemLabel, str]]:
-    """Return the (level, label, text) of each text item, in document order."""
+    """Return the (level, label, text) of each text item, in document order.
+
+    The structure is flat: each item is in the body, at level 1.
+    """
     return [
         (level, item.label, item.text)
         for item, level in doc.iterate_items()
@@ -62,16 +65,16 @@ def test_jats_sub_article_content_is_preserved():
 
     assert _text_items(doc) == [
         (1, DocItemLabel.TITLE, "Main"),
-        (2, DocItemLabel.SECTION_HEADER, "Results"),
-        (3, DocItemLabel.TEXT, "Main paragraph."),
-        (2, DocItemLabel.SECTION_HEADER, "Acknowledgments"),
-        (3, DocItemLabel.TEXT, "Main acknowledgment."),
-        (2, DocItemLabel.SECTION_HEADER, "Decision letter"),
-        (3, DocItemLabel.TEXT, "Reviewer paragraph."),
-        (3, DocItemLabel.SECTION_HEADER, "Essential revisions"),
-        (4, DocItemLabel.TEXT, "Revision paragraph."),
-        (3, DocItemLabel.SECTION_HEADER, "Author response"),
-        (4, DocItemLabel.TEXT, "Reply paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Results"),
+        (1, DocItemLabel.TEXT, "Main paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Acknowledgments"),
+        (1, DocItemLabel.TEXT, "Main acknowledgment."),
+        (1, DocItemLabel.SECTION_HEADER, "Decision letter"),
+        (1, DocItemLabel.TEXT, "Reviewer paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Essential revisions"),
+        (1, DocItemLabel.TEXT, "Revision paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Author response"),
+        (1, DocItemLabel.TEXT, "Reply paragraph."),
     ]
 
 
@@ -89,10 +92,10 @@ def test_jats_untitled_sub_article_content_is_preserved():
 
     assert _text_items(doc) == [
         (1, DocItemLabel.TITLE, "Main"),
-        (2, DocItemLabel.TEXT, "Main paragraph."),
-        (2, DocItemLabel.TEXT, "Comment paragraph."),
-        (2, DocItemLabel.SECTION_HEADER, "Acknowledgments"),
-        (3, DocItemLabel.TEXT, "Comment acknowledgment."),
+        (1, DocItemLabel.TEXT, "Main paragraph."),
+        (1, DocItemLabel.TEXT, "Comment paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Acknowledgments"),
+        (1, DocItemLabel.TEXT, "Comment acknowledgment."),
     ]
 
 
@@ -110,6 +113,6 @@ def test_jats_sub_article_body_does_not_replace_missing_main_body():
 
     assert _text_items(doc) == [
         (1, DocItemLabel.TITLE, "Main"),
-        (2, DocItemLabel.SECTION_HEADER, "Decision letter"),
-        (3, DocItemLabel.TEXT, "Reviewer paragraph."),
+        (1, DocItemLabel.SECTION_HEADER, "Decision letter"),
+        (1, DocItemLabel.TEXT, "Reviewer paragraph."),
     ]
