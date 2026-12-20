@@ -754,3 +754,28 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
         "user0",
         "0",
     ]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_key_value_line_before_header_does_not_make_colon_the_delimiter(delimiter):
+    """A first line like `Account: 12345678` sniffs as `:` on its own.
+
+    Bank and other exports often start with such a line. The following rows
+    use another delimiter, so every record must not end up in one cell.
+    """
+    header = delimiter.join(["Date", "Description", "Amount"])
+    rows = [
+        delimiter.join([f"2024-01-{d:02d}", f"Txn {d}", "-1.50"]) for d in range(1, 31)
+    ]
+    payload = "\n".join(["Account: 12345678", header, *rows]) + "\n"
+
+    result = get_converter().convert(
+        DocumentStream(name="statement.csv", stream=BytesIO(payload.encode()))
+    )
+
+    assert result.status == ConversionStatus.SUCCESS
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (32, 3)
+    assert [cell.text for cell in table.grid[0]] == ["Account: 12345678", "", ""]
+    assert [cell.text for cell in table.grid[1]] == ["Date", "Description", "Amount"]
+    assert [cell.text for cell in table.grid[2]] == ["2024-01-01", "Txn 1", "-1.50"]
