@@ -119,6 +119,53 @@ def test_table_rule_arguments_are_not_cell_text(rule: bytes):
         assert leftover not in joined
 
 
+@pytest.mark.parametrize(
+    "row",
+    [
+        rb"Ours & \cellcolor{green!25}79.3",
+        rb"Ours & \cellcolor[HTML]{EFEFEF}\textbf{79.3}",
+        rb"\rowcolor{gray!20} Ours & 79.3",
+        rb"\rowcolor[gray]{0.9}[2pt][2pt] Ours & 79.3",
+        rb"\arrayrulecolor{gray}\midrule\arrayrulecolor[gray]{0} Ours & 79.3",
+        rb"\doublerulesepcolor{gray} Ours & 79.3",
+        rb"Ours & \best{79.3}",
+    ],
+)
+def test_table_color_arguments_are_not_cell_text(row: bytes):
+    doc = _convert_latex(
+        b"\\documentclass{article}\\usepackage[table]{xcolor}"
+        b"\\newcommand{\\best}[1]{\\cellcolor{green!25}#1}\\begin{document}"
+        b"\\begin{tabular}{lc}Model & Top-1 \\\\ "
+        + row
+        + b"\\end{tabular}\\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1", "Ours", "79.3"]
+
+
+def test_table_cell_keeps_brackets_after_cellcolor():
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{lc}Ours & \cellcolor{green!25}[12.3, 15.1]\end{tabular}"
+        rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Ours", "[12.3, 15.1]"]
+
+
+@pytest.mark.parametrize("star", [b"", b"*"])
+def test_rowcolors_arguments_are_not_body_text(star: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}Before \rowcolors"
+        + star
+        + rb"[\hline]{2}{gray!10}{white} after.\end{document}"
+    )
+
+    assert " ".join(doc.texts[-1].text.split()) == "Before after."
+
+
 def test_rule_arguments_are_not_body_text():
     doc = _convert_latex(
         b"\\documentclass{article}\\begin{document}"

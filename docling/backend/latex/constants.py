@@ -160,6 +160,12 @@ MACROS_IGNORED = frozenset(
         "bottomrule",
         "specialrule",
         "rule",
+        # Table colors, dropped for the same reason.
+        "cellcolor",
+        "rowcolor",
+        "rowcolors",
+        "arrayrulecolor",
+        "doublerulesepcolor",
         "index",
         "newacronym",
         "newglossaryentry",
