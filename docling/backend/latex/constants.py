@@ -178,9 +178,12 @@ MACROS_PARAGRAPH_BREAK = frozenset(
 MACROS_WORD_SEPARATOR = frozenset(
     [
         "linebreak",
+        "\\",
         "quad",
         "qquad",
         "enspace",
+        "enskip",
+        "thinspace",
         "hspace",
     ]
 )
