@@ -50,6 +50,23 @@ _log = logging.getLogger(__name__)
 # to an identical line is a comment.
 _LINE_COMMENT_RE = re.compile(r"^//(?!/)")
 _COMMENT_BLOCK_DELIMITER_RE = re.compile(r"/{4,}")
+# A line of four or more hyphens opens a listing block and one of four or more
+# dots opens a literal block: the count is a minimum, so "-----" opens a listing
+# just as "----" does.
+_VERBATIM_DELIMITER_RE = re.compile(r"-{4,}|\.{4,}")
+# Only a hyphen run introduces a listing, i.e. a block that takes a
+# "[source,lang]" attribute.
+_LISTING_DELIMITER_RE = re.compile(r"-{4,}")
+# A two-line section title, as Asciidoctor's `setext_section_title?` reads it:
+# a line that holds a letter or digit and does not start with ".", underlined
+# by a run of one character whose length differs from the title by less than 2.
+# Only the hyphen underline (level 1, i.e. "== Title") is read here, because a
+# hyphen run would otherwise open a listing block.
+_SETEXT_TITLE_RE = re.compile(r"(?!\.).*[^\W_].*")
+_SETEXT_LEVEL1_UNDERLINE_RE = re.compile(r"-+")
+# Block metadata (an attribute or anchor line, or a comment) may sit between a
+# block boundary and the section title it applies to.
+_BLOCK_METADATA_RE = re.compile(r"\[.*\]|//.*")
 # The "start" attribute of an ordered list, e.g. "[start=4]" or
 # "[loweralpha,start=4]", sets the number of its first item.
 _LIST_START_ATTR_RE = re.compile(
@@ -276,6 +293,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         caption_data: list[str] = []
         last_list_item: ListItem | None = None
         list_continuation = False
+        item_text_open = False
         # The marker kind of the list group at each level ("." for ordered,
         # "*" or "-" for bullets), for the list being parsed. Reset when a new
         # list starts, so a level that holds a section header is never mistaken
@@ -311,11 +329,17 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         parents=parents,
                     )
                 )
+                # A comment is markup and does not end the text of a list item.
+                item_text_open = item_text_open and isinstance(block, _CommentBlock)
                 continue
 
             line = block
             stripped_line = line.strip()
-            if in_delimited_table and self._continue_table(table_data, line):
+            # A line right below a list item is more of its text, not a paragraph.
+            item_text_open = item_text_open and self._wrap_item(last_list_item, line)
+            if item_text_open or (
+                in_delimited_table and self._continue_table(table_data, line)
+            ):
                 continue
 
             in_list, last_list_item, list_continuation = self._close_list_if_needed(
@@ -330,11 +354,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Block attributes and anchors (e.g. "[cols=\"2,1\"]", "[NOTE]",
             # "[[some-id]]") are metadata that applies to the block that
             # follows; they are never body content, so skip them.
-            if (
-                re.match(r"^\[\[.+\]\]$", stripped_line)
-                or re.match(r"^\[[^\[\]]+\]$", stripped_line)
-                or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
-            ):
+            if self._is_block_metadata(stripped_line):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
                     int(start_match.group(1)) if start_match else pending_list_start
@@ -451,6 +471,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     parent=list_parent,
                 )
                 list_continuation = False
+                item_text_open = True
 
             elif in_list and stripped_line == "+":
                 list_continuation = True
@@ -580,6 +601,25 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return False
 
     @staticmethod
+    def _is_setext_section_title(lines: list[str], i: int) -> bool:
+        """Do `lines[i]` and `lines[i + 1]` form a hyphen-underlined section title?
+
+        Asciidoctor tests for a section title only where a block starts, so the
+        title line must follow the start of input, a blank line, or block
+        metadata, and must not be metadata itself.
+        """
+        title = lines[i].rstrip()
+        underline = lines[i + 1].rstrip()
+        previous = lines[i - 1].strip() if i > 0 else ""
+        return (
+            (previous == "" or _BLOCK_METADATA_RE.fullmatch(previous) is not None)
+            and _BLOCK_METADATA_RE.fullmatch(title.strip()) is None
+            and _SETEXT_TITLE_RE.fullmatch(title) is not None
+            and _SETEXT_LEVEL1_UNDERLINE_RE.fullmatch(underline) is not None
+            and abs(len(title) - len(underline)) < 2
+        )
+
+    @staticmethod
     def _is_line_comment(line: str) -> bool:
         """Is `line` a // comment line rather than text or a //// block delimiter?"""
         return _LINE_COMMENT_RE.match(line) is not None
@@ -657,9 +697,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     yield comment
                 continue
 
-            if stripped in {"....", "----"}:
+            if _VERBATIM_DELIMITER_RE.fullmatch(stripped):
                 # "...." is a literal block; "----" a listing block. A
-                # "[source,lang]" attribute consumed just before a "----"
+                # "[source,lang]" attribute consumed just before a listing
                 # labels the listing's language.
                 block_data = []
                 block_delimiter = stripped
@@ -678,18 +718,31 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if stripped in cls._CONTENT_BLOCK_DELIMITERS:
                 if cls._has_matching_closer(lines, i, stripped):
                     open_content_blocks.append(stripped)
-                else:
-                    # Stray delimiter (no closer): break the paragraph, do not
-                    # render as text. The line must be consumed either way;
-                    # leaving `i` on it loops over the same line forever.
-                    yield ""
+                # A delimiter, with or without a closer, ends the paragraph or
+                # list item text above it and is not text itself. The line must
+                # be consumed either way; leaving `i` on it loops forever.
+                yield ""
                 i += 1
                 continue
 
+            if (
+                not open_content_blocks
+                and i + 1 < n
+                and cls._is_setext_section_title(lines, i)
+            ):
+                # Emit the title in its one-line form for the header parser.
+                yield f"== {stripped}"
+                i += 2
+                continue
+
             source_attr = cls._SOURCE_ATTR_RE.match(stripped)
-            if source_attr is not None and i + 1 < n and lines[i + 1].strip() == "----":
+            if (
+                source_attr is not None
+                and i + 1 < n
+                and _LISTING_DELIMITER_RE.fullmatch(lines[i + 1].strip())
+            ):
                 block_data = []
-                block_delimiter = "----"
+                block_delimiter = lines[i + 1].strip()
                 block_language = source_attr.group(1)
                 i += 2
                 continue
@@ -880,6 +933,34 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             parents[level] = None
             level -= 1
         return False, None, False
+
+    @staticmethod
+    def _is_block_metadata(stripped_line: str) -> bool:
+        """Check for a block anchor, block attributes or an attribute entry."""
+        return bool(
+            re.match(r"^\[\[.+\]\]$", stripped_line)
+            or re.match(r"^\[[^\[\]]+\]$", stripped_line)
+            or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
+        )
+
+    @classmethod
+    def _wrap_item(cls, item: ListItem | None, line: str) -> bool:
+        """Add a line right below a list item to its text, if it is more of it."""
+        stripped_line = line.strip()
+        if (
+            item is None
+            or stripped_line in {"", "+"}
+            or cls._is_block_metadata(stripped_line)
+            or cls._is_list_item(line)
+            or cls._is_title(line)
+            or cls._is_section_header(line)
+            or cls._is_table_line(line)
+            or cls._is_picture(line)
+            or cls._is_caption(line)
+        ):
+            return False
+        item.text = item.orig = cls._join_lines([item.text, stripped_line])
+        return True
 
     @classmethod
     def _match_list_kind(

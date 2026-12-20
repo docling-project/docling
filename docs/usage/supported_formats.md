@@ -50,6 +50,9 @@ cells follows separate handling.
 
 PowerPoint equations stored as Office Math (OMML) in text shapes are converted to
 LaTeX formula items. Equations mixed with text or list content retain their order.
+Word and PowerPoint equations use LaTeX math notation for symbols such as arrows,
+superscript digits, and fractions. For example, Markdown exports an inline
+equation containing x→0 as `$x \rightarrow 0$`.
 
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
@@ -75,6 +78,8 @@ addresses, and dates is stored as text items. Inline formulas remain formula
 children. The `metadata`, `authors`, and `affiliations` groups record source roles.
 `\thanks` and `\altaffiliation` use footnote items in these groups. Retained
 source commands use the furniture layer and do not appear in default Markdown.
+Code items from `minted` and `lstlisting` keep the language that the environment
+declares, such as `\begin{minted}{python}` or `[language=Python]`.
 
 Schema-specific support:
 
