@@ -465,7 +465,7 @@ class EnvironmentHandlerMixin:
         )
         value = self._enumerate_start(node) - 1
         value = self._apply_setcounter(leading, counter, value)
-        # Stray text before the first ``\\item`` takes the first numbers.
+        # Stray text before the first ``\item`` takes the first numbers.
         numbers = list(range(value + 1, value + stray_count + 1))
         value += stray_count
         for item_nodes in items:
