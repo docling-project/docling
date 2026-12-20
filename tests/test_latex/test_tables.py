@@ -132,6 +132,24 @@ def test_rule_arguments_are_not_body_text():
     assert "2-3" not in markdown
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        rb"\begin{tabular}[t]{lc}Model & Top-1\end{tabular}",
+        rb"\begin{tabular*}{\textwidth}[t]{lc}Model & Top-1\end{tabular*}",
+        rb"\begin{tabular}{lc}\begin{tabular}[c]{@{}c@{}}Model\end{tabular} & Top-1"
+        rb"\end{tabular}",
+    ],
+)
+def test_table_position_is_not_cell_text(table: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}" + table + rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1"]
+
+
 def test_latex_table_cells_keep_inline_formulas():
     latex_content = rb"""\documentclass{article}
 \newcommand{\mytree}{\ensuremath{\ell{\mathsf T}k}\,}
