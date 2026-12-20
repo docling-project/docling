@@ -2100,6 +2100,8 @@ def test_jats_table_cell_keeps_line_breaks():
     assert trailing.text == "Maximum"
 
     assert isinstance(rich, RichTableCell)
+    inline = rich.ref.resolve(doc).children[0].resolve(doc)
+    assert [child.resolve(doc).text for child in inline.children] == ["0.5", " 0.01"]
     assert "**0.5** 0.01" in doc.export_to_markdown()
 
 
