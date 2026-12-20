@@ -422,6 +422,8 @@ def test_utf8_bom_is_not_part_of_the_first_cell(tmp_path):
         ("sep=,\r\nName,Price\r\nApple,1.50\r\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep=\t\nName\tPrice\nApple\t1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep=^\nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        ('"sep=^"\r\nName^Price\r\nApple^2\r\n', ["Name", "Price", "Apple", "2"]),
+        ('"SEP=;"\nName;Price\nCafé;1,50\n', ["Name", "Price", "Café", "1,50"]),
         ("sep=^ \nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep=^\t\nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep= \nName Price\nApple 1.50\n", ["Name", "Price", "Apple", "1.50"]),
@@ -447,7 +449,25 @@ def test_excel_sep_line_sets_the_delimiter(csv_text, expected):
         DocumentStream(name="sep.csv", stream=BytesIO(csv_text.encode())),
         raises_on_error=True,
     )
-    cells = conv_result.document.tables[0].data.table_cells
+    table = conv_result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (2, 2)
+    assert [cell.text for cell in table.table_cells] == expected
+
+
+@pytest.mark.parametrize(
+    "csv_text, expected",
+    [
+        ('"sep=^"\n', ["sep=^"]),
+        ('"sep=^"\nApple\nBanana\n', ["sep=^", "Apple", "Banana"]),
+        ('"sep=^"\n"Apple^Banana"\n', ["sep=^", "Apple^Banana"]),
+        ('"sep=^",Notes\nApple,"sep=^"\n', ["sep=^", "Notes", "Apple", "sep=^"]),
+    ],
+)
+def test_quoted_sep_cell_stays_data(csv_text: str, expected: list[str]) -> None:
+    result = get_converter().convert(
+        DocumentStream(name="literal.csv", stream=BytesIO(csv_text.encode()))
+    )
+    cells = result.document.tables[0].data.table_cells
     assert [cell.text for cell in cells] == expected
 
 
