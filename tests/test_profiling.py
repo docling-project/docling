@@ -182,3 +182,66 @@ def test_interval_recorder_is_inert_when_profiling_is_disabled(profiling_disable
     recorder.close()
 
     assert conv_res.timings == {}
+
+
+def test_profiling_item_empty_times_returns_zero_float():
+    item = ProfilingItem(scope=ProfilingScope.PAGE)
+
+    for value in (
+        item.total(),
+        item.avg(),
+        item.mean(),
+        item.std(),
+        item.percentile(0),
+        item.percentile(50),
+        item.percentile(100),
+    ):
+        assert type(value) is float
+        assert value == 0.0
+
+
+def test_time_recorder_snapshots_enabled_flag_at_init(monkeypatch: pytest.MonkeyPatch):
+    conv_res = _StubConversionResult()
+
+    # Toggling profiling on after construction must stay inert (no AttributeError).
+    monkeypatch.setattr(settings.debug, "profile_pipeline_timings", False)
+    recorder_off = TimeRecorder(conv_res, "layout")
+    monkeypatch.setattr(settings.debug, "profile_pipeline_timings", True)
+    with recorder_off:
+        pass
+    assert conv_res.timings == {}
+
+    # Toggling profiling off mid-scope must still complete the started sample cleanly.
+    recorder_on = TimeRecorder(conv_res, "layout")
+    with recorder_on:
+        monkeypatch.setattr(settings.debug, "profile_pipeline_timings", False)
+    item = conv_res.timings["layout"]
+    assert item.count == 1
+    assert len(item.times) == 1
+    assert len(item.start_timestamps) == 1
+
+
+@pytest.mark.parametrize("bad_secs", [-0.5, float("nan"), float("inf")])
+def test_interval_recorder_rejects_negative_or_non_finite_add(
+    profiling_enabled, bad_secs: float
+):
+    recorder = TimeIntervalRecorder(_StubConversionResult(), "vlm")
+    with pytest.raises(ValueError, match="non-negative"):
+        recorder.add(bad_secs)
+
+
+def test_profiling_summary_row_uses_0_to_100_percentile_scale():
+    from docling.utils.profiling import build_profiling_summary_row
+
+    item = ProfilingItem(scope=ProfilingScope.PAGE, count=4, times=[1.0, 2.0, 3.0, 4.0])
+    row = build_profiling_summary_row("layout", item)
+
+    assert row["Stage"] == "layout"
+    assert row["count"] == 4
+    assert row["total"] == pytest.approx(10.0)
+    assert row["mean"] == pytest.approx(2.5)
+    assert row["median"] == pytest.approx(2.5)
+    assert row["min"] == pytest.approx(1.0)
+    assert row["max"] == pytest.approx(4.0)
+    assert row["0.1 percentile"] == pytest.approx(1.3)
+    assert row["0.9 percentile"] == pytest.approx(3.7)
