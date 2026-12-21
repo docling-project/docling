@@ -948,6 +948,46 @@ def test_epub_safe_extract_rejects_spoofed_total_size(tmp_path: Path):
         backend.unload()
 
 
+def test_epub_safe_extract_enforces_running_total_budget(tmp_path: Path):
+    """_safe_extract_epub must stop when cumulative extracted bytes exceed max_total_bytes."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "running_total.epub",
+        hrefs=["Text/ch1.xhtml"],
+        names=["Text/ch1.xhtml"],
+        bodies=["<p>Hello.</p>"],
+    )
+    payload = b"C" * 3500
+    with zipfile.ZipFile(epub_path, "a", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("OEBPS/Images/first.bin", payload)
+        z.writestr("OEBPS/Images/second.bin", payload)
+
+    options = EpubBackendOptions(
+        fetch_images=True,
+        enable_local_fetch=True,
+        max_file_bytes=4096,
+        max_total_bytes=5000,
+    )
+    in_doc = InputDocument(
+        path_or_stream=epub_path,
+        format=InputFormat.EPUB,
+        backend=EpubDocumentBackend,
+        backend_options=options,
+    )
+    backend = in_doc._backend
+    extract_dir = tmp_path / "extracted_running_total"
+    extract_dir.mkdir()
+    try:
+        assert backend._safe_extract_epub(extract_dir) is False
+        assert (extract_dir / "OEBPS" / "Images" / "first.bin").exists()
+        assert not (extract_dir / "OEBPS" / "Images" / "second.bin").exists()
+        total_written = sum(
+            p.stat().st_size for p in extract_dir.rglob("*") if p.is_file()
+        )
+        assert 3500 <= total_written <= options.max_total_bytes
+    finally:
+        backend.unload()
+
+
 def test_epub_safe_extract_handles_directory_entries(tmp_path: Path):
     """Directory entries in the archive are created cleanly without failing."""
     epub_path = _build_epub_with_hrefs(
