@@ -152,7 +152,8 @@ class EnvironmentHandlerMixin:
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
-                text=f"**{env_title}.**",
+                text=f"{env_title}.",
+                formatting=Formatting(bold=True),
             )
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
 
@@ -160,7 +161,8 @@ class EnvironmentHandlerMixin:
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
-                text="*Proof.*",
+                text="Proof.",
+                formatting=Formatting(italic=True),
             )
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
             body_latex = node.latex_verbatim() if node else ""
