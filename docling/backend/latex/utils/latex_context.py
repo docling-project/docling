@@ -319,6 +319,12 @@ def _build_context_db() -> Any:
             MacroSpec("midrule", "["),
             MacroSpec("bottomrule", "["),
             MacroSpec("cmidrule", _CmidruleArgsParser()),
+            # Only rowcolor takes overhangs: a bracket after cellcolor is cell text.
+            MacroSpec("cellcolor", "[{"),
+            MacroSpec("rowcolor", "[{[["),
+            MacroSpec("rowcolors", "*[{{{"),
+            MacroSpec("arrayrulecolor", "[{"),
+            MacroSpec("doublerulesepcolor", "[{"),
         ],
         prepend=True,
     )
@@ -345,6 +351,19 @@ def _build_context_db() -> Any:
                 ("otherlanguage*", "[{"),
                 ("algorithmic", "["),
             )
+        ],
+        prepend=True,
+    )
+    # Register the label argument and consume the optional no-link star
+    # before the label on hyperref and cleveref references.
+    db.add_context_category(
+        "docling-references",
+        macros=[
+            MacroSpec("pageref", "*{"),
+            MacroSpec("autoref", "*{"),
+            MacroSpec("cref", "*{"),
+            MacroSpec("Cref", "*{"),
+            MacroSpec("vref", "*{"),
         ],
         prepend=True,
     )

@@ -18,17 +18,20 @@ from docling_core.types.doc.document import (
 from docling.backend.latex.constants import (
     MACROS_ACCENTS,
     MACROS_CITATION,
+    MACROS_CITATION_VARIANTS,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
     MACROS_GLOSSARY_FIELDS,
     MACROS_IGNORED,
     MACROS_LETTERS,
+    MACROS_PARAGRAPH_BREAK,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
     MACROS_TEXT_SYMBOLS,
     MACROS_URL,
+    MACROS_WORD_SEPARATOR,
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
@@ -275,7 +278,7 @@ class TextHelperMixin:
         return LatexNodes2Text().nodelist_to_text([node])
 
     def _char_macro_to_text(self, node: LatexMacroNode) -> str | None:
-        """Return the Unicode text of an accent, letter or symbol macro.
+        """Return the Unicode text of an accent, letter, symbol or separator macro.
 
         ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß`` and
         ``\\S`` gives ``§``.
@@ -285,6 +288,10 @@ class TextHelperMixin:
         name = node.macroname
         if name in self._custom_macros:
             return None
+        if name in MACROS_PARAGRAPH_BREAK:
+            return "\n\n"
+        if name in MACROS_WORD_SEPARATOR:
+            return " "
         if name in MACROS_ACCENTS:
             args = node.nodeargd.argnlist if node.nodeargd else []
             arg = next((a for a in args if a is not None), None)
@@ -592,6 +599,9 @@ class TextHelperMixin:
                 if isinstance(text_arg, LatexGroupNode):
                     return (self._nodes_to_text(text_arg.nodelist), consumed)
             return ("", consumed)
+        if node.macroname in MACROS_CITATION_VARIANTS:
+            label = self._extract_macro_arg(node)
+            return (f"[{label}]" if label else "", consumed)
         if node.macroname in MACROS_CITATION:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
