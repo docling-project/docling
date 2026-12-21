@@ -1588,6 +1588,8 @@ def test_format_excel_value_matches_excel_display() -> None:
         (datetime(2025, 3, 1), "mmmmm d", "M 1"),
         (datetime(2025, 2, 1), '"mmmmm "mmmmm', "mmmmm F"),
         (time(13, 30), "mmmmm", "13:30:00"),
+        (time(13, 30), "mmm", "13:30:00"),
+        (time(13, 30), "mmmm", "13:30:00"),
         (datetime(2025, 2, 1), '"Due "mmm d', "Due Feb 1"),
         (datetime(2025, 2, 1), '"Due; "mmm d', "Due; Feb 1"),
         (datetime(2025, 2, 1), "yyyy-mm-dd", "2025-02-01"),
