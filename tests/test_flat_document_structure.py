@@ -17,7 +17,6 @@ its reference DocLang, and the references of all backends must be the same.
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -52,6 +51,7 @@ from docling.document_converter import (
 )
 
 from .test_data_gen_flag import GEN_TEST_DATA
+from .verify_utils import flattened_copy
 
 LINK = "https://x.org/t"
 
@@ -288,8 +288,8 @@ _FORMAT_GUESSER = _DocumentConversionInput(path_or_stream_iterator=[])
 def _backend_convert(source: Path | DocumentStream) -> DoclingDocument:
     """Convert with the default backend of the format, without the pipeline.
 
-    The pipeline flattens its result (see `BasePipeline._structure_document`). These
-    tests check that the backend itself builds the flat structure.
+    These tests check that the backend itself builds the flat structure. The
+    pipeline does not flatten (see `BasePipeline._structure_document`).
     """
     input_format = _FORMAT_GUESSER._guess_format(source)
     assert input_format is not None, f"no format for {source}"
@@ -320,9 +320,7 @@ def _backend_convert(source: Path | DocumentStream) -> DoclingDocument:
 
 def _assert_flat(doc: DoclingDocument) -> None:
     """Flattening the document changes nothing: the backend built it flat."""
-    flattened = copy.deepcopy(doc)
-    flattened._flatten()
-    assert flattened.export_to_dict() == doc.export_to_dict()
+    flattened_copy(doc, doc.name)
 
 
 def _convert(source: str) -> DoclingDocument:
@@ -460,11 +458,29 @@ def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
         assert _structure(doc) == EXPECTED
 
 
-def test_pipeline_flatten_keeps_the_notes_of_a_heading():
+def test_pipeline_does_not_flatten(monkeypatch: pytest.MonkeyPatch):
+    """The backend gives the flat structure; the pipeline does not call `_flatten()`."""
+
+    def fail(self: DoclingDocument) -> None:
+        raise AssertionError("the pipeline must not call _flatten()")
+
+    monkeypatch.setattr(DoclingDocument, "_flatten", fail)
+    name, content = SOURCES["html"]
+    doc = (
+        DocumentConverter()
+        .convert(DocumentStream(name=name, stream=BytesIO(content())))
+        .document
+    )
+    assert _structure(doc) == EXPECTED
+
+
+def test_flatten_keeps_the_notes_of_a_heading():
     """A comment on a heading stays on it; the content of the section moves out.
 
-    The pipeline calls `DoclingDocument._flatten()`, which keeps the notes of a
-    heading since docling-project/docling-core#1184.
+    `DoclingDocument._flatten()` keeps the notes of a heading since
+    docling-project/docling-core#1184. Thus `_flatten()` is a no-op for a flat
+    document with a comment on a heading (for example from ODT), and the tests
+    can check every backend with it.
     """
     doc = DoclingDocument(name="notes")
     heading = doc.add_heading(text="Budget", level=1)

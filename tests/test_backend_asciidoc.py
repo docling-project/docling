@@ -28,7 +28,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 
 from .test_data_gen_flag import GEN_TEST_DATA
-from .verify_utils import verify_document, verify_export
+from .verify_utils import flattened_copy, verify_document, verify_export
 
 
 def _get_backend(fname: Path) -> DeclarativeDocumentBackend:
@@ -945,6 +945,9 @@ def test_asciidocs_examples() -> None:
 
         # Verify markdown export
         assert verify_export(pred_md, str(gt_path) + ".md", generate=GEN_TEST_DATA)
+        # The structure is flat, so _flatten() is a no-op: check it again.
+        flat_md = flattened_copy(doc, in_path).export_to_markdown(compact_tables=True)
+        assert verify_export(flat_md, str(gt_path) + ".md", generate=GEN_TEST_DATA)
 
 
 def test_utf8_bom_does_not_hide_the_document_title(tmp_path: Path) -> None:

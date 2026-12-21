@@ -136,16 +136,14 @@ class BasePipeline(ABC):
     def _structure_document(self, conv_res: ConversionResult) -> None:
         """Give the document the structure that the pipeline options ask for.
 
-        The structure is flat by default: the content of a section follows its
-        heading in the same container (see AGENTS.md). With
-        `hierarchical_document_structure`, the content is under its heading.
+        The backends and models build a flat structure: the content of a section
+        follows its heading in the same container (see AGENTS.md). The tests check
+        that `DoclingDocument._flatten()` changes nothing in their output, so the
+        pipeline does not flatten. With `hierarchical_document_structure`, the
+        content is put under its heading.
         """
-        document = conv_res.document
         if self.pipeline_options.hierarchical_document_structure:
-            document._hierarchize()
-        else:
-            # A backend must build the flat structure itself; this is a safety net.
-            document._flatten()
+            conv_res.document._hierarchize()
 
     @staticmethod
     def _concatenate_page_documents(

@@ -92,11 +92,15 @@ change to a backend.
   title is a `TitleItem` and is not a section level, so the highest section of
   the source is level 1. Keep a level that the source skips (for example
   `<h2>` then `<h4>`).
-- The pipeline gives the structure of the output. By default it calls
-  `_flatten()`, which changes nothing when the backend is correct. With the
-  pipeline option `hierarchical_document_structure=True`, it calls
-  `_hierarchize()`: the content of a section is then under its heading. Do not
-  add a backend option for this.
+- The pipeline does not flatten the output: the backend gives the flat
+  structure. With the pipeline option `hierarchical_document_structure=True`,
+  the pipeline calls `_hierarchize()`: the content of a section is then under
+  its heading. Do not add a backend option for this.
+- `_flatten()` must be a no-op on the output of every backend. The test
+  helpers `verify_document` and `check_conversion_result_v2` in
+  `tests/verify_utils.py` check this: they apply `_flatten()` to a copy, check
+  that the copy is the same, and compare the copy with the ground truth again.
+  A test that compares only an export uses `flattened_copy` itself.
 - An `InlineGroup` holds the runs only when there are two or more, or when a
   heading or list item holds a formula or code. One run with formatting or a
   link is one item with its `formatting` and `hyperlink`.

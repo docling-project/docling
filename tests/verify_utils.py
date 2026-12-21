@@ -434,6 +434,36 @@ def verify_docitems(
     return True
 
 
+def flattened_copy(doc: DoclingDocument, source: object = "") -> DoclingDocument:
+    """Apply `DoclingDocument._flatten()` to a copy of `doc` and check it is a no-op.
+
+    A backend builds the flat structure itself (see AGENTS.md), and the pipeline
+    does not flatten its output. So `_flatten()` must not change the document:
+    the copy must be exactly the same as `doc`. The caller can check the copy
+    against the ground truth again, in the same way as `doc`.
+    """
+    flat = doc.model_copy(deep=True)
+    flat._flatten()
+    expected = doc.export_to_dict()
+    actual = flat.export_to_dict()
+    if actual != expected:
+        changed = [
+            item["self_ref"]
+            for key in ("texts", "groups", "tables", "pictures")
+            for item, flat_item in zip(
+                expected.get(key, []), actual.get(key, []), strict=False
+            )
+            if item != flat_item
+        ]
+        if expected["body"] != actual["body"]:
+            changed.insert(0, "#/body")
+        raise AssertionError(
+            f"_flatten() changes the document of {source}: the structure is not "
+            f"flat. Changed items: {changed[:10]}"
+        )
+    return flat
+
+
 def verify_md(doc_pred_md: str, doc_true_md: str, fuzzy: bool):
     return verify_text(doc_true_md, doc_pred_md, fuzzy)
 
@@ -486,6 +516,11 @@ def check_conversion_result_v2(
         _TestPagesMeta.from_page(page) for page in doc_pred_pages
     ]
     doc_pred: DoclingDocument = doc_result.document
+    doc_flat: DoclingDocument | None = None
+    try:
+        doc_flat = flattened_copy(doc_pred, input_path)
+    except AssertionError as exc:
+        failures.append(VerificationFailure(check="flatten", message=str(exc)))
     doc_pred_md = _normalize_newlines(
         doc_result.document.export_to_markdown(compact_tables=True)
     )
@@ -540,6 +575,20 @@ def check_conversion_result_v2(
             f"verify_docling_document(doc_pred, doc_true) mismatch for {input_path}",
         )
 
+        if doc_flat is not None:
+            flat_doc = doc_flat
+            run_check(
+                "docitems after _flatten()",
+                lambda: verify_docitems(
+                    doc_pred=flat_doc,
+                    doc_true=doc_true,
+                    fuzzy=fuzzy,
+                    pdf_filename=input_path.name,
+                ),
+                f"verify_docling_document(flattened doc_pred, doc_true) mismatch "
+                f"for {input_path}",
+            )
+
         run_check(
             "markdown",
             lambda: verify_md(doc_pred_md, doc_true_md, fuzzy=fuzzy),
@@ -572,6 +621,8 @@ def verify_conversion_result_v2(
 def verify_document(
     pred_doc: DoclingDocument, gtfile: str, generate: bool = False, fuzzy: bool = False
 ):
+    """Check `pred_doc` against the ground truth, before and after `_flatten()`."""
+    flat_doc = flattened_copy(pred_doc, gtfile)
     if not os.path.exists(gtfile) or generate:
         with open(gtfile, mode="w", encoding="utf-8") as fw:
             pred_dict = pred_doc.export_to_dict(
@@ -587,6 +638,8 @@ def verify_document(
 
         return verify_docitems(
             doc_pred=pred_doc, doc_true=true_doc, fuzzy=fuzzy, pdf_filename=gtfile
+        ) and verify_docitems(
+            doc_pred=flat_doc, doc_true=true_doc, fuzzy=fuzzy, pdf_filename=gtfile
         )
 
 
