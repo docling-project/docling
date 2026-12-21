@@ -65,12 +65,16 @@ def _build_context_db() -> Any:
     if not _PYLATEXENC_AVAILABLE:
         return None
     db = get_default_latex_context_db()
-    # pylatexenc knows tabular, tabular* and tabularx but not longtable, whose
-    # column specification would otherwise stay in the body and be read as the
-    # first cell of the table.
+    # pylatexenc does not know longtable, nor the optional position of tabular and
+    # tabular*. The column specification would then stay in the body and be read
+    # as the first cell of the table.
     db.add_context_category(
         "docling-tables",
-        environments=[EnvironmentSpec("longtable", "[{")],
+        environments=[
+            EnvironmentSpec("longtable", "[{"),
+            EnvironmentSpec("tabular", "[{"),
+            EnvironmentSpec("tabular*", "{[{"),
+        ],
         macros=[
             MacroSpec("multicolumn", "{{{"),
             MacroSpec("multirow", "[{[{[{"),
