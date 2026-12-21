@@ -129,13 +129,15 @@ def test_latex_preamble_author_keeps_group_and_formula():
 
 def test_latex_authors_in_a_parbox_are_split():
     doc = _convert(
-        rb"\documentclass{article}\begin{document}"
-        rb"\author{\parbox{11cm}{First Author \and Second Author}}\end{document}"
+        rb"\documentclass{article}"
+        rb"\author{\parbox{11cm}{First Author \and Second Author}}"
+        rb"\begin{document}Body.\end{document}"
     )
 
     assert [
         item.text for item in doc.texts if _parent_group_name(doc, item) == "authors"
     ] == ["First Author", "Second Author"]
+    assert not any("parbox" in item.text for item in doc.texts)
 
 
 def test_latex_footnote_of_each_author_follows_that_author():

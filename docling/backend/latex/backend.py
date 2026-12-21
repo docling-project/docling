@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.backend.latex.constants import MACROS_IGNORED
+from docling.backend.latex.constants import MACROS_BOX, MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
@@ -210,6 +210,7 @@ class LatexDocumentBackend(
                 if (
                     isinstance(node, LatexMacroNode)
                     and node.macroname in MACROS_IGNORED
+                    and node.macroname not in MACROS_BOX
                 ):
                     if in_preamble or node.macroname.startswith("new"):
                         commands.append((node.pos, node.latex_verbatim()))
