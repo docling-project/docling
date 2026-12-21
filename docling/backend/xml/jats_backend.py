@@ -1611,6 +1611,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             "fig",
             "preformat",
             "code",
+            "disp-quote",
+            "speech",
+            "statement",
         ]
         new_parent: NodeItem = parent
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
