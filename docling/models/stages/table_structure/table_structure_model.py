@@ -5,6 +5,7 @@ import copy
 import logging
 import warnings
 from collections.abc import Iterable, Sequence
+from itertools import groupby
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -79,6 +80,66 @@ def _words_and_ocr_cells(
     native_cells = native_words + _uncovered(native_lines, [*native_words, *ocr_lines])
     ocr_words = _uncovered([w for w in non_empty_words if w.from_ocr], native_cells)
     return native_cells + ocr_words + _uncovered(ocr_lines, ocr_words)
+
+
+def _restore_merged_header_columns(
+    cells: list[TableCell], num_cols: int, otsl_seq: list[str], predict_details: dict
+) -> int:
+    """Keep empty columns spanned by a matched header in the decoded grid."""
+    if not cells or not otsl_seq or otsl_seq[-1] != "nl":
+        return num_cols
+    rows = [
+        list(row)
+        for is_break, row in groupby(otsl_seq, lambda tag: tag == "nl")
+        if not is_break
+    ]
+    if not rows:
+        return num_cols
+    width = len(rows[0])
+    if width <= num_cols or any(len(row) != width for row in rows):
+        return num_cols
+
+    # TFPredictor keeps the pre-compression offsets in its per-token responses.
+    # Its merged response keeps the first match at each position.
+    original_spans: dict[tuple[int, int], int] = {}
+    for match in predict_details.get("docling_responses", []):
+        row = match["start_row_offset_idx"]
+        col = match["start_col_offset_idx"]
+        original_spans.setdefault((row, col), match["col_span"])
+    row_ids = sorted({row for row, _ in original_spans})
+    col_ids = sorted({col for _, col in original_spans})
+    if len(col_ids) != num_cols or len(original_spans) != len(cells):
+        return num_cols
+
+    missing = set(range(width)).difference(col_ids)
+    if any(
+        row[col] not in {"ecel", "lcel", "ucel", "xcel"}
+        for row in rows
+        for col in missing
+    ):
+        # Matching can also drop false-positive columns. Only restore gaps
+        # the decoder describes as empty or continuations throughout.
+        return num_cols
+
+    restored = []
+    header_columns: set[int] = set()
+    for cell in cells:
+        row = row_ids[cell.start_row_offset_idx]
+        col = col_ids[cell.start_col_offset_idx]
+        span = original_spans[row, col]
+        if not 0 <= col < col + span <= width:
+            return num_cols
+        restored.append((cell, col, span))
+        if cell.column_header and span > cell.col_span:
+            header_columns.update(range(col + 1, col + span))
+    if not missing.issubset(header_columns):
+        return num_cols
+
+    for cell, col, span in restored:
+        cell.start_col_offset_idx = col
+        cell.end_col_offset_idx = col + span
+        cell.col_span = span
+    return width
 
 
 class TableStructureModel(BaseTableStructureModel):
@@ -378,6 +439,13 @@ class TableStructureModel(BaseTableStructureModel):
                         )
                         num_rows, num_cols, table_cells = 0, 0, []
                         keep_table_text_as_child(table_cluster, page)
+                    elif self.do_cell_matching:
+                        num_cols = _restore_merged_header_columns(
+                            table_cells,
+                            num_cols,
+                            otsl_seq,
+                            table_out["predict_details"],
+                        )
 
                     tbl = Table(
                         otsl_seq=otsl_seq,
@@ -492,6 +560,10 @@ class TableStructureModel(BaseTableStructureModel):
         num_rows = table_out["predict_details"].get("num_rows", 0)
         num_cols = table_out["predict_details"].get("num_cols", 0)
         otsl_seq = table_out["predict_details"].get("prediction", {}).get("rs_seq", [])
+        if self.do_cell_matching:
+            num_cols = _restore_merged_header_columns(
+                table_cells, num_cols, otsl_seq, table_out["predict_details"]
+            )
 
         return Table(
             otsl_seq=otsl_seq,
