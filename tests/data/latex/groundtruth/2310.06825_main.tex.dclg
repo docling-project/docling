@@ -413,7 +413,8 @@
   <table>
     <ched/>
     <text><bold>Model</bold></text>
-    <ecel/>
+    <ched/>
+    <text><bold>Chatbot Arena ELO Rating</bold></text>
     <ched/>
     <text><bold>MT Bench</bold></text>
     <nl/>

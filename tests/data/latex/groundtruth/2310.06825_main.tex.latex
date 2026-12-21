@@ -170,7 +170,7 @@ Mistral\textasciitilde{}7B\textbackslash{}xspace & Pretrained & \textbf{60.1\%} 
 \begin{table}[h]
 \begin{tabular}{|l|l|l|}
 \hline
-\textbf{Model} &  & \textbf{MT Bench} \\ \hline
+\textbf{Model} & \textbf{Chatbot Arena ELO Rating} & \textbf{MT Bench} \\ \hline
 WizardLM 13B v1.2 & 1047 & 7.2 \\ \hline
 \textbf{Mistral 7B Instruct} & \textbf{1031} & \textbf{6.84 +/- 0.07} \\ \hline
 Llama 2 13B Chat & 1012 & 6.65 \\ \hline

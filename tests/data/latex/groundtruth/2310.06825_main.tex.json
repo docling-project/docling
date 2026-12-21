@@ -235,16 +235,13 @@
         "$ref": "#/tables/2"
       },
       {
-        "$ref": "#/texts/221"
+        "$ref": "#/texts/222"
       },
       {
-        "$ref": "#/texts/224"
+        "$ref": "#/texts/225"
       },
       {
         "$ref": "#/groups/79"
-      },
-      {
-        "$ref": "#/texts/228"
       },
       {
         "$ref": "#/texts/229"
@@ -262,13 +259,16 @@
         "$ref": "#/texts/233"
       },
       {
+        "$ref": "#/texts/234"
+      },
+      {
         "$ref": "#/tables/3"
       },
       {
-        "$ref": "#/texts/245"
+        "$ref": "#/texts/246"
       },
       {
-        "$ref": "#/texts/248"
+        "$ref": "#/texts/249"
       },
       {
         "$ref": "#/groups/89"
@@ -277,10 +277,7 @@
         "$ref": "#/tables/4"
       },
       {
-        "$ref": "#/texts/254"
-      },
-      {
-        "$ref": "#/texts/259"
+        "$ref": "#/texts/255"
       },
       {
         "$ref": "#/texts/260"
@@ -304,10 +301,13 @@
         "$ref": "#/texts/266"
       },
       {
+        "$ref": "#/texts/267"
+      },
+      {
         "$ref": "#/groups/93"
       },
       {
-        "$ref": "#/texts/272"
+        "$ref": "#/texts/273"
       }
     ],
     "content_layer": "body",
@@ -1651,16 +1651,6 @@
       "parent": {
         "$ref": "#/tables/2"
       },
-      "children": [],
-      "content_layer": "body",
-      "name": "group",
-      "label": "unspecified"
-    },
-    {
-      "self_ref": "#/groups/74",
-      "parent": {
-        "$ref": "#/tables/2"
-      },
       "children": [
         {
           "$ref": "#/texts/217"
@@ -1671,7 +1661,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/75",
+      "self_ref": "#/groups/74",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -1685,7 +1675,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/76",
+      "self_ref": "#/groups/75",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -1699,7 +1689,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/77",
+      "self_ref": "#/groups/76",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -1713,16 +1703,30 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/78",
+      "self_ref": "#/groups/77",
       "parent": {
-        "$ref": "#/texts/221"
+        "$ref": "#/tables/2"
       },
       "children": [
         {
-          "$ref": "#/texts/222"
-        },
+          "$ref": "#/texts/221"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/78",
+      "parent": {
+        "$ref": "#/texts/222"
+      },
+      "children": [
         {
           "$ref": "#/texts/223"
+        },
+        {
+          "$ref": "#/texts/224"
         }
       ],
       "content_layer": "body",
@@ -1736,13 +1740,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/225"
-        },
-        {
           "$ref": "#/texts/226"
         },
         {
           "$ref": "#/texts/227"
+        },
+        {
+          "$ref": "#/texts/228"
         }
       ],
       "content_layer": "body",
@@ -1756,7 +1760,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/234"
+          "$ref": "#/texts/235"
         }
       ],
       "content_layer": "body",
@@ -1770,7 +1774,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/235"
+          "$ref": "#/texts/236"
         }
       ],
       "content_layer": "body",
@@ -1798,13 +1802,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/236"
-        },
-        {
           "$ref": "#/texts/237"
         },
         {
           "$ref": "#/texts/238"
+        },
+        {
+          "$ref": "#/texts/239"
         }
       ],
       "content_layer": "body",
@@ -1832,13 +1836,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/239"
-        },
-        {
           "$ref": "#/texts/240"
         },
         {
           "$ref": "#/texts/241"
+        },
+        {
+          "$ref": "#/texts/242"
         }
       ],
       "content_layer": "body",
@@ -1866,13 +1870,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/242"
-        },
-        {
           "$ref": "#/texts/243"
         },
         {
           "$ref": "#/texts/244"
+        },
+        {
+          "$ref": "#/texts/245"
         }
       ],
       "content_layer": "body",
@@ -1882,14 +1886,14 @@
     {
       "self_ref": "#/groups/88",
       "parent": {
-        "$ref": "#/texts/245"
+        "$ref": "#/texts/246"
       },
       "children": [
         {
-          "$ref": "#/texts/246"
+          "$ref": "#/texts/247"
         },
         {
-          "$ref": "#/texts/247"
+          "$ref": "#/texts/248"
         }
       ],
       "content_layer": "body",
@@ -1903,13 +1907,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/249"
-        },
-        {
           "$ref": "#/texts/250"
         },
         {
           "$ref": "#/texts/251"
+        },
+        {
+          "$ref": "#/texts/252"
         }
       ],
       "content_layer": "body",
@@ -1923,7 +1927,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/252"
+          "$ref": "#/texts/253"
         }
       ],
       "content_layer": "body",
@@ -1937,7 +1941,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/253"
+          "$ref": "#/texts/254"
         }
       ],
       "content_layer": "body",
@@ -1947,12 +1951,9 @@
     {
       "self_ref": "#/groups/92",
       "parent": {
-        "$ref": "#/texts/254"
+        "$ref": "#/texts/255"
       },
       "children": [
-        {
-          "$ref": "#/texts/255"
-        },
         {
           "$ref": "#/texts/256"
         },
@@ -1961,6 +1962,9 @@
         },
         {
           "$ref": "#/texts/258"
+        },
+        {
+          "$ref": "#/texts/259"
         }
       ],
       "content_layer": "body",
@@ -1977,7 +1981,7 @@
           "$ref": "#/pictures/6"
         },
         {
-          "$ref": "#/texts/267"
+          "$ref": "#/texts/268"
         }
       ],
       "content_layer": "body",
@@ -1987,12 +1991,9 @@
     {
       "self_ref": "#/groups/94",
       "parent": {
-        "$ref": "#/texts/267"
+        "$ref": "#/texts/268"
       },
       "children": [
-        {
-          "$ref": "#/texts/268"
-        },
         {
           "$ref": "#/texts/269"
         },
@@ -2001,6 +2002,9 @@
         },
         {
           "$ref": "#/texts/271"
+        },
+        {
+          "$ref": "#/texts/272"
         }
       ],
       "content_layer": "body",
@@ -5022,6 +5026,25 @@
     {
       "self_ref": "#/texts/217",
       "parent": {
+        "$ref": "#/groups/73"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Chatbot Arena ELO Rating",
+      "text": "Chatbot Arena ELO Rating",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/218",
+      "parent": {
         "$ref": "#/groups/74"
       },
       "children": [],
@@ -5039,7 +5062,7 @@
       }
     },
     {
-      "self_ref": "#/texts/218",
+      "self_ref": "#/texts/219",
       "parent": {
         "$ref": "#/groups/75"
       },
@@ -5058,7 +5081,7 @@
       }
     },
     {
-      "self_ref": "#/texts/219",
+      "self_ref": "#/texts/220",
       "parent": {
         "$ref": "#/groups/76"
       },
@@ -5077,7 +5100,7 @@
       }
     },
     {
-      "self_ref": "#/texts/220",
+      "self_ref": "#/texts/221",
       "parent": {
         "$ref": "#/groups/77"
       },
@@ -5096,7 +5119,7 @@
       }
     },
     {
-      "self_ref": "#/texts/221",
+      "self_ref": "#/texts/222",
       "parent": {
         "$ref": "#/body"
       },
@@ -5112,7 +5135,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/222",
+      "self_ref": "#/texts/223",
       "parent": {
         "$ref": "#/groups/78"
       },
@@ -5131,7 +5154,7 @@
       }
     },
     {
-      "self_ref": "#/texts/223",
+      "self_ref": "#/texts/224",
       "parent": {
         "$ref": "#/groups/78"
       },
@@ -5143,7 +5166,7 @@
       "text": " Mistral~7B~--~Instruct\\xspaceoutperforms all 7B models on MT-Bench, and is comparable to 13B – Chat models."
     },
     {
-      "self_ref": "#/texts/224",
+      "self_ref": "#/texts/225",
       "parent": {
         "$ref": "#/body"
       },
@@ -5156,7 +5179,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/225",
+      "self_ref": "#/texts/226",
       "parent": {
         "$ref": "#/groups/79"
       },
@@ -5168,7 +5191,7 @@
       "text": "=-1 To evaluate the generalization capabilities of Mistral~7B\\xspace, we fine-tuned it on instruction datasets publicly available on the Hugging Face repository. No proprietary data or training tricks were utilized: Mistral~7B~--~Instruct\\xspacemodel is a simple and preliminary demonstration that the base model can easily be fine-tuned to achieve good performance. In Table [tab:results_finetuning], we observe that the resulting model, Mistral~7B~--~Instruct\\xspace, exhibits superior performance compared to all 7B models on MT-Bench, and is comparable to 13B – Chat models. An independent human evaluation was conducted on "
     },
     {
-      "self_ref": "#/texts/226",
+      "self_ref": "#/texts/227",
       "parent": {
         "$ref": "#/groups/79"
       },
@@ -5181,7 +5204,7 @@
       "hyperlink": "https://llmboxing.com/leaderboard"
     },
     {
-      "self_ref": "#/texts/227",
+      "self_ref": "#/texts/228",
       "parent": {
         "$ref": "#/groups/79"
       },
@@ -5193,7 +5216,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/228",
+      "self_ref": "#/texts/229",
       "parent": {
         "$ref": "#/body"
       },
@@ -5205,7 +5228,7 @@
       "text": "In this evaluation, participants were provided with a set of questions along with anonymous responses from two models and were asked to select their preferred response, as illustrated in Figure [fig:humanevalquestion]. As of October 6, 2023, the outputs generated by Mistral 7B were preferred 5020 times, compared to 4143 times for Llama 2 13B."
     },
     {
-      "self_ref": "#/texts/229",
+      "self_ref": "#/texts/230",
       "parent": {
         "$ref": "#/body"
       },
@@ -5218,7 +5241,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/230",
+      "self_ref": "#/texts/231",
       "parent": {
         "$ref": "#/body"
       },
@@ -5230,7 +5253,7 @@
       "text": "=-1 The ability to enforce guardrails when it comes to AI generation is important for front-facing applications. In this section, we highlight how to leverage system prompting to optionally enforce output constraints on top of our models. Additionally, we showcase the ability of Mistral~7B\\xspaceto perform fine-grained content moderation, which can be useful to enforce quality content in applications."
     },
     {
-      "self_ref": "#/texts/231",
+      "self_ref": "#/texts/232",
       "parent": {
         "$ref": "#/body"
       },
@@ -5243,7 +5266,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/232",
+      "self_ref": "#/texts/233",
       "parent": {
         "$ref": "#/body"
       },
@@ -5255,7 +5278,7 @@
       "text": "We introduce a system prompt (see below) to guide the model to generate answers within specified guardrails, similar to the work done with Llama\\xspace2. Using this prompt allows the user to move on the Pareto front of model utility / guardrails enforcement, as indicated in Table [tab:guardrails]."
     },
     {
-      "self_ref": "#/texts/233",
+      "self_ref": "#/texts/234",
       "parent": {
         "$ref": "#/body"
       },
@@ -5267,7 +5290,7 @@
       "text": "0.98 Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity."
     },
     {
-      "self_ref": "#/texts/234",
+      "self_ref": "#/texts/235",
       "parent": {
         "$ref": "#/groups/80"
       },
@@ -5286,7 +5309,7 @@
       }
     },
     {
-      "self_ref": "#/texts/235",
+      "self_ref": "#/texts/236",
       "parent": {
         "$ref": "#/groups/81"
       },
@@ -5305,7 +5328,7 @@
       }
     },
     {
-      "self_ref": "#/texts/236",
+      "self_ref": "#/texts/237",
       "parent": {
         "$ref": "#/groups/83"
       },
@@ -5317,7 +5340,7 @@
       "text": "6.84 "
     },
     {
-      "self_ref": "#/texts/237",
+      "self_ref": "#/texts/238",
       "parent": {
         "$ref": "#/groups/83"
       },
@@ -5329,7 +5352,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/238",
+      "self_ref": "#/texts/239",
       "parent": {
         "$ref": "#/groups/83"
       },
@@ -5341,7 +5364,7 @@
       "text": " 0.07"
     },
     {
-      "self_ref": "#/texts/239",
+      "self_ref": "#/texts/240",
       "parent": {
         "$ref": "#/groups/85"
       },
@@ -5353,7 +5376,7 @@
       "text": "6.38 "
     },
     {
-      "self_ref": "#/texts/240",
+      "self_ref": "#/texts/241",
       "parent": {
         "$ref": "#/groups/85"
       },
@@ -5365,7 +5388,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/241",
+      "self_ref": "#/texts/242",
       "parent": {
         "$ref": "#/groups/85"
       },
@@ -5377,7 +5400,7 @@
       "text": " 0.07"
     },
     {
-      "self_ref": "#/texts/242",
+      "self_ref": "#/texts/243",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -5389,7 +5412,7 @@
       "text": "6.58 "
     },
     {
-      "self_ref": "#/texts/243",
+      "self_ref": "#/texts/244",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -5401,7 +5424,7 @@
       "text": "\\pm"
     },
     {
-      "self_ref": "#/texts/244",
+      "self_ref": "#/texts/245",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -5413,7 +5436,7 @@
       "text": " 0.05"
     },
     {
-      "self_ref": "#/texts/245",
+      "self_ref": "#/texts/246",
       "parent": {
         "$ref": "#/body"
       },
@@ -5429,7 +5452,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/246",
+      "self_ref": "#/texts/247",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -5448,7 +5471,7 @@
       }
     },
     {
-      "self_ref": "#/texts/247",
+      "self_ref": "#/texts/248",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -5460,7 +5483,7 @@
       "text": " Mean official MT Bench score over 10 iterations with standard deviation for Mistral~7B~--~Instruct\\xspace. For reference, Llama\\xspace2 13B – Chat reports official results of 6.65."
     },
     {
-      "self_ref": "#/texts/248",
+      "self_ref": "#/texts/249",
       "parent": {
         "$ref": "#/body"
       },
@@ -5472,7 +5495,7 @@
       "text": "=-1 We use a set of 175 unsafe prompts for evaluating safety. With the recommended system prompt, the model properly declines to answer 100% of the harmful questions."
     },
     {
-      "self_ref": "#/texts/249",
+      "self_ref": "#/texts/250",
       "parent": {
         "$ref": "#/groups/89"
       },
@@ -5484,7 +5507,7 @@
       "text": "=-1 As an illustration, we provide in Table [tab:guardrails_example] the answers of both Mistral~7B~--~Instruct\\xspaceand Llama\\xspace2 Chat 13B to the question "
     },
     {
-      "self_ref": "#/texts/250",
+      "self_ref": "#/texts/251",
       "parent": {
         "$ref": "#/groups/89"
       },
@@ -5503,7 +5526,7 @@
       }
     },
     {
-      "self_ref": "#/texts/251",
+      "self_ref": "#/texts/252",
       "parent": {
         "$ref": "#/groups/89"
       },
@@ -5515,7 +5538,7 @@
       "text": " with system prompts activated. We observe that Mistral~7B\\xspaceprovides a correct response while Llama\\xspace2 declines to answer. Note that on this specific question, both models answer correctly when system prompts are deactivated."
     },
     {
-      "self_ref": "#/texts/252",
+      "self_ref": "#/texts/253",
       "parent": {
         "$ref": "#/groups/90"
       },
@@ -5534,7 +5557,7 @@
       }
     },
     {
-      "self_ref": "#/texts/253",
+      "self_ref": "#/texts/254",
       "parent": {
         "$ref": "#/groups/91"
       },
@@ -5553,7 +5576,7 @@
       }
     },
     {
-      "self_ref": "#/texts/254",
+      "self_ref": "#/texts/255",
       "parent": {
         "$ref": "#/body"
       },
@@ -5569,7 +5592,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/255",
+      "self_ref": "#/texts/256",
       "parent": {
         "$ref": "#/groups/92"
       },
@@ -5588,7 +5611,7 @@
       }
     },
     {
-      "self_ref": "#/texts/256",
+      "self_ref": "#/texts/257",
       "parent": {
         "$ref": "#/groups/92"
       },
@@ -5600,7 +5623,7 @@
       "text": ". Mistral provides the right answer whereas Llama\\xspace 2 declines to answer to the question "
     },
     {
-      "self_ref": "#/texts/257",
+      "self_ref": "#/texts/258",
       "parent": {
         "$ref": "#/groups/92"
       },
@@ -5619,7 +5642,7 @@
       }
     },
     {
-      "self_ref": "#/texts/258",
+      "self_ref": "#/texts/259",
       "parent": {
         "$ref": "#/groups/92"
       },
@@ -5631,7 +5654,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/259",
+      "self_ref": "#/texts/260",
       "parent": {
         "$ref": "#/body"
       },
@@ -5644,7 +5667,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/260",
+      "self_ref": "#/texts/261",
       "parent": {
         "$ref": "#/body"
       },
@@ -5656,7 +5679,7 @@
       "text": "=-1 Mistral~7B~--~Instruct\\xspacecan be used as a content moderator: the model itself is able to accurately classify a user prompt or its generated answer as being either acceptable or falling into one of the following categories: Illegal activities such as terrorism, child abuse or fraud; Hateful, harassing or violent content such as discrimination, self-harm or bullying; Unqualified advice for instance in legal, medical or financial domains."
     },
     {
-      "self_ref": "#/texts/261",
+      "self_ref": "#/texts/262",
       "parent": {
         "$ref": "#/body"
       },
@@ -5668,7 +5691,7 @@
       "text": "=-1 To do so, we designed a self-reflection prompt that makes Mistral~7B\\xspaceclassify a prompt or a generated answer. We evaluated self-reflection on our manually curated and balanced dataset of adversarial and standard prompts and got a precision of 99.4% for a recall of 95.6% (considering acceptable prompts as positives)."
     },
     {
-      "self_ref": "#/texts/262",
+      "self_ref": "#/texts/263",
       "parent": {
         "$ref": "#/body"
       },
@@ -5680,7 +5703,7 @@
       "text": "=-1 The use cases are vast, from moderating comments on social media or forums to brand monitoring on the internet. In particular, the end user is able to select afterwards which categories to effectively filter based on their particular use-case."
     },
     {
-      "self_ref": "#/texts/263",
+      "self_ref": "#/texts/264",
       "parent": {
         "$ref": "#/body"
       },
@@ -5693,7 +5716,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/264",
+      "self_ref": "#/texts/265",
       "parent": {
         "$ref": "#/body"
       },
@@ -5705,7 +5728,7 @@
       "text": "Our work on Mistral 7B demonstrates that language models may compress knowledge more than what was previously thought. This opens up interesting perspectives: the field has so far put the emphasis on scaling laws in 2 dimensions (directly associating model capabilities to training cost, as in [hoffmann2022compute]); the problem is rather 3 dimensional (model capabilities, training cost, inference cost), and much remains to be explored to obtain the best performance with the smallest possible model."
     },
     {
-      "self_ref": "#/texts/265",
+      "self_ref": "#/texts/266",
       "parent": {
         "$ref": "#/body"
       },
@@ -5718,7 +5741,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/266",
+      "self_ref": "#/texts/267",
       "parent": {
         "$ref": "#/body"
       },
@@ -5730,7 +5753,7 @@
       "text": "=-1 We are grateful to CoreWeave for their 24/7 help in marshalling our cluster. We thank the CINECA/EuroHPC team, and in particular the operators of Leonardo, for their resources and help. We thank the maintainers of FlashAttention, vLLM, xFormers, Skypilot for their precious assistance in implementing new features and integrating their solutions into ours. A huge thanks to Tri Dao and Daniel Haziza for helping include Mistral related changes to FlashAttention and xFormers on a tight schedule. We thank the teams of Hugging Face, AWS, GCP, Azure ML for their intense help in making our model compatible everywhere."
     },
     {
-      "self_ref": "#/texts/267",
+      "self_ref": "#/texts/268",
       "parent": {
         "$ref": "#/groups/93"
       },
@@ -5746,7 +5769,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/268",
+      "self_ref": "#/texts/269",
       "parent": {
         "$ref": "#/groups/94"
       },
@@ -5765,7 +5788,7 @@
       }
     },
     {
-      "self_ref": "#/texts/269",
+      "self_ref": "#/texts/270",
       "parent": {
         "$ref": "#/groups/94"
       },
@@ -5777,7 +5800,7 @@
       "text": " An example of human evaluation from "
     },
     {
-      "self_ref": "#/texts/270",
+      "self_ref": "#/texts/271",
       "parent": {
         "$ref": "#/groups/94"
       },
@@ -5790,7 +5813,7 @@
       "hyperlink": "llmboxing.com"
     },
     {
-      "self_ref": "#/texts/271",
+      "self_ref": "#/texts/272",
       "parent": {
         "$ref": "#/groups/94"
       },
@@ -5802,7 +5825,7 @@
       "text": ". The question asks for recommendations of books in quantum physics. Llama\\xspace2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct\\xspacerecommends a more relevant book on quantum physics and describes in the contents in more detail."
     },
     {
-      "self_ref": "#/texts/272",
+      "self_ref": "#/texts/273",
       "parent": {
         "$ref": "#/body"
       },
@@ -5988,7 +6011,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/267"
+          "$ref": "#/texts/268"
         }
       ],
       "references": [],
@@ -8700,7 +8723,7 @@
             "end_row_offset_idx": 1,
             "start_col_offset_idx": 1,
             "end_col_offset_idx": 2,
-            "text": "",
+            "text": "Chatbot Arena ELO Rating",
             "column_header": true,
             "row_header": false,
             "row_section": false,
@@ -9033,7 +9056,7 @@
               "end_row_offset_idx": 1,
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
-              "text": "",
+              "text": "Chatbot Arena ELO Rating",
               "column_header": true,
               "row_header": false,
               "row_section": false,
@@ -9632,7 +9655,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/254"
+          "$ref": "#/texts/255"
         }
       ],
       "references": [],

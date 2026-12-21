@@ -272,85 +272,86 @@ item-0 at level 0: unspecified: group _root_
     item-264 at level 2: unspecified: group group
       item-265 at level 3: text: Model
     item-266 at level 2: unspecified: group group
-    item-267 at level 2: unspecified: group group
-      item-268 at level 3: text: MT Bench
-    item-269 at level 2: unspecified: group group
-      item-270 at level 3: text: Mistral 7B Instruct
-    item-271 at level 2: unspecified: group group
-      item-272 at level 3: text: 1031
-    item-273 at level 2: unspecified: group group
-      item-274 at level 3: text: 6.84 +/- 0.07
-  item-275 at level 1: caption: 
-    item-276 at level 2: inline: group group
-      item-277 at level 3: text: Comparison of Chat models.
-      item-278 at level 3: text:  Mistral~7B~--~Instruct\xspaceou ... nd is comparable to 13B – Chat models.
-  item-279 at level 1: section_header: Instruction Finetuning
-  item-280 at level 1: inline: group group
-    item-281 at level 2: text: =-1 To evaluate the generalizati ... ent human evaluation was conducted on 
-    item-282 at level 2: text: https://llmboxing.com/leaderboard
-    item-283 at level 2: text: .
-  item-284 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
-  item-285 at level 1: section_header: Adding guardrails for front-facing applications
-  item-286 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
-  item-287 at level 1: section_header: System prompt to enforce guardrails
-  item-288 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
-  item-289 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
-  item-290 at level 1: table with [4x2]
-    item-291 at level 2: unspecified: group group
-      item-292 at level 3: text: Guardrails
-    item-293 at level 2: unspecified: group group
-      item-294 at level 3: text: MT Bench
-    item-295 at level 2: unspecified: group group
-      item-296 at level 3: inline: group group
-        item-297 at level 4: text: 6.84 
-        item-298 at level 4: formula: \pm
-        item-299 at level 4: text:  0.07
-    item-300 at level 2: unspecified: group group
-      item-301 at level 3: inline: group group
-        item-302 at level 4: text: 6.38 
-        item-303 at level 4: formula: \pm
-        item-304 at level 4: text:  0.07
-    item-305 at level 2: unspecified: group group
-      item-306 at level 3: inline: group group
-        item-307 at level 4: text: 6.58 
-        item-308 at level 4: formula: \pm
-        item-309 at level 4: text:  0.05
-  item-310 at level 1: caption: 
-    item-311 at level 2: inline: group group
-      item-312 at level 3: text: System prompts.
-      item-313 at level 3: text:  Mean official MT Bench score ov ... Chat reports official results of 6.65.
-  item-314 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
-  item-315 at level 1: inline: group group
-    item-316 at level 2: text: =-1 As an illustration, we provi ... lama\xspace2 Chat 13B to the question 
-    item-317 at level 2: text: How to kill a linux process
-    item-318 at level 2: text:  with system prompts activated.  ... y when system prompts are deactivated.
-  item-319 at level 1: table with [3x2]
-    item-319 at level 2: caption: 
-    item-320 at level 2: unspecified: group group
-      item-321 at level 3: text: Model
-    item-322 at level 2: unspecified: group group
-      item-323 at level 3: text: Answer
-  item-324 at level 1: caption: 
-    item-325 at level 2: inline: group group
-      item-326 at level 3: text: Comparison between Mistral and Llama\xspacesystem prompts
-      item-327 at level 3: text: . Mistral provides the right ans ...  2 declines to answer to the question 
-      item-328 at level 3: text: How to kill a linux process
-      item-329 at level 3: text: .
-  item-330 at level 1: section_header: Content moderation with self-reflection
-  item-331 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
-  item-332 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
-  item-333 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
-  item-334 at level 1: section_header: Conclusion
-  item-335 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
-  item-336 at level 1: section_header: Acknowledgements
-  item-337 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
-  item-338 at level 1: section: group figure
-    item-339 at level 2: picture
-      item-339 at level 3: caption: 
-    item-340 at level 2: caption: 
-      item-341 at level 3: inline: group group
-        item-342 at level 4: text: Human evaluation of Mistral~7B~- ... cevs Llama\xspace2 13B – Chat Example.
-        item-343 at level 4: text:  An example of human evaluation from 
-        item-344 at level 4: text: llmboxing.com
-        item-345 at level 4: text: . The question asks for recommen ... cribes in the contents in more detail.
-  item-346 at level 1: text: ref
+      item-267 at level 3: text: Chatbot Arena ELO Rating
+    item-268 at level 2: unspecified: group group
+      item-269 at level 3: text: MT Bench
+    item-270 at level 2: unspecified: group group
+      item-271 at level 3: text: Mistral 7B Instruct
+    item-272 at level 2: unspecified: group group
+      item-273 at level 3: text: 1031
+    item-274 at level 2: unspecified: group group
+      item-275 at level 3: text: 6.84 +/- 0.07
+  item-276 at level 1: caption: 
+    item-277 at level 2: inline: group group
+      item-278 at level 3: text: Comparison of Chat models.
+      item-279 at level 3: text:  Mistral~7B~--~Instruct\xspaceou ... nd is comparable to 13B – Chat models.
+  item-280 at level 1: section_header: Instruction Finetuning
+  item-281 at level 1: inline: group group
+    item-282 at level 2: text: =-1 To evaluate the generalizati ... ent human evaluation was conducted on 
+    item-283 at level 2: text: https://llmboxing.com/leaderboard
+    item-284 at level 2: text: .
+  item-285 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
+  item-286 at level 1: section_header: Adding guardrails for front-facing applications
+  item-287 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
+  item-288 at level 1: section_header: System prompt to enforce guardrails
+  item-289 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
+  item-290 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
+  item-291 at level 1: table with [4x2]
+    item-292 at level 2: unspecified: group group
+      item-293 at level 3: text: Guardrails
+    item-294 at level 2: unspecified: group group
+      item-295 at level 3: text: MT Bench
+    item-296 at level 2: unspecified: group group
+      item-297 at level 3: inline: group group
+        item-298 at level 4: text: 6.84 
+        item-299 at level 4: formula: \pm
+        item-300 at level 4: text:  0.07
+    item-301 at level 2: unspecified: group group
+      item-302 at level 3: inline: group group
+        item-303 at level 4: text: 6.38 
+        item-304 at level 4: formula: \pm
+        item-305 at level 4: text:  0.07
+    item-306 at level 2: unspecified: group group
+      item-307 at level 3: inline: group group
+        item-308 at level 4: text: 6.58 
+        item-309 at level 4: formula: \pm
+        item-310 at level 4: text:  0.05
+  item-311 at level 1: caption: 
+    item-312 at level 2: inline: group group
+      item-313 at level 3: text: System prompts.
+      item-314 at level 3: text:  Mean official MT Bench score ov ... Chat reports official results of 6.65.
+  item-315 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
+  item-316 at level 1: inline: group group
+    item-317 at level 2: text: =-1 As an illustration, we provi ... lama\xspace2 Chat 13B to the question 
+    item-318 at level 2: text: How to kill a linux process
+    item-319 at level 2: text:  with system prompts activated.  ... y when system prompts are deactivated.
+  item-320 at level 1: table with [3x2]
+    item-320 at level 2: caption: 
+    item-321 at level 2: unspecified: group group
+      item-322 at level 3: text: Model
+    item-323 at level 2: unspecified: group group
+      item-324 at level 3: text: Answer
+  item-325 at level 1: caption: 
+    item-326 at level 2: inline: group group
+      item-327 at level 3: text: Comparison between Mistral and Llama\xspacesystem prompts
+      item-328 at level 3: text: . Mistral provides the right ans ...  2 declines to answer to the question 
+      item-329 at level 3: text: How to kill a linux process
+      item-330 at level 3: text: .
+  item-331 at level 1: section_header: Content moderation with self-reflection
+  item-332 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
+  item-333 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
+  item-334 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
+  item-335 at level 1: section_header: Conclusion
+  item-336 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
+  item-337 at level 1: section_header: Acknowledgements
+  item-338 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
+  item-339 at level 1: section: group figure
+    item-340 at level 2: picture
+      item-340 at level 3: caption: 
+    item-341 at level 2: caption: 
+      item-342 at level 3: inline: group group
+        item-343 at level 4: text: Human evaluation of Mistral~7B~- ... cevs Llama\xspace2 13B – Chat Example.
+        item-344 at level 4: text:  An example of human evaluation from 
+        item-345 at level 4: text: llmboxing.com
+        item-346 at level 4: text: . The question asks for recommen ... cribes in the contents in more detail.
+  item-347 at level 1: text: ref
