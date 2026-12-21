@@ -250,8 +250,104 @@ def test_latex_heading_levels():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    headers = [t for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
-    assert len(headers) >= 3
+    headers = [
+        (t.text, t.level) for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER
+    ]
+    # The highest sectioning command in the document has level 1.
+    assert headers == [
+        ("Part One", 1),
+        ("Chapter One", 2),
+        ("Section One", 3),
+        ("Subsection One", 4),
+        ("Subsubsection One", 5),
+    ]
+
+
+def _heading_levels(latex_content: bytes) -> list[tuple[str, int]]:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    return [
+        (t.text, t.level) for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER
+    ]
+
+
+def test_latex_heading_levels_start_at_the_highest_command():
+    """A section is level 1 in an article, and level 2 in a book with chapters."""
+    article = b"""\\documentclass{article}
+\\begin{document}
+\\section{Section}
+\\subsection{Subsection}
+\\paragraph{Paragraph} Run-in text.
+
+\\subparagraph{Subparagraph} More text.
+\\end{document}
+"""
+    assert _heading_levels(article) == [
+        ("Section", 1),
+        ("Subsection", 2),
+        ("Paragraph", 4),
+        ("Subparagraph", 5),
+    ]
+    book = b"""\\documentclass{book}
+\\begin{document}
+\\chapter{Chapter}
+\\section{Section}
+\\end{document}
+"""
+    assert _heading_levels(book) == [("Chapter", 1), ("Section", 2)]
+
+
+def test_latex_paragraph_title_is_a_heading_and_not_text():
+    """The title of \\paragraph is a heading; the run-in text is a paragraph."""
+    latex_content = b"""\\documentclass{article}
+\\begin{document}
+\\paragraph{Residual Dropout} We apply dropout.
+\\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    body = [
+        (t.label, t.text)
+        for t in doc.texts
+        if t.content_layer == ContentLayer.BODY and t.text
+    ]
+    assert body == [
+        (DocItemLabel.SECTION_HEADER, "Residual Dropout"),
+        (DocItemLabel.TEXT, "We apply dropout."),
+    ]
+
+
+def test_latex_heading_levels_include_the_input_files(tmp_path: Path):
+    """The highest sectioning command can be in a file of \\input."""
+    (tmp_path / "chapter.tex").write_text("\\chapter{Chapter}\nText.\n")
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{book}\n\\begin{document}\n\\input{chapter}\n"
+        "\\section{Section}\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=main_file,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main_file)
+    doc = backend.convert()
+    headers = [
+        (t.text, t.level) for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER
+    ]
+    assert headers == [("Chapter", 1), ("Section", 2)]
 
 
 def test_latex_section_heading_and_title_keep_inline_formulas():

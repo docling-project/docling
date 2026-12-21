@@ -87,6 +87,11 @@ change to a backend.
   child holds the runs. Do not remove formatting to get plain text.
 - Build this structure in the parser. Do not build a nested structure and then
   call `DoclingDocument._flatten()` in the backend.
+- In a flat document, `SectionHeaderItem.level` is the only record of the
+  section depth. Set it from the source; do not count the nesting of items. The
+  title is a `TitleItem` and is not a section level, so the highest section of
+  the source is level 1. Keep a level that the source skips (for example
+  `<h2>` then `<h4>`).
 - The pipeline gives the structure of the output. By default it calls
   `_flatten()`, which changes nothing when the backend is correct. With the
   pipeline option `hierarchical_document_structure=True`, it calls

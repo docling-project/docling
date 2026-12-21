@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "ipa20180000016.xml",
   "origin": {
     "mimetype": "application/xml",
@@ -626,7 +626,7 @@
       "prov": [],
       "orig": "ABSTRACT",
       "text": "ABSTRACT",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/2",
@@ -651,7 +651,7 @@
       "prov": [],
       "orig": "CROSS-REFERENCE TO RELATED APPLICATION",
       "text": "CROSS-REFERENCE TO RELATED APPLICATION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/4",
@@ -676,7 +676,7 @@
       "prov": [],
       "orig": "BACKGROUND",
       "text": "BACKGROUND",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/6",
@@ -689,7 +689,7 @@
       "prov": [],
       "orig": "Technical Field",
       "text": "Technical Field",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/7",
@@ -714,7 +714,7 @@
       "prov": [],
       "orig": "Description of Related Art",
       "text": "Description of Related Art",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/9",
@@ -787,7 +787,7 @@
       "prov": [],
       "orig": "SUMMARY",
       "text": "SUMMARY",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/15",
@@ -872,7 +872,7 @@
       "prov": [],
       "orig": "BRIEF DESCRIPTION OF THE DRAWINGS",
       "text": "BRIEF DESCRIPTION OF THE DRAWINGS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/22",
@@ -933,7 +933,7 @@
       "prov": [],
       "orig": "DETAILED DESCRIPTION",
       "text": "DETAILED DESCRIPTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/27",
@@ -958,7 +958,7 @@
       "prov": [],
       "orig": "Light Emitting Device",
       "text": "Light Emitting Device",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/29",
@@ -1139,7 +1139,7 @@
       "prov": [],
       "orig": "Light Emitting Element",
       "text": "Light Emitting Element",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/44",
@@ -1188,7 +1188,7 @@
       "prov": [],
       "orig": "Fluorescent Member",
       "text": "Fluorescent Member",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/48",
@@ -1237,7 +1237,7 @@
       "prov": [],
       "orig": "First Fluorescent Material",
       "text": "First Fluorescent Material",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/52",
@@ -1466,7 +1466,7 @@
       "prov": [],
       "orig": "Second Fluorescent Material",
       "text": "Second Fluorescent Material",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/71",
@@ -1599,7 +1599,7 @@
       "prov": [],
       "orig": "Production Method of Second Fluorescent Material",
       "text": "Production Method of Second Fluorescent Material",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/82",
@@ -1636,7 +1636,7 @@
       "prov": [],
       "orig": "Compound Containing Rare Earth Element Ln",
       "text": "Compound Containing Rare Earth Element Ln",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/85",
@@ -1673,7 +1673,7 @@
       "prov": [],
       "orig": "Compound Containing M",
       "text": "Compound Containing M",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/88",
@@ -1710,7 +1710,7 @@
       "prov": [],
       "orig": "Compound Containing Ce and Compound Containing Cr",
       "text": "Compound Containing Ce and Compound Containing Cr",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/91",
@@ -1867,7 +1867,7 @@
       "prov": [],
       "orig": "Other Fluorescent Materials",
       "text": "Other Fluorescent Materials",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/104",
@@ -2144,7 +2144,7 @@
       "prov": [],
       "orig": "Plant Cultivation Method",
       "text": "Plant Cultivation Method",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/127",
@@ -2169,7 +2169,7 @@
       "prov": [],
       "orig": "EXAMPLES",
       "text": "EXAMPLES",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/129",
@@ -2194,7 +2194,7 @@
       "prov": [],
       "orig": "Examples 1 to 5",
       "text": "Examples 1 to 5",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/131",
@@ -2207,7 +2207,7 @@
       "prov": [],
       "orig": "First Fluorescent Material",
       "text": "First Fluorescent Material",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/132",
@@ -2232,7 +2232,7 @@
       "prov": [],
       "orig": "Second Fluorescent Material",
       "text": "Second Fluorescent Material",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/134",
@@ -2281,7 +2281,7 @@
       "prov": [],
       "orig": "Light Emitting Device",
       "text": "Light Emitting Device",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/138",
@@ -2330,7 +2330,7 @@
       "prov": [],
       "orig": "Comparative Example 1",
       "text": "Comparative Example 1",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/142",
@@ -2355,7 +2355,7 @@
       "prov": [],
       "orig": "Evaluation",
       "text": "Evaluation",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/144",
@@ -2368,7 +2368,7 @@
       "prov": [],
       "orig": "Photon Flux Density",
       "text": "Photon Flux Density",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/145",
@@ -2393,7 +2393,7 @@
       "prov": [],
       "orig": "Plant Cultivation Test",
       "text": "Plant Cultivation Test",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/147",
@@ -2490,7 +2490,7 @@
       "prov": [],
       "orig": "First Growth Period",
       "text": "First Growth Period",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/155",
@@ -2515,7 +2515,7 @@
       "prov": [],
       "orig": "Second Growth Period",
       "text": "Second Growth Period",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/157",
@@ -2552,7 +2552,7 @@
       "prov": [],
       "orig": "Measurement of Fresh Weight (Edible Part)",
       "text": "Measurement of Fresh Weight (Edible Part)",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/160",
@@ -2577,7 +2577,7 @@
       "prov": [],
       "orig": "Measurement of Nitrate Nitrogen Content",
       "text": "Measurement of Nitrate Nitrogen Content",
-      "level": 3
+      "level": 2
     },
     {
       "self_ref": "#/texts/162",
@@ -2698,7 +2698,7 @@
       "prov": [],
       "orig": "CLAIMS",
       "text": "CLAIMS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/172",

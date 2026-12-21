@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "pa20010031492.xml",
   "origin": {
     "mimetype": "application/xml",
@@ -482,7 +482,7 @@
       "prov": [],
       "orig": "ABSTRACT",
       "text": "ABSTRACT",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/2",
@@ -927,7 +927,7 @@
       "prov": [],
       "orig": "EXAMPLE 1",
       "text": "EXAMPLE 1",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/39",
@@ -940,7 +940,7 @@
       "prov": [],
       "orig": "(A) Inactivation of Bioluminescent E. coil Method",
       "text": "(A) Inactivation of Bioluminescent E. coil Method",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/40",
@@ -1025,7 +1025,7 @@
       "prov": [],
       "orig": "(B) Production of Assay Reagent",
       "text": "(B) Production of Assay Reagent",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/47",
@@ -1074,7 +1074,7 @@
       "prov": [],
       "orig": "EXAMPLE 2",
       "text": "EXAMPLE 2",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/51",
@@ -1087,7 +1087,7 @@
       "prov": [],
       "orig": "Sensitivity of Zeocin\u2122 Treated Assay Reagent to Toxicant Method",
       "text": "Sensitivity of Zeocin\u2122 Treated Assay Reagent to Toxicant Method",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/52",
@@ -1400,7 +1400,7 @@
       "prov": [],
       "orig": "EXAMPLE 3",
       "text": "EXAMPLE 3",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/78",
@@ -1413,7 +1413,7 @@
       "prov": [],
       "orig": "Method to Determine Viable Count",
       "text": "Method to Determine Viable Count",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/79",
@@ -1486,7 +1486,7 @@
       "prov": [],
       "orig": "CLAIMS",
       "text": "CLAIMS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/85",

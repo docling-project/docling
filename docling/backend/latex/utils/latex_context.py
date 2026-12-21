@@ -87,6 +87,13 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("index", "[{")],
         prepend=True,
     )
+    # pylatexenc does not know the arguments of \part and \paragraph, so their
+    # title would stay in the body and be read as text.
+    db.add_context_category(
+        "docling-sectioning",
+        macros=[MacroSpec("part", "*[{"), MacroSpec("paragraph", "*[{")],
+        prepend=True,
+    )
     db.add_context_category(
         "docling-glossaries",
         macros=[

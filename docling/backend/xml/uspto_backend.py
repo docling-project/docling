@@ -203,8 +203,8 @@ def _add_tables(doc: DoclingDocument, content: str) -> None:
 class PatentHeading(Enum):
     """Text of docling headings for tagged sections in USPTO patent documents."""
 
-    ABSTRACT = "ABSTRACT", 2
-    CLAIMS = "CLAIMS", 2
+    ABSTRACT = "ABSTRACT", 1
+    CLAIMS = "CLAIMS", 1
 
     @override
     def __new__(cls, value: str, _) -> Self:
@@ -406,10 +406,8 @@ class PatentUsptoIce(PatentUspto):
             """Build an instance of the patent handler."""
             # Current patent being parsed
             self.doc: DoclingDocument | None = None
-            # Keep track of docling hierarchy level
-            self.level: LevelNumber = 1
-            # Keep track of docling parents by level
-            self.parents: dict[LevelNumber, DocItem | None] = {1: None}
+            # Level of the current source heading
+            self.heading_level: LevelNumber = 1
             # Content to retain for the current patent
             self.property: list[str]
             self.claim: _TextBuffer
@@ -525,11 +523,10 @@ class PatentUsptoIce(PatentUspto):
                     self.text.clear()
                 elif tag == self.Element.HEADING.value:
                     level_attr: str = attributes.get("level", "")
-                    new_level: int = int(level_attr) if level_attr.isnumeric() else 1
-                    max_level = min(self.parents.keys())
-                    # increase heading level with 1 for title, if any
-                    self.level = (
-                        new_level + 1 if (new_level + 1) in self.parents else max_level
+                    # The title is not a section level: a source level 1 is level 1.
+                    # A source level 0 (for example "Drawings") is a top section too.
+                    self.heading_level = (
+                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
                     )
                 self.property.append(tag)
 
@@ -559,32 +556,21 @@ class PatentUsptoIce(PatentUspto):
             if name == self.Element.TITLE.value:
                 if text:
                     self.doc.add_title(
-                        parent=self.parents[self.level],
                         text=text,
                     )
-                    # The structure is flat: the content that follows is in the same
-                    # container, not under the title (see AGENTS.md).
-                    self.parents[self.level + 1] = self.parents[self.level]
-                    self.level += 1
                 self.text.clear()
 
             elif name == self.Element.ABSTRACT.value:
                 if self.abstract.has_content:
                     heading_text = PatentHeading.ABSTRACT.value
-                    heading_level = (
-                        PatentHeading.ABSTRACT.level
-                        if PatentHeading.ABSTRACT.level in self.parents
-                        else 1
-                    )
+                    heading_level = PatentHeading.ABSTRACT.level
                     self.doc.add_heading(
                         heading_text,
                         level=heading_level,
-                        parent=self.parents[heading_level],
                     )
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=self.abstract.getvalue(),
-                        parent=self.parents[heading_level],
                     )
 
             elif name == self.Element.CLAIM_TEXT.value:
@@ -599,21 +585,15 @@ class PatentUsptoIce(PatentUspto):
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
-                heading_level = (
-                    PatentHeading.CLAIMS.level
-                    if PatentHeading.CLAIMS.level in self.parents
-                    else 1
-                )
+                heading_level = PatentHeading.CLAIMS.level
                 self.doc.add_heading(
                     heading_text,
                     level=heading_level,
-                    parent=self.parents[heading_level],
                 )
                 for text in self.claims:
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=text,
-                        parent=self.parents[heading_level],
                     )
 
             elif name == self.Element.PARAGRAPH.value and text:
@@ -627,20 +607,14 @@ class PatentUsptoIce(PatentUspto):
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=text,
-                        parent=self.parents[self.level],
                     )
                 self.text.clear()
 
             elif name == self.Element.HEADING.value and text:
                 self.doc.add_heading(
                     text=text,
-                    level=self.level,
-                    parent=self.parents[self.level],
+                    level=self.heading_level,
                 )
-                # The structure is flat: the content that follows is in the same
-                # container, not under the heading (see AGENTS.md).
-                self.parents[self.level + 1] = self.parents[self.level]
-                self.level += 1
                 self.text.clear()
 
             elif name == self.Element.TABLE.value:
@@ -648,7 +622,6 @@ class PatentUsptoIce(PatentUspto):
                 empty_table = TableData(num_rows=0, num_cols=0, table_cells=[])
                 self.doc.add_table(
                     data=empty_table,
-                    parent=self.parents[self.level],
                 )
 
         def _apply_style(self, text: str, style_tag: str) -> str:
@@ -761,10 +734,8 @@ class PatentUsptoGrantV2(PatentUspto):
             """Build an instance of the patent handler."""
             # Current patent being parsed
             self.doc: DoclingDocument | None = None
-            # Keep track of docling hierarchy level
-            self.level: LevelNumber = 1
-            # Keep track of docling parents by level
-            self.parents: dict[LevelNumber, DocItem | None] = {1: None}
+            # Level of the current source heading
+            self.heading_level: LevelNumber = 1
             # Content to retain for the current patent
             self.property: list[str]
             self.claim: _TextBuffer
@@ -868,11 +839,10 @@ class PatentUsptoGrantV2(PatentUspto):
                     and self.Element.SDOCL.value not in self.property
                 ):
                     level_attr: str = attributes.get("LVL", "")
-                    new_level: int = int(level_attr) if level_attr.isnumeric() else 1
-                    max_level = min(self.parents.keys())
-                    # increase heading level with 1 for title, if any
-                    self.level = (
-                        new_level + 1 if (new_level + 1) in self.parents else max_level
+                    # The title is not a section level: a source level 1 is level 1.
+                    # A source level 0 (for example "Drawings") is a top section too.
+                    self.heading_level = (
+                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
                     )
                 self.property.append(tag)
 
@@ -899,13 +869,8 @@ class PatentUsptoGrantV2(PatentUspto):
                 if self.Element.TITLE.value in self.property and text.strip():
                     title = text.strip()
                     self.doc.add_title(
-                        parent=self.parents[self.level],
                         text=title,
                     )
-                    # The structure is flat: the content that follows is in the same
-                    # container, not under the title (see AGENTS.md).
-                    self.parents[self.level + 1] = self.parents[self.level]
-                    self.level += 1
 
                 elif self.Element.ABSTRACT.value in self.property:
                     self.abstract.append(text)
@@ -929,13 +894,8 @@ class PatentUsptoGrantV2(PatentUspto):
                 ):
                     self.doc.add_heading(
                         text=text.strip(),
-                        level=self.level,
-                        parent=self.parents[self.level],
+                        level=self.heading_level,
                     )
-                    # The structure is flat: the content that follows is in the same
-                    # container, not under the heading (see AGENTS.md).
-                    self.parents[self.level + 1] = self.parents[self.level]
-                    self.level += 1
 
                 self.text.clear()
 
@@ -945,40 +905,28 @@ class PatentUsptoGrantV2(PatentUspto):
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
-                heading_level = (
-                    PatentHeading.CLAIMS.level
-                    if PatentHeading.CLAIMS.level in self.parents
-                    else 1
-                )
+                heading_level = PatentHeading.CLAIMS.level
                 self.doc.add_heading(
                     heading_text,
                     level=heading_level,
-                    parent=self.parents[heading_level],
                 )
                 for text in self.claims:
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=text,
-                        parent=self.parents[heading_level],
                     )
 
             elif name == self.Element.ABSTRACT.value and self.abstract.has_content:
                 abstract = self.abstract.getvalue().strip()
                 heading_text = PatentHeading.ABSTRACT.value
-                heading_level = (
-                    PatentHeading.ABSTRACT.level
-                    if PatentHeading.ABSTRACT.level in self.parents
-                    else 1
-                )
+                heading_level = PatentHeading.ABSTRACT.level
                 self.doc.add_heading(
                     heading_text,
                     level=heading_level,
-                    parent=self.parents[heading_level],
                 )
                 self.doc.add_text(
                     label=DocItemLabel.PARAGRAPH,
                     text=abstract,
-                    parent=self.parents[heading_level],
                 )
 
             elif name == self.Element.PARAGRAPH.value:
@@ -987,7 +935,6 @@ class PatentUsptoGrantV2(PatentUspto):
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=paragraph,
-                        parent=self.parents[self.level],
                     )
                 elif self.Element.CLAIM.value in self.property:
                     # we may need a space after a paragraph in claim text
@@ -999,7 +946,6 @@ class PatentUsptoGrantV2(PatentUspto):
                 empty_table = TableData(num_rows=0, num_cols=0, table_cells=[])
                 self.doc.add_table(
                     data=empty_table,
-                    parent=self.parents[self.level],
                 )
 
         def _apply_style(self, text: str, style_tag: str) -> str:
@@ -1078,10 +1024,6 @@ class PatentUsptoGrantAps(PatentUspto):
     def __init__(self) -> None:
         """Build an instance of PatentUsptoGrantAps class."""
         self.doc: DoclingDocument | None = None
-        # Keep track of docling hierarchy level
-        self.level: LevelNumber = 1
-        # Keep track of docling parents by level
-        self.parents: dict[LevelNumber, DocItem | None] = {1: None}
 
     def get_last_text_item(self) -> TextItem | None:
         """Get the last text item of the current section.
@@ -1093,7 +1035,7 @@ class PatentUsptoGrantAps(PatentUspto):
             The text item or None, if the current section has no text item."""
         if self.doc is None:
             return None
-        parent = self.parents[self.level] or self.doc.body
+        parent = self.doc.body
         for ref in reversed(parent.children):
             item = ref.resolve(self.doc)
             if isinstance(item, TitleItem | SectionHeaderItem):
@@ -1120,16 +1062,10 @@ class PatentUsptoGrantAps(PatentUspto):
         else:
             return None
 
-        self.level = heading.level if heading.level in self.parents else 1
         self.doc.add_heading(
             heading.value,
-            level=self.level,
-            parent=self.parents[self.level],
+            level=heading.level,
         )
-        # The structure is flat: the content that follows is in the same
-        # container, not under the heading (see AGENTS.md).
-        self.parents[self.level + 1] = self.parents[self.level]
-        self.level += 1
 
     def store_content(self, section: str, field: str, value: str) -> None:
         """Store the key value within a document section in the docling document.
@@ -1147,11 +1083,7 @@ class PatentUsptoGrantAps(PatentUspto):
             return
 
         if field == self.Field.TITLE.value:
-            self.doc.add_title(parent=self.parents[self.level], text=value)
-            # The structure is flat: the content that follows is in the same
-            # container, not under the title (see AGENTS.md).
-            self.parents[self.level + 1] = self.parents[self.level]
-            self.level += 1
+            self.doc.add_title(text=value)
 
         elif field == self.Field.TEXT.value and section == self.Section.ABSTRACT.value:
             abst_item = self.get_last_text_item()
@@ -1161,14 +1093,12 @@ class PatentUsptoGrantAps(PatentUspto):
                 self.doc.add_text(
                     label=DocItemLabel.PARAGRAPH,
                     text=value,
-                    parent=self.parents[self.level],
                 )
 
         elif field == self.Field.NUMBER.value and section == self.Section.CLAIMS.value:
             self.doc.add_text(
                 label=DocItemLabel.PARAGRAPH,
                 text="",
-                parent=self.parents[self.level],
             )
 
         elif (
@@ -1186,7 +1116,6 @@ class PatentUsptoGrantAps(PatentUspto):
                 last_claim = self.doc.add_text(
                     label=DocItemLabel.PARAGRAPH,
                     text="",
-                    parent=self.parents[self.level],
                 )
 
             last_claim.text += f" {value.strip()}" if last_claim.text else value.strip()
@@ -1196,18 +1125,12 @@ class PatentUsptoGrantAps(PatentUspto):
             self.Section.DETAILS.value,
             self.Section.DRAWINGS.value,
         ):
-            # captions are siblings of abstract since no level info is provided
-            head_item = PatentHeading.ABSTRACT
-            self.level = head_item.level if head_item.level in self.parents else 1
+            # captions are top sections, as the abstract, since no level info is
+            # provided
             self.doc.add_heading(
                 value,
-                level=self.level,
-                parent=self.parents[self.level],
+                level=PatentHeading.ABSTRACT.level,
             )
-            # The structure is flat: the content that follows is in the same
-            # container, not under the heading (see AGENTS.md).
-            self.parents[self.level + 1] = self.parents[self.level]
-            self.level += 1
 
         elif field in (
             self.Field.PARAGRAPH.value,
@@ -1222,7 +1145,6 @@ class PatentUsptoGrantAps(PatentUspto):
             self.doc.add_text(
                 label=DocItemLabel.PARAGRAPH,
                 text=value,
-                parent=self.parents[self.level],
             )
 
     def parse(self, patent_content: str) -> DoclingDocument | None:
@@ -1337,10 +1259,8 @@ class PatentUsptoAppV1(PatentUspto):
             """Build an instance of the patent handler."""
             # Current patent being parsed
             self.doc: DoclingDocument | None = None
-            # Keep track of docling hierarchy level
-            self.level: LevelNumber = 1
-            # Keep track of docling parents by level
-            self.parents: dict[LevelNumber, DocItem | None] = {1: None}
+            # Level of the current source heading
+            self.heading_level: LevelNumber = 1
             # Content to retain for the current patent
             self.property: list[str]
             self.claim: _TextBuffer
@@ -1450,11 +1370,10 @@ class PatentUsptoAppV1(PatentUspto):
                     self.text.clear()
                 elif tag == self.Element.HEADING.value:
                     level_attr: str = attributes.get("lvl", "")
-                    new_level: int = int(level_attr) if level_attr.isnumeric() else 1
-                    max_level = min(self.parents.keys())
-                    # increase heading level with 1 for title, if any
-                    self.level = (
-                        new_level + 1 if (new_level + 1) in self.parents else max_level
+                    # The title is not a section level: a source level 1 is level 1.
+                    # A source level 0 (for example "Drawings") is a top section too.
+                    self.heading_level = (
+                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
                     )
                 self.property.append(tag)
 
@@ -1480,33 +1399,22 @@ class PatentUsptoAppV1(PatentUspto):
                 title = text.strip()
                 if title:
                     self.doc.add_text(
-                        parent=self.parents[self.level],
                         label=DocItemLabel.TITLE,
                         text=title,
                     )
-                    # The structure is flat: the content that follows is in the same
-                    # container, not under the title (see AGENTS.md).
-                    self.parents[self.level + 1] = self.parents[self.level]
-                    self.level += 1
                 self.text.clear()
             elif name == self.Element.ABSTRACT.value:
                 abstract = self.abstract.getvalue().strip()
                 if abstract:
                     heading_text = PatentHeading.ABSTRACT.value
-                    heading_level = (
-                        PatentHeading.ABSTRACT.level
-                        if PatentHeading.ABSTRACT.level in self.parents
-                        else 1
-                    )
+                    heading_level = PatentHeading.ABSTRACT.level
                     self.doc.add_heading(
                         heading_text,
                         level=heading_level,
-                        parent=self.parents[heading_level],
                     )
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=self.abstract.getvalue(),
-                        parent=self.parents[heading_level],
                     )
                     self.abstract.clear()
                 self.text.clear()
@@ -1523,21 +1431,15 @@ class PatentUsptoAppV1(PatentUspto):
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
-                heading_level = (
-                    PatentHeading.CLAIMS.level
-                    if PatentHeading.CLAIMS.level in self.parents
-                    else 1
-                )
+                heading_level = PatentHeading.CLAIMS.level
                 self.doc.add_heading(
                     heading_text,
                     level=heading_level,
-                    parent=self.parents[heading_level],
                 )
                 for text in self.claims:
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=text,
-                        parent=self.parents[heading_level],
                     )
 
             elif name in (
@@ -1551,18 +1453,12 @@ class PatentUsptoAppV1(PatentUspto):
                     if name == self.Element.HEADING.value:
                         self.doc.add_heading(
                             text=text,
-                            level=self.level,
-                            parent=self.parents[self.level],
+                            level=self.heading_level,
                         )
-                        # The structure is flat: the content that follows is in the same
-                        # container, not under the heading (see AGENTS.md).
-                        self.parents[self.level + 1] = self.parents[self.level]
-                        self.level += 1
                     else:
                         self.doc.add_text(
                             label=DocItemLabel.PARAGRAPH,
                             text=text,
-                            parent=self.parents[self.level],
                         )
                 self.text.clear()
 
@@ -1571,7 +1467,6 @@ class PatentUsptoAppV1(PatentUspto):
                 empty_table = TableData(num_rows=0, num_cols=0, table_cells=[])
                 self.doc.add_table(
                     data=empty_table,
-                    parent=self.parents[self.level],
                 )
 
         def _apply_style(self, text: str, style_tag: str) -> str:

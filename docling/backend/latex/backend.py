@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.backend.latex.constants import MACROS_IGNORED
+from docling.backend.latex.constants import HEADING_RANKS, MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
@@ -98,6 +98,10 @@ class LatexDocumentBackend(
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
+        # Parsed nodes of each \input file, so a file is parsed only once.
+        self._input_nodes: dict[str, list] = {}
+        # Rank (HEADING_RANKS) of the highest sectioning command in the document.
+        self._top_heading_rank: int = HEADING_RANKS["section"]
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
         self._tectonic_engine: TectonicEngine | None = None
@@ -169,6 +173,7 @@ class LatexDocumentBackend(
             return doc
 
         self._preserve_source_commands(nodes, doc)
+        self._top_heading_rank = self._find_top_heading_rank(nodes)
 
         workers = max(1, (os.cpu_count() or 2) - 1)
         self._tikz_executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)

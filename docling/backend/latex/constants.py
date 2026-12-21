@@ -105,6 +105,18 @@ MACROS_HEADING = frozenset(
     ]
 )
 
+# The depth of each sectioning command, as in LaTeX. The highest command that a
+# document uses gets heading level 1 (see `_get_heading_level`).
+HEADING_RANKS: dict[str, int] = {
+    "part": 0,
+    "chapter": 1,
+    "section": 2,
+    "subsection": 3,
+    "subsubsection": 4,
+    "paragraph": 5,
+    "subparagraph": 6,
+}
+
 MACROS_TEXT_STYLE = frozenset(["textsc", "textsf", "textrm", "textnormal", "mbox"])
 
 MACROS_IGNORED = frozenset(

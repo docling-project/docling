@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "ipa20200022300.xml",
   "origin": {
     "mimetype": "application/xml",
@@ -281,7 +281,7 @@
       "prov": [],
       "orig": "ABSTRACT",
       "text": "ABSTRACT",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/2",
@@ -306,7 +306,7 @@
       "prov": [],
       "orig": "FIELD",
       "text": "FIELD",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/4",
@@ -331,7 +331,7 @@
       "prov": [],
       "orig": "BACKGROUND",
       "text": "BACKGROUND",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/6",
@@ -380,7 +380,7 @@
       "prov": [],
       "orig": "BRIEF DESCRIPTION",
       "text": "BRIEF DESCRIPTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/10",
@@ -453,7 +453,7 @@
       "prov": [],
       "orig": "BRIEF DESCRIPTION OF THE DRAWINGS",
       "text": "BRIEF DESCRIPTION OF THE DRAWINGS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/16",
@@ -598,7 +598,7 @@
       "prov": [],
       "orig": "DETAILED DESCRIPTION",
       "text": "DETAILED DESCRIPTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/28",
@@ -971,7 +971,7 @@
       "prov": [],
       "orig": "CLAIMS",
       "text": "CLAIMS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/59",

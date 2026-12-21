@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "pg06442728.xml",
   "origin": {
     "mimetype": "application/xml",
@@ -371,7 +371,7 @@
       "prov": [],
       "orig": "ABSTRACT",
       "text": "ABSTRACT",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/2",
@@ -396,7 +396,7 @@
       "prov": [],
       "orig": "CROSS-REFERENCE TO RELATED APPLICATIONS",
       "text": "CROSS-REFERENCE TO RELATED APPLICATIONS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/4",
@@ -421,7 +421,7 @@
       "prov": [],
       "orig": "FIELD OF THE INVENTION",
       "text": "FIELD OF THE INVENTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/6",
@@ -446,7 +446,7 @@
       "prov": [],
       "orig": "BACKGROUND OF THE INVENTION",
       "text": "BACKGROUND OF THE INVENTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/8",
@@ -579,7 +579,7 @@
       "prov": [],
       "orig": "SUMMARY OF THE INVENTION",
       "text": "SUMMARY OF THE INVENTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/19",
@@ -640,7 +640,7 @@
       "prov": [],
       "orig": "BRIEF DESCRIPTION OF THE DRAWINGS",
       "text": "BRIEF DESCRIPTION OF THE DRAWINGS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/24",
@@ -725,7 +725,7 @@
       "prov": [],
       "orig": "DETAILED DESCRIPTION OF THE INVENTION",
       "text": "DETAILED DESCRIPTION OF THE INVENTION",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/31",
@@ -1230,7 +1230,7 @@
       "prov": [],
       "orig": "CLAIMS",
       "text": "CLAIMS",
-      "level": 2
+      "level": 1
     },
     {
       "self_ref": "#/texts/73",

@@ -18,6 +18,7 @@ from docling_core.types.doc.document import (
 from PIL import Image
 
 from docling.backend.latex.constants import (
+    HEADING_RANKS,
     MACROS_CITATION,
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
@@ -208,6 +209,8 @@ class MacroHandlerMixin:
     if TYPE_CHECKING:
         _source_dir: Path | None
         _input_stack: set[str]
+        _input_nodes: dict[str, list]
+        _top_heading_rank: int
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
         _glossary_entries: dict[str, dict[str, str]]
@@ -287,6 +290,8 @@ class MacroHandlerMixin:
             return None
         if not input_path.exists():
             return None
+        if resolved in self._input_nodes:
+            return resolved, self._input_nodes[resolved]
         try:
             content = decode_latex_content(input_path)
             sub_walker = LatexWalker(
@@ -297,7 +302,34 @@ class MacroHandlerMixin:
             _log.debug(f"Failed to load input file {filepath}: {e}")
             return None
         _log.debug(f"Loaded input file: {input_path}")
+        self._input_nodes[resolved] = sub_nodes
         return resolved, sub_nodes
+
+    def _find_top_heading_rank(self, nodes: list) -> int:
+        """Find the rank of the highest sectioning command in the document.
+
+        The search includes the files of ``\\input`` and ``\\include``. A document
+        without sectioning commands has the rank of ``\\section``.
+        """
+        top = len(HEADING_RANKS)
+        stack: list = list(nodes)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, LatexMacroNode):
+                if node.macroname in HEADING_RANKS:
+                    top = min(top, HEADING_RANKS[node.macroname])
+                elif node.macroname in ("input", "include"):
+                    loaded = self._read_input(node)
+                    if loaded is not None:
+                        resolved, sub_nodes = loaded
+                        self._input_stack.add(resolved)
+                        try:
+                            top = min(top, self._find_top_heading_rank(sub_nodes))
+                        finally:
+                            self._input_stack.discard(resolved)
+            elif isinstance(node, LatexGroupNode | LatexEnvironmentNode):
+                stack.extend(node.nodelist)
+        return top if top < len(HEADING_RANKS) else HEADING_RANKS["section"]
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
@@ -1190,13 +1222,11 @@ class MacroHandlerMixin:
         return expansion, consumed
 
     def _get_heading_level(self, macroname: str) -> int:
-        levels = {
-            "part": 1,
-            "chapter": 1,
-            "section": 1,
-            "subsection": 2,
-            "subsubsection": 3,
-            "paragraph": 4,
-            "subparagraph": 5,
-        }
-        return levels.get(macroname, 1)
+        """Give the heading level of a sectioning command.
+
+        The highest sectioning command in the document has level 1: in a book
+        with chapters, a chapter is level 1 and a section is level 2. In an
+        article, a section is level 1.
+        """
+        rank = HEADING_RANKS.get(macroname, self._top_heading_rank)
+        return max(1, rank - self._top_heading_rank + 1)

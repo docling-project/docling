@@ -818,3 +818,51 @@ def test_patent_uspto_grant_aps(patents):
     assert len(doc.tables) == 0
     for item in texts:
         assert "##STR1##" not in item.text
+
+
+# Expected heading levels: (text, level) of each section heading, in order. The
+# title is a TitleItem and is not a section level, so the top sections have level 1.
+# ABSTRACT and CLAIMS have level 1, and a source heading has its source level (a
+# source level 0 is level 1).
+_EXPECTED_HEADINGS: dict[str, list[tuple[str, int]]] = {
+    "ipa20180000016.xml": [
+        ("ABSTRACT", 1),
+        ("CROSS-REFERENCE TO RELATED APPLICATION", 1),
+        ("BACKGROUND", 1),
+        ("Technical Field", 1),
+        ("Description of Related Art", 1),
+        ("SUMMARY", 1),
+        ("BRIEF DESCRIPTION OF THE DRAWINGS", 1),
+        ("DETAILED DESCRIPTION", 1),
+        ("Light Emitting Device", 2),
+    ],
+    "pg06442728.xml": [
+        ("ABSTRACT", 1),
+        ("CROSS-REFERENCE TO RELATED APPLICATIONS", 1),
+        ("FIELD OF THE INVENTION", 1),
+    ],
+    "pa20010031492.xml": [
+        ("ABSTRACT", 1),
+        ("EXAMPLE 1", 1),
+        ("(A) Inactivation of Bioluminescent E. coil Method", 1),
+    ],
+    "pftaps057006474.txt": [
+        ("ABSTRACT", 1),
+        ("BACKGROUND OF THE INVENTION", 1),
+        ("SUMMARY OF THE INVENTION", 1),
+    ],
+}
+
+
+@pytest.mark.parametrize("file_name", sorted(_EXPECTED_HEADINGS))
+def test_patent_uspto_heading_levels(patents, file_name: str) -> None:
+    """Each patent format sets the section level, and the top sections are level 1."""
+    doc = next(item[1] for item in patents if item[0].name == file_name)
+    headings = [
+        (item.text, item.level)
+        for item in doc.texts
+        if item.label == DocItemLabel.SECTION_HEADER
+    ]
+    expected = _EXPECTED_HEADINGS[file_name]
+    assert headings[: len(expected)] == expected
+    assert min(level for _, level in headings) == 1
