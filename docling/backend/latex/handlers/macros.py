@@ -48,7 +48,9 @@ from docling.backend.latex.utils.latex_context import (
     add_named_verbatim_specs,
     latex_group_end,
     named_verbatim_environments,
+    optional_argument_default,
     raw_code_end,
+    simple_declaration_end,
     skip_latex_space,
     strip_latex_comments,
 )
@@ -108,18 +110,6 @@ _PYPDFIUM2_INSTALL_HINT = (
 )
 
 
-def _optional_argument_default(argnlist: list) -> str | None:
-    if len(argnlist) < 5:
-        return None
-    optional_arg = argnlist[3]
-    if optional_arg is None:
-        return None
-    raw = optional_arg.latex_verbatim()
-    if len(raw) < 2 or raw[0] != "[" or raw[-1] != "]":
-        return None
-    return raw[1:-1]
-
-
 @dataclass
 class _OptionalBracketScan:
     """Bracket matches in one sibling list, for optional macro arguments.
@@ -172,32 +162,6 @@ def _strip_outer_braces(text: str) -> str:
     ):
         text = text[1:-1].strip()
     return text
-
-
-def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
-    cursor = skip_latex_space(text, cursor)
-    if command == "newif":
-        if cursor >= len(text) or text[cursor] != "\\":
-            return None
-        cursor += 1
-        while cursor < len(text) and text[cursor].isalpha():
-            cursor += 1
-        return cursor
-
-    group_count = 9 if command == "newtheoremstyle" else 1
-    for _ in range(group_count):
-        cursor = skip_latex_space(text, cursor)
-        if cursor >= len(text) or text[cursor] != "{":
-            return None
-        end = latex_group_end(text, cursor, "{", "}")
-        if end is None:
-            return len(text)
-        cursor = end
-    if command == "newcounter":
-        optional = skip_latex_space(text, cursor)
-        if optional < len(text) and text[optional] == "[":
-            cursor = latex_group_end(text, optional, "[", "]") or len(text)
-    return cursor
 
 
 class MacroHandlerMixin:
@@ -447,7 +411,7 @@ class MacroHandlerMixin:
             cursor = match.end()
             command = match.group("command")
             if command in {"newif", "newlength", "newcounter", "newtheoremstyle"}:
-                end = _simple_declaration_end(text, command, cursor)
+                end = simple_declaration_end(text, command, cursor)
                 if end is not None:
                     spans.append((match.start(), end))
                 index = end if end is not None else match.end()
@@ -518,7 +482,7 @@ class MacroHandlerMixin:
         self._custom_macros[name] = strip_latex_comments(definition)
         num_args = self._parse_custom_macro_num_args(count_arg)
         self._custom_macro_num_args[name] = num_args
-        optional_default = _optional_argument_default(args)
+        optional_default = optional_argument_default(args)
         if num_args > 0 and optional_default is not None:
             self._custom_macro_opt_defaults[name] = optional_default
         else:
@@ -1453,20 +1417,51 @@ class MacroHandlerMixin:
         expected_arg_count = self._custom_macro_num_args.get(node.macroname, 0)
         arg_values: list[str] = []
         consumed = 0
+        node_args = (node.nodeargd.argnlist or []) if node.nodeargd else []
         chars_node: LatexCharsNode | None = None
         saved_chars = ""
         used_optional = False
         if expected_arg_count > 0 and node.macroname in self._custom_macro_opt_defaults:
-            optional_args = self._optional_macro_call_args(
-                node.macroname, siblings, next_index, expected_arg_count
-            )
-            if optional_args is not None:
-                arg_values, consumed, chars_node, saved_chars = optional_args
-                used_optional = True
+            if node_args:
+                # A known macro, such as a redefined heading, may already
+                # have its optional argument attached to the invocation.
+                parsed_optional = next(
+                    (
+                        arg
+                        for arg in node_args
+                        if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "["
+                    ),
+                    None,
+                )
+                default = self._custom_macro_opt_defaults[node.macroname]
+                arg_values.append(
+                    parsed_optional.latex_verbatim()[1:-1]
+                    if parsed_optional is not None
+                    else default
+                )
+            else:
+                optional_args = self._optional_macro_call_args(
+                    node.macroname, siblings, next_index, expected_arg_count
+                )
+                if optional_args is not None:
+                    arg_values, consumed, chars_node, saved_chars = optional_args
+                    used_optional = True
         if not used_optional and expected_arg_count > 0:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, expected_arg_count
+            # The parser attaches braced arguments of known macros to the
+            # invocation. Read them before any arguments in the siblings.
+            parsed_args = [
+                arg
+                for arg in node_args
+                if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "{"
+            ]
+            parsed_values, _ = self._extract_custom_macro_invocation_args(
+                parsed_args, 0, expected_arg_count - len(arg_values)
             )
+            arg_values += parsed_values
+            more_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count - len(arg_values)
+            )
+            arg_values += more_values
         if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
             if chars_node is not None:
                 chars_node.chars = saved_chars

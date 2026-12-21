@@ -154,9 +154,9 @@
   <table>
     <caption>HPO performed in OTSL and HTML representation on the same transformer-based TableFormer [TableFormer] architecture, trained only on PubTabNet [PubTabNet]. Effects of reducing the # of layers in encoder and decoder stages of the model show that smaller models trained on OTSL perform better, especially in recognizing complex table structures, and maintain a much higher mAP score than the HTML counterpart.</caption>
     <fcel/>
-    c]@c@# enc-layers
+    # enc-layers
     <fcel/>
-    c]@c@# dec-layers
+    # dec-layers
     <fcel/>
     Language
     <fcel/>

@@ -204,6 +204,44 @@ def latex_group_end(
     return None
 
 
+def optional_argument_default(argnlist: list) -> str | None:
+    if len(argnlist) < 5:
+        return None
+    optional_arg = argnlist[3]
+    if optional_arg is None:
+        return None
+    raw = optional_arg.latex_verbatim()
+    if len(raw) < 2 or raw[0] != "[" or raw[-1] != "]":
+        return None
+    return raw[1:-1]
+
+
+def simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
+    cursor = skip_latex_space(text, cursor)
+    if command == "newif":
+        if cursor >= len(text) or text[cursor] != "\\":
+            return None
+        cursor += 1
+        while cursor < len(text) and text[cursor].isalpha():
+            cursor += 1
+        return cursor
+
+    group_count = 9 if command == "newtheoremstyle" else 1
+    for _ in range(group_count):
+        cursor = skip_latex_space(text, cursor)
+        if cursor >= len(text) or text[cursor] != "{":
+            return None
+        end = latex_group_end(text, cursor, "{", "}")
+        if end is None:
+            return len(text)
+        cursor = end
+    if command == "newcounter":
+        optional = skip_latex_space(text, cursor)
+        if optional < len(text) and text[optional] == "[":
+            cursor = latex_group_end(text, optional, "[", "]") or len(text)
+    return cursor
+
+
 if _PYLATEXENC_AVAILABLE:
 
     class _LiteralGroupArgsParser(MacroStandardArgsParser):
@@ -303,12 +341,16 @@ def _build_context_db() -> Any:
     if not _PYLATEXENC_AVAILABLE:
         return None
     db = get_default_latex_context_db()
-    # pylatexenc knows tabular, tabular* and tabularx but not longtable, whose
-    # column specification would otherwise stay in the body and be read as the
-    # first cell of the table.
+    # pylatexenc does not know longtable, nor the optional position of tabular and
+    # tabular*. The column specification would then stay in the body and be read
+    # as the first cell of the table.
     db.add_context_category(
         "docling-tables",
-        environments=[EnvironmentSpec("longtable", "[{")],
+        environments=[
+            EnvironmentSpec("longtable", "[{"),
+            EnvironmentSpec("tabular", "[{"),
+            EnvironmentSpec("tabular*", "{[{"),
+        ],
         macros=[
             MacroSpec("multicolumn", "{{{"),
             MacroSpec("multirow", "[{[{[{"),
@@ -388,6 +430,13 @@ def _build_context_db() -> Any:
             MacroSpec("newtheorem", "*{[{["),
         ],
         environments=[EnvironmentSpec("thebibliography", "{")],
+        prepend=True,
+    )
+    # pylatexenc misspells \paragraph as "pagagraph" and has no \part, so their
+    # titles would stay in the body and be read as text instead of headings.
+    db.add_context_category(
+        "docling-sectioning",
+        macros=[MacroSpec("part", "*[{"), MacroSpec("paragraph", "*[{")],
         prepend=True,
     )
     # Replacement bodies can contain one half of an environment or math pair.
