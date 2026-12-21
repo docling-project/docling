@@ -402,6 +402,7 @@ class PaginatedPipeline(ConvertPipeline):  # TODO this is a bad name.
                             del p.parsed_page
                             p.parsed_page = None
 
+                    total_pages_processed += len(page_batch)
                     end_batch_time = time.monotonic()
                     total_elapsed_time += end_batch_time - start_batch_time
                     if (
@@ -424,7 +425,6 @@ class PaginatedPipeline(ConvertPipeline):  # TODO this is a bad name.
                         conv_res.errors.append(timeout_error)
                         conv_res.status = ConversionStatus.PARTIAL_SUCCESS
                         break
-                    total_pages_processed += len(page_batch)
                     _log.debug(
                         f"Finished converting pages {total_pages_processed}/{len(conv_res.pages)} time={end_batch_time:.3f}"
                     )
