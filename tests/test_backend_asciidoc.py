@@ -904,6 +904,55 @@ def test_parse_picture() -> None:
     )
 
 
+def test_parse_picture_named_and_quoted_alt() -> None:
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example2.png[alt="A queue, two workers", width=120]'
+    )
+    assert res
+    assert res.get("alt", "") == "A queue, two workers"
+    assert res.get("width", 0) == "120"
+    assert "height" not in res
+
+    res = AsciiDocBackend._parse_picture("image::images/example3.png[]")
+    assert res
+    assert "alt" not in res
+
+
+def test_image_alt_text_becomes_picture_description() -> None:
+    """The alt text of a block image macro is kept as the picture description.
+
+    A block title remains the picture caption, and an image without alt text
+    keeps no description.
+    """
+    adoc = (
+        b"= Demo\n\n"
+        b".Pipeline overview\n"
+        b"image::flow.png[An intake queue feeding two workers]\n\n"
+        b"image::plain.png[]\n\n"
+        b'image::named.png[alt="A queue, two workers", width=100]\n'
+    )
+    doc = _convert_adoc(adoc)
+    assert len(doc.pictures) == 3
+
+    positional, plain, named = doc.pictures
+    assert positional.caption_text(doc) == "Pipeline overview"
+    assert positional.meta is not None
+    assert positional.meta.description is not None
+    assert positional.meta.description.text == "An intake queue feeding two workers"
+    assert plain.meta is None
+    assert named.meta is not None
+    assert named.meta.description is not None
+    assert named.meta.description.text == "A queue, two workers"
+
+    pictures = doc.export_to_dict()["pictures"]
+    assert (
+        pictures[0]["meta"]["description"]["text"]
+        == "An intake queue feeding two workers"
+    )
+    assert pictures[1].get("meta") is None
+    assert pictures[2]["meta"]["description"]["text"] == "A queue, two workers"
+
+
 def _cell_texts(line: str) -> list[str]:
     return [cell.text for cell in AsciiDocBackend._parse_table_cells(line)]
 

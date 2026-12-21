@@ -29,9 +29,13 @@ bla bla bla bli bla ble
 
 <!-- image -->
 
+Example Image
+
 An example caption for the image
 
 <!-- image -->
+
+Example Image
 
 ## Section 4: test tables
 

@@ -38,6 +38,10 @@ unless the backend's `encoding` option is set. If the bytes are not valid in the
 BOM-detected encoding, conversion fails with an error that names the encoding
 and retains the decoder error as its cause.
 
+In AsciiDoc, the alt text of a block image macro is kept as the picture
+description, while a block title stays its caption. Quoted attribute values,
+such as `alt="A queue, two workers"`, are kept as a single value.
+
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
 

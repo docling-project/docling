@@ -10,6 +10,8 @@ Figure 1: System Architecture Diagram
 
 <!-- image -->
 
+Architecture diagram
+
 ## Lists
 
 A block title before a list cannot be attached as a structural caption because list groups have no caption slot. It is emitted as a bold paragraph immediately before the list to preserve reading order.
