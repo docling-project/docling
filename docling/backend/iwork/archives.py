@@ -834,7 +834,12 @@ def iwa_placements(
 
 
 def iwa_tile_placements(tile: IWAObject, first_row: int) -> Iterator[Placement]:
-    """Walk one tile's rows, placing each cell by its per-column offset."""
+    """Walk one tile's rows, placing each cell by its per-column offset.
+
+    An offset is a signed 16-bit number, and an empty column has -1. Numbers often
+    writes one for each of 255 columns, however narrow the table is, so the empty
+    columns at the end of the row are cut off before the offsets are read.
+    """
     for row_message in safe_fields(tile.payload).get(TILE_ROWS_FIELD, []):
         if not isinstance(row_message, bytes):
             continue
@@ -853,13 +858,10 @@ def iwa_tile_placements(tile: IWAObject, first_row: int) -> Iterator[Placement]:
         if not isinstance(storage, bytes) or not isinstance(offsets, bytes):
             continue
 
-        for column in range(len(offsets) // 2):
-            start = int.from_bytes(
-                offsets[column * 2 : column * 2 + 2], "little", signed=True
-            )
-            if start < 0:
-                continue
-            yield Placement(first_row + row_index, column, storage, start * scale)
+        columns = len(offsets.rstrip(b"\xff")) // 2
+        for column, start in enumerate(struct.unpack_from(f"<{columns}h", offsets)):
+            if start >= 0:
+                yield Placement(first_row + row_index, column, storage, start * scale)
 
 
 def read_objects(
