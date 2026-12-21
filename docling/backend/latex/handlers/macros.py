@@ -1413,20 +1413,51 @@ class MacroHandlerMixin:
         expected_arg_count = self._custom_macro_num_args.get(node.macroname, 0)
         arg_values: list[str] = []
         consumed = 0
+        node_args = (node.nodeargd.argnlist or []) if node.nodeargd else []
         chars_node: LatexCharsNode | None = None
         saved_chars = ""
         used_optional = False
         if expected_arg_count > 0 and node.macroname in self._custom_macro_opt_defaults:
-            optional_args = self._optional_macro_call_args(
-                node.macroname, siblings, next_index, expected_arg_count
-            )
-            if optional_args is not None:
-                arg_values, consumed, chars_node, saved_chars = optional_args
-                used_optional = True
+            if node_args:
+                # A known macro, such as a redefined heading, may already
+                # have its optional argument attached to the invocation.
+                parsed_optional = next(
+                    (
+                        arg
+                        for arg in node_args
+                        if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "["
+                    ),
+                    None,
+                )
+                default = self._custom_macro_opt_defaults[node.macroname]
+                arg_values.append(
+                    parsed_optional.latex_verbatim()[1:-1]
+                    if parsed_optional is not None
+                    else default
+                )
+            else:
+                optional_args = self._optional_macro_call_args(
+                    node.macroname, siblings, next_index, expected_arg_count
+                )
+                if optional_args is not None:
+                    arg_values, consumed, chars_node, saved_chars = optional_args
+                    used_optional = True
         if not used_optional and expected_arg_count > 0:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, expected_arg_count
+            # The parser attaches braced arguments of known macros to the
+            # invocation. Read them before any arguments in the siblings.
+            parsed_args = [
+                arg
+                for arg in node_args
+                if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "{"
+            ]
+            parsed_values, _ = self._extract_custom_macro_invocation_args(
+                parsed_args, 0, expected_arg_count - len(arg_values)
             )
+            arg_values += parsed_values
+            more_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count - len(arg_values)
+            )
+            arg_values += more_values
         if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
             if chars_node is not None:
                 chars_node.chars = saved_chars
