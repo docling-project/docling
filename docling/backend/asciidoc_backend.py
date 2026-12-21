@@ -134,16 +134,38 @@ _INLINE_FORMAT_RE: Final = re.compile(
 
 
 def _split_attributes(text: str) -> list[str]:
-    """Split an AsciiDoc attribute list on commas outside double quotes."""
+    """Split an attribute list on commas outside quoted values."""
     parts: list[str] = []
     start = 0
     quoted = False
+    escaped = False
     for index, char in enumerate(text):
-        if char == '"':
-            quoted = not quoted
-        elif char == "," and not quoted:
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if quoted:
+            if char == '"':
+                quoted = False
+            continue
+        if char == ",":
             parts.append(text[start:index])
             start = index + 1
+        elif char == '"':
+            # AsciiDoc quoting only starts an attribute value.
+            prefix = text[start:index].strip()
+            if not prefix or prefix.endswith("="):
+                quoted = True
+    if quoted:
+        # An unterminated quoted value: keep the plain comma split.
+        parts = []
+        start = 0
+        for index, char in enumerate(text):
+            if char == ",":
+                parts.append(text[start:index])
+                start = index + 1
     parts.append(text[start:])
     return parts
 
@@ -152,7 +174,7 @@ def _unquote_attribute(value: str) -> str:
     """Strip the double quotes that wrap a quoted AsciiDoc attribute value."""
     value = value.strip()
     if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        return value[1:-1]
+        return value[1:-1].replace('\\"', '"')
     return value
 
 
@@ -1574,7 +1596,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Extract optional attributes (alt text, width, height, alignment)
             alt_parts: list[str] = []
             named_alt: Optional[str] = None
-            for attr in attributes:
+            for raw_attr in attributes:
+                attr = raw_attr.strip()
+                if not attr:
+                    continue
+                if len(attr) >= 2 and attr[0] == '"' and attr[-1] == '"':
+                    alt_parts.append(_unquote_attribute(attr))
+                    continue
                 key, sep, value = attr.partition("=")
                 if sep:
                     key = key.strip()
@@ -1582,7 +1610,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     picture_info[key] = value
                     if key == "alt":
                         named_alt = value
-                elif attr.strip():
+                else:
                     alt_parts.append(_unquote_attribute(attr))
 
             alt_text = named_alt if named_alt is not None else ", ".join(alt_parts)

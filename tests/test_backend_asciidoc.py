@@ -913,6 +913,34 @@ def test_parse_picture_named_and_quoted_alt() -> None:
     assert res.get("width", 0) == "120"
     assert "height" not in res
 
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example3.png["A queue, two workers", width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == "A queue, two workers"
+    assert res.get("width", 0) == "100"
+
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example4.png[The 5" pipe, width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == 'The 5" pipe'
+    assert res.get("width", 0) == "100"
+
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example5.png["y = mx + b", width=200]'
+    )
+    assert res
+    assert res.get("alt", "") == "y = mx + b"
+    assert res.get("width", 0) == "200"
+
+    res = AsciiDocBackend._parse_picture(
+        r'image::images/example6.png[alt="A \"quoted\", B", width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == 'A "quoted", B'
+    assert res.get("width", 0) == "100"
+
     res = AsciiDocBackend._parse_picture("image::images/example3.png[]")
     assert res
     assert "alt" not in res
