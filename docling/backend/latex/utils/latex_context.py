@@ -57,6 +57,18 @@ try:  # pragma: no cover - import-time guard
             args = ParsedMacroArgs(argspec="[{", argnlist=[width, *parsed.argnlist])
             return args, pos, arg_pos + arg_len - pos
 
+    class _CommentArgsParser(MacroStandardArgsParser):
+        """Skip the body of ``comment`` up to its ``\\end{comment}``.
+
+        TeX does not parse the body, so it may hold unbalanced braces.
+        """
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = w.s.find(r"\end{comment}", pos)
+            return ParsedMacroArgs(), pos, max(end - pos, 0)
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
 
@@ -168,6 +180,12 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-links",
         macros=[MacroSpec("href", "[{{")],
+        prepend=True,
+    )
+    # The comment environment holds text that is commented out.
+    db.add_context_category(
+        "docling-comment",
+        environments=[EnvironmentSpec("comment", _CommentArgsParser())],
         prepend=True,
     )
     # Consume \tabularnewline's optional star and length so they do not enter cells.

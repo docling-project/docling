@@ -380,7 +380,9 @@ class MacroHandlerMixin:
             r"newif|def|edef|gdef|xdef)\b"
         )
 
-        verbatim_start = re.compile(r"\\begin\{(verbatim\*?|lstlisting|minted)\}")
+        verbatim_start = re.compile(
+            r"\\begin\{(verbatim\*?|lstlisting|minted|comment)\}"
+        )
         spans: list[tuple[int, int]] = []
         index = 0
         while index < len(text):
