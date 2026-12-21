@@ -17,8 +17,6 @@ from docling_core.types.doc import (
     FormItem,
     KeyValueItem,
     NodeItem,
-    SectionHeaderItem,
-    TitleItem,
 )
 
 from docling.backend.abstract_backend import (
@@ -146,34 +144,8 @@ class BasePipeline(ABC):
         if self.pipeline_options.hierarchical_document_structure:
             document._hierarchize()
         else:
-            self._flatten_keeping_notes(document)
-
-    @staticmethod
-    def _flatten_keeping_notes(document: DoclingDocument) -> None:
-        """Flatten the document, but keep the notes of a title or heading on it.
-
-        A comment on a heading is a child of the heading in the notes layer. It is
-        not content of the section, but `DoclingDocument._flatten()` moves every
-        child of a heading except a leading inline group.
-        """
-        kept: list[tuple[NodeItem, list[NodeItem]]] = []
-        for item in document.texts:
-            if not isinstance(item, TitleItem | SectionHeaderItem):
-                continue
-            notes = [
-                child
-                for child in (ref.resolve(document) for ref in item.children)
-                if child.content_layer == ContentLayer.NOTES
-            ]
-            if notes:
-                note_refs = {note.self_ref for note in notes}
-                item.children = [
-                    ref for ref in item.children if ref.cref not in note_refs
-                ]
-                kept.append((item, notes))
-        document._flatten()
-        for item, notes in kept:
-            item.children.extend(note.get_ref() for note in notes)
+            # A backend must build the flat structure itself; this is a safety net.
+            document._flatten()
 
     @staticmethod
     def _concatenate_page_documents(

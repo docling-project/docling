@@ -50,7 +50,6 @@ from docling.document_converter import (
     HTMLFormatOption,
     _get_default_option,
 )
-from docling.pipeline.base_pipeline import BasePipeline
 
 from .test_data_gen_flag import GEN_TEST_DATA
 
@@ -462,7 +461,11 @@ def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
 
 
 def test_pipeline_flatten_keeps_the_notes_of_a_heading():
-    """A comment on a heading stays on it; the content of the section moves out."""
+    """A comment on a heading stays on it; the content of the section moves out.
+
+    The pipeline calls `DoclingDocument._flatten()`, which keeps the notes of a
+    heading since docling-project/docling-core#1184.
+    """
     doc = DoclingDocument(name="notes")
     heading = doc.add_heading(text="Budget", level=1)
     comment = doc.add_group(
@@ -478,7 +481,7 @@ def test_pipeline_flatten_keeps_the_notes_of_a_heading():
     )
     paragraph = doc.add_text(label=DocItemLabel.TEXT, text="Text.", parent=heading)
 
-    BasePipeline._flatten_keeping_notes(doc)
+    doc._flatten()
 
     assert heading.children == [comment.get_ref()]
     assert comment.parent == heading.get_ref()

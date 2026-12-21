@@ -1,4 +1,4 @@
-<doclang version="0.10">
+<doclang version="0.11">
   <text>
     <layer value="furniture"/>
     \documentclass[a4paper,fleqn]{cas-dc}
