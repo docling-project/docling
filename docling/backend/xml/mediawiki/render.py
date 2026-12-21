@@ -309,6 +309,22 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
         yield line
 
 
+# MediaWiki's default link trail: the letters right after "]]" join the
+# visible text of a page link, so "[[bus]]es" reads as a link "buses".
+_LINK_TRAIL_RE = re.compile(r"[a-z]+")
+
+
+def _takes_link_trail(node: Syntax) -> bool:
+    """Tell whether a wikilink is a visible page link, which takes a link trail.
+
+    Category links are not shown and file links are pictures, so the letters
+    after them stay ordinary text.
+    """
+    target = _split(node.children, tokens.WikilinkSeparator)[0]
+    namespace, colon, _ = _plain(target).strip().partition(":")
+    return not (colon and namespace.lower() in {"category", "file", "image"})
+
+
 def _link(href: str, label: str, *, allow_relative: bool) -> str:
     try:
         scheme = urlsplit(href).scheme
@@ -526,7 +542,26 @@ class _Renderer:
         output.append(f"<{frame.item}>{content.strip()}")
 
     def inlines(self, nodes: Sequence[Node]) -> str:
-        return "".join(self.inline(node) for node in nodes)
+        output: list[str] = []
+        trail = ""
+        for index, node in enumerate(nodes):
+            if trail and isinstance(node, tokens.Text):
+                # The link before this text took its leading letters.
+                node = tokens.Text(text=node["text"][len(trail) :])
+            trail = ""
+            if (
+                isinstance(node, Syntax)
+                and isinstance(node.start, tokens.WikilinkOpen)
+                and index + 1 < len(nodes)
+                and isinstance(nodes[index + 1], tokens.Text)
+                and _takes_link_trail(node)
+            ):
+                match = _LINK_TRAIL_RE.match(nodes[index + 1]["text"])
+                trail = match.group() if match else ""
+                output.append(self._wiki_link(node.children, trail))
+                continue
+            output.append(self.inline(node))
+        return "".join(output)
 
     def inline(self, node: Node) -> str:
         if isinstance(node, tokens.Text):
@@ -676,7 +711,7 @@ class _Renderer:
             )
         return ""
 
-    def _wiki_link(self, nodes: list[Node]) -> str:
+    def _wiki_link(self, nodes: list[Node], trail: str = "") -> str:
         target, *label = _split(nodes, tokens.WikilinkSeparator)
         title = _plain(target).strip()
         namespace, colon, local_title = title.partition(":")
@@ -699,6 +734,7 @@ class _Renderer:
             )
         title = title.removeprefix(":")
         visible = self.inlines(label[0]) if label and label[0] else escape(title)
+        visible += escape(trail, quote=False)
         page, separator, fragment = title.partition("#")
         href = quote(page.replace(" ", "_"), safe="/")
         if separator:

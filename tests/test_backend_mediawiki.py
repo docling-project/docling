@@ -589,6 +589,44 @@ def test_emphasis_keeps_inline_boundaries_and_other_styles() -> None:
     assert raised.formatting.script is Script.SUPER
 
 
+@pytest.mark.parametrize(
+    ("wikitext", "links"),
+    [
+        ("A [[bus]]es stop.", [("buses", "bus")]),
+        ("Two [[Target page|label]]ed items.", [("labeled", "Target_page")]),
+        ("A [[bus]] stop and a [[bus]].", [("bus", "bus"), ("bus", "bus")]),
+        ("Numbers: [[Area]]51.", [("Area", "Area")]),
+    ],
+)
+def test_wikilink_takes_the_letters_after_it(
+    wikitext: str, links: list[tuple[str, str]]
+) -> None:
+    # MediaWiki shows "[[bus]]es" as one link "buses"; before, the link text
+    # was "bus" and "es" was ordinary text after it.
+    stream = DocumentStream(name="trail.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [(t.text.strip(), str(t.hyperlink)) for t in doc.texts if t.hyperlink] == (
+        links
+    )
+    assert doc.export_to_text().split() == (
+        wikitext.replace("[[", "").replace("]]", "").replace("Target page|", "").split()
+    )
+
+
+def test_category_and_file_links_do_not_take_the_letters_after_them() -> None:
+    source = "[[Category:Buses]]text\n\n[[File:Bus.png|thumb|A bus]]es"
+    stream = DocumentStream(name="trail.wiki", stream=BytesIO(source.encode()))
+
+    doc = _converter().convert(stream).document
+
+    texts = [t.text for t in doc.texts]
+    assert "text" in texts
+    assert "A bus" in texts
+    assert "es" in texts
+
+
 def test_mediawiki_formula_code_and_picture_caption() -> None:
     doc = (
         _converter()
