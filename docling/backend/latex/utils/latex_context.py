@@ -65,12 +65,16 @@ def _build_context_db() -> Any:
     if not _PYLATEXENC_AVAILABLE:
         return None
     db = get_default_latex_context_db()
-    # pylatexenc knows tabular, tabular* and tabularx but not longtable, whose
-    # column specification would otherwise stay in the body and be read as the
-    # first cell of the table.
+    # pylatexenc does not know longtable, nor the optional position of tabular and
+    # tabular*. The column specification would then stay in the body and be read
+    # as the first cell of the table.
     db.add_context_category(
         "docling-tables",
-        environments=[EnvironmentSpec("longtable", "[{")],
+        environments=[
+            EnvironmentSpec("longtable", "[{"),
+            EnvironmentSpec("tabular", "[{"),
+            EnvironmentSpec("tabular*", "{[{"),
+        ],
         macros=[
             MacroSpec("multicolumn", "{{{"),
             MacroSpec("multirow", "[{[{[{"),
@@ -152,6 +156,13 @@ def _build_context_db() -> Any:
         environments=[EnvironmentSpec("thebibliography", "{")],
         prepend=True,
     )
+    # pylatexenc misspells \paragraph as "pagagraph" and has no \part, so their
+    # titles would stay in the body and be read as text instead of headings.
+    db.add_context_category(
+        "docling-sectioning",
+        macros=[MacroSpec("part", "*[{"), MacroSpec("paragraph", "*[{")],
+        prepend=True,
+    )
     # pylatexenc does not know hyperref's \href[options]{URL}{text}, so its two
     # arguments would stay in the body and be read as text glued together.
     db.add_context_category(
@@ -180,13 +191,6 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-index",
         macros=[MacroSpec("index", "[{")],
-        prepend=True,
-    )
-    # pylatexenc does not know the arguments of \part and \paragraph, so their
-    # title would stay in the body and be read as text.
-    db.add_context_category(
-        "docling-sectioning",
-        macros=[MacroSpec("part", "*[{"), MacroSpec("paragraph", "*[{")],
         prepend=True,
     )
     db.add_context_category(

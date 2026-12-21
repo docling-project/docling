@@ -111,8 +111,9 @@ MACROS_HEADING = frozenset(
     ]
 )
 
-# The depth of each sectioning command, as in LaTeX. The highest command that a
-# document uses gets heading level 1 (see `_get_heading_level`).
+# The depth of each sectioning command, as in LaTeX. `\section` is heading level
+# 1, or `\chapter` or `\part` when the document uses them (see
+# `LatexDocumentBackend._set_heading_ranks`).
 HEADING_RANKS: dict[str, int] = {
     "part": 0,
     "chapter": 1,

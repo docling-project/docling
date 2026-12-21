@@ -277,7 +277,7 @@ def _heading_levels(latex_content: bytes) -> list[tuple[str, int]]:
     ]
 
 
-def test_latex_heading_levels_start_at_the_highest_command():
+def test_latex_heading_levels_follow_the_sectioning_commands():
     """A section is level 1 in an article, and level 2 in a book with chapters."""
     article = b"""\\documentclass{article}
 \\begin{document}

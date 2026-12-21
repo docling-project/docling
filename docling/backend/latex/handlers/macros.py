@@ -19,7 +19,6 @@ from docling_core.types.doc.document import (
 from PIL import Image
 
 from docling.backend.latex.constants import (
-    HEADING_RANKS,
     MACROS_CITATION,
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
@@ -39,7 +38,6 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula, InlinePart
-from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
@@ -242,6 +240,7 @@ class MacroHandlerMixin:
         _source_dir: Path | None
         _input_stack: set[str]
         _input_nodes: dict[str, list]
+        _heading_ranks: dict[str, int]
         _top_heading_rank: int
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
@@ -265,6 +264,7 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
+        def _read_input(self, node: Any) -> tuple[str, list] | None: ...
         def _append_formatted_runs(
             self,
             node: Any,
@@ -285,59 +285,6 @@ class MacroHandlerMixin:
             text_buffer: Any,
             flush_fn: Any,
         ) -> None: ...
-
-    def _read_input(self, node) -> tuple[str, list] | None:
-        """Parse the file of an ``\\input`` or ``\\include`` macro.
-
-        Returns the resolved path and the parsed nodes, or None when the file is
-        missing, outside the source directory, already being read, or too deep.
-        The caller adds the path to ``_input_stack`` while it uses the nodes.
-        """
-        from pylatexenc.latexwalker import LatexWalker
-
-        filepath = self._extract_macro_arg(node)
-        if not filepath or self._source_dir is None:
-            return None
-        base_dir = self._source_dir.resolve()
-        input_path = self._source_dir / filepath
-        if not input_path.suffix:
-            input_path = input_path.with_suffix(".tex")
-
-        try:
-            if not input_path.resolve().is_relative_to(base_dir):
-                _log.warning(
-                    f"Path traversal attempt blocked for input file: {filepath}"
-                )
-                return None
-        except ValueError:
-            _log.warning(
-                f"Invalid path for input file (different drive or traversal): {filepath}"
-            )
-            return None
-
-        resolved = str(input_path.resolve())
-        if resolved in self._input_stack:
-            _log.warning(f"Circular \\input detected: {filepath}")
-            return None
-        if len(self._input_stack) >= 10:
-            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
-            return None
-        if not input_path.exists():
-            return None
-        if resolved in self._input_nodes:
-            return resolved, self._input_nodes[resolved]
-        try:
-            content = decode_latex_content(input_path)
-            sub_walker = LatexWalker(
-                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
-            )
-            sub_nodes, _, _ = sub_walker.get_latex_nodes()
-        except Exception as e:
-            _log.debug(f"Failed to load input file {filepath}: {e}")
-            return None
-        _log.debug(f"Loaded input file: {input_path}")
-        self._input_nodes[resolved] = sub_nodes
-        return resolved, sub_nodes
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
@@ -1442,20 +1389,51 @@ class MacroHandlerMixin:
         expected_arg_count = self._custom_macro_num_args.get(node.macroname, 0)
         arg_values: list[str] = []
         consumed = 0
+        node_args = (node.nodeargd.argnlist or []) if node.nodeargd else []
         chars_node: LatexCharsNode | None = None
         saved_chars = ""
         used_optional = False
         if expected_arg_count > 0 and node.macroname in self._custom_macro_opt_defaults:
-            optional_args = self._optional_macro_call_args(
-                node.macroname, siblings, next_index, expected_arg_count
-            )
-            if optional_args is not None:
-                arg_values, consumed, chars_node, saved_chars = optional_args
-                used_optional = True
+            if node_args:
+                # A known macro, such as a redefined heading, may already
+                # have its optional argument attached to the invocation.
+                parsed_optional = next(
+                    (
+                        arg
+                        for arg in node_args
+                        if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "["
+                    ),
+                    None,
+                )
+                default = self._custom_macro_opt_defaults[node.macroname]
+                arg_values.append(
+                    parsed_optional.latex_verbatim()[1:-1]
+                    if parsed_optional is not None
+                    else default
+                )
+            else:
+                optional_args = self._optional_macro_call_args(
+                    node.macroname, siblings, next_index, expected_arg_count
+                )
+                if optional_args is not None:
+                    arg_values, consumed, chars_node, saved_chars = optional_args
+                    used_optional = True
         if not used_optional and expected_arg_count > 0:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, expected_arg_count
+            # The parser attaches braced arguments of known macros to the
+            # invocation. Read them before any arguments in the siblings.
+            parsed_args = [
+                arg
+                for arg in node_args
+                if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "{"
+            ]
+            parsed_values, _ = self._extract_custom_macro_invocation_args(
+                parsed_args, 0, expected_arg_count - len(arg_values)
             )
+            arg_values += parsed_values
+            more_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count - len(arg_values)
+            )
+            arg_values += more_values
         if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
             if chars_node is not None:
                 chars_node.chars = saved_chars
@@ -1478,9 +1456,9 @@ class MacroHandlerMixin:
     def _get_heading_level(self, macroname: str) -> int:
         """Give the heading level of a sectioning command.
 
-        The highest sectioning command in the document has level 1: in a book
-        with chapters, a chapter is level 1 and a section is level 2. In an
-        article, a section is level 1.
+        ``\\section`` is level 1, or ``\\chapter`` or ``\\part`` when the
+        document uses them (see `_set_heading_ranks`): in a book with chapters, a
+        chapter is level 1 and a section is level 2.
         """
-        rank = HEADING_RANKS.get(macroname, self._top_heading_rank)
+        rank = self._heading_ranks.get(macroname, self._top_heading_rank)
         return max(1, rank - self._top_heading_rank + 1)

@@ -102,7 +102,9 @@ class LatexDocumentBackend(
         self._input_stack: set[str] = set()
         # Parsed nodes of each \input file, so a file is parsed only once.
         self._input_nodes: dict[str, list] = {}
-        # Rank (HEADING_RANKS) of the highest sectioning command in the document.
+        # Rank of each sectioning command in this document, and the rank that
+        # is heading level 1 (see `_set_heading_ranks`).
+        self._heading_ranks: dict[str, int] = dict(HEADING_RANKS)
         self._top_heading_rank: int = HEADING_RANKS["section"]
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
@@ -179,7 +181,7 @@ class LatexDocumentBackend(
             return doc
 
         self._preserve_source_commands(nodes, doc)
-        self._top_heading_rank = self._find_top_heading_rank(nodes)
+        self._set_heading_ranks(self._find_heading_commands(nodes))
 
         workers = max(1, (os.cpu_count() or 2) - 1)
         self._tikz_executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
@@ -207,31 +209,97 @@ class LatexDocumentBackend(
 
         return doc
 
-    def _find_top_heading_rank(self, nodes: list) -> int:
-        """Find the rank of the highest sectioning command in the document.
+    def _read_input(self, node) -> tuple[str, list] | None:
+        """Parse the file of an ``\\input`` or ``\\include`` macro.
 
-        The search includes the files of ``\\input`` and ``\\include``. A document
-        without sectioning commands has the rank of ``\\section``.
+        Returns the resolved path and the parsed nodes, or None when the file is
+        missing, outside the source directory, already being read, or too deep.
+        The caller adds the path to ``_input_stack`` while it uses the nodes.
         """
-        top = len(HEADING_RANKS)
+        from pylatexenc.latexwalker import LatexWalker
+
+        filepath = self._extract_macro_arg(node)
+        if not filepath or self._source_dir is None:
+            return None
+        base_dir = self._source_dir.resolve()
+        input_path = self._source_dir / filepath
+        if not input_path.suffix:
+            input_path = input_path.with_suffix(".tex")
+
+        try:
+            if not input_path.resolve().is_relative_to(base_dir):
+                _log.warning(
+                    f"Path traversal attempt blocked for input file: {filepath}"
+                )
+                return None
+        except ValueError:
+            _log.warning(
+                f"Invalid path for input file (different drive or traversal): {filepath}"
+            )
+            return None
+
+        resolved = str(input_path.resolve())
+        if resolved in self._input_stack:
+            _log.warning(f"Circular \\input detected: {filepath}")
+            return None
+        if len(self._input_stack) >= 10:
+            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
+            return None
+        if not input_path.exists():
+            return None
+        if resolved in self._input_nodes:
+            return resolved, self._input_nodes[resolved]
+        try:
+            content = decode_latex_content(input_path)
+            sub_walker = LatexWalker(
+                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
+            )
+            sub_nodes, _, _ = sub_walker.get_latex_nodes()
+        except Exception as e:
+            _log.debug(f"Failed to load input file {filepath}: {e}")
+            return None
+        _log.debug(f"Loaded input file: {input_path}")
+        self._input_nodes[resolved] = sub_nodes
+        return resolved, sub_nodes
+
+    def _set_heading_ranks(self, used: set[str]) -> None:
+        """Set the heading level 1 from the sectioning commands of the document.
+
+        As in LaTeX, ``\\section`` is level 1 unless the document uses
+        ``\\chapter`` or ``\\part``, which are above it. A class without
+        chapters, such as ``article``, has ``\\part`` just above ``\\section``.
+        A document that starts at a lower command, such as ``\\paragraph``, keeps
+        the levels that it skips.
+        """
+        ranks = dict(HEADING_RANKS)
+        if "chapter" not in used:
+            ranks["part"] = ranks["chapter"]
+        self._heading_ranks = ranks
+        self._top_heading_rank = min(
+            [ranks[name] for name in used] + [ranks["section"]]
+        )
+
+    def _find_heading_commands(self, nodes: list) -> set[str]:
+        """Find the sectioning commands in the document and its ``\\input`` files."""
+        used: set[str] = set()
         stack: list = list(nodes)
         while stack:
             node = stack.pop()
             if isinstance(node, LatexMacroNode):
                 if node.macroname in HEADING_RANKS:
-                    top = min(top, HEADING_RANKS[node.macroname])
+                    used.add(node.macroname)
                 elif node.macroname in ("input", "include"):
                     loaded = self._read_input(node)
                     if loaded is not None:
                         resolved, sub_nodes = loaded
                         self._input_stack.add(resolved)
                         try:
-                            top = min(top, self._find_top_heading_rank(sub_nodes))
+                            used |= self._find_heading_commands(sub_nodes)
                         finally:
                             self._input_stack.discard(resolved)
             elif isinstance(node, LatexGroupNode | LatexEnvironmentNode):
                 stack.extend(node.nodelist)
-        return top if top < len(HEADING_RANKS) else HEADING_RANKS["section"]
+        return used
 
     def _preserve_source_commands(self, nodes, doc: DoclingDocument) -> None:
         """Keep source commands in a layer supported by DocLang."""
