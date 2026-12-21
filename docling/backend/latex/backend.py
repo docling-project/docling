@@ -93,6 +93,8 @@ class LatexDocumentBackend(
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
+        self._custom_macro_opt_defaults: dict[str, str] = {}
+        self._active_macro_expansions: set[str] = set()
         self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
@@ -104,6 +106,10 @@ class LatexDocumentBackend(
         self._top_heading_rank: int = HEADING_RANKS["section"]
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
+        # Nesting level of the enumerate being read, and the number of the last
+        # item of the last enumerate, which enumitem's `resume` continues.
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
         self._tectonic_engine: TectonicEngine | None = None
         self._tikz_executor: concurrent.futures.ThreadPoolExecutor | None = None
         self._tikz_futures: list[concurrent.futures.Future] = []
@@ -201,6 +207,32 @@ class LatexDocumentBackend(
 
         return doc
 
+    def _find_top_heading_rank(self, nodes: list) -> int:
+        """Find the rank of the highest sectioning command in the document.
+
+        The search includes the files of ``\\input`` and ``\\include``. A document
+        without sectioning commands has the rank of ``\\section``.
+        """
+        top = len(HEADING_RANKS)
+        stack: list = list(nodes)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, LatexMacroNode):
+                if node.macroname in HEADING_RANKS:
+                    top = min(top, HEADING_RANKS[node.macroname])
+                elif node.macroname in ("input", "include"):
+                    loaded = self._read_input(node)
+                    if loaded is not None:
+                        resolved, sub_nodes = loaded
+                        self._input_stack.add(resolved)
+                        try:
+                            top = min(top, self._find_top_heading_rank(sub_nodes))
+                        finally:
+                            self._input_stack.discard(resolved)
+            elif isinstance(node, LatexGroupNode | LatexEnvironmentNode):
+                stack.extend(node.nodelist)
+        return top if top < len(HEADING_RANKS) else HEADING_RANKS["section"]
+
     def _preserve_source_commands(self, nodes, doc: DoclingDocument) -> None:
         """Keep source commands in a layer supported by DocLang."""
         commands = [
@@ -242,6 +274,8 @@ class LatexDocumentBackend(
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
         self._expansion_budget = self._new_expansion_budget()
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
 
         if timeout is None:
             return self._normalize_document_text(self._do_parse_and_process(doc))

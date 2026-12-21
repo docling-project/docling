@@ -61,11 +61,17 @@ class LatexMetadataHandler:
         self, doc: DoclingDocument, parent: NodeItem | None, role: str
     ) -> GroupItem:
         parent_ref = parent.self_ref if parent is not None else doc.body.self_ref
-        if parent_ref not in self._metadata_groups:
-            self._metadata_groups[parent_ref] = doc.add_group(
+        # A command nested in a front-matter item, such as the \thanks of the second
+        # author, gets groups of its own so that it stays where the source puts it.
+        # Top-level commands share their groups.
+        shared = parent is None
+        metadata_group = self._metadata_groups.get(parent_ref) if shared else None
+        if metadata_group is None:
+            metadata_group = doc.add_group(
                 parent=parent, label=GroupLabel.UNSPECIFIED, name="metadata"
             )
-        metadata_group = self._metadata_groups[parent_ref]
+            if shared:
+                self._metadata_groups[parent_ref] = metadata_group
         group_name = (
             "authors"
             if role == "author"
@@ -76,13 +82,16 @@ class LatexMetadataHandler:
         if group_name is None:
             return metadata_group
         key = (parent_ref, group_name)
-        if key not in self._role_groups:
-            self._role_groups[key] = doc.add_group(
+        role_group = self._role_groups.get(key) if shared else None
+        if role_group is None:
+            role_group = doc.add_group(
                 parent=metadata_group,
                 label=GroupLabel.UNSPECIFIED,
                 name=group_name,
             )
-        return self._role_groups[key]
+            if shared:
+                self._role_groups[key] = role_group
+        return role_group
 
     def _process_preamble_nodes(
         self, nodes: list, doc: DoclingDocument, depth: int

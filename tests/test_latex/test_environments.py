@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel, GroupLabel
+from docling_core.types.doc import CodeItem, CodeLanguageLabel, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
@@ -158,6 +158,47 @@ def test_latex_code_environment_skips_its_arguments(opening):
     assert code_texts == ["    x = 1"]
 
 
+@pytest.mark.parametrize(
+    ("opening", "language"),
+    [
+        ("\\begin{minted}{python}", CodeLanguageLabel.PYTHON),
+        ("\\begin{minted}[linenos]{c++}", CodeLanguageLabel.C_PLUS_PLUS),
+        (
+            "\\begin{lstlisting}[caption={A, B}, language=Java]",
+            CodeLanguageLabel.JAVA,
+        ),
+        ("\\begin{lstlisting}[language={[Sharp]C}]", CodeLanguageLabel.C_SHARP),
+        ("\\begin{lstlisting}[caption=x]", CodeLanguageLabel.UNKNOWN),
+        ("\\begin{verbatim}", CodeLanguageLabel.UNKNOWN),
+    ],
+)
+def test_latex_code_environment_keeps_its_language(opening, language):
+    """The language that minted or lstlisting declares is the code's language.
+
+    The code alone does not tell its language, as for a Markdown fence.
+    """
+    env_name = opening[len("\\begin{") : opening.index("}")]
+    latex_content = (
+        "\\documentclass{article}\n"
+        "\\begin{document}\n"
+        f"{opening}\n"
+        "x = 1\n"
+        f"\\end{{{env_name}}}\n"
+        "\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    code_items = [t for t in doc.texts if isinstance(t, CodeItem)]
+    assert [(t.text, t.code_language) for t in code_items] == [("x = 1", language)]
+
+
 def test_latex_subequations_environment():
     """Test subequations wrapper environment passes through inner equations."""
     latex_content = rb"""
@@ -243,3 +284,42 @@ def test_latex_quote_environment():
     md = doc.export_to_markdown()
     assert "quoted passage" in md
     assert "longer quotation" in md
+
+
+@pytest.mark.parametrize(
+    "begin",
+    [
+        r"\begin{minipage}{0.45\textwidth}",
+        r"\begin{minipage}[t][3cm][c]{0.45\textwidth}",
+        r"\begin{subfigure}[b]{0.3\textwidth}",
+        r"\begin{subtable}{0.3\textwidth}",
+        r"\begin{wrapfigure}[12]{r}[2pt]{0.5\textwidth}",
+        r"\begin{wraptable}{l}{5cm}",
+        r"\begin{adjustbox}{width=\textwidth}",
+        r"\begin{adjustwidth}{1cm}{2cm}",
+        r"\begin{multicols}{2}",
+        r"\begin{multicols*}{3}",
+        r"\begin{columns}[t]",
+        r"\begin{column}{0.5\textwidth}",
+        r"\begin{spacing}{1.5}",
+        r"\begin{otherlanguage}{french}",
+        r"\begin{otherlanguage*}[hyphenrules=french]{french}",
+        r"\begin{algorithmic}[1]",
+    ],
+)
+def test_latex_environment_arguments_are_not_text(begin):
+    envname = begin.split("{")[1].split("}")[0]
+    latex_content = (
+        "\\documentclass{article}\n\\begin{document}\n"
+        f"{begin}\nBody text.\n\\end{{{envname}}}\n\\end{{document}}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert doc.export_to_markdown() == "Body text."

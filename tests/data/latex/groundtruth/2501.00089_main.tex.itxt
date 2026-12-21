@@ -288,7 +288,7 @@ item-0 at level 0: unspecified: group _root_
   item-283 at level 1: text: l cc cc[t!] 5
   item-284 at level 1: text: Comparison of performance using  ... th PCA-based dimensionality reduction.
   item-285 at level 1: inline: group group
-    item-286 at level 2: text: 2 c RMSE: Metallicity 2 c RMSE: Spectral Lines (lr)2-3(lr)4-5 
+    item-286 at level 2: text: 2 c RMSE: Metallicity 2 c RMSE: Spectral Lines 
     item-287 at level 2: formula: k
     item-288 at level 2: text:  SFNet PCA SFNet PCA 2  
     item-289 at level 2: formula: 0.0858 \pm 0.0004
@@ -397,7 +397,7 @@ item-0 at level 0: unspecified: group _root_
     item-392 at level 2: formula: k
     item-393 at level 2: text:  sparsity layer into a resnet18, ... wever, we have tested a few values of 
     item-394 at level 2: formula: k
-    item-395 at level 2: text:  and found that the SFNet perfor ... activating features [olah2017feature].
+    item-395 at level 2: text:  and found that the SFNet perfor ... ting features [e.g., olah2017feature].
   item-396 at level 1: section_header: Acknowledgments.
   item-397 at level 1: text: We thank Christian Jespersen, Ch ... Christine Ye for useful conversations.
   item-398 at level 1: section_header: Why are deep neural networks so hard to decipher?

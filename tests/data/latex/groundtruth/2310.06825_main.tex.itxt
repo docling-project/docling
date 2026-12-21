@@ -53,307 +53,304 @@ item-0 at level 0: unspecified: group _root_
         item-50 at level 4: text:  attention layers, information can move forward by up to 
         item-51 at level 4: formula: k \times W
         item-52 at level 4: text:  tokens.
-  item-53 at level 1: text: r0.275
-  item-54 at level 1: table with [10x2]
-    item-55 at level 2: unspecified: group group
-      item-56 at level 3: text: Parameter
-    item-57 at level 2: unspecified: group group
-      item-58 at level 3: text: Value
-    item-59 at level 2: unspecified: group group
-      item-60 at level 3: inline: group group
-        item-61 at level 4: code: dim
-    item-62 at level 2: unspecified: group group
-      item-63 at level 3: formula: 4096
-    item-64 at level 2: unspecified: group group
-      item-65 at level 3: inline: group group
-        item-66 at level 4: code: n_layers
-    item-67 at level 2: unspecified: group group
-      item-68 at level 3: formula: 32
-    item-69 at level 2: unspecified: group group
-      item-70 at level 3: inline: group group
-        item-71 at level 4: code: head_dim
-    item-72 at level 2: unspecified: group group
-      item-73 at level 3: formula: 128
-    item-74 at level 2: unspecified: group group
-      item-75 at level 3: inline: group group
-        item-76 at level 4: code: hidden_dim
-    item-77 at level 2: unspecified: group group
-      item-78 at level 3: formula: 14336
-    item-79 at level 2: unspecified: group group
-      item-80 at level 3: inline: group group
-        item-81 at level 4: code: n_heads
-    item-82 at level 2: unspecified: group group
-      item-83 at level 3: formula: 32
-    item-84 at level 2: unspecified: group group
-      item-85 at level 3: inline: group group
-        item-86 at level 4: code: n_kv_heads
-    item-87 at level 2: unspecified: group group
-      item-88 at level 3: formula: 8
-    item-89 at level 2: unspecified: group group
-      item-90 at level 3: inline: group group
-        item-91 at level 4: code: window_size
-    item-92 at level 2: unspecified: group group
-      item-93 at level 3: formula: 4096
-    item-94 at level 2: unspecified: group group
-      item-95 at level 3: inline: group group
-        item-96 at level 4: code: context_len
-    item-97 at level 2: unspecified: group group
-      item-98 at level 3: formula: 8192
-    item-99 at level 2: unspecified: group group
-      item-100 at level 3: inline: group group
-        item-101 at level 4: code: vocab_size
-    item-102 at level 2: unspecified: group group
-      item-103 at level 3: formula: 32000
-  item-104 at level 1: caption: Model architecture.
-  item-105 at level 1: text: Mistral~7B\xspaceis based on a t ... a few changes that we summarize below.
-  item-106 at level 1: inline: group group
-    item-107 at level 2: text: =-1 
-    item-108 at level 2: text: Sliding Window Attention.
-    item-109 at level 2: text:  SWA exploits the stacked layers ... nd information beyond the window size 
-    item-110 at level 2: formula: W
-    item-111 at level 2: text: . The hidden state in position 
-    item-112 at level 2: formula: i
-    item-113 at level 2: text:  of the layer 
-    item-114 at level 2: formula: k
-    item-115 at level 2: text: , 
-    item-116 at level 2: formula: h_i
-    item-117 at level 2: text: , attends to all hidden states f ... previous layer with positions between 
-    item-118 at level 2: formula: i-W
-    item-119 at level 2: text:  and 
-    item-120 at level 2: formula: i
-    item-121 at level 2: text: . Recursively, 
-    item-122 at level 2: formula: h_i
-    item-123 at level 2: text:  can access tokens from the input layer at a distance of up to 
-    item-124 at level 2: formula: W \times k
-    item-125 at level 2: text:  tokens, as illustrated in Figur ... he last layer, using a window size of 
-    item-126 at level 2: formula: W=4096
-    item-127 at level 2: text: , we have a theoretical attention span of approximately 
-    item-128 at level 2: formula: 131K
-    item-129 at level 2: text:  tokens. In practice, for a sequence length of 16K and 
-    item-130 at level 2: formula: W=4096
-    item-131 at level 2: text: , changes made to FlashAttention ... ent over a vanilla attention baseline.
-  item-132 at level 1: inline: group group
-    item-133 at level 2: text: =-1 
-    item-134 at level 2: text: Rolling Buffer Cache.
-    item-135 at level 2: text:  A fixed attention span means th ...  cache. The cache has a fixed size of 
-    item-136 at level 2: formula: W
-    item-137 at level 2: text: , and the keys and values for the timestep 
-    item-138 at level 2: formula: i
-    item-139 at level 2: text:  are stored in position 
-    item-140 at level 2: formula: i \bmod W
-    item-141 at level 2: text:  of the cache. As a result, when the position 
-    item-142 at level 2: formula: i
-    item-143 at level 2: text:  is larger than 
-    item-144 at level 2: formula: W
-    item-145 at level 2: text: , past values in the cache are o ... llustration in Figure [fig:cache] for 
-    item-146 at level 2: formula: W=3
-    item-147 at level 2: text: . On a sequence length of 32k to ... , without impacting the model quality.
-  item-148 at level 1: section: group figure
-    item-149 at level 2: text: [][c]
-    item-150 at level 2: picture
-      item-150 at level 3: caption: 
-    item-151 at level 2: caption: 
-      item-152 at level 3: inline: group group
-        item-153 at level 4: text: Rolling buffer cache.
-        item-154 at level 4: text:  The cache has a fixed size of 
-        item-155 at level 4: formula: W=4
-        item-156 at level 4: text: . Keys and values for position 
-        item-157 at level 4: formula: i
-        item-158 at level 4: text:  are stored in position 
-        item-159 at level 4: formula: i \bmod W
-        item-160 at level 4: text:  of the cache. When the position 
-        item-161 at level 4: formula: i
-        item-162 at level 4: text:  is larger than 
-        item-163 at level 4: formula: W
-        item-164 at level 4: text: , past values in the cache are o ... enerated tokens are colored in orange.
-  item-165 at level 1: inline: group group
-    item-166 at level 2: text: =-1 
-    item-167 at level 2: text: Pre-fill and Chunking.
-    item-168 at level 2: text:  When generating a sequence, we  ...  in advance, and we can pre-fill the (
-    item-169 at level 2: formula: k
-    item-170 at level 2: text: , 
-    item-171 at level 2: formula: v
-    item-172 at level 2: text: ) cache with the prompt. If the  ... rks over both the cache and the chunk.
-  item-173 at level 1: section: group figure
-    item-174 at level 2: picture
-      item-174 at level 3: caption: 
-    item-175 at level 2: caption: 
-      item-176 at level 3: inline: group group
-        item-177 at level 4: text: Pre-fill and chunking.
-        item-178 at level 4: text:  During pre-fill of the cache, l ... de of the sliding window (left block).
-  item-179 at level 1: section_header: Results
-  item-180 at level 1: text: We compare Mistral~7B\xspaceto L ... ariety of tasks categorized as follow:
-  item-181 at level 1: list: group list
-    item-182 at level 2: list_item: 
-      item-183 at level 3: inline: group group
-        item-184 at level 4: text: Commonsense Reasoning (0-shot):
-        item-185 at level 4: text:  Hellaswag [zellers2019hellaswag ... ommonsenseQA [talmor2018commonsenseqa]
-    item-186 at level 2: list_item: 
-      item-187 at level 3: inline: group group
-        item-188 at level 4: text: World Knowledge (5-shot):
-        item-189 at level 4: text:  NaturalQuestions [kwiatkowski2019natural], TriviaQA [joshi2017triviaqa]
-    item-190 at level 2: list_item: 
-      item-191 at level 3: inline: group group
-        item-192 at level 4: text: Reading Comprehension (0-shot):
-        item-193 at level 4: text:  BoolQ [clark2019boolq], QuAC [choi2018quac]
-    item-194 at level 2: list_item: 
-      item-195 at level 3: inline: group group
-        item-196 at level 4: text: Math:
-        item-197 at level 4: text:  GSM8K [cobbe2021training] (8-sh ... ycks2021measuring] (4-shot) with maj@4
-    item-198 at level 2: list_item: 
-      item-199 at level 3: inline: group group
-        item-200 at level 4: text: Code:
-        item-201 at level 4: text:  Humaneval [chen2021evaluating]  ...  and MBPP [austin2021program] (3-shot)
-    item-202 at level 2: list_item: 
-      item-203 at level 3: inline: group group
-        item-204 at level 4: text: Popular aggregated results:
-        item-205 at level 4: text:  MMLU [hendrycks2020measuring] ( ... nglish multiple-choice questions only)
-  item-206 at level 1: text: Detailed results for Mistral~7B\ ... \xspace2 7B/13B, and Llama\xspace1 34B
-  item-207 at level 1: footnote: Since Llama\xspace2 34B was not  ...  report results for Llama\xspace1 34B.
-  item-208 at level 1: text: in different categories. Mistral ... mathematics, and reasoning benchmarks.
-  item-209 at level 1: inline: group group
-    item-210 at level 2: text: Size and Efficiency.
-    item-211 at level 2: text:  We computed “equivalent model s ...  the amount of knowledge it can store.
-  item-212 at level 1: inline: group group
-    item-213 at level 2: text: Evaluation Differences.
-    item-214 at level 2: text:  On some benchmarks, there are s ...  we do not provide Wikipedia contexts.
-  item-215 at level 1: section: group figure
-    item-216 at level 2: picture
-      item-216 at level 3: caption: 
-    item-217 at level 2: caption: 
-      item-218 at level 3: inline: group group
-        item-219 at level 4: text: Performance of Mistral~7B\xspace ... cemodels on a wide range of benchmarks
-        item-220 at level 4: text: . All models were re-evaluated o ...  generation, and reasoning benchmarks.
-  item-221 at level 1: table with [5x14]
-    item-221 at level 2: caption: 
-    item-222 at level 2: unspecified: group group
-      item-223 at level 3: text: 80.7%
-    item-224 at level 2: unspecified: group group
-      item-225 at level 3: text: 29.0%
-    item-226 at level 2: unspecified: group group
-      item-227 at level 3: text: 69.6%
-    item-228 at level 2: unspecified: group group
-      item-229 at level 3: text: 31.1%
-    item-230 at level 2: unspecified: group group
-      item-231 at level 3: text: 52.5%
-    item-232 at level 2: unspecified: group group
-      item-233 at level 3: text: 60.1%
-    item-234 at level 2: unspecified: group group
-      item-235 at level 3: text: 81.3%
-    item-236 at level 2: unspecified: group group
-      item-237 at level 3: text: 75.3%
-    item-238 at level 2: unspecified: group group
-      item-239 at level 3: text: 83.0%
-    item-240 at level 2: unspecified: group group
-      item-241 at level 3: text: 80.0%
-    item-242 at level 2: unspecified: group group
-      item-243 at level 3: text: 55.5%
-    item-244 at level 2: unspecified: group group
-      item-245 at level 3: text: 28.8%
-    item-246 at level 2: unspecified: group group
-      item-247 at level 3: text: 69.9%
-    item-248 at level 2: unspecified: group group
-      item-249 at level 3: text: 30.5%
-    item-250 at level 2: unspecified: group group
-      item-251 at level 3: text: 13.1%
-    item-252 at level 2: unspecified: group group
-      item-253 at level 3: text: 52.2%
-  item-254 at level 1: caption: 
-    item-255 at level 2: inline: group group
-      item-256 at level 3: text: Comparison of Mistral~7B\xspacewith Llama\xspace.
-      item-257 at level 3: text:  Mistral~7B\xspaceoutperforms Ll ... ng performance on non-code benchmarks.
-  item-258 at level 1: section: group figure
-    item-259 at level 2: picture
-      item-259 at level 3: caption: 
-    item-260 at level 2: caption: 
-      item-261 at level 3: inline: group group
-        item-262 at level 4: text: Results on MMLU, commonsense rea ... B\xspaceand Llama\xspace2 (7B/13B/70B)
-        item-263 at level 4: text: . Mistral~7B\xspacelargely outpe ...  amount of knowledge it can compress).
-  item-264 at level 1: text: r0.48
-  item-265 at level 1: table with [8x3]
+  item-53 at level 1: table with [10x2]
+    item-54 at level 2: unspecified: group group
+      item-55 at level 3: text: Parameter
+    item-56 at level 2: unspecified: group group
+      item-57 at level 3: text: Value
+    item-58 at level 2: unspecified: group group
+      item-59 at level 3: inline: group group
+        item-60 at level 4: code: dim
+    item-61 at level 2: unspecified: group group
+      item-62 at level 3: formula: 4096
+    item-63 at level 2: unspecified: group group
+      item-64 at level 3: inline: group group
+        item-65 at level 4: code: n_layers
+    item-66 at level 2: unspecified: group group
+      item-67 at level 3: formula: 32
+    item-68 at level 2: unspecified: group group
+      item-69 at level 3: inline: group group
+        item-70 at level 4: code: head_dim
+    item-71 at level 2: unspecified: group group
+      item-72 at level 3: formula: 128
+    item-73 at level 2: unspecified: group group
+      item-74 at level 3: inline: group group
+        item-75 at level 4: code: hidden_dim
+    item-76 at level 2: unspecified: group group
+      item-77 at level 3: formula: 14336
+    item-78 at level 2: unspecified: group group
+      item-79 at level 3: inline: group group
+        item-80 at level 4: code: n_heads
+    item-81 at level 2: unspecified: group group
+      item-82 at level 3: formula: 32
+    item-83 at level 2: unspecified: group group
+      item-84 at level 3: inline: group group
+        item-85 at level 4: code: n_kv_heads
+    item-86 at level 2: unspecified: group group
+      item-87 at level 3: formula: 8
+    item-88 at level 2: unspecified: group group
+      item-89 at level 3: inline: group group
+        item-90 at level 4: code: window_size
+    item-91 at level 2: unspecified: group group
+      item-92 at level 3: formula: 4096
+    item-93 at level 2: unspecified: group group
+      item-94 at level 3: inline: group group
+        item-95 at level 4: code: context_len
+    item-96 at level 2: unspecified: group group
+      item-97 at level 3: formula: 8192
+    item-98 at level 2: unspecified: group group
+      item-99 at level 3: inline: group group
+        item-100 at level 4: code: vocab_size
+    item-101 at level 2: unspecified: group group
+      item-102 at level 3: formula: 32000
+  item-103 at level 1: caption: Model architecture.
+  item-104 at level 1: text: Mistral~7B\xspaceis based on a t ... a few changes that we summarize below.
+  item-105 at level 1: inline: group group
+    item-106 at level 2: text: =-1 
+    item-107 at level 2: text: Sliding Window Attention.
+    item-108 at level 2: text:  SWA exploits the stacked layers ... nd information beyond the window size 
+    item-109 at level 2: formula: W
+    item-110 at level 2: text: . The hidden state in position 
+    item-111 at level 2: formula: i
+    item-112 at level 2: text:  of the layer 
+    item-113 at level 2: formula: k
+    item-114 at level 2: text: , 
+    item-115 at level 2: formula: h_i
+    item-116 at level 2: text: , attends to all hidden states f ... previous layer with positions between 
+    item-117 at level 2: formula: i-W
+    item-118 at level 2: text:  and 
+    item-119 at level 2: formula: i
+    item-120 at level 2: text: . Recursively, 
+    item-121 at level 2: formula: h_i
+    item-122 at level 2: text:  can access tokens from the input layer at a distance of up to 
+    item-123 at level 2: formula: W \times k
+    item-124 at level 2: text:  tokens, as illustrated in Figur ... he last layer, using a window size of 
+    item-125 at level 2: formula: W=4096
+    item-126 at level 2: text: , we have a theoretical attention span of approximately 
+    item-127 at level 2: formula: 131K
+    item-128 at level 2: text:  tokens. In practice, for a sequence length of 16K and 
+    item-129 at level 2: formula: W=4096
+    item-130 at level 2: text: , changes made to FlashAttention ... ent over a vanilla attention baseline.
+  item-131 at level 1: inline: group group
+    item-132 at level 2: text: =-1 
+    item-133 at level 2: text: Rolling Buffer Cache.
+    item-134 at level 2: text:  A fixed attention span means th ...  cache. The cache has a fixed size of 
+    item-135 at level 2: formula: W
+    item-136 at level 2: text: , and the keys and values for the timestep 
+    item-137 at level 2: formula: i
+    item-138 at level 2: text:  are stored in position 
+    item-139 at level 2: formula: i \bmod W
+    item-140 at level 2: text:  of the cache. As a result, when the position 
+    item-141 at level 2: formula: i
+    item-142 at level 2: text:  is larger than 
+    item-143 at level 2: formula: W
+    item-144 at level 2: text: , past values in the cache are o ... llustration in Figure [fig:cache] for 
+    item-145 at level 2: formula: W=3
+    item-146 at level 2: text: . On a sequence length of 32k to ... , without impacting the model quality.
+  item-147 at level 1: section: group figure
+    item-148 at level 2: text: [][c]
+    item-149 at level 2: picture
+      item-149 at level 3: caption: 
+    item-150 at level 2: caption: 
+      item-151 at level 3: inline: group group
+        item-152 at level 4: text: Rolling buffer cache.
+        item-153 at level 4: text:  The cache has a fixed size of 
+        item-154 at level 4: formula: W=4
+        item-155 at level 4: text: . Keys and values for position 
+        item-156 at level 4: formula: i
+        item-157 at level 4: text:  are stored in position 
+        item-158 at level 4: formula: i \bmod W
+        item-159 at level 4: text:  of the cache. When the position 
+        item-160 at level 4: formula: i
+        item-161 at level 4: text:  is larger than 
+        item-162 at level 4: formula: W
+        item-163 at level 4: text: , past values in the cache are o ... enerated tokens are colored in orange.
+  item-164 at level 1: inline: group group
+    item-165 at level 2: text: =-1 
+    item-166 at level 2: text: Pre-fill and Chunking.
+    item-167 at level 2: text:  When generating a sequence, we  ...  in advance, and we can pre-fill the (
+    item-168 at level 2: formula: k
+    item-169 at level 2: text: , 
+    item-170 at level 2: formula: v
+    item-171 at level 2: text: ) cache with the prompt. If the  ... rks over both the cache and the chunk.
+  item-172 at level 1: section: group figure
+    item-173 at level 2: picture
+      item-173 at level 3: caption: 
+    item-174 at level 2: caption: 
+      item-175 at level 3: inline: group group
+        item-176 at level 4: text: Pre-fill and chunking.
+        item-177 at level 4: text:  During pre-fill of the cache, l ... de of the sliding window (left block).
+  item-178 at level 1: section_header: Results
+  item-179 at level 1: text: We compare Mistral~7B\xspaceto L ... ariety of tasks categorized as follow:
+  item-180 at level 1: list: group list
+    item-181 at level 2: list_item: 
+      item-182 at level 3: inline: group group
+        item-183 at level 4: text: Commonsense Reasoning (0-shot):
+        item-184 at level 4: text:  Hellaswag [zellers2019hellaswag ... ommonsenseQA [talmor2018commonsenseqa]
+    item-185 at level 2: list_item: 
+      item-186 at level 3: inline: group group
+        item-187 at level 4: text: World Knowledge (5-shot):
+        item-188 at level 4: text:  NaturalQuestions [kwiatkowski2019natural], TriviaQA [joshi2017triviaqa]
+    item-189 at level 2: list_item: 
+      item-190 at level 3: inline: group group
+        item-191 at level 4: text: Reading Comprehension (0-shot):
+        item-192 at level 4: text:  BoolQ [clark2019boolq], QuAC [choi2018quac]
+    item-193 at level 2: list_item: 
+      item-194 at level 3: inline: group group
+        item-195 at level 4: text: Math:
+        item-196 at level 4: text:  GSM8K [cobbe2021training] (8-sh ... ycks2021measuring] (4-shot) with maj@4
+    item-197 at level 2: list_item: 
+      item-198 at level 3: inline: group group
+        item-199 at level 4: text: Code:
+        item-200 at level 4: text:  Humaneval [chen2021evaluating]  ...  and MBPP [austin2021program] (3-shot)
+    item-201 at level 2: list_item: 
+      item-202 at level 3: inline: group group
+        item-203 at level 4: text: Popular aggregated results:
+        item-204 at level 4: text:  MMLU [hendrycks2020measuring] ( ... nglish multiple-choice questions only)
+  item-205 at level 1: text: Detailed results for Mistral~7B\ ... \xspace2 7B/13B, and Llama\xspace1 34B
+  item-206 at level 1: footnote: Since Llama\xspace2 34B was not  ...  report results for Llama\xspace1 34B.
+  item-207 at level 1: text: in different categories. Mistral ... mathematics, and reasoning benchmarks.
+  item-208 at level 1: inline: group group
+    item-209 at level 2: text: Size and Efficiency.
+    item-210 at level 2: text:  We computed “equivalent model s ...  the amount of knowledge it can store.
+  item-211 at level 1: inline: group group
+    item-212 at level 2: text: Evaluation Differences.
+    item-213 at level 2: text:  On some benchmarks, there are s ...  we do not provide Wikipedia contexts.
+  item-214 at level 1: section: group figure
+    item-215 at level 2: picture
+      item-215 at level 3: caption: 
+    item-216 at level 2: caption: 
+      item-217 at level 3: inline: group group
+        item-218 at level 4: text: Performance of Mistral~7B\xspace ... cemodels on a wide range of benchmarks
+        item-219 at level 4: text: . All models were re-evaluated o ...  generation, and reasoning benchmarks.
+  item-220 at level 1: table with [5x14]
+    item-220 at level 2: caption: 
+    item-221 at level 2: unspecified: group group
+      item-222 at level 3: text: 80.7%
+    item-223 at level 2: unspecified: group group
+      item-224 at level 3: text: 29.0%
+    item-225 at level 2: unspecified: group group
+      item-226 at level 3: text: 69.6%
+    item-227 at level 2: unspecified: group group
+      item-228 at level 3: text: 31.1%
+    item-229 at level 2: unspecified: group group
+      item-230 at level 3: text: 52.5%
+    item-231 at level 2: unspecified: group group
+      item-232 at level 3: text: 60.1%
+    item-233 at level 2: unspecified: group group
+      item-234 at level 3: text: 81.3%
+    item-235 at level 2: unspecified: group group
+      item-236 at level 3: text: 75.3%
+    item-237 at level 2: unspecified: group group
+      item-238 at level 3: text: 83.0%
+    item-239 at level 2: unspecified: group group
+      item-240 at level 3: text: 80.0%
+    item-241 at level 2: unspecified: group group
+      item-242 at level 3: text: 55.5%
+    item-243 at level 2: unspecified: group group
+      item-244 at level 3: text: 28.8%
+    item-245 at level 2: unspecified: group group
+      item-246 at level 3: text: 69.9%
+    item-247 at level 2: unspecified: group group
+      item-248 at level 3: text: 30.5%
+    item-249 at level 2: unspecified: group group
+      item-250 at level 3: text: 13.1%
+    item-251 at level 2: unspecified: group group
+      item-252 at level 3: text: 52.2%
+  item-253 at level 1: caption: 
+    item-254 at level 2: inline: group group
+      item-255 at level 3: text: Comparison of Mistral~7B\xspacewith Llama\xspace.
+      item-256 at level 3: text:  Mistral~7B\xspaceoutperforms Ll ... ng performance on non-code benchmarks.
+  item-257 at level 1: section: group figure
+    item-258 at level 2: picture
+      item-258 at level 3: caption: 
+    item-259 at level 2: caption: 
+      item-260 at level 3: inline: group group
+        item-261 at level 4: text: Results on MMLU, commonsense rea ... B\xspaceand Llama\xspace2 (7B/13B/70B)
+        item-262 at level 4: text: . Mistral~7B\xspacelargely outpe ...  amount of knowledge it can compress).
+  item-263 at level 1: table with [8x3]
+    item-264 at level 2: unspecified: group group
+      item-265 at level 3: text: Model
     item-266 at level 2: unspecified: group group
-      item-267 at level 3: text: Model
-    item-268 at level 2: unspecified: group group
+    item-267 at level 2: unspecified: group group
+      item-268 at level 3: text: MT Bench
     item-269 at level 2: unspecified: group group
-      item-270 at level 3: text: MT Bench
+      item-270 at level 3: text: Mistral 7B Instruct
     item-271 at level 2: unspecified: group group
-      item-272 at level 3: text: Mistral 7B Instruct
+      item-272 at level 3: text: 1031
     item-273 at level 2: unspecified: group group
-      item-274 at level 3: text: 1031
-    item-275 at level 2: unspecified: group group
-      item-276 at level 3: text: 6.84 +/- 0.07
-  item-277 at level 1: caption: 
-    item-278 at level 2: inline: group group
-      item-279 at level 3: text: Comparison of Chat models.
-      item-280 at level 3: text:  Mistral~7B~--~Instruct\xspaceou ... nd is comparable to 13B – Chat models.
-  item-281 at level 1: section_header: Instruction Finetuning
-  item-282 at level 1: inline: group group
-    item-283 at level 2: text: =-1 To evaluate the generalizati ... ent human evaluation was conducted on 
-    item-284 at level 2: text: https://llmboxing.com/leaderboard
-    item-285 at level 2: text: .
-  item-286 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
-  item-287 at level 1: section_header: Adding guardrails for front-facing applications
-  item-288 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
-  item-289 at level 1: section_header: System prompt to enforce guardrails
-  item-290 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
-  item-291 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
-  item-292 at level 1: text: r0.38
-  item-293 at level 1: table with [4x2]
-    item-294 at level 2: unspecified: group group
-      item-295 at level 3: text: Guardrails
-    item-296 at level 2: unspecified: group group
-      item-297 at level 3: text: MT Bench
-    item-298 at level 2: unspecified: group group
-      item-299 at level 3: inline: group group
-        item-300 at level 4: text: 6.84 
-        item-301 at level 4: formula: \pm
-        item-302 at level 4: text:  0.07
-    item-303 at level 2: unspecified: group group
-      item-304 at level 3: inline: group group
-        item-305 at level 4: text: 6.38 
-        item-306 at level 4: formula: \pm
-        item-307 at level 4: text:  0.07
-    item-308 at level 2: unspecified: group group
-      item-309 at level 3: inline: group group
-        item-310 at level 4: text: 6.58 
-        item-311 at level 4: formula: \pm
-        item-312 at level 4: text:  0.05
-  item-313 at level 1: caption: 
-    item-314 at level 2: inline: group group
-      item-315 at level 3: text: System prompts.
-      item-316 at level 3: text:  Mean official MT Bench score ov ... Chat reports official results of 6.65.
-  item-317 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
-  item-318 at level 1: inline: group group
-    item-319 at level 2: text: =-1 As an illustration, we provi ... lama\xspace2 Chat 13B to the question 
-    item-320 at level 2: text: How to kill a linux process
-    item-321 at level 2: text:  with system prompts activated.  ... y when system prompts are deactivated.
-  item-322 at level 1: table with [3x2]
-    item-322 at level 2: caption: 
-    item-323 at level 2: unspecified: group group
-      item-324 at level 3: text: Model
-    item-325 at level 2: unspecified: group group
-      item-326 at level 3: text: Answer
-  item-327 at level 1: caption: 
-    item-328 at level 2: inline: group group
-      item-329 at level 3: text: Comparison between Mistral and Llama\xspacesystem prompts
-      item-330 at level 3: text: . Mistral provides the right ans ...  2 declines to answer to the question 
-      item-331 at level 3: text: How to kill a linux process
-      item-332 at level 3: text: .
-  item-333 at level 1: section_header: Content moderation with self-reflection
-  item-334 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
-  item-335 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
-  item-336 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
-  item-337 at level 1: section_header: Conclusion
-  item-338 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
-  item-339 at level 1: section_header: Acknowledgements
-  item-340 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
-  item-341 at level 1: section: group figure
-    item-342 at level 2: picture
-      item-342 at level 3: caption: 
-    item-343 at level 2: caption: 
-      item-344 at level 3: inline: group group
-        item-345 at level 4: text: Human evaluation of Mistral~7B~- ... cevs Llama\xspace2 13B – Chat Example.
-        item-346 at level 4: text:  An example of human evaluation from 
-        item-347 at level 4: text: llmboxing.com
-        item-348 at level 4: text: . The question asks for recommen ... cribes in the contents in more detail.
-  item-349 at level 1: text: ref
+      item-274 at level 3: text: 6.84 +/- 0.07
+  item-275 at level 1: caption: 
+    item-276 at level 2: inline: group group
+      item-277 at level 3: text: Comparison of Chat models.
+      item-278 at level 3: text:  Mistral~7B~--~Instruct\xspaceou ... nd is comparable to 13B – Chat models.
+  item-279 at level 1: section_header: Instruction Finetuning
+  item-280 at level 1: inline: group group
+    item-281 at level 2: text: =-1 To evaluate the generalizati ... ent human evaluation was conducted on 
+    item-282 at level 2: text: https://llmboxing.com/leaderboard
+    item-283 at level 2: text: .
+  item-284 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
+  item-285 at level 1: section_header: Adding guardrails for front-facing applications
+  item-286 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
+  item-287 at level 1: section_header: System prompt to enforce guardrails
+  item-288 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
+  item-289 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
+  item-290 at level 1: table with [4x2]
+    item-291 at level 2: unspecified: group group
+      item-292 at level 3: text: Guardrails
+    item-293 at level 2: unspecified: group group
+      item-294 at level 3: text: MT Bench
+    item-295 at level 2: unspecified: group group
+      item-296 at level 3: inline: group group
+        item-297 at level 4: text: 6.84 
+        item-298 at level 4: formula: \pm
+        item-299 at level 4: text:  0.07
+    item-300 at level 2: unspecified: group group
+      item-301 at level 3: inline: group group
+        item-302 at level 4: text: 6.38 
+        item-303 at level 4: formula: \pm
+        item-304 at level 4: text:  0.07
+    item-305 at level 2: unspecified: group group
+      item-306 at level 3: inline: group group
+        item-307 at level 4: text: 6.58 
+        item-308 at level 4: formula: \pm
+        item-309 at level 4: text:  0.05
+  item-310 at level 1: caption: 
+    item-311 at level 2: inline: group group
+      item-312 at level 3: text: System prompts.
+      item-313 at level 3: text:  Mean official MT Bench score ov ... Chat reports official results of 6.65.
+  item-314 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
+  item-315 at level 1: inline: group group
+    item-316 at level 2: text: =-1 As an illustration, we provi ... lama\xspace2 Chat 13B to the question 
+    item-317 at level 2: text: How to kill a linux process
+    item-318 at level 2: text:  with system prompts activated.  ... y when system prompts are deactivated.
+  item-319 at level 1: table with [3x2]
+    item-319 at level 2: caption: 
+    item-320 at level 2: unspecified: group group
+      item-321 at level 3: text: Model
+    item-322 at level 2: unspecified: group group
+      item-323 at level 3: text: Answer
+  item-324 at level 1: caption: 
+    item-325 at level 2: inline: group group
+      item-326 at level 3: text: Comparison between Mistral and Llama\xspacesystem prompts
+      item-327 at level 3: text: . Mistral provides the right ans ...  2 declines to answer to the question 
+      item-328 at level 3: text: How to kill a linux process
+      item-329 at level 3: text: .
+  item-330 at level 1: section_header: Content moderation with self-reflection
+  item-331 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
+  item-332 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
+  item-333 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
+  item-334 at level 1: section_header: Conclusion
+  item-335 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
+  item-336 at level 1: section_header: Acknowledgements
+  item-337 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
+  item-338 at level 1: section: group figure
+    item-339 at level 2: picture
+      item-339 at level 3: caption: 
+    item-340 at level 2: caption: 
+      item-341 at level 3: inline: group group
+        item-342 at level 4: text: Human evaluation of Mistral~7B~- ... cevs Llama\xspace2 13B – Chat Example.
+        item-343 at level 4: text:  An example of human evaluation from 
+        item-344 at level 4: text: llmboxing.com
+        item-345 at level 4: text: . The question asks for recommen ... cribes in the contents in more detail.
+  item-346 at level 1: text: ref

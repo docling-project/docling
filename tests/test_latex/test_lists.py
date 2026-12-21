@@ -711,3 +711,108 @@ def test_latex_list_items_from_input_file(tmp_path):
     assert [t.text for t in list_items] == ["Paper A", "Paper B", "Paper C", "Paper D"]
     assert all(t.enumerated for t in list_items)
     assert "4. Paper D" in doc.export_to_markdown()
+
+
+def _convert_latex(body: bytes) -> DoclingDocument:
+    latex_content = (
+        rb"\documentclass{article}\usepackage{enumitem}\begin{document}"
+        + body
+        + rb"\end{document}"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert()
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            rb"""
+            \begin{enumerate}[start=7]
+            \item Seven
+            \item Eight
+            \end{enumerate}
+            """,
+            "7. Seven\n8. Eight",
+            id="enumitem-start",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \item One
+            \item Two
+            \begin{enumerate}
+            \item Nested
+            \end{enumerate}
+            \end{enumerate}
+            Between the lists.
+            \begin{enumerate}[resume]
+            \item Three
+            \end{enumerate}
+            """,
+            "1. One\n2. Two\n    1. Nested\n\nBetween the lists.\n\n3. Three",
+            id="enumitem-resume",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \setcounter{enumi}{4}
+            \item Five
+            \item Six
+            \setcounter{enumi}{9}
+            \item Ten
+            \end{enumerate}
+            """,
+            "5. Five\n6. Six\n10. Ten",
+            id="setcounter",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \item Outer
+            \begin{enumerate}
+            \setcounter{enumii}{2}
+            \item Third
+            \end{enumerate}
+            \end{enumerate}
+            """,
+            "1. Outer\n    3. Third",
+            id="setcounter-nested-level",
+        ),
+    ],
+)
+def test_latex_enumerate_number_follows_the_counter(body, expected):
+    """An enumerate numbers its items from the counter that LaTeX prints.
+
+    enumitem's ``start`` and ``resume`` and ``\\setcounter`` on the counter
+    of the list level set the number of the next item.
+    """
+    doc = _convert_latex(body)
+
+    assert doc.export_to_markdown() == expected
+
+
+def test_latex_enumerate_counting_from_one_keeps_empty_markers():
+    """A list that counts from 1 is numbered by position, without markers.
+
+    A ``\\setcounter`` of another level's counter does not change the list.
+    """
+    doc = _convert_latex(
+        rb"""
+        \begin{enumerate}
+        \setcounter{enumii}{5}
+        \item One
+        \item Two
+        \end{enumerate}
+        """
+    )
+
+    list_items = [t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM]
+    assert [(t.text, t.marker) for t in list_items] == [("One", ""), ("Two", "")]
+    assert doc.export_to_markdown() == "1. One\n2. Two"

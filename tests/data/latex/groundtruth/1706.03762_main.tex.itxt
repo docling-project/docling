@@ -5,147 +5,147 @@ item-0 at level 0: unspecified: group _root_
       item-4 at level 3: text: Ashish Vaswani
       item-5 at level 3: unspecified: group metadata
         item-6 at level 4: footnote: Equal contribution. Listing orde ... d massively accelerating our research.
-        item-7 at level 4: footnote: Work performed while at Google Brain.
-        item-8 at level 4: footnote: Work performed while at Google Research.
-      item-9 at level 3: inline: group group
-        item-10 at level 4: text: Google Brain 
-        item-11 at level 4: code: avaswani@google.com
-        item-12 at level 4: text:  Noam Shazeer[1] Google Brain 
-        item-13 at level 4: code: noam@google.com
-        item-14 at level 4: text:  Niki Parmar[1] Google Research 
-        item-15 at level 4: code: nikip@google.com
-        item-16 at level 4: text:  Jakob Uszkoreit[1] Google Research 
-        item-17 at level 4: code: usz@google.com
-        item-18 at level 4: text:  Llion Jones[1] Google Research 
-        item-19 at level 4: code: llion@google.com
-        item-20 at level 4: text:  Aidan N. Gomez[1]
+      item-7 at level 3: inline: group group
+        item-8 at level 4: text: Google Brain 
+        item-9 at level 4: code: avaswani@google.com
+        item-10 at level 4: text:  Noam Shazeer[1] Google Brain 
+        item-11 at level 4: code: noam@google.com
+        item-12 at level 4: text:  Niki Parmar[1] Google Research 
+        item-13 at level 4: code: nikip@google.com
+        item-14 at level 4: text:  Jakob Uszkoreit[1] Google Research 
+        item-15 at level 4: code: usz@google.com
+        item-16 at level 4: text:  Llion Jones[1] Google Research 
+        item-17 at level 4: code: llion@google.com
+        item-18 at level 4: text:  Aidan N. Gomez[1]
+      item-19 at level 3: unspecified: group metadata
+        item-20 at level 4: footnote: Work performed while at Google Brain.
       item-21 at level 3: inline: group group
         item-22 at level 4: text: University of Toronto 
         item-23 at level 4: code: aidan@cs.toronto.edu
         item-24 at level 4: text:  Łukasz Kaiser[1] Google Brain 
         item-25 at level 4: code: lukaszkaiser@google.com
         item-26 at level 4: text:  Illia Polosukhin[1]
-      item-27 at level 3: inline: group group
-        item-28 at level 4: code: illia.polosukhin@gmail.com
-  item-29 at level 1: text: Provided proper attribution is p ... se in journalistic or scholarly works.
-  item-30 at level 1: section_header: Abstract
-  item-31 at level 1: text: The dominant sequence transducti ...  with large and limited training data.
-  item-32 at level 1: section_header: Introduction
-  item-33 at level 1: text: Recurrent neural networks, long  ... 015effective,jozefowicz2016exploring].
-  item-34 at level 1: inline: group group
-    item-35 at level 2: text: Recurrent models typically facto ...  generate a sequence of hidden states 
-    item-36 at level 2: formula: h_t
-    item-37 at level 2: text: , as a function of the previous hidden state 
-    item-38 at level 2: formula: h_{t-1}
-    item-39 at level 2: text:  and the input for position 
-    item-40 at level 2: formula: t
-    item-41 at level 2: text: . This inherently sequential nat ... uential computation, however, remains.
-  item-42 at level 1: text: Attention mechanisms have become ...  conjunction with a recurrent network.
-  item-43 at level 1: text: In this work we propose the Tran ... le as twelve hours on eight P100 GPUs.
-  item-44 at level 1: section_header: Background
-  item-45 at level 1: text: The goal of reducing sequential  ...  described in section [sec:attention].
-  item-46 at level 1: text: Self-attention, sometimes called ... l, paulus2017deep, lin2017structured].
-  item-47 at level 1: text: End-to-end memory networks are b ... guage modeling tasks [sukhbaatar2015].
-  item-48 at level 1: text: To the best of our knowledge, ho ... alBytenet2017] and [JonasFaceNet2017].
-  item-49 at level 1: section_header: Model Architecture
-  item-50 at level 1: section: group figure
-    item-51 at level 2: picture
-      item-51 at level 3: caption: The Transformer - model architecture.
-    item-52 at level 2: caption: The Transformer - model architecture.
-  item-53 at level 1: inline: group group
-    item-54 at level 2: text: Most competitive neural sequence ... ut sequence of symbol representations 
-    item-55 at level 2: formula: (x_1, ..., x_n)
-    item-56 at level 2: text:  to a sequence of continuous representations 
-    item-57 at level 2: formula: \mathbf{z} = (z_1, ..., z_n)
-    item-58 at level 2: text: . Given 
-    item-59 at level 2: formula: \mathbf{z}
-    item-60 at level 2: text: , the decoder then generates an output sequence 
-    item-61 at level 2: formula: (y_1,...,y_m)
-    item-62 at level 2: text:  of symbols one element at a tim ... tional input when generating the next.
-  item-63 at level 1: text: The Transformer follows this ove ... Figure [fig:model-arch], respectively.
-  item-64 at level 1: section_header: Encoder and Decoder Stacks
-  item-65 at level 1: section_header: Encoder:
-  item-66 at level 1: inline: group group
-    item-67 at level 2: text: The encoder is composed of a stack of 
-    item-68 at level 2: formula: N=6
-    item-69 at level 2: text:  identical layers. Each layer ha ... t is, the output of each sub-layer is 
-    item-70 at level 2: formula: \mathrm{LayerNorm}(x + \mathrm{Sublayer}(x))
-    item-71 at level 2: text: , where 
-    item-72 at level 2: formula: \mathrm{Sublayer}(x)
-    item-73 at level 2: text:  is the function implemented by  ...  layers, produce outputs of dimension 
-    item-74 at level 2: formula: d_{\text{model}}=512
-    item-75 at level 2: text: .
-  item-76 at level 1: section_header: Decoder:
-  item-77 at level 1: inline: group group
-    item-78 at level 2: text: The decoder is also composed of a stack of 
-    item-79 at level 2: formula: N=6
-    item-80 at level 2: text:  identical layers.  In addition  ... res that the predictions for position 
-    item-81 at level 2: formula: i
-    item-82 at level 2: text:  can depend only on the known outputs at positions less than 
+      item-27 at level 3: unspecified: group metadata
+        item-28 at level 4: footnote: Work performed while at Google Research.
+      item-29 at level 3: inline: group group
+        item-30 at level 4: code: illia.polosukhin@gmail.com
+  item-31 at level 1: text: Provided proper attribution is p ... se in journalistic or scholarly works.
+  item-32 at level 1: section_header: Abstract
+  item-33 at level 1: text: The dominant sequence transducti ...  with large and limited training data.
+  item-34 at level 1: section_header: Introduction
+  item-35 at level 1: text: Recurrent neural networks, long  ... 015effective,jozefowicz2016exploring].
+  item-36 at level 1: inline: group group
+    item-37 at level 2: text: Recurrent models typically facto ...  generate a sequence of hidden states 
+    item-38 at level 2: formula: h_t
+    item-39 at level 2: text: , as a function of the previous hidden state 
+    item-40 at level 2: formula: h_{t-1}
+    item-41 at level 2: text:  and the input for position 
+    item-42 at level 2: formula: t
+    item-43 at level 2: text: . This inherently sequential nat ... uential computation, however, remains.
+  item-44 at level 1: text: Attention mechanisms have become ...  conjunction with a recurrent network.
+  item-45 at level 1: text: In this work we propose the Tran ... le as twelve hours on eight P100 GPUs.
+  item-46 at level 1: section_header: Background
+  item-47 at level 1: text: The goal of reducing sequential  ...  described in section [sec:attention].
+  item-48 at level 1: text: Self-attention, sometimes called ... l, paulus2017deep, lin2017structured].
+  item-49 at level 1: text: End-to-end memory networks are b ... guage modeling tasks [sukhbaatar2015].
+  item-50 at level 1: text: To the best of our knowledge, ho ... alBytenet2017] and [JonasFaceNet2017].
+  item-51 at level 1: section_header: Model Architecture
+  item-52 at level 1: section: group figure
+    item-53 at level 2: picture
+      item-53 at level 3: caption: The Transformer - model architecture.
+    item-54 at level 2: caption: The Transformer - model architecture.
+  item-55 at level 1: inline: group group
+    item-56 at level 2: text: Most competitive neural sequence ... ut sequence of symbol representations 
+    item-57 at level 2: formula: (x_1, ..., x_n)
+    item-58 at level 2: text:  to a sequence of continuous representations 
+    item-59 at level 2: formula: \mathbf{z} = (z_1, ..., z_n)
+    item-60 at level 2: text: . Given 
+    item-61 at level 2: formula: \mathbf{z}
+    item-62 at level 2: text: , the decoder then generates an output sequence 
+    item-63 at level 2: formula: (y_1,...,y_m)
+    item-64 at level 2: text:  of symbols one element at a tim ... tional input when generating the next.
+  item-65 at level 1: text: The Transformer follows this ove ... Figure [fig:model-arch], respectively.
+  item-66 at level 1: section_header: Encoder and Decoder Stacks
+  item-67 at level 1: section_header: Encoder:
+  item-68 at level 1: inline: group group
+    item-69 at level 2: text: The encoder is composed of a stack of 
+    item-70 at level 2: formula: N=6
+    item-71 at level 2: text:  identical layers. Each layer ha ... t is, the output of each sub-layer is 
+    item-72 at level 2: formula: \mathrm{LayerNorm}(x + \mathrm{Sublayer}(x))
+    item-73 at level 2: text: , where 
+    item-74 at level 2: formula: \mathrm{Sublayer}(x)
+    item-75 at level 2: text:  is the function implemented by  ...  layers, produce outputs of dimension 
+    item-76 at level 2: formula: d_{\text{model}}=512
+    item-77 at level 2: text: .
+  item-78 at level 1: section_header: Decoder:
+  item-79 at level 1: inline: group group
+    item-80 at level 2: text: The decoder is also composed of a stack of 
+    item-81 at level 2: formula: N=6
+    item-82 at level 2: text:  identical layers.  In addition  ... res that the predictions for position 
     item-83 at level 2: formula: i
-    item-84 at level 2: text: .
-  item-85 at level 1: section_header: Attention
-  item-86 at level 1: text: An attention function can be des ...  the query with the corresponding key.
-  item-87 at level 1: section_header: Scaled Dot-Product Attention
-  item-88 at level 1: inline: group group
-    item-89 at level 2: text: We call our particular attention ... ists of queries and keys of dimension 
-    item-90 at level 2: formula: d_k
-    item-91 at level 2: text: , and values of dimension 
-    item-92 at level 2: formula: d_v
-    item-93 at level 2: text: .  We compute the dot products of the query with all keys, divide each by 
-    item-94 at level 2: formula: \sqrt{d_k}
-    item-95 at level 2: text: , and apply a softmax function to obtain the weights on the values.
-  item-96 at level 1: inline: group group
-    item-97 at level 2: text: In practice, we compute the atte ... eously, packed together into a matrix 
-    item-98 at level 2: formula: Q
-    item-99 at level 2: text: .   The keys and values are also packed together into matrices 
-    item-100 at level 2: formula: K
-    item-101 at level 2: text:  and 
-    item-102 at level 2: formula: V
-    item-103 at level 2: text: .  We compute the matrix of outputs as:
-  item-104 at level 1: formula: \begin{equation}
+    item-84 at level 2: text:  can depend only on the known outputs at positions less than 
+    item-85 at level 2: formula: i
+    item-86 at level 2: text: .
+  item-87 at level 1: section_header: Attention
+  item-88 at level 1: text: An attention function can be des ...  the query with the corresponding key.
+  item-89 at level 1: section_header: Scaled Dot-Product Attention
+  item-90 at level 1: inline: group group
+    item-91 at level 2: text: We call our particular attention ... ists of queries and keys of dimension 
+    item-92 at level 2: formula: d_k
+    item-93 at level 2: text: , and values of dimension 
+    item-94 at level 2: formula: d_v
+    item-95 at level 2: text: .  We compute the dot products of the query with all keys, divide each by 
+    item-96 at level 2: formula: \sqrt{d_k}
+    item-97 at level 2: text: , and apply a softmax function to obtain the weights on the values.
+  item-98 at level 1: inline: group group
+    item-99 at level 2: text: In practice, we compute the atte ... eously, packed together into a matrix 
+    item-100 at level 2: formula: Q
+    item-101 at level 2: text: .   The keys and values are also packed together into matrices 
+    item-102 at level 2: formula: K
+    item-103 at level 2: text:  and 
+    item-104 at level 2: formula: V
+    item-105 at level 2: text: .  We compute the matrix of outputs as:
+  item-106 at level 1: formula: \begin{equation}
    \mathrm{Atte ... rac{QK^T}{\sqrt{d_k}})V
 \end{equation}
-  item-105 at level 1: inline: group group
-    item-106 at level 2: text: The two most commonly used atten ... thm, except for the scaling factor of 
-    item-107 at level 2: formula: \frac{1}{\sqrt{d_k}}
-    item-108 at level 2: text: . Additive attention computes th ...  optimized matrix multiplication code.
-  item-109 at level 1: inline: group group
-    item-110 at level 2: text: While for small values of 
-    item-111 at level 2: formula: d_k
-    item-112 at level 2: text:  the two mechanisms perform simi ...  without scaling for larger values of 
+  item-107 at level 1: inline: group group
+    item-108 at level 2: text: The two most commonly used atten ... thm, except for the scaling factor of 
+    item-109 at level 2: formula: \frac{1}{\sqrt{d_k}}
+    item-110 at level 2: text: . Additive attention computes th ...  optimized matrix multiplication code.
+  item-111 at level 1: inline: group group
+    item-112 at level 2: text: While for small values of 
     item-113 at level 2: formula: d_k
-    item-114 at level 2: text:  [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of 
+    item-114 at level 2: text:  the two mechanisms perform simi ...  without scaling for larger values of 
     item-115 at level 2: formula: d_k
-    item-116 at level 2: text: , the dot products grow large in ... where it has extremely small gradients
-  item-117 at level 1: footnote: 
-    item-118 at level 2: inline: group group
-      item-119 at level 3: text: To illustrate why the dot produc ...  large, assume that the components of 
-      item-120 at level 3: formula: q
-      item-121 at level 3: text:  and 
-      item-122 at level 3: formula: k
-      item-123 at level 3: text:  are independent random variables with mean 
-      item-124 at level 3: formula: 0
-      item-125 at level 3: text:  and variance 
-      item-126 at level 3: formula: 1
-      item-127 at level 3: text: .  Then their dot product, 
-      item-128 at level 3: formula: q \cdot k = \sum_{i=1}^{d_k} q_ik_i
-      item-129 at level 3: text: , has mean 
-      item-130 at level 3: formula: 0
-      item-131 at level 3: text:  and variance 
-      item-132 at level 3: formula: d_k
-      item-133 at level 3: text: .
-  item-134 at level 1: inline: group group
-    item-135 at level 2: text: . To counteract this effect, we scale the dot products by 
-    item-136 at level 2: formula: \frac{1}{\sqrt{d_k}}
-    item-137 at level 2: text: .
-  item-138 at level 1: section_header: Multi-Head Attention
-  item-139 at level 1: section: group figure
-    item-140 at level 2: text: [t]0.5
-    item-141 at level 2: text: Scaled Dot-Product Attention
-    item-142 at level 2: picture
-      item-142 at level 3: caption: (left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.
-    item-143 at level 2: text: [t]0.5
+    item-116 at level 2: text:  [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of 
+    item-117 at level 2: formula: d_k
+    item-118 at level 2: text: , the dot products grow large in ... where it has extremely small gradients
+  item-119 at level 1: footnote: 
+    item-120 at level 2: inline: group group
+      item-121 at level 3: text: To illustrate why the dot produc ...  large, assume that the components of 
+      item-122 at level 3: formula: q
+      item-123 at level 3: text:  and 
+      item-124 at level 3: formula: k
+      item-125 at level 3: text:  are independent random variables with mean 
+      item-126 at level 3: formula: 0
+      item-127 at level 3: text:  and variance 
+      item-128 at level 3: formula: 1
+      item-129 at level 3: text: .  Then their dot product, 
+      item-130 at level 3: formula: q \cdot k = \sum_{i=1}^{d_k} q_ik_i
+      item-131 at level 3: text: , has mean 
+      item-132 at level 3: formula: 0
+      item-133 at level 3: text:  and variance 
+      item-134 at level 3: formula: d_k
+      item-135 at level 3: text: .
+  item-136 at level 1: inline: group group
+    item-137 at level 2: text: . To counteract this effect, we scale the dot products by 
+    item-138 at level 2: formula: \frac{1}{\sqrt{d_k}}
+    item-139 at level 2: text: .
+  item-140 at level 1: section_header: Multi-Head Attention
+  item-141 at level 1: section: group figure
+    item-142 at level 2: text: Scaled Dot-Product Attention
+    item-143 at level 2: picture
+      item-143 at level 3: caption: (left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.
     item-144 at level 2: text: Multi-Head Attention
     item-145 at level 2: picture
     item-146 at level 2: caption: (left) Scaled Dot-Product Attent ...  attention layers running in parallel.

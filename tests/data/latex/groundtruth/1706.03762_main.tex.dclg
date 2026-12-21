@@ -142,10 +142,10 @@
   <heading>Attention Is All You Need</heading>
   <text>Ashish Vaswani</text>
   <footnote>Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started the effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and has been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head attention and the parameter-free position representation and became the other person involved in nearly every detail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and tensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and efficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and implementing tensor2tensor, replacing our earlier codebase, greatly improving results and massively accelerating our research.</footnote>
-  <footnote>Work performed while at Google Brain.</footnote>
-  <footnote>Work performed while at Google Research.</footnote>
   <text>Google Brain <code>avaswani@google.com</code> Noam Shazeer[1] Google Brain <code>noam@google.com</code> Niki Parmar[1] Google Research <code>nikip@google.com</code> Jakob Uszkoreit[1] Google Research <code>usz@google.com</code> Llion Jones[1] Google Research <code>llion@google.com</code> Aidan N. Gomez[1]</text>
+  <footnote>Work performed while at Google Brain.</footnote>
   <text>University of Toronto <code>aidan@cs.toronto.edu</code> Łukasz Kaiser[1] Google Brain <code>lukaszkaiser@google.com</code> Illia Polosukhin[1]</text>
+  <footnote>Work performed while at Google Research.</footnote>
   <text><code>illia.polosukhin@gmail.com</code></text>
   <text>Provided proper attribution is provided, Google hereby grants permission to reproduce the tables and figures in this paper solely for use in journalistic or scholarly works.</text>
   <heading level="2">Abstract</heading>
@@ -184,12 +184,10 @@
   <footnote>To illustrate why the dot products get large, assume that the components of <formula>q</formula> and <formula>k</formula> are independent random variables with mean <formula>0</formula> and variance <formula>1</formula><content>.  Then their dot product, </content><formula>q \cdot k = \sum_{i=1}^{d_k} q_ik_i</formula>, has mean <formula>0</formula> and variance <formula>d_k</formula>.</footnote>
   <text>. To counteract this effect, we scale the dot products by <formula>\frac{1}{\sqrt{d_k}}</formula>.</text>
   <heading level="4">Multi-Head Attention</heading>
-  <text>[t]0.5</text>
   <text>Scaled Dot-Product Attention</text>
   <picture>
     <caption>(left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.</caption>
   </picture>
-  <text>[t]0.5</text>
   <text>Multi-Head Attention</text>
   <picture></picture>
   <text>Instead of performing a single attention function with <formula>d_{\text{model}}</formula>-dimensional keys, values and queries, we found it beneficial to linearly project the queries, keys and values <formula>h</formula> times with different, learned linear projections to <formula>d_k</formula>, <formula>d_k</formula> and <formula>d_v</formula> dimensions, respectively. On each of these projected versions of queries, keys and values we then perform the attention function in parallel, yielding <formula>d_v</formula>-dimensional output values. These are concatenated and once again projected, resulting in the final values, as depicted in Figure [fig:multi-head-att].</text>
@@ -250,7 +248,7 @@
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0exSelf-Attention
+    Self-Attention
     <fcel/>
     <formula>O(n^2 \cdot d)</formula>
     <fcel/>
@@ -323,8 +321,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     Training Cost (FLOPs)
     <lcel/>
     <nl/>
-    <ched/>
-    2-3 5-6
+    <ucel/>
     <ched/>
     EN-DE
     <ched/>
@@ -391,7 +388,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <formula>1.2\cdot10^{20}</formula>
     <nl/>
     <fcel/>
-    0pt2.0exDeep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
+    Deep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
     <ecel/>
     <fcel/>
     40.4
@@ -425,7 +422,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <formula>1.2\cdot10^{21}</formula>
     <nl/>
     <fcel/>
-    1pt-1pt0pt 0pt2.2exTransformer (base model)
+    Transformer (base model)
     <fcel/>
     27.3
     <fcel/>
@@ -456,8 +453,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <heading level="3">Model Variations</heading>
   <table>
     <caption><content>Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities.</content></caption>
-    <ched/>
-    0pt2.0ex
+    <ecel/>
     <ched/>
     <formula>N</formula>
     <ched/>
@@ -502,7 +498,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <formula>\times10^6</formula>
     <nl/>
     <fcel/>
-    0pt2.0ex base
+    base
     <fcel/>
     6
     <fcel/>
@@ -529,7 +525,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     65
     <nl/>
     <fcel/>
-    0pt2.0ex (A)
+    (A)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -606,7 +602,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (B)
+    (B)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -643,7 +639,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     60
     <nl/>
     <fcel/>
-    0pt2.0ex (C)
+    (C)
     <fcel/>
     2
     <ecel/>
@@ -774,7 +770,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     90
     <nl/>
     <fcel/>
-    0pt2.0ex (D)
+    (D)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -843,7 +839,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (E)
+    (E)
     <ecel/>
     <fcel/>
     positional embedding instead of sinusoids
@@ -861,7 +857,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex big
+    big
     <fcel/>
     6
     <fcel/>
@@ -927,14 +923,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     91.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     91.3
     <nl/>
     <fcel/>
-    1pt-1pt0pt Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
+    Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
     <fcel/>
     semi-supervised
     <fcel/>
@@ -962,14 +958,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     92.1
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     semi-supervised
     <fcel/>
     92.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Luong et al. (2015) \cite{multiseq2seq}
+    Luong et al. (2015) \cite{multiseq2seq}
     <fcel/>
     multi-task
     <fcel/>
