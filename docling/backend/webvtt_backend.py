@@ -152,7 +152,9 @@ class WebVTTDocumentBackend(DeclarativeDocumentBackend):
 
         self.content: str = ""
         try:
-            self.content = self._read_content(path_or_stream)
+            self.content = self._read_content(
+                path_or_stream, is_srt=in_doc.file.suffix.lower() == ".srt"
+            )
         except Exception as e:
             raise DocumentLoadError(
                 "Could not initialize the WebVTT backend for file with hash "
@@ -160,29 +162,28 @@ class WebVTTDocumentBackend(DeclarativeDocumentBackend):
             ) from e
 
     @staticmethod
-    def _read_content(path_or_stream: BytesIO | Path) -> str:
+    def _read_content(path_or_stream: BytesIO | Path, is_srt: bool) -> str:
         """Return the WebVTT content of the file.
 
-        A SubRip file is returned rewritten as WebVTT. A file that is neither
-        is returned as it is, and is_valid() rejects it.
+        A SubRip file is returned rewritten as WebVTT. A file without a cue is
+        returned as it is, and is_valid() rejects it.
+
+        Args:
+            path_or_stream: The file.
+            is_srt: Whether the file is a SubRip (.srt) file.
 
         Raises:
-            DocumentLoadError: If the file is not UTF-8 and holds no SubRip cue.
+            DocumentLoadError: If the file cannot be decoded.
         """
-        # The WebVTT file body grammar allows an optional U+FEFF before the
-        # "WEBVTT" signature, and keeping it makes verify_signature() reject the
-        # file. UTF8_BOM_ENCODING drops it, and reads as utf-8 when there is none.
-        try:
-            content = decode_text(path_or_stream, UTF8_BOM_ENCODING)
-        except DocumentLoadError:
-            # WebVTT is always UTF-8, but SubRip declares no encoding. Such a
-            # file is decoded like other plain text, with the cp1252 fallback.
-            srt_content = _srt_to_webvtt(decode_text(path_or_stream))
-            if srt_content is None:
-                raise
-            return srt_content
-        if WebVTTFile.verify_signature(content):
-            return content
+        if not is_srt:
+            # WebVTT is always UTF-8. The file body grammar allows an optional
+            # U+FEFF before the "WEBVTT" signature, and keeping it makes
+            # verify_signature() reject the file. UTF8_BOM_ENCODING drops it,
+            # and reads as utf-8 when there is none.
+            return decode_text(path_or_stream, UTF8_BOM_ENCODING)
+        # SubRip declares no encoding, so it is decoded like other plain text,
+        # with the cp1252 fallback.
+        content = decode_text(path_or_stream)
         return _srt_to_webvtt(content) or content
 
     @override

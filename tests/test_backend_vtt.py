@@ -459,3 +459,20 @@ def test_srt_file_without_cues_is_not_converted(converter):
 
     assert result.status == ConversionStatus.FAILURE
     assert result.document.texts == []
+
+
+@pytest.mark.parametrize(
+    "vtt_bytes",
+    [
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCafé\n".encode("cp1252"),
+        b"00:00:01.000 --> 00:00:02.000\nHello\n",
+    ],
+    ids=["not-utf8", "no-signature"],
+)
+def test_vtt_file_is_not_read_as_srt(converter, vtt_bytes):
+    """Only a .srt file is read as SubRip: a .vtt file must still be UTF-8 and signed."""
+    stream = DocumentStream(name="clip.vtt", stream=BytesIO(vtt_bytes))
+    result = converter.convert(stream, raises_on_error=False)
+
+    assert result.status == ConversionStatus.FAILURE
+    assert result.document.texts == []
