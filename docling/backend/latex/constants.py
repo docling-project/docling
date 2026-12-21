@@ -172,6 +172,18 @@ MACROS_IGNORED = frozenset(
         "rowcolors",
         "arrayrulecolor",
         "doublerulesepcolor",
+        # Box commands. Only their layout arguments are declared, so the box
+        # content stays in the body as a group and is kept.
+        "resizebox",
+        "scalebox",
+        "rotatebox",
+        "raisebox",
+        "makebox",
+        "framebox",
+        "parbox",
+        "adjustbox",
+        "makecell",
+        "shortstack",
         "index",
         "newacronym",
         "newglossaryentry",
