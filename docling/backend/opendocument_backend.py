@@ -602,16 +602,40 @@ _ODF_TEXT_STYLE_FAMILIES = {
     "text:h": "paragraph",
     "text:span": "text",
     "text:a": "text",
+    "text:hidden-text": "text",
 }
 
 
+def _odf_is_hidden_field(element: Any, tag: str) -> bool:
+    """Return True if ``element`` is a ``tag`` field saved in the hidden state.
+
+    Writer stores the current result of its conditional fields in the
+    ``text:is-hidden`` attribute, so no condition evaluation is needed.
+    """
+    value = element.get_attribute("text:is-hidden")
+    return element.tag == tag and (value is True or value == "true")
+
+
+def _odf_has_hidden_paragraph_field(element: Any) -> bool:
+    """Return True if a Hidden Paragraph field marks the paragraph as hidden."""
+    if element.tag not in ("text:p", "text:h"):
+        return False
+    return any(
+        _odf_is_hidden_field(field, "text:hidden-paragraph")
+        for field in element.get_elements("descendant::text:hidden-paragraph")
+    )
+
+
 def _odf_hides_text(odf_obj: OdfDocument, element: Any) -> bool:
-    """Return True if the style of ``element`` hides its text.
+    """Return True if ``element`` hides its text.
 
     Writer saves the Hidden font effect as ``text:display="none"`` in the text
     properties of a paragraph or character style. The first style in the
-    parent chain that sets it decides.
+    parent chain that sets it decides. A paragraph with a Hidden Paragraph field
+    that has ``text:is-hidden="true"`` is hidden as a whole.
     """
+    if _odf_has_hidden_paragraph_field(element):
+        return True
     family = _ODF_TEXT_STYLE_FAMILIES.get(element.tag)
     style_name = element.attributes.get("text:style-name")
     seen: set[str] = set()
@@ -2281,8 +2305,13 @@ class OdtDocumentBackend(_OdfBaseBackend):
                 is not None
             ):
                 Element.delete(paragraph)
-        for span in body.get_elements("descendant::text:span | descendant::text:a"):
-            if not _odf_hides_text(self.odf_obj, span):
+        for span in body.get_elements(
+            "descendant::text:span | descendant::text:a | descendant::text:hidden-text"
+        ):
+            if not (
+                _odf_hides_text(self.odf_obj, span)
+                or _odf_is_hidden_field(span, "text:hidden-text")
+            ):
                 continue
             paragraph = span.get_element(
                 "(ancestor::text:p | ancestor::text:h)[last()]"
