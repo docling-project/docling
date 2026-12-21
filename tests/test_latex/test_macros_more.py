@@ -507,3 +507,73 @@ def test_latex_glossary_macros_use_newglossaryentry_fields(body: bytes, expected
 
     texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
     assert texts == [expected]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "We reach 79.3.\n\\iffalse\n\\section{Old}\nWe reach 76.1.\n\\fi\nDone.",
+            "We reach 79.3. Done.",
+        ),
+        ("A \\iffalse old \\else new \\fi B", "A new B"),
+        ("A \\iffalse x \\ifnum 1=1 y \\else z \\fi w \\fi B", "A B"),
+        (
+            "\\newif\\ifdraft A \\iffalse x \\ifdraft y \\fi z \\fi B",
+            "A B",
+        ),
+        ("A \\iffalse $x \\iff y$ \\ifthenelse{a}{b}{c} \\fi B", "A B"),
+        ("A \\iffalse x % \\fi\ny \\fi B", "A B"),
+        ("A\n\n\\noindent\\iffalse x\\fi B", "A\n\nB"),
+        (
+            "\\newcommand{\\score}{79.3}\n\\iffalse\n\\renewcommand{\\score}{76.1}\n"
+            "\\fi\nWe reach \\score.",
+            "We reach 79.3.",
+        ),
+        ("\\newcommand{\\note}[1]{\\iffalse #1 \\fi}A \\note{x}B", "A B"),
+    ],
+)
+def test_latex_iffalse_branch_is_dropped(body, expected):
+    assert _convert_latex_body(body.encode()).export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "\\let\\ifdraft\\iffalse A \\ifdraft\\fi B",
+        "\\def\\draftfalse{\\let\\ifdraft=\\iffalse}A \\ifdraft\\fi B",
+        "% \\iffalse\nA\n% \\fi\nB",
+        "A \\iffalse B",
+    ],
+)
+def test_latex_iffalse_that_hides_nothing_is_kept(body):
+    assert _convert_latex_body(body.encode()).export_to_markdown() == "A B"
+
+
+def test_latex_iffalse_in_verbatim_is_kept():
+    code = "\\iffalse\nhidden\n\\fi"
+    doc = _convert_latex_body(
+        f"\\begin{{verbatim}}\n{code}\n\\end{{verbatim}}".encode()
+    )
+
+    assert [t.text for t in doc.texts if t.label == DocItemLabel.CODE] == [code]
+
+
+def test_latex_iffalse_in_table_and_input_file(tmp_path):
+    (tmp_path / "rows.tex").write_text(
+        "\\begin{tabular}{lc}\nOurs & 79.3 \\\\\n\\iffalse\nOld & 76.1 \\\\\n\\fi\n"
+        "Base & 70.2 \\\\\n\\end{tabular}\n"
+    )
+    main = tmp_path / "main.tex"
+    main.write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\input{rows}\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=main, format=InputFormat.LATEX, backend=LatexDocumentBackend
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main).convert()
+
+    assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [
+        ["Ours", "79.3"],
+        ["Base", "70.2"],
+    ]
