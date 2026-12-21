@@ -30,6 +30,13 @@ from typing import NamedTuple
 from docling.backend.utils.archive_limits import ArchiveLimitError
 from docling.exceptions import DocumentLoadError
 
+try:
+    import pyarrow as pa
+
+    _SNAPPY_CODEC = pa.Codec("snappy") if pa.Codec.is_available("snappy") else None
+except ImportError:
+    _SNAPPY_CODEC = None
+
 _log = logging.getLogger(__name__)
 
 _SNAPPY_TAG = 0x00
@@ -40,6 +47,7 @@ _WIRE_VARINT = 0
 _WIRE_64BIT = 1
 _WIRE_LENGTH_DELIMITED = 2
 _WIRE_32BIT = 5
+_VARINT_CONTINUES = 0x80
 
 # Snappy element tags, taken from the low two bits of each tag byte.
 _TAG_LITERAL = 0
@@ -49,6 +57,7 @@ _TAG_COPY_2B = 2
 # A decompressed archive stream must stay under this to bound memory use for a
 # hostile container. Real Pages documents decompress to a few MB at most.
 _MAX_STREAM_BYTES = 256 * 1024 * 1024
+_SNAPPY_MAX_EXPANSION = 22
 
 FieldMap = dict[int, list[int | bytes]]
 
@@ -85,30 +94,54 @@ def read_fields(buf: bytes) -> FieldMap:
     length-delimited ones, which the caller re-reads as a nested message, a
     UTF-8 string or a packed value as the field requires. Groups (wire types 3
     and 4) are obsolete and unused by iWork, so they are rejected.
+
+    Every object in a document passes through here, most of them small and almost
+    all of their varints one byte long. Such a varint is its own value, so only the
+    longer ones are handed to :func:`read_varint`.
     """
     fields: FieldMap = {}
     pos = 0
-    while pos < len(buf):
-        key, pos = read_varint(buf, pos)
-        field_no, wire_type = key >> 3, key & 0x07
-        value: int | bytes
-        if wire_type == _WIRE_VARINT:
-            value, pos = read_varint(buf, pos)
-        elif wire_type == _WIRE_LENGTH_DELIMITED:
-            length, pos = read_varint(buf, pos)
-            if pos + length > len(buf):
-                raise DocumentLoadError("Truncated length-delimited IWA field.")
-            value = buf[pos : pos + length]
-            pos += length
-        elif wire_type == _WIRE_64BIT:
-            value, pos = buf[pos : pos + 8], pos + 8
-        elif wire_type == _WIRE_32BIT:
-            value, pos = buf[pos : pos + 4], pos + 4
-        else:
-            raise DocumentLoadError(
-                f"Unsupported protobuf wire type {wire_type} in IWA stream."
-            )
-        fields.setdefault(field_no, []).append(value)
+    size = len(buf)
+    try:
+        while pos < size:
+            key = buf[pos]
+            pos += 1
+            if key >= _VARINT_CONTINUES:
+                key, pos = read_varint(buf, pos - 1)
+            wire_type = key & 0x07
+            value: int | bytes
+            if wire_type == _WIRE_LENGTH_DELIMITED:
+                length = buf[pos]
+                pos += 1
+                if length >= _VARINT_CONTINUES:
+                    length, pos = read_varint(buf, pos - 1)
+                end = pos + length
+                if end > size:
+                    raise DocumentLoadError("Truncated length-delimited IWA field.")
+                value = buf[pos:end]
+                pos = end
+            elif wire_type == _WIRE_VARINT:
+                value = buf[pos]
+                pos += 1
+                if value >= _VARINT_CONTINUES:
+                    value, pos = read_varint(buf, pos - 1)
+            elif wire_type == _WIRE_32BIT:
+                value = buf[pos : pos + 4]
+                pos += 4
+            elif wire_type == _WIRE_64BIT:
+                value = buf[pos : pos + 8]
+                pos += 8
+            else:
+                raise DocumentLoadError(
+                    f"Unsupported protobuf wire type {wire_type} in IWA stream."
+                )
+            field_no = key >> 3
+            if field_no in fields:
+                fields[field_no].append(value)
+            else:
+                fields[field_no] = [value]
+    except IndexError as exc:
+        raise DocumentLoadError("Truncated varint in IWA stream.") from exc
     return fields
 
 
@@ -121,26 +154,69 @@ def read_reference(buf: bytes) -> int | None:
 def decompress_snappy_block(block: bytes, limit: int = _MAX_STREAM_BYTES) -> bytes:
     """Decompress one raw Snappy block, emitting at most ``limit`` bytes.
 
-    Implemented here rather than taken from a binding because iWork needs only
-    the decompressor, and that half of Snappy is small: a varint length preamble
-    followed by literal and copy elements. Keeping it in Python means the format
-    does not depend on a compiled wheel staying maintained for future Python
-    releases, and Pages documents are small enough that the speed difference is
-    immaterial.
+    A block is decoded by pyarrow when it is installed, and by
+    :func:`_decode_snappy_elements` otherwise, so iWork documents need no compiled
+    dependency. Both give the same bytes. pyarrow does not say what is wrong with a
+    block it refuses, so such a block goes through the Python decoder as well, which
+    raises the error to report.
 
     Raw Snappy expands by up to 21.33x — a three-byte copy tag emits 64 bytes —
     and the IWA chunk length field is three bytes wide, so a single chunk may
-    declare 16.7 MB and expand to roughly 358 MB. ``limit`` is therefore checked
-    twice: against the declared size before any work happens, and against the
-    output as it grows, because a hostile block can declare a small size and
-    then emit far more.
+    declare 16.7 MB and expand to roughly 358 MB. The declared size is therefore
+    checked before any work happens: against ``limit``, and, because pyarrow
+    allocates that size up front, against what a block this long can reach.
+
+    Args:
+        block: The compressed block.
+        limit: The largest declared size to accept.
+
+    Returns:
+        The decompressed bytes, exactly as many as the block declares.
+
+    Raises:
+        DocumentLoadError: If the block is malformed or declares more than
+            ``limit`` bytes.
     """
     expected, pos = read_varint(block, 0)
     if expected > limit:
         raise DocumentLoadError(
             f"Snappy block declares {expected} bytes, over the {limit} byte limit."
         )
+    if _SNAPPY_CODEC is not None and expected <= _SNAPPY_MAX_EXPANSION * len(block):
+        try:
+            return _SNAPPY_CODEC.decompress(block, expected, asbytes=True)
+        except (OSError, ValueError):
+            _log.debug("pyarrow refused a Snappy block of %d bytes.", len(block))
+    return _decode_snappy_elements(block, pos, expected)
+
+
+def _decode_snappy_elements(block: bytes, pos: int, expected: int) -> bytes:
+    """Decode the literal and copy elements that follow a Snappy block's preamble.
+
+    iWork needs only the decompressor, and that half of Snappy is small. The copy
+    with a two-byte offset is tested for first because it is the most common element
+    in iWork documents. A literal whose tag gives a length of 61 to 64 keeps its real
+    length in the next one to four bytes. A copy may overlap its own output, which is
+    how Snappy encodes repeated runs: the bytes from its start are then repeated until
+    they fill its length.
+
+    The output is checked against ``expected`` as it grows, because a hostile block
+    can declare a small size and then emit far more.
+
+    Args:
+        block: The compressed block.
+        pos: Where its elements begin.
+        expected: How many bytes the block declares.
+
+    Returns:
+        The decompressed bytes.
+
+    Raises:
+        DocumentLoadError: If the elements are malformed, or emit more or fewer
+            bytes than ``expected``.
+    """
     out = bytearray()
+    written = 0
     size = len(block)
 
     while pos < size:
@@ -148,62 +224,60 @@ def decompress_snappy_block(block: bytes, limit: int = _MAX_STREAM_BYTES) -> byt
         pos += 1
         kind = tag & 0x03
 
-        if kind == _TAG_LITERAL:
-            length = tag >> 2
-            if length >= 60:
-                # 60..63 mean the real length occupies the next (length - 59) bytes.
-                extra = length - 59
+        if kind == _TAG_COPY_2B:
+            if pos + 2 > size:
+                raise DocumentLoadError("Truncated Snappy copy offset.")
+            length = (tag >> 2) + 1
+            offset = block[pos] | block[pos + 1] << 8
+            pos += 2
+        elif kind == _TAG_LITERAL:
+            length = (tag >> 2) + 1
+            if length > 60:
+                extra = length - 60
                 if pos + extra > size:
                     raise DocumentLoadError("Truncated Snappy literal length.")
-                length = int.from_bytes(block[pos : pos + extra], "little")
+                length = int.from_bytes(block[pos : pos + extra], "little") + 1
                 pos += extra
-            length += 1
-            if pos + length > size:
+            end = pos + length
+            if end > size:
                 raise DocumentLoadError("Truncated Snappy literal.")
-            out += block[pos : pos + length]
-            pos += length
-            if len(out) > expected:
+            out += block[pos:end]
+            pos = end
+            written += length
+            if written > expected:
                 raise DocumentLoadError(
                     f"Snappy block emitted more than the {expected} bytes it declared."
                 )
             continue
-
-        if kind == _TAG_COPY_1B:
-            length = 4 + ((tag >> 2) & 0x07)
+        elif kind == _TAG_COPY_1B:
             if pos >= size:
                 raise DocumentLoadError("Truncated Snappy copy offset.")
-            offset = ((tag >> 5) << 8) | block[pos]
+            length = 4 + ((tag >> 2) & 0x07)
+            offset = (tag >> 5) << 8 | block[pos]
             pos += 1
         else:
-            width = 2 if kind == _TAG_COPY_2B else 4
-            length = (tag >> 2) + 1
-            if pos + width > size:
+            if pos + 4 > size:
                 raise DocumentLoadError("Truncated Snappy copy offset.")
-            offset = int.from_bytes(block[pos : pos + width], "little")
-            pos += width
+            length = (tag >> 2) + 1
+            offset = int.from_bytes(block[pos : pos + 4], "little")
+            pos += 4
 
-        if offset == 0 or offset > len(out):
+        start = written - offset
+        if offset == 0 or start < 0:
             raise DocumentLoadError("Snappy copy offset outside the output window.")
-
-        start = len(out) - offset
         if offset >= length:
             out += out[start : start + length]
         else:
-            # Overlapping copy: the source keeps advancing as the output grows,
-            # which is how Snappy encodes repeated runs, so copy byte by byte.
-            for index in range(length):
-                out.append(out[start + index])
-
-        # Bounds the work a lying block can cause: without this, a small declared
-        # size followed by a huge body is only caught after it is materialized.
-        if len(out) > expected:
+            out += (out[start:] * (length // offset + 1))[:length]
+        written += length
+        if written > expected:
             raise DocumentLoadError(
                 f"Snappy block emitted more than the {expected} bytes it declared."
             )
 
-    if len(out) != expected:
+    if written != expected:
         raise DocumentLoadError(
-            f"Snappy block decoded to {len(out)} bytes, expected {expected}."
+            f"Snappy block decoded to {written} bytes, expected {expected}."
         )
     return bytes(out)
 

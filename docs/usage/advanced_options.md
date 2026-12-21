@@ -573,6 +573,10 @@ has no effect on them.
 Pages (`.pages`), Numbers (`.numbers`) and Keynote (`.key`) share their
 options, since they share their container.
 
+Documents from Pages 5, Numbers 3 and Keynote 6 onwards convert faster if
+[`pyarrow`](https://pypi.org/project/pyarrow/) is installed. Docling then uses it
+to decompress the content. It is optional, and the output is the same without it.
+
 In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide
 becomes a chapter group holding what is on it, and the presenter notes and
