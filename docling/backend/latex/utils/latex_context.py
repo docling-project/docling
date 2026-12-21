@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -214,3 +215,19 @@ def _build_context_db() -> Any:
 
 
 LATEX_CONTEXT_DB: Any = _build_context_db()
+
+_COMMENT_DEFINITION = re.compile(
+    r"\\(?:(?:re)?newenvironment|NewDocumentEnvironment|newtheorem|declaretheorem|"
+    r"newtcolorbox)\*?\s*(?:\[[^\]]*\]\s*)?\{comment\}"
+)
+
+
+def latex_context_for(source: str) -> Any:
+    """Return the parsing context for a document.
+
+    The text of a ``comment`` environment that the document defines itself is
+    printed, so it is parsed like any other.
+    """
+    if _COMMENT_DEFINITION.search(source):
+        return LATEX_CONTEXT_DB.filter_context(exclude_categories=["docling-comment"])
+    return LATEX_CONTEXT_DB

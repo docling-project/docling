@@ -395,3 +395,29 @@ def test_latex_comment_environment_is_dropped(body, expected):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        r"\newtheorem{comment}{Comment}",
+        r"\newenvironment{comment}{\begin{quote}}{\end{quote}}",
+        r"\declaretheorem[style=remark]{comment}",
+    ],
+)
+def test_latex_comment_environment_of_the_document_is_kept(definition, tmp_path):
+    (tmp_path / "section.tex").write_text(
+        "\\begin{comment}\nSecond remark.\n\\end{comment}\n"
+    )
+    main = tmp_path / "main.tex"
+    main.write_text(
+        f"\\documentclass{{article}}\n{definition}\n\\begin{{document}}\n"
+        "\\begin{comment}\nFirst remark.\n\\end{comment}\n\\input{section}\n"
+        "\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=main, format=InputFormat.LATEX, backend=LatexDocumentBackend
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main).convert()
+
+    assert doc.export_to_markdown() == "First remark.\n\nSecond remark."
