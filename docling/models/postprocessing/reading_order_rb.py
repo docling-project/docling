@@ -420,6 +420,7 @@ class _ReadingOrderPredictorState:
     up_map: Dict[int, List[int]] = field(default_factory=dict)
     dn_map: Dict[int, List[int]] = field(default_factory=dict)
     heads: List[int] = field(default_factory=list)
+    marginal_header_pairs: Dict[int, int] = field(default_factory=dict)
 
 
 GRAPHIC_LABELS = {DocItemLabel.TABLE, DocItemLabel.PICTURE, DocItemLabel.CODE}
@@ -763,9 +764,15 @@ class ReadingOrderPredictor:
     ) -> None:
         state.l2r_map = {}
         state.r2l_map = {}
+        state.marginal_header_pairs = self._find_marginal_header_pairs(page_elems)
+        paired_content = set(state.marginal_header_pairs.values())
 
         for i, pelem_i in enumerate(page_elems):
+            if i in state.marginal_header_pairs:
+                continue
             for j, pelem_j in enumerate(page_elems):
+                if j in paired_content:
+                    continue
                 if (
                     pelem_i.follows_maintext_order(pelem_j)
                     and pelem_i.is_strictly_left_of(pelem_j)
@@ -783,6 +790,46 @@ class ReadingOrderPredictor:
                 ):
                     state.l2r_map[i] = j
                     state.r2l_map[j] = i
+
+        for header_index, content_index in state.marginal_header_pairs.items():
+            state.l2r_map[header_index] = content_index
+            state.r2l_map[content_index] = header_index
+
+    @staticmethod
+    def _find_marginal_header_pairs(
+        page_elems: List[ReadingOrderNode],
+    ) -> Dict[int, int]:
+        """Map section headers in a margin to the adjacent content they label.
+
+        A marginal header is a section header that shares no horizontal span
+        with any body content on the page. It pairs with the nearest content
+        to its right that overlaps it vertically, so the header is read with
+        its block instead of as a separate column.
+        """
+        content = [
+            (index, element)
+            for index, element in enumerate(page_elems)
+            if isinstance(element, PageElement)
+            and element.label != DocItemLabel.SECTION_HEADER
+        ]
+        pairs: Dict[int, int] = {}
+        for index, element in enumerate(page_elems):
+            if (
+                not isinstance(element, PageElement)
+                or element.label != DocItemLabel.SECTION_HEADER
+            ):
+                continue
+            if any(element.overlaps_horizontally(other) for _, other in content):
+                continue
+            candidates = [
+                (other.l - element.r, content_index)
+                for content_index, other in content
+                if element.r <= other.l and element.overlaps_vertically(other)
+            ]
+            if candidates:
+                _, content_index = min(candidates)
+                pairs[index] = content_index
+        return pairs
 
     @staticmethod
     def _has_page_element_between(
@@ -859,6 +906,15 @@ class ReadingOrderPredictor:
                 ):
                     continue
 
+                # Two marginal headers in the same margin are separated by the
+                # content blocks they label; the cross-column links below place
+                # them instead of reading the margin as one column.
+                if (
+                    i in state.marginal_header_pairs
+                    and j in state.marginal_header_pairs
+                ):
+                    continue
+
                 # Check for interrupting elements
                 if not self._has_sequence_interruption(
                     spatial_idx, page_elems, i, j, pelem_i, pelem_j
@@ -869,6 +925,25 @@ class ReadingOrderPredictor:
 
                     state.dn_map[i].append(j)
                     state.up_map[j].append(i)
+
+        # A marginal header follows the content immediately above it, even
+        # though the two do not share a horizontal span.
+        for header_index, _ in state.marginal_header_pairs.items():
+            header = page_elems[header_index]
+            upper_candidates = [
+                (upper.b - header.t, upper_index)
+                for upper_index, upper in enumerate(page_elems)
+                if isinstance(upper, PageElement)
+                and upper_index not in state.marginal_header_pairs
+                and upper.is_strictly_above(header)
+            ]
+            if not upper_candidates:
+                continue
+            _, upper_index = min(upper_candidates)
+            if header_index not in state.dn_map[upper_index]:
+                state.dn_map[upper_index].append(header_index)
+            if upper_index not in state.up_map[header_index]:
+                state.up_map[header_index].append(upper_index)
 
         # Consecutive text boxes in a column can overlap slightly at their edges.
         # Keep their source sequence when the strict-above check misses the link.
