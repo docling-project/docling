@@ -98,6 +98,22 @@ def test_latex_redefined_paragraph_and_part_keep_their_arguments():
     ]
 
 
+def test_latex_redefined_paragraph_keeps_optional_argument():
+    latex_content = rb"""
+    \documentclass{article}
+    \renewcommand{\paragraph}[2][Default]{#1: #2.}
+    \begin{document}
+    \paragraph[Custom]{First}
+
+    \paragraph{Second}
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("text", None, "Custom: First."),
+        ("text", None, "Default: Second."),
+    ]
+
+
 def test_latex_bibliography():
     """Test bibliography environment parsing"""
     latex_content = b"""

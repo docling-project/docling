@@ -10,10 +10,53 @@ from typing import Any
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
 
 try:  # pragma: no cover - import-time guard
-    from pylatexenc.latexwalker import get_default_latex_context_db
-    from pylatexenc.macrospec import EnvironmentSpec, MacroSpec
+    from pylatexenc.latexwalker import (
+        LatexWalker,
+        ParsingState,
+        get_default_latex_context_db,
+    )
+    from pylatexenc.macrospec import (
+        EnvironmentSpec,
+        MacroSpec,
+        MacroStandardArgsParser,
+        ParsedMacroArgs,
+    )
 
     _PYLATEXENC_AVAILABLE = True
+
+    class _CmidruleArgsParser(MacroStandardArgsParser):
+        """Read ``\\cmidrule[width](trim){a-b}``.
+
+        The parenthesized trim is not expressible in an argspec. It is consumed
+        here so it does not remain as text in the next cell.
+        """
+
+        def __init__(self) -> None:
+            super().__init__("{")
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            width_arg = w.get_latex_maybe_optional_arg(pos, parsing_state=parsing_state)
+            width = None
+            index = pos
+            if width_arg is not None:
+                width, width_pos, width_len = width_arg
+                index = width_pos + width_len
+            source = w.s
+            limit = len(source)
+            while index < limit and source[index] in " \t\r\n":
+                index += 1
+            if index < limit and source[index] == "(":
+                close = source.find(")", index + 1, index + 32)
+                if close != -1:
+                    index = close + 1
+            parsed, arg_pos, arg_len = super().parse_args(
+                w, index, parsing_state=parsing_state
+            )
+            args = ParsedMacroArgs(argspec="[{", argnlist=[width, *parsed.argnlist])
+            return args, pos, arg_pos + arg_len - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
 
@@ -31,6 +74,39 @@ def _build_context_db() -> Any:
         macros=[
             MacroSpec("multicolumn", "{{{"),
             MacroSpec("multirow", "[{[{[{"),
+            MacroSpec("cline", "{"),
+            MacroSpec("specialrule", "{{{"),
+            MacroSpec("rule", "[{{"),
+            MacroSpec("toprule", "["),
+            MacroSpec("midrule", "["),
+            MacroSpec("bottomrule", "["),
+            MacroSpec("cmidrule", _CmidruleArgsParser()),
+        ],
+        prepend=True,
+    )
+    # Layout arguments (width, position, column count) of these environments are
+    # not content. Unregistered, they stay in the body and are read as text.
+    db.add_context_category(
+        "docling-layout-environments",
+        environments=[
+            EnvironmentSpec(name, args)
+            for name, args in (
+                ("minipage", "[[[{"),
+                ("subfigure", "[[[{"),
+                ("subtable", "[[[{"),
+                ("wrapfigure", "[{[{"),
+                ("wraptable", "[{[{"),
+                ("adjustbox", "{"),
+                ("adjustwidth", "{{"),
+                ("multicols", "{"),
+                ("multicols*", "{"),
+                ("columns", "["),
+                ("column", "[{"),
+                ("spacing", "{"),
+                ("otherlanguage", "[{"),
+                ("otherlanguage*", "[{"),
+                ("algorithmic", "["),
+            )
         ],
         prepend=True,
     )
