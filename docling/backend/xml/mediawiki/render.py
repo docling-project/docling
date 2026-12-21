@@ -629,7 +629,11 @@ class _Renderer:
                 label = escape(key.strip().replace("_", " "), quote=False)
                 rows.append(f"<tr><th>{label}</th><td>{value}</td></tr>")
             return "<table>" + "".join(rows) + "</table>" if rows else ""
-        if name in {"lang", "transl", "transliteration", "in lang"}:
+        if name in {"transl", "transliteration"}:
+            # {{transl|lang|text}} or {{transl|lang|scheme|text}}: the optional
+            # scheme (e.g. ALA, DIN, ISO) comes before the text, which is last.
+            return positional[-1] if len(positional) > 1 else ""
+        if name in {"lang", "in lang"}:
             return positional[1] if len(positional) > 1 else ""
         if name.startswith("lang-") or name in {
             "small",

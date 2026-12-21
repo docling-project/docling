@@ -405,6 +405,26 @@ Lead {{lang|fr|bonjour}} and {{convert|12|km|mi}}.
     assert result.document.tables
 
 
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{{transl|ar|qalam}}",
+        "{{transl|ar|ALA|qalam}}",
+        "{{transliteration|ar|DIN|qalam}}",
+        "{{Transl|ar|ISO|qalam|italic=no}}",
+    ],
+)
+def test_transliteration_template_keeps_its_text(template: str) -> None:
+    # The scheme (ALA, DIN, ISO) is an optional parameter before the text.
+    # Before, a template with a scheme showed the scheme instead of the text.
+    source = f"The word {template} means pen."
+    result = DocumentConverter().convert_string(source, format=InputFormat.MEDIAWIKI)
+
+    assert result.document.export_to_text().split() == (
+        "The word qalam means pen.".split()
+    )
+
+
 def test_reference_modes_and_empty_sections() -> None:
     from docling.datamodel.backend_options import MediaWikiBackendOptions
     from docling.document_converter import MediaWikiFormatOption
