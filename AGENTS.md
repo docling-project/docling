@@ -96,14 +96,27 @@ change to a backend.
   structure. With the pipeline option `hierarchical_document_structure=True`,
   the pipeline calls `_hierarchize()`: the content of a section is then under
   its heading. Do not add a backend option for this.
-- `_flatten()` must be a no-op on the output of every backend. The test
-  helpers `verify_document` and `check_conversion_result_v2` in
-  `tests/verify_utils.py` check this: they apply `_flatten()` to a copy, check
-  that the copy is the same, and compare the copy with the ground truth again.
-  A test that compares only an export uses `flattened_copy` itself.
 - An `InlineGroup` holds the runs only when there are two or more, or when a
   heading or list item holds a formula or code. One run with formatting or a
   link is one item with its `formatting` and `hyperlink`.
+
+### Tests for the flat structure
+
+`DoclingDocument._flatten()` must be a no-op on the output of every backend
+and pipeline. The pipeline does not flatten, so the tests are the only check.
+
+- Each ground-truth test checks the converted document two times:
+  1. It compares the converted document with the ground truth.
+  2. It applies `_flatten()` to a copy of the document. The copy must be
+     exactly the same as the converted document. Then it compares the copy
+     with the ground truth again, in the same way as step 1.
+- `verify_document` and `check_conversion_result_v2` in
+  `tests/verify_utils.py` do both steps. Use one of them in each new backend
+  or pipeline test with a ground truth. A test that compares only an export
+  (for example Markdown) calls `flattened_copy` and compares the export of the
+  copy again.
+- If step 2 fails, fix the backend. Do not call `_flatten()` in the backend
+  or in the pipeline, and do not remove the check from the test.
 - `tests/test_flat_document_structure.py` writes one short document in each
   source format. It checks that each backend gives the same tree and the same
   DocLang. If you add a backend for a format with headings or inline

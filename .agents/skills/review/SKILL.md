@@ -34,6 +34,10 @@ Follow input through the affected code to the user-visible result.
   item must be inline content of that item. A new format with headings or
   inline formatting must be in `tests/test_flat_document_structure.py`. A
   backend that calls `DoclingDocument._flatten()` after parsing is a finding.
+  A pipeline that calls `_flatten()` is a finding. A new ground-truth test
+  that does not check `_flatten()` (through `verify_document`,
+  `check_conversion_result_v2` or `flattened_copy`) is a finding. A level
+  of a `SectionHeaderItem` that does not come from the source is a finding.
   The `groundtruth/flat_document.dclg` files of all formats must stay the same:
   a change to one of them only is a finding.
 - For a bug fix, run a small case on base and head when practical. The regression
