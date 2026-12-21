@@ -515,6 +515,16 @@ class FieldRegionElement(ContainerElement):
     items: list[FieldItemPrediction] = []
 
 
+class TextRun(BaseModel):
+    text: str
+    hyperlink: Optional[Union[AnyUrl, Path]] = None
+
+
+class TableHyperlinkCell(BaseModel):
+    cell_index: int
+    runs: list[TextRun]
+
+
 class Table(BasePageElement):
     otsl_seq: list[str]
     num_rows: int = 0
@@ -524,6 +534,8 @@ class Table(BasePageElement):
     # AcroForm field items placed in this table's cells (see TableFieldPrediction);
     # written by the form field stage, empty unless form fields are extracted.
     field_cells: list[TableFieldPrediction] = []
+    # Hyperlinked runs per table cell, written by the page assembly stage.
+    hyperlink_cells: list[TableHyperlinkCell] = []
 
 
 class TableStructurePrediction(BaseModel):
@@ -533,6 +545,9 @@ class TableStructurePrediction(BaseModel):
 class TextElement(BasePageElement):
     text: str
     hyperlink: Optional[Union[AnyUrl, Path]] = None
+    # Inline runs with per-run hyperlinks when a text item has sub-span or
+    # multiple hyperlinks. A single whole-item hyperlink stays in `hyperlink`.
+    runs: Optional[list[TextRun]] = None
     # Set when this paragraph inlines AcroForm widgets (e.g. a sentence with an
     # inline checkbox and a fillable amount). The paragraph then materializes as
     # a field_item -- its text becomes the key, the widgets its values -- in the
