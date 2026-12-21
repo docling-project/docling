@@ -844,3 +844,157 @@ def test_epub_image_source_that_is_not_a_relative_path_is_not_loaded(
     texts = [t.text for t in doc.texts]
     assert texts[0] == "Start."
     assert texts[-1] == "End."
+
+
+def _understate_zip_member_size(
+    archive_bytes: bytes, member: str, declared: int
+) -> bytes:
+    """Rewrite central-directory and local-header sizes for ``member``."""
+    data = bytearray(archive_bytes)
+    offset = 0
+    while True:
+        offset = data.index(b"PK\x01\x02", offset)
+        name_len = struct.unpack_from("<H", data, offset + 28)[0]
+        local_offset = struct.unpack_from("<I", data, offset + 42)[0]
+        name = bytes(data[offset + 46 : offset + 46 + name_len]).decode()
+        if name == member:
+            struct.pack_into("<I", data, offset + 24, declared)
+            struct.pack_into("<I", data, local_offset + 22, declared)
+            return bytes(data)
+        offset += 46
+
+
+def test_epub_safe_extract_rejects_spoofed_member_size(tmp_path: Path):
+    """_safe_extract_epub must bound actual decompressed bytes, not declared size."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "bomb.epub",
+        hrefs=["Text/ch1.xhtml"],
+        names=["Text/ch1.xhtml"],
+        bodies=["<p>Hello.</p>"],
+    )
+    payload = b"A" * 65536
+    with zipfile.ZipFile(epub_path, "a", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("OEBPS/Images/bomb.bin", payload)
+
+    patched = tmp_path / "bomb_patched.epub"
+    patched.write_bytes(
+        _understate_zip_member_size(epub_path.read_bytes(), "OEBPS/Images/bomb.bin", 10)
+    )
+
+    options = EpubBackendOptions(
+        fetch_images=True,
+        enable_local_fetch=True,
+        max_file_bytes=4096,
+        max_total_bytes=8192,
+    )
+    in_doc = InputDocument(
+        path_or_stream=patched,
+        format=InputFormat.EPUB,
+        backend=EpubDocumentBackend,
+        backend_options=options,
+    )
+    backend = in_doc._backend
+    extract_dir = tmp_path / "extracted"
+    extract_dir.mkdir()
+    try:
+        assert backend._safe_extract_epub(extract_dir) is False
+        extracted_bomb = extract_dir / "OEBPS" / "Images" / "bomb.bin"
+        assert not extracted_bomb.exists()
+    finally:
+        backend.unload()
+
+
+def test_epub_safe_extract_rejects_spoofed_total_size(tmp_path: Path):
+    """_safe_extract_epub must enforce max_total_bytes across actual extracted bytes."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "total_bomb.epub",
+        hrefs=["Text/ch1.xhtml"],
+        names=["Text/ch1.xhtml"],
+        bodies=["<p>Hello.</p>"],
+    )
+    payload = b"B" * 3500
+    with zipfile.ZipFile(epub_path, "a", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("OEBPS/Images/one.bin", payload)
+        z.writestr("OEBPS/Images/two.bin", payload)
+
+    data = epub_path.read_bytes()
+    data = _understate_zip_member_size(data, "OEBPS/Images/one.bin", 10)
+    data = _understate_zip_member_size(data, "OEBPS/Images/two.bin", 10)
+    patched = tmp_path / "total_bomb_patched.epub"
+    patched.write_bytes(data)
+
+    options = EpubBackendOptions(
+        fetch_images=True,
+        enable_local_fetch=True,
+        max_file_bytes=4096,
+        max_total_bytes=5000,
+    )
+    in_doc = InputDocument(
+        path_or_stream=patched,
+        format=InputFormat.EPUB,
+        backend=EpubDocumentBackend,
+        backend_options=options,
+    )
+    backend = in_doc._backend
+    extract_dir = tmp_path / "extracted_total"
+    extract_dir.mkdir()
+    try:
+        assert backend._safe_extract_epub(extract_dir) is False
+        total_written = sum(
+            p.stat().st_size for p in extract_dir.rglob("*") if p.is_file()
+        )
+        assert total_written <= options.max_total_bytes
+    finally:
+        backend.unload()
+
+
+def test_epub_safe_extract_handles_directory_entries(tmp_path: Path):
+    """Directory entries in the archive are created cleanly without failing."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "dirs.epub",
+        hrefs=["Text/ch1.xhtml"],
+        names=["Text/ch1.xhtml"],
+        bodies=["<p>Hello.</p>"],
+    )
+    with zipfile.ZipFile(epub_path, "a") as z:
+        z.writestr("OEBPS/Images/", b"")
+
+    in_doc = InputDocument(
+        path_or_stream=epub_path,
+        format=InputFormat.EPUB,
+        backend=EpubDocumentBackend,
+    )
+    backend = in_doc._backend
+    extract_dir = tmp_path / "extracted_dirs"
+    extract_dir.mkdir()
+    try:
+        assert backend._safe_extract_epub(extract_dir) is True
+        assert (extract_dir / "OEBPS" / "Images").is_dir()
+    finally:
+        backend.unload()
+
+
+def test_epub_safe_extract_rejects_path_traversal(tmp_path: Path):
+    """Archive member paths that escape target_dir are rejected."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "traversal.epub",
+        hrefs=["Text/ch1.xhtml"],
+        names=["Text/ch1.xhtml"],
+        bodies=["<p>Hello.</p>"],
+    )
+    with zipfile.ZipFile(epub_path, "a") as z:
+        z.writestr("../escape.txt", b"evil")
+
+    in_doc = InputDocument(
+        path_or_stream=epub_path,
+        format=InputFormat.EPUB,
+        backend=EpubDocumentBackend,
+    )
+    backend = in_doc._backend
+    extract_dir = tmp_path / "extracted_traversal"
+    extract_dir.mkdir()
+    try:
+        assert backend._safe_extract_epub(extract_dir) is False
+        assert not (tmp_path / "escape.txt").exists()
+    finally:
+        backend.unload()
