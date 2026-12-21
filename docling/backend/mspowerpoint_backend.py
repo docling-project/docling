@@ -1190,12 +1190,17 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         # 3) Layout placeholder lstStyle (if this is a placeholder)
         if shape.is_placeholder:
             idx = shape.placeholder_format.idx
-            layout = shape.part.slide.slide_layout
-            layout_ph = None
             try:
-                layout_ph = layout.placeholders.get(idx)
-            except Exception:
-                layout_ph = None
+                layout = shape.part.slide.slide_layout
+            except AttributeError:
+                # A notes placeholder belongs to a notes slide, not a slide.
+                layout = None
+            layout_ph = None
+            if layout is not None:
+                try:
+                    layout_ph = layout.placeholders.get(idx)
+                except Exception:
+                    layout_ph = None
 
             if layout_ph is not None:
                 layout_tx = layout_ph._element.find(
@@ -1216,7 +1221,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
                 # 4) Parse master txStyles
                 ph_type = shape.placeholder_format.type
-                master = shape.part.slide.slide_layout.slide_master
+                master = layout.slide_master
                 is_list, kind, detail = self._parse_bullet_from_master_text_styles(
                     master, ph_type, lvl
                 )
@@ -1523,6 +1528,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         doc: DoclingDocument,
         slide_size,
         paragraph_runs: list[list[_ParagraphRun]],
+        content_layer: Optional[ContentLayer] = None,
     ):
         # Lists that are open, outermost first; a deeper paragraph level opens a
         # list nested under the last item of the enclosing one.
@@ -1531,7 +1537,6 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
         # Footer, date and slide-number placeholders are slide chrome, like page
         # headers and footers in a PDF.
-        content_layer = None
         if shape.is_placeholder and shape.placeholder_format.type in (
             PP_PLACEHOLDER.FOOTER,
             PP_PLACEHOLDER.DATE,
@@ -2761,21 +2766,25 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
             # Handle notes slide
             if slide.has_notes_slide:
-                notes_slide = slide.notes_slide
-                if notes_slide.notes_text_frame is not None:
-                    notes_text = _text_frame_text(notes_slide.notes_text_frame).strip()
-                    if notes_text:
-                        bbox = BoundingBox(l=0, t=0, r=0, b=0)
-                        prov = ProvenanceItem(
-                            page_no=slide_ind + 1,
-                            charspan=[0, len(notes_text)],
-                            bbox=bbox,
-                        )
-                        doc.add_text(
-                            label=DocItemLabel.TEXT,
-                            parent=parent_slide,
-                            text=notes_text,
-                            prov=prov,
+                notes_placeholder = slide.notes_slide.notes_placeholder
+                if notes_placeholder is not None:
+                    notes_frame = notes_placeholder.text_frame
+                    paragraph_runs = [
+                        self._iter_paragraph_runs(paragraph)
+                        for paragraph in notes_frame.paragraphs
+                    ]
+                    if any(
+                        label == DocItemLabel.FORMULA or text.strip()
+                        for runs in paragraph_runs
+                        for label, text, _, _ in runs
+                    ):
+                        self._handle_text_elements(
+                            notes_placeholder,
+                            parent_slide,
+                            slide_ind,
+                            doc,
+                            slide_size,
+                            paragraph_runs,
                             content_layer=ContentLayer.NOTES,
                         )
 
