@@ -1458,8 +1458,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     def _add_table_footnotes(
         doc: DoclingDocument, table_item: TableItem, node: etree._Element
     ) -> None:
-        """Attach each direct ``table-wrap-foot/fn`` as one table FOOTNOTE item."""
-        for fn in node.xpath("table-wrap-foot/fn"):
+        """Attach direct and grouped table footer notes as table FOOTNOTE items."""
+        for fn in node.xpath("table-wrap-foot/fn | table-wrap-foot/fn-group/fn"):
             # Coalesce equivalent text runs (e.g. a literal <xref>) first.
             merged: list[InlineSegment] = []
             JatsDocumentBackend._extend_segments(
