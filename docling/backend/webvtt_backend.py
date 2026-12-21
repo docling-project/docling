@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import re
 from dataclasses import dataclass, field
-from io import BytesIO, TextIOWrapper
+from io import BytesIO
 from pathlib import Path
+from typing import Final
 
 from docling_core.types.doc import (
     ContentLayer,
@@ -31,9 +33,86 @@ from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
-from docling.utils.text_decoding import UTF8_BOM_ENCODING
+from docling.utils.text_decoding import UTF8_BOM_ENCODING, decode_text
 
 _log = logging.getLogger(__name__)
+
+_SRT_TIME: Final = r"(\d{1,4}):(\d{2}):(\d{2})[,.](\d{3})"
+_SRT_TIMING_RE: Final = re.compile(rf"{_SRT_TIME}[ \t]*-->[ \t]*{_SRT_TIME}")
+"""A SubRip timing line: the start and end time of a cue.
+
+SubRip puts a comma before the milliseconds, and some tools write a dot. Text
+after the end time, such as the ``X1:`` box coordinates, is not kept.
+"""
+
+_SRT_MARKUP_RE: Final = re.compile(r"</?(b|i|u|font)\b[^<>]*>|<", re.IGNORECASE)
+"""A SubRip formatting tag, or a ``<`` that is text."""
+
+_SRT_POSITION_RE: Final = re.compile(r"\{\\[^{}]*\}")
+"""A position or style code such as ``{\\an8}``, which some SubRip files carry."""
+
+
+def _srt_markup_as_webvtt(match: re.Match[str]) -> str:
+    """Return a SubRip formatting tag or a text ``<`` in WebVTT syntax."""
+    name = match.group(1)
+    if name is None:
+        return "&lt;"
+    name = name.lower()
+    if name == "font":
+        # WebVTT has no font tag. The text inside it is kept.
+        return ""
+    return f"</{name}>" if match.group().startswith("</") else f"<{name}>"
+
+
+def _srt_to_webvtt(text: str) -> str | None:
+    """Rewrite the cues of a SubRip (.srt) file as a WebVTT file.
+
+    A SubRip cue is a block of lines: an optional cue number, the timing line,
+    and the cue text. The cue number becomes the cue identifier. The ``<b>``,
+    ``<i>`` and ``<u>`` tags are kept, a ``<font>`` tag and a position code are
+    left out, and a ``<`` that starts no tag is escaped. A block without a
+    timing line is not a cue and is left out.
+
+    Args:
+        text: The decoded file content, with LF line terminators.
+
+    Returns:
+        The WebVTT file content, or None if the text has no SubRip cue.
+    """
+    blocks: list[list[str]] = [[]]
+    for line in text.split("\n"):
+        if line.strip():
+            blocks[-1].append(line)
+        elif blocks[-1]:
+            blocks.append([])
+    if not blocks[-1]:
+        blocks.pop()
+
+    cues: list[str] = []
+    for lines in blocks:
+        cue: list[str] = []
+        number = lines[0].strip()
+        if len(lines) > 1 and number.isascii() and number.isdigit():
+            cue.append(number)
+            lines = lines[1:]
+        timing = _SRT_TIMING_RE.match(lines[0].strip())
+        if timing is None:
+            continue
+        hours, minutes, seconds, millis = timing.groups()[:4]
+        start = f"{hours.zfill(2)}:{minutes}:{seconds}.{millis}"
+        hours, minutes, seconds, millis = timing.groups()[4:]
+        end = f"{hours.zfill(2)}:{minutes}:{seconds}.{millis}"
+        cue.append(f"{start} --> {end}")
+        for line in lines[1:]:
+            line = _SRT_POSITION_RE.sub("", line)
+            # An empty line would end the WebVTT cue.
+            if line.strip():
+                cue.append(_SRT_MARKUP_RE.sub(_srt_markup_as_webvtt, line))
+        cues.append("\n".join(cue))
+
+    if not cues:
+        return None
+    return "WEBVTT\n\n" + "\n\n".join(cues) + "\n"
 
 
 @dataclass
@@ -56,10 +135,12 @@ class AnnotatedPar:
 
 
 class WebVTTDocumentBackend(DeclarativeDocumentBackend):
-    """Declarative backend for WebVTT (.vtt) files.
+    """Declarative backend for WebVTT (.vtt) and SubRip (.srt) files.
 
     This parser reads the content of a WebVTT file and converts
     it to a DoclingDocument, following the W3C specs on https://www.w3.org/TR/webvtt1
+
+    A SubRip file is first rewritten as a WebVTT file, cue by cue.
 
     Each cue becomes a TextItem and the items are appended to the
     document body by the cue's start time.
@@ -70,22 +151,39 @@ class WebVTTDocumentBackend(DeclarativeDocumentBackend):
         super().__init__(in_doc, path_or_stream)
 
         self.content: str = ""
-        # The WebVTT file body grammar allows an optional U+FEFF before the
-        # "WEBVTT" signature, and keeping it makes verify_signature() reject the
-        # file. UTF8_BOM_ENCODING drops it, and reads as utf-8 when there is none.
         try:
-            if isinstance(self.path_or_stream, BytesIO):
-                self.content = TextIOWrapper(
-                    BytesIO(self.path_or_stream.getvalue()), encoding=UTF8_BOM_ENCODING
-                ).read()
-            if isinstance(self.path_or_stream, Path):
-                with open(self.path_or_stream, encoding=UTF8_BOM_ENCODING) as f:
-                    self.content = f.read()
+            self.content = self._read_content(path_or_stream)
         except Exception as e:
             raise DocumentLoadError(
                 "Could not initialize the WebVTT backend for file with hash "
                 f"{self.document_hash}."
             ) from e
+
+    @staticmethod
+    def _read_content(path_or_stream: BytesIO | Path) -> str:
+        """Return the WebVTT content of the file.
+
+        A SubRip file is returned rewritten as WebVTT. A file that is neither
+        is returned as it is, and is_valid() rejects it.
+
+        Raises:
+            DocumentLoadError: If the file is not UTF-8 and holds no SubRip cue.
+        """
+        # The WebVTT file body grammar allows an optional U+FEFF before the
+        # "WEBVTT" signature, and keeping it makes verify_signature() reject the
+        # file. UTF8_BOM_ENCODING drops it, and reads as utf-8 when there is none.
+        try:
+            content = decode_text(path_or_stream, UTF8_BOM_ENCODING)
+        except DocumentLoadError:
+            # WebVTT is always UTF-8, but SubRip declares no encoding. Such a
+            # file is decoded like other plain text, with the cp1252 fallback.
+            srt_content = _srt_to_webvtt(decode_text(path_or_stream))
+            if srt_content is None:
+                raise
+            return srt_content
+        if WebVTTFile.verify_signature(content):
+            return content
+        return _srt_to_webvtt(content) or content
 
     @override
     def is_valid(self) -> bool:

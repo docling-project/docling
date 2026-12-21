@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from docling_core.types.doc import DoclingDocument, GroupItem, TextItem, TrackItem
 
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, _DocumentConversionInput
 from docling.document_converter import DocumentConverter
 
@@ -370,3 +370,92 @@ def test_crlf_and_cr_line_terminators(converter, terminator, tmp_path):
 
     for doc in (stream_doc, file_doc):
         assert _process_vtt_doc(doc) == "Hello there"
+
+
+_SRT = """1
+00:00:01,000 --> 00:00:02,500
+Hello <i>there</i>.
+
+2
+00:00:03,000 --> 00:00:04,250
+<b>Two</b> lines
+in one cue.
+"""
+
+
+def _track_items(doc: DoclingDocument) -> list[tuple[str, float, float, str | None]]:
+    return [
+        (
+            item.text,
+            item.source[0].start_time,
+            item.source[0].end_time,
+            item.source[0].identifier,
+        )
+        for item in doc.texts
+        if item.source and item.source[0].kind == "track"
+    ]
+
+
+def test_srt_cues_become_timed_text(converter, tmp_path):
+    """A SubRip file converts like WebVTT: one timed text item per cue line."""
+    srt_file = tmp_path / "clip.srt"
+    srt_file.write_text(_SRT, encoding="utf-8")
+    stream = DocumentStream(name="clip.srt", stream=BytesIO(_SRT.encode()))
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    assert dci._guess_format(stream) == InputFormat.VTT
+
+    for source in (srt_file, stream):
+        doc = converter.convert(source).document
+
+        assert _track_items(doc) == [
+            ("Hello ", 1.0, 2.5, "1"),
+            ("there", 1.0, 2.5, "1"),
+            (".", 1.0, 2.5, "1"),
+            ("Two", 3.0, 4.25, "2"),
+            (" lines", 3.0, 4.25, "2"),
+            ("in one cue.", 3.0, 4.25, "2"),
+        ]
+        formatted = {item.text: item.formatting for item in doc.texts}
+        assert formatted["there"] is not None and formatted["there"].italic
+        assert formatted["Two"] is not None and formatted["Two"].bold
+
+
+def test_srt_text_that_webvtt_reads_as_markup_is_kept(converter):
+    """Text in a SubRip cue that is not one of its tags stays text.
+
+    A ``<`` that starts no tag made the WebVTT parser drop the whole cue, a
+    position code was kept as text, and a line with only a position code ended
+    the cue early.
+    """
+    srt = (
+        "1\n00:00:01,000 --> 00:00:02,000\n5 <3 you & R&D\n\n"
+        "2\n00:00:02,000 --> 00:00:03,000\n{\\an8}Top <I>line</I>\n\n"
+        '3\n00:00:03,000 --> 00:00:04,000\n{\\an8}\n<font color="#ffff00">Yellow</font>\n'
+    )
+    stream = DocumentStream(name="marks.srt", stream=BytesIO(srt.encode()))
+    doc = converter.convert(stream).document
+
+    assert _process_vtt_doc(doc) == "5 <3 you & R&D Top  line Yellow"
+    assert [text for text, _, _, _ in _track_items(doc)] == [
+        "5 <3 you & R&D",
+        "Top ",
+        "line",
+        "Yellow",
+    ]
+
+
+def test_srt_that_is_not_utf8_is_decoded_as_cp1252(converter):
+    """SubRip declares no encoding, and many files are saved as cp1252."""
+    srt = "1\n00:00:01,000 --> 00:00:02,000\nCafé à côté\n".encode("cp1252")
+    stream = DocumentStream(name="legacy.srt", stream=BytesIO(srt))
+    doc = converter.convert(stream).document
+
+    assert _process_vtt_doc(doc) == "Café à côté"
+
+
+def test_srt_file_without_cues_is_not_converted(converter):
+    stream = DocumentStream(name="notes.srt", stream=BytesIO(b"Just some text.\n"))
+    result = converter.convert(stream, raises_on_error=False)
+
+    assert result.status == ConversionStatus.FAILURE
+    assert result.document.texts == []
