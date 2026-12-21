@@ -81,6 +81,12 @@ def _build_context_db() -> Any:
             MacroSpec("midrule", "["),
             MacroSpec("bottomrule", "["),
             MacroSpec("cmidrule", _CmidruleArgsParser()),
+            # Only rowcolor takes overhangs: a bracket after cellcolor is cell text.
+            MacroSpec("cellcolor", "[{"),
+            MacroSpec("rowcolor", "[{[["),
+            MacroSpec("rowcolors", "*[{{{"),
+            MacroSpec("arrayrulecolor", "[{"),
+            MacroSpec("doublerulesepcolor", "[{"),
         ],
         prepend=True,
     )
