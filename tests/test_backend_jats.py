@@ -543,7 +543,7 @@ def test_jats_nested_kwd_children_are_keywords_without_double_counting():
         ('xml:lang="fr"', ["francais", "untagged"]),
         ('xml:lang="EN"', ["english", "untagged"]),
         ('xml:lang="en-US"', ["english", "untagged"]),
-        ("", ["english", "francais", "untagged"]),
+        ("", ["english", "untagged"]),
     ],
     ids=[
         "en-article",
@@ -564,6 +564,16 @@ def test_jats_kwd_group_language_must_match_article(
     )
 
     assert _body_keywords(doc) == expected
+
+
+def test_jats_kwd_group_language_defaults_to_english_without_article_lang():
+    # JATS defaults the `xml:lang` of `<article>` to `en`.
+    doc = _keywords_doc(
+        "<kwd-group><kwd>cell</kwd></kwd-group>"
+        '<kwd-group xml:lang="fr"><kwd>cellule</kwd></kwd-group>'
+    )
+
+    assert _body_keywords(doc) == ["cell"]
 
 
 @pytest.mark.parametrize("group_lang", ["EN", "en-US"])

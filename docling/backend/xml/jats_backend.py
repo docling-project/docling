@@ -100,6 +100,9 @@ _SUB_ARTICLE_TAGS: Final[tuple[str, ...]] = ("sub-article", "response")
 _NOT_IN_SUB_ARTICLE: Final[str] = "not(ancestor::sub-article or ancestor::response)"
 # The `xml:lang` attribute, which gives the language of an article or a keyword group.
 _XML_LANG: Final[str] = "{http://www.w3.org/XML/1998/namespace}lang"
+# The DTD default of `xml:lang` on `<article>`, which is not applied when parsing
+# without the DTD.
+_DEFAULT_ARTICLE_LANG: Final[str] = "en"
 # Keyword groups that list organisms or abbreviations rather than keywords.
 _NON_KEYWORD_GROUP_TYPES: Final[frozenset[str]] = frozenset(
     {"research-organism", "abbreviations"}
@@ -577,15 +580,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         """Collect the keywords of the `<kwd-group>` elements of the article metadata.
 
         Groups whose `xml:lang` differs from the one of the article are skipped.
+        An `<article>` without `xml:lang` is in English, the JATS default.
         Duplicates are dropped, keeping the first occurrence.
         """
         meta = self._find_metadata()
         if meta is None:
             return []
-        root = self.tree.getroot()
-        article_lang = JatsDocumentBackend._primary_language(
-            root.get(_XML_LANG) if root is not None else None
-        )
+        article_lang = JatsDocumentBackend._primary_language(self._article_lang())
 
         keywords: list[str] = []
         for group in meta.xpath("kwd-group"):
@@ -599,6 +600,14 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 if keyword:
                     keywords.append(keyword)
         return list(dict.fromkeys(keywords))
+
+    def _article_lang(self) -> str | None:
+        """Return the `xml:lang` of the root, with the JATS default for `<article>`."""
+        root = self.tree.getroot()
+        if root is None:
+            return None
+        default = _DEFAULT_ARTICLE_LANG if root.tag == "article" else None
+        return root.get(_XML_LANG, default)
 
     @staticmethod
     def _primary_language(lang: str | None) -> str:
