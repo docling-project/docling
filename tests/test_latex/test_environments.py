@@ -390,9 +390,7 @@ def test_latex_comment_environment_is_dropped():
         backend=LatexDocumentBackend,
         filename="test.tex",
     )
-    backend = LatexDocumentBackend(
-        in_doc=in_doc, path_or_stream=BytesIO(latex_content)
-    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
     md = doc.export_to_markdown()
