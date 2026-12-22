@@ -358,3 +358,46 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+def test_latex_comment_environment_is_dropped():
+    """The comment package typesets nothing inside its environment.
+
+    Neither the prose nor a table row inside ``\\begin{comment}`` may reach the
+    document, and the row after it must stay a row of its own.
+    """
+    latex_content = rb"""
+    \documentclass{article}
+    \usepackage{comment}
+    \begin{document}
+    We reach 79.3.
+    \begin{comment}
+    We reach 76.1 with the old setup.
+    \end{comment}
+
+    \begin{tabular}{lc}
+    Ours & 79.3 \\
+    \begin{comment}
+    Old & 76.1 \\
+    \end{comment}
+    Base & 70.2 \\
+    \end{tabular}
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(
+        in_doc=in_doc, path_or_stream=BytesIO(latex_content)
+    )
+    doc = backend.convert()
+
+    md = doc.export_to_markdown()
+    assert "79.3" in md
+    assert "70.2" in md
+    assert "76.1" not in md
+    assert "old setup" not in md
+    assert "| Base" in md
