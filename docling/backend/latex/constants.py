@@ -354,6 +354,10 @@ ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
 
+# Environments the comment package drops: TeX typesets nothing inside them, so
+# their content must not reach any handler.
+ENV_COMMENT = frozenset(["comment", "comment*"])
+
 TABLE_MACROS_RULE = frozenset(
     ["hline", "cline", "toprule", "midrule", "bottomrule", "cmidrule", "specialrule"]
 )
