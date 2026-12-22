@@ -116,6 +116,8 @@ MACROS_IGNORED = frozenset(
         "DeclareMathSymbol",
         "setlength",
         "setcounter",
+        "addtocounter",
+        "stepcounter",
         "addtolength",
         "color",
         "definecolor",
