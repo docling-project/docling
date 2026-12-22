@@ -595,6 +595,47 @@ def test_heads_in_side_by_side_columns_keep_column_order():
     assert _predicted_cids(elements) == [2, 0, 1]
 
 
+@pytest.mark.parametrize(
+    ("boxes", "expected_order"),
+    [
+        (
+            [
+                (DocItemLabel.SECTION_HEADER, 40, 100, 480, 500),
+                (DocItemLabel.TEXT, 140, 330, 320, 500),
+                (DocItemLabel.SECTION_HEADER, 360, 500, 700, 720),
+                (DocItemLabel.TEXT, 360, 560, 520, 680),
+                (DocItemLabel.TEXT, 360, 560, 320, 500),
+            ],
+            [0, 1, 2, 3, 4],
+        ),
+        (
+            [
+                (DocItemLabel.SECTION_HEADER, 40, 100, 680, 700),
+                (DocItemLabel.TABLE, 140, 330, 300, 700),
+                (DocItemLabel.TABLE, 360, 560, 710, 780),
+            ],
+            [0, 1, 2],
+        ),
+    ],
+    ids=["text_columns", "table_columns"],
+)
+def test_marginal_section_header_keeps_columns_separate(
+    boxes: list[tuple[DocItemLabel, float, float, float, float]],
+    expected_order: list[int],
+) -> None:
+    # The closest element above the margin header is in the other column.
+    # Read the left column first, with the header before the content it labels.
+    page_size = Size(width=600, height=800)
+    elements = [
+        _box(cid, label, b=bottom, t=top, l=left, r=right).model_copy(
+            update={"page_size": page_size}
+        )
+        for cid, (label, left, right, bottom, top) in enumerate(boxes)
+    ]
+
+    assert _predicted_cids(elements) == expected_order
+
+
 def test_marginal_section_headers_interleave_with_adjacent_tables():
     # Issue #6100, tests/data from marginal-headings.pdf. Each left-margin
     # heading sits beside the top of its table; page 2 starts with an

@@ -926,16 +926,18 @@ class ReadingOrderPredictor:
                     state.dn_map[i].append(j)
                     state.up_map[j].append(i)
 
-        # A marginal header follows the content immediately above it, even
-        # though the two do not share a horizontal span.
-        for header_index, _ in state.marginal_header_pairs.items():
+        # A marginal header follows the nearest element above it in the
+        # column of the content it labels, even if their boxes do not overlap.
+        for header_index, content_index in state.marginal_header_pairs.items():
             header = page_elems[header_index]
+            content = page_elems[content_index]
             upper_candidates = [
                 (upper.b - header.t, upper_index)
                 for upper_index, upper in enumerate(page_elems)
                 if isinstance(upper, PageElement)
                 and upper_index not in state.marginal_header_pairs
                 and upper.is_strictly_above(header)
+                and upper.overlaps_horizontally(content)
             ]
             if not upper_candidates:
                 continue
