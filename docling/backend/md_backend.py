@@ -534,6 +534,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                     )
                     inline_group = doc.add_inline_group(parent=cell_group)
                     inline_refs: list[RefItem] = []
+                    self._pending_hard_line_breaks = 0
                     for child in cell.children:
                         self._iterate_cell_inline(
                             element=child,
@@ -543,6 +544,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                             formatting=None,
                             hyperlink=None,
                         )
+                    self._pending_hard_line_breaks = 0
 
                     if inline_refs:
                         doc.add_table_cell(
@@ -594,6 +596,22 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                             row_header=False,
                         ),
                     )
+
+    def _add_pending_cell_breaks(
+        self,
+        doc: DoclingDocument,
+        inline_parent: NodeItem,
+        collected_refs: list[RefItem],
+    ) -> None:
+        """Add the held `<br>` breaks of a table cell before a code item or image."""
+        if self._pending_hard_line_breaks:
+            item = doc.add_text(
+                label=DocItemLabel.TEXT,
+                parent=inline_parent,
+                text="\n" * self._pending_hard_line_breaks,
+            )
+            collected_refs.append(item.get_ref())
+            self._pending_hard_line_breaks = 0
 
     def _iterate_cell_inline(
         self,
@@ -669,6 +687,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         elif isinstance(element, marko.inline.CodeSpan):
             snippet = str(element.children).strip()
             if snippet:
+                self._add_pending_cell_breaks(doc, inline_parent, collected_refs)
                 item = doc.add_code(
                     parent=inline_parent,
                     text=snippet,
@@ -683,6 +702,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             # already trimmed the cell edges, and whitespace-only runs are significant.
             text = _decode_char_references(raw)
             if text:
+                text = "\n" * self._pending_hard_line_breaks + text
+                self._pending_hard_line_breaks = 0
                 item = doc.add_text(
                     label=DocItemLabel.TEXT,
                     parent=inline_parent,
@@ -691,6 +712,11 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                     hyperlink=hyperlink,
                 )
                 collected_refs.append(item.get_ref())
+
+        elif _is_inline_html_break(element):
+            # Held until the next run, so a break at the cell edge adds nothing.
+            if collected_refs:
+                self._pending_hard_line_breaks += 1
 
         elif isinstance(element, _GfmStrikethrough):
             formatting = MarkdownDocumentBackend._apply_formatting(
@@ -707,6 +733,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 )
 
         elif isinstance(element, marko.inline.Image):
+            self._add_pending_cell_breaks(doc, inline_parent, collected_refs)
             image_ref = self._load_image_ref(element.dest)
             pic = doc.add_picture(
                 parent=inline_parent,
