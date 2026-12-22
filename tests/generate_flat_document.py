@@ -1,21 +1,32 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Write the flat-structure test document as HTML, LaTeX and DOCX.
+"""Write the flat-structure test documents in each source format.
 
-The three files hold the same content, so their backends must give the same
-`DoclingDocument` and the same DocLang (see AGENTS.md, "Document structure: flat",
-and `tests/test_flat_document_structure.py`). The content covers:
+One content model gives two documents (see AGENTS.md, "Document structure: flat",
+and `tests/test_flat_document_structure.py`):
 
-- every combination of bold, italic, underline and strikethrough, each on the
-  baseline, as subscript and as superscript;
-- inline code, inline formulas, external links and links to a section;
-- these in text, in headings (three levels), in nested bulleted and numbered
-  lists (three levels), and in table cells; and a code block.
+- `flat_basic`: a title, headings, paragraphs, bold, italic, a link and a list.
+  Every format can express it, so every backend must give the same tree and the
+  same DocLang.
+- `flat_document`: the corner cases. It has every combination of bold, italic,
+  underline and strikethrough, each on the baseline, as subscript and as
+  superscript; inline code, inline formulas, external links and links to a
+  section; these in text, in headings (three levels), in nested bulleted and
+  numbered lists (three levels), and in table cells; and a code block.
+
+Some formats cannot express all of `flat_document` (`Format.limits`, for example
+underline in Markdown). Some backends lose content that their format can express
+(`Format.gaps`). The generator writes `flat_document` without these features
+(see `degrade`): then each backend must give the same document as the HTML
+backend for the same content. Each gap has its own small test, which is an
+expected failure until the backend is fixed.
 
 Each format uses the different markups that mean the same, for example `<b>` and
 `<strong>`, `\\textit` and `\\emph`, `$...$` and `\\(...\\)`, or MathML and
-`data-math-tex`. Run from the repository root:
+`data-math-tex`. USPTO is not here: a patent has a fixed structure (title,
+abstract, claims and description) and not free content. Run from the repository
+root:
 
     uv run python tests/generate_flat_document.py
 """
@@ -24,7 +35,9 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from io import BytesIO
 from itertools import product
 from pathlib import Path
 
@@ -103,6 +116,7 @@ class Item:
 class List:
     ordered: bool
     items: list[Item] = field(default_factory=list)
+    markers: bool = True  # the source writes the numbers of an ordered list
 
 
 @dataclass
@@ -276,6 +290,202 @@ CONTENT: list[Block] = [
 ]
 
 
+BASIC_LINK = "https://x.org/t"
+
+# Every format can express this document; every backend must give the same tree.
+BASIC: list[Block] = [
+    Heading(0, [r("Title")]),
+    Heading(1, [r("The "), r("Heading", "i")]),
+    Para([r("Plain paragraph.")]),
+    Para(
+        [r("The "), r("scale", "b"), r(" describes "), Link("time", BASIC_LINK), r(".")]
+    ),
+    List(False, [Item([r("A "), r("bold", "b"), r(" item")])]),
+    Heading(2, [r("Sub")]),
+    Para([r("Under "), r("sub", "b"), r(".")]),
+]
+
+
+# --- Features ------------------------------------------------------------------
+
+# A feature that a format cannot express, or that its backend loses. The six
+# styles have the names of `Run.styles`.
+FEATURES = (
+    "b",
+    "i",
+    "u",
+    "s",
+    "sub",
+    "sup",
+    "code",  # inline code
+    "math",  # inline formula
+    "link",  # external link
+    "ref",  # link to a section of the document
+    "heading_inline",  # formatting, code, formulas and links in a heading
+    "item_inline",  # the same in a list item
+    "cell_inline",  # the same in a table cell
+    "codeblock",
+    "marker",  # the numbers of an ordered list, as the source writes them
+)
+
+
+def _title(text: str = "Sample") -> Heading:
+    return Heading(0, [r(text)])
+
+
+def _sample_para(part: Inline) -> list[Block]:
+    return [_title(), Para([r("A "), part, r(" here.")])]
+
+
+# The smallest document that has each feature: a test for each gap.
+FEATURE_SAMPLES: dict[str, list[Block]] = {
+    **{style: _sample_para(r("styled", style)) for style in NAMES},
+    "sub": [_title(), Para([r("H"), r("2", "sub"), r("O here.")])],
+    "sup": [_title(), Para([r("x"), r("2", "sup"), r(" here.")])],
+    "code": _sample_para(Code("print(1)")),
+    "math": _sample_para(Math("a+b")),
+    "link": _sample_para(Link("a link", URL + "s")),
+    "ref": [
+        _title(),
+        Heading(1, [r("Target")], anchor="target"),
+        Para([r("A "), Ref("reference", "target"), r(" here.")]),
+    ],
+    "heading_inline": [
+        _title(),
+        Heading(1, [r("Heading with "), r("bold", "b"), r(" and "), Code("code")]),
+        Para([r("Text.")]),
+    ],
+    "item_inline": [
+        _title(),
+        List(False, [Item([r("Item with "), r("bold", "b")]), Item([r("Plain")])]),
+    ],
+    "cell_inline": [
+        _title(),
+        Table([[[r("A")], [r("B")]], [[r("x")], [r("bold", "b"), r(" and plain")]]]),
+    ],
+    # DOCX has no code language: its backend detects the language from the code.
+    "codeblock": [_title(), CodeBlock("python", "def add(a, b):\n    return a + b")],
+    "marker": [_title(), List(True, [Item([r("First")]), Item([r("Second")])])],
+}
+
+
+def _degrade_inline(
+    parts: list[Inline], missing: set[str], plain: bool
+) -> list[Inline]:
+    out: list[Inline] = []
+    for part in parts:
+        new: Inline
+        if isinstance(part, Run):
+            new = Run(part.text, frozenset() if plain else part.styles - missing)
+        elif isinstance(part, Code):
+            new = Run(part.text) if plain or "code" in missing else part
+        elif isinstance(part, Math):
+            new = Run(part.tex) if plain or "math" in missing else part
+        elif isinstance(part, Link):
+            new = Run(part.text) if plain or "link" in missing else part
+        else:
+            new = Run(part.text) if plain or "ref" in missing else part
+        last = out[-1] if out else None
+        if isinstance(new, Run) and isinstance(last, Run) and last.styles == new.styles:
+            out[-1] = Run(last.text + new.text, new.styles)
+        else:
+            out.append(new)
+    return out
+
+
+def _degrade_list(lst: List, missing: set[str]) -> List:
+    plain = "item_inline" in missing
+    return List(
+        lst.ordered,
+        [
+            Item(
+                _degrade_inline(item.parts, missing, plain),
+                None
+                if item.children is None
+                else _degrade_list(item.children, missing),
+            )
+            for item in lst.items
+        ],
+        markers=lst.markers and "marker" not in missing,
+    )
+
+
+def degrade(content: list[Block], missing: set[str]) -> list[Block]:
+    """The content without the features in `missing`: the text stays, plain."""
+    out: list[Block] = []
+    for block in content:
+        if isinstance(block, Heading):
+            plain = "heading_inline" in missing
+            parts = _degrade_inline(block.parts, missing, plain)
+            out.append(Heading(block.level, parts, block.anchor))
+        elif isinstance(block, Para):
+            out.append(Para(_degrade_inline(block.parts, missing, False)))
+        elif isinstance(block, List):
+            out.append(_degrade_list(block, missing))
+        elif isinstance(block, Table):
+            plain = "cell_inline" in missing
+            rows = [
+                [_degrade_inline(cell, missing, plain) for cell in row]
+                for row in block.rows
+            ]
+            out.append(Table(rows))
+        elif "codeblock" not in missing:
+            out.append(block)
+    return out
+
+
+def _inline_features(parts: list[Inline]) -> set[str]:
+    found: set[str] = set()
+    for part in parts:
+        if isinstance(part, Run):
+            found |= part.styles
+        elif isinstance(part, Code):
+            found.add("code")
+        elif isinstance(part, Math):
+            found.add("math")
+        elif isinstance(part, Link):
+            found.add("link")
+        else:
+            found.add("ref")
+    return found
+
+
+def _rich(parts: list[Inline]) -> bool:
+    return any(not isinstance(part, Run) or part.styles for part in parts)
+
+
+def _list_features(lst: List) -> set[str]:
+    found = {"marker"} if lst.ordered and lst.markers else set()
+    for item in lst.items:
+        found |= _inline_features(item.parts)
+        if _rich(item.parts):
+            found.add("item_inline")
+        if item.children is not None:
+            found |= _list_features(item.children)
+    return found
+
+
+def features(content: list[Block]) -> set[str]:
+    """The features that the content uses."""
+    found: set[str] = set()
+    for block in content:
+        if isinstance(block, Heading | Para):
+            found |= _inline_features(block.parts)
+            if isinstance(block, Heading) and _rich(block.parts):
+                found.add("heading_inline")
+        elif isinstance(block, List):
+            found |= _list_features(block)
+        elif isinstance(block, Table):
+            for row in block.rows:
+                for cell in row:
+                    found |= _inline_features(cell)
+                    if _rich(cell):
+                        found.add("cell_inline")
+        else:
+            found.add("codeblock")
+    return found
+
+
 # --- HTML ----------------------------------------------------------------------
 
 
@@ -327,7 +537,10 @@ def html_inline(parts: list[Inline]) -> str:
 
 def html_list(lst: List, indent: str) -> list[str]:
     # Without `start`, the HTML backend sets no marker: the browser numbers the items.
-    tag, attrs = ("ol", ' start="1"') if lst.ordered else ("ul", "")
+    if lst.ordered:
+        tag, attrs = "ol", ' start="1"' if lst.markers else ""
+    else:
+        tag, attrs = "ul", ""
     lines = [f"{indent}<{tag}{attrs}>"]
     for item in lst.items:
         if item.children is None:
@@ -340,7 +553,7 @@ def html_list(lst: List, indent: str) -> list[str]:
     return lines
 
 
-def to_html() -> str:
+def to_html(content: list[Block]) -> str:
     lines = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -349,7 +562,7 @@ def to_html() -> str:
         "</head>",
         "<body>",
     ]
-    for block in CONTENT:
+    for block in content:
         if isinstance(block, Heading):
             anchor = f' id="{block.anchor}"' if block.anchor else ""
             tag = f"h{block.level + 1}"
@@ -452,8 +665,8 @@ def tex_list(lst: List, indent: str) -> list[str]:
     return lines
 
 
-def to_latex() -> str:
-    title = next(b for b in CONTENT if isinstance(b, Heading) and b.level == 0)
+def to_latex(content: list[Block]) -> str:
+    title = next(b for b in content if isinstance(b, Heading) and b.level == 0)
     lines = [
         r"\documentclass{article}",
         r"\usepackage[normalem]{ulem}",
@@ -466,7 +679,7 @@ def to_latex() -> str:
         "",
     ]
     sections = {1: "section", 2: "subsection", 3: "subsubsection"}
-    for block in CONTENT:
+    for block in content:
         if isinstance(block, Heading):
             if block.level == 0:
                 continue
@@ -601,7 +814,7 @@ def _docx_table(document, block: Table) -> None:
             _docx_inline(cell.paragraphs[0], parts)
 
 
-def to_docx(path: Path) -> None:
+def to_docx(content: list[Block]) -> bytes:
     document = Document()
     # The default title and heading styles are bold or italic; the other sources
     # have no formatting there.
@@ -613,7 +826,7 @@ def to_docx(path: Path) -> None:
     code_style.font.size = Pt(9)
 
     bookmarks = 0
-    for block in CONTENT:
+    for block in content:
         if isinstance(block, Heading):
             if block.level == 0:
                 paragraph = document.add_paragraph(style="Title")
@@ -632,18 +845,538 @@ def to_docx(path: Path) -> None:
         else:
             for line in block.text.split("\n"):
                 document.add_paragraph(line, style="Code")
-    document.core_properties.title = "Flat document"
-    document.save(str(path))
+    title = next((b for b in content if isinstance(b, Heading) and b.level == 0), None)
+    if title is not None:
+        document.core_properties.title = "".join(
+            part.text if not isinstance(part, Math) else part.tex
+            for part in title.parts
+        )
+    stream = BytesIO()
+    document.save(stream)
+    return stream.getvalue()
+
+
+def _no_feature(format_name: str, feature: str) -> ValueError:
+    return ValueError(f"{format_name} cannot express {feature}: degrade the content")
+
+
+# --- Markdown ------------------------------------------------------------------
+
+MD_STYLES = {"b": "**", "i": "_", "s": "~~"}
+MD_SPECIAL = re.compile(r"([\\`*_\[\]~|$<>#])")
+
+
+def md_escape(text: str) -> str:
+    return MD_SPECIAL.sub(r"\\\1", text)
+
+
+def md_inline(parts: list[Inline]) -> str:
+    out = []
+    for part in parts:
+        if isinstance(part, Run):
+            text = md_escape(part.text)
+            for style in sorted(part.styles):
+                if style not in MD_STYLES:
+                    raise _no_feature("Markdown", style)
+                text = f"{MD_STYLES[style]}{text}{MD_STYLES[style]}"
+            out.append(text)
+        elif isinstance(part, Code):
+            out.append(f"`{part.text}`")
+        elif isinstance(part, Math):
+            out.append(f"${part.tex}$")
+        elif isinstance(part, Link):
+            out.append(f"[{md_escape(part.text)}]({part.url})")
+        else:
+            out.append(f"[{md_escape(part.text)}](#{part.anchor})")
+    return "".join(out)
+
+
+def md_list(lst: List, indent: str) -> list[str]:
+    lines = []
+    for number, item in enumerate(lst.items, 1):
+        marker = f"{number}. " if lst.ordered else "- "
+        lines.append(f"{indent}{marker}{md_inline(item.parts)}")
+        if item.children is not None:
+            lines += md_list(item.children, indent + " " * len(marker))
+    return lines
+
+
+def to_markdown(content: list[Block]) -> str:
+    lines: list[str] = []
+    for block in content:
+        if isinstance(block, Heading):
+            lines += [f"{'#' * (block.level + 1)} {md_inline(block.parts)}", ""]
+        elif isinstance(block, Para):
+            lines += [md_inline(block.parts), ""]
+        elif isinstance(block, List):
+            lines += [*md_list(block, ""), ""]
+        elif isinstance(block, Table):
+            header, *body = block.rows
+            lines.append("| " + " | ".join(md_inline(c) for c in header) + " |")
+            lines.append("|" + "---|" * len(header))
+            for row in body:
+                lines.append("| " + " | ".join(md_inline(c) for c in row) + " |")
+            lines.append("")
+        else:
+            lines += [f"```{block.language}", block.text, "```", ""]
+    return "\n".join(lines)
+
+
+# --- AsciiDoc ------------------------------------------------------------------
+
+ADOC_STYLES = {
+    "b": ("**", "**"),
+    "i": ("__", "__"),
+    "u": ("[.underline]##", "##"),
+    "s": ("[.line-through]##", "##"),
+    "sub": ("~", "~"),
+    "sup": ("^", "^"),
+}
+
+
+def adoc_inline(parts: list[Inline]) -> str:
+    out = []
+    for part in parts:
+        if isinstance(part, Run):
+            text = part.text
+            for style in sorted(part.styles):
+                start, end = ADOC_STYLES[style]
+                text = f"{start}{text}{end}"
+            out.append(text)
+        elif isinstance(part, Code):
+            out.append(f"``{part.text}``")
+        elif isinstance(part, Math):
+            out.append(f"latexmath:[{part.tex}]")
+        elif isinstance(part, Link):
+            out.append(f"{part.url}[{part.text}]")
+        else:
+            out.append(f"<<{part.anchor},{part.text}>>")
+    return "".join(out)
+
+
+def adoc_list(lst: List, depth: int) -> list[str]:
+    lines = []
+    for item in lst.items:
+        marker = ("." if lst.ordered else "*") * depth
+        lines.append(f"{marker} {adoc_inline(item.parts)}")
+        if item.children is not None:
+            lines += adoc_list(item.children, depth + 1)
+    return lines
+
+
+def to_asciidoc(content: list[Block]) -> str:
+    lines: list[str] = []
+    for block in content:
+        if isinstance(block, Heading):
+            if block.anchor:
+                lines.append(f"[[{block.anchor}]]")
+            lines += [f"{'=' * (block.level + 1)} {adoc_inline(block.parts)}", ""]
+        elif isinstance(block, Para):
+            lines += [adoc_inline(block.parts), ""]
+        elif isinstance(block, List):
+            # The style line starts a new list: else a list that follows another
+            # list is nested in it.
+            style = "[arabic]" if block.ordered else "[disc]"
+            lines += [style, *adoc_list(block, 1), ""]
+        elif isinstance(block, Table):
+            header, *body = block.rows
+            lines += ["|===", " ".join(f"|{adoc_inline(c)}" for c in header), ""]
+            lines += [" ".join(f"|{adoc_inline(c)}" for c in row) for row in body]
+            lines += ["|===", ""]
+        else:
+            lines += [f"[source,{block.language}]", "----", block.text, "----", ""]
+    return "\n".join(lines)
+
+
+# --- MediaWiki -----------------------------------------------------------------
+
+WIKI_TAGS = {"u": "u", "s": "s", "sub": "sub", "sup": "sup"}
+
+
+def wiki_run(run: Run, variant: int) -> str:
+    text = html.escape(run.text, quote=False)
+    for style in sorted(run.styles - {"b", "i"}):
+        text = f"<{WIKI_TAGS[style]}>{text}</{WIKI_TAGS[style]}>"
+    # Both markups mean the same: apostrophes, or HTML tags.
+    if "i" in run.styles:
+        text = f"<i>{text}</i>" if variant % 2 else f"''{text}''"
+    if "b" in run.styles:
+        text = f"<b>{text}</b>" if variant % 2 else f"'''{text}'''"
+    return text
+
+
+def wiki_inline(parts: list[Inline]) -> str:
+    out = []
+    for index, part in enumerate(parts):
+        if isinstance(part, Run):
+            out.append(wiki_run(part, index))
+        elif isinstance(part, Code):
+            out.append(f"<code>{html.escape(part.text, quote=False)}</code>")
+        elif isinstance(part, Math):
+            out.append(f"<math>{html.escape(part.tex, quote=False)}</math>")
+        elif isinstance(part, Link):
+            out.append(f"[{part.url} {part.text}]")
+        else:
+            out.append(f"[[#{part.anchor}|{part.text}]]")
+    return "".join(out)
+
+
+def wiki_list(lst: List, prefix: str) -> list[str]:
+    if lst.ordered and lst.markers:
+        raise _no_feature("MediaWiki", "marker")
+    prefix += "#" if lst.ordered else "*"
+    lines = []
+    for item in lst.items:
+        lines.append(f"{prefix} {wiki_inline(item.parts)}")
+        if item.children is not None:
+            lines += wiki_list(item.children, prefix)
+    return lines
+
+
+def to_mediawiki(content: list[Block]) -> str:
+    lines: list[str] = []
+    for block in content:
+        if isinstance(block, Heading):
+            marks = "=" * (block.level + 1)
+            lines += [f"{marks} {wiki_inline(block.parts)} {marks}", ""]
+        elif isinstance(block, Para):
+            lines += [wiki_inline(block.parts), ""]
+        elif isinstance(block, List):
+            lines += [*wiki_list(block, ""), ""]
+        elif isinstance(block, Table):
+            header, *body = block.rows
+            lines += ["{|", "! " + " !! ".join(wiki_inline(c) for c in header)]
+            for row in body:
+                lines += ["|-", "| " + " || ".join(wiki_inline(c) for c in row)]
+            lines += ["|}", ""]
+        else:
+            lines += [
+                f'<syntaxhighlight lang="{block.language}">',
+                html.escape(block.text, quote=False),
+                "</syntaxhighlight>",
+                "",
+            ]
+    return "\n".join(lines)
+
+
+# --- JATS ----------------------------------------------------------------------
+
+JATS_TAGS = {
+    "b": "bold",
+    "i": "italic",
+    "u": "underline",
+    "s": "strike",
+    "sub": "sub",
+    "sup": "sup",
+}
+
+
+def jats_inline(parts: list[Inline]) -> str:
+    out = []
+    for part in parts:
+        if isinstance(part, Run):
+            text = html.escape(part.text, quote=False)
+            for style in sorted(part.styles):
+                text = f"<{JATS_TAGS[style]}>{text}</{JATS_TAGS[style]}>"
+            out.append(text)
+        elif isinstance(part, Code):
+            out.append(f"<monospace>{html.escape(part.text, quote=False)}</monospace>")
+        elif isinstance(part, Math):
+            tex = html.escape(part.tex, quote=False)
+            out.append(f"<inline-formula><tex-math>{tex}</tex-math></inline-formula>")
+        elif isinstance(part, Link):
+            url = html.escape(part.url)
+            out.append(f'<ext-link xlink:href="{url}">{part.text}</ext-link>')
+        else:
+            out.append(f'<xref ref-type="sec" rid="{part.anchor}">{part.text}</xref>')
+    return "".join(out)
+
+
+def jats_list(lst: List) -> list[str]:
+    kind = "order" if lst.ordered else "bullet"
+    lines = [f'<list list-type="{kind}">']
+    for number, item in enumerate(lst.items, 1):
+        label = f"<label>{number}.</label>" if lst.ordered and lst.markers else ""
+        lines.append(f"<list-item>{label}<p>{jats_inline(item.parts)}</p>")
+        if item.children is not None:
+            lines += jats_list(item.children)
+        lines.append("</list-item>")
+    lines.append("</list>")
+    return lines
+
+
+def to_jats(content: list[Block]) -> str:
+    title = next(b for b in content if isinstance(b, Heading) and b.level == 0)
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and'
+        ' Interchange DTD v1.3 20210610//EN" "JATS-archivearticle1-3.dtd">',
+        '<article xmlns:xlink="http://www.w3.org/1999/xlink"'
+        ' xmlns:mml="http://www.w3.org/1998/Math/MathML" article-type="other">',
+        "<front><article-meta><title-group><article-title>"
+        f"{jats_inline(title.parts)}</article-title></title-group></article-meta></front>",
+        "<body>",
+    ]
+    depth = 0  # the open sections: the level of the last heading
+    for block in content:
+        if isinstance(block, Heading):
+            if block.level == 0:
+                continue
+            while depth >= block.level:
+                lines.append("</sec>")
+                depth -= 1
+            # A section that the source skips is a section without a title.
+            while depth < block.level - 1:
+                lines.append("<sec>")
+                depth += 1
+            anchor = f' id="{block.anchor}"' if block.anchor else ""
+            lines.append(f"<sec{anchor}><title>{jats_inline(block.parts)}</title>")
+            depth += 1
+        elif isinstance(block, Para):
+            lines.append(f"<p>{jats_inline(block.parts)}</p>")
+        elif isinstance(block, List):
+            lines += jats_list(block)
+        elif isinstance(block, Table):
+            header, *body = block.rows
+            lines.append("<table-wrap><table><thead><tr>")
+            lines.append("".join(f"<th>{jats_inline(c)}</th>" for c in header))
+            lines.append("</tr></thead><tbody>")
+            for row in body:
+                cells = "".join(f"<td>{jats_inline(c)}</td>" for c in row)
+                lines.append(f"<tr>{cells}</tr>")
+            lines.append("</tbody></table></table-wrap>")
+        else:
+            code = html.escape(block.text, quote=False)
+            lines.append(f'<code language="{block.language}">{code}</code>')
+    lines += ["</sec>"] * depth + ["</body>", "</article>", ""]
+    return "\n".join(lines)
+
+
+# --- ODT -----------------------------------------------------------------------
+
+ODT_PROPERTIES = {
+    "b": 'fo:font-weight="bold"',
+    "i": 'fo:font-style="italic"',
+    "u": 'style:text-underline-style="solid" style:text-underline-width="auto"'
+    ' style:text-underline-color="font-color"',
+    "s": 'style:text-line-through-style="solid"',
+    "sub": 'style:text-position="sub 58%"',
+    "sup": 'style:text-position="super 58%"',
+}
+
+
+def _odt_style_name(styles: frozenset[str]) -> str:
+    return "T_" + "_".join(sorted(styles))
+
+
+def odt_inline(parts: list[Inline], used: set[frozenset[str]]) -> str:
+    out = []
+    for part in parts:
+        if isinstance(part, Run):
+            text = html.escape(part.text, quote=False)
+            if part.styles:
+                used.add(part.styles)
+                name = _odt_style_name(part.styles)
+                text = f'<text:span text:style-name="{name}">{text}</text:span>'
+            out.append(text)
+        elif isinstance(part, Code | Math):
+            raise _no_feature("ODT", "code" if isinstance(part, Code) else "math")
+        else:
+            url = html.escape(part.url if isinstance(part, Link) else f"#{part.anchor}")
+            text = html.escape(part.text, quote=False)
+            out.append(
+                f'<text:a xlink:type="simple" xlink:href="{url}">{text}</text:a>'
+            )
+    # Spaces at the ends of a run are text: ODF collapses them without text:s.
+    return re.sub(r"(?<= ) ", "<text:s/>", "".join(out))
+
+
+def odt_list(lst: List, used: set[frozenset[str]]) -> str:
+    style = "L_number" if lst.ordered else "L_bullet"
+    items = []
+    for item in lst.items:
+        children = "" if item.children is None else odt_list(item.children, used)
+        items.append(
+            f"<text:list-item><text:p>{odt_inline(item.parts, used)}</text:p>"
+            f"{children}</text:list-item>"
+        )
+    return f'<text:list text:style-name="{style}">{"".join(items)}</text:list>'
+
+
+def _odt_list_styles() -> list[str]:
+    number = "".join(
+        f'<text:list-level-style-number text:level="{level}" style:num-suffix="."'
+        ' style:num-format="1"/>'
+        for level in range(1, 4)
+    )
+    bullet = "".join(
+        f'<text:list-level-style-bullet text:level="{level}" text:bullet-char="•"/>'
+        for level in range(1, 4)
+    )
+    return [
+        f'<text:list-style style:name="L_number">{number}</text:list-style>',
+        f'<text:list-style style:name="L_bullet">{bullet}</text:list-style>',
+    ]
+
+
+def to_odt(content: list[Block]) -> bytes:
+    from odfdo import Document as OdfDocument, Element
+
+    used: set[frozenset[str]] = set()
+    elements: list[str] = []
+    for index, block in enumerate(content):
+        if isinstance(block, Heading):
+            text = odt_inline(block.parts, used)
+            if block.anchor:
+                text = f'<text:bookmark text:name="{block.anchor}"/>{text}'
+            if block.level == 0:
+                elements.append(f'<text:p text:style-name="Title">{text}</text:p>')
+            else:
+                elements.append(
+                    f'<text:h text:style-name="Heading_20_{block.level}"'
+                    f' text:outline-level="{block.level}">{text}</text:h>'
+                )
+        elif isinstance(block, Para):
+            elements.append(f"<text:p>{odt_inline(block.parts, used)}</text:p>")
+        elif isinstance(block, List):
+            elements.append(odt_list(block, used))
+        elif isinstance(block, Table):
+            header, *body = block.rows
+
+            def row(cells: list[list[Inline]]) -> str:
+                return (
+                    "<table:table-row>"
+                    + "".join(
+                        '<table:table-cell office:value-type="string">'
+                        f"<text:p>{odt_inline(cell, used)}</text:p></table:table-cell>"
+                        for cell in cells
+                    )
+                    + "</table:table-row>"
+                )
+
+            elements.append(
+                f'<table:table table:name="Table{index}">'
+                f'<table:table-column table:number-columns-repeated="{len(header)}"/>'
+                f"<table:table-header-rows>{row(header)}</table:table-header-rows>"
+                + "".join(row(cells) for cells in body)
+                + "</table:table>"
+            )
+        else:
+            raise _no_feature("ODT", "codeblock")
+
+    document = OdfDocument("text")
+    document.body.clear()
+    for styles in sorted(used, key=sorted):
+        properties = " ".join(ODT_PROPERTIES[style] for style in sorted(styles))
+        document.insert_style(
+            Element.from_tag(
+                f'<style:style style:name="{_odt_style_name(styles)}"'
+                ' style:family="text">'
+                f"<style:text-properties {properties}/></style:style>"
+            ),
+            automatic=True,
+        )
+    for list_style in _odt_list_styles():
+        document.insert_style(Element.from_tag(list_style), automatic=True)
+    for element in elements:
+        document.body.append(Element.from_tag(element))
+    stream = BytesIO()
+    document.save(stream)
+    return stream.getvalue()
+
+
+# --- Formats -------------------------------------------------------------------
+
+
+def _text(write: Callable[[list[Block]], str]) -> Callable[[list[Block]], bytes]:
+    return lambda content: write(content).encode("utf-8")
+
+
+@dataclass(frozen=True)
+class Format:
+    """A source format and what its backend gives for each feature."""
+
+    directory: str  # in tests/data
+    suffix: str
+    write: Callable[[list[Block]], bytes]
+    # The format cannot express these features.
+    limits: frozenset[str] = frozenset()
+    # The format can express these features, but the backend loses them.
+    gaps: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def missing(self) -> set[str]:
+        return set(self.limits) | set(self.gaps)
+
+    def source(self, name: str) -> Path:
+        return ROOT / self.directory / "sources" / f"{name}{self.suffix}"
+
+
+FORMATS: dict[str, Format] = {
+    "html": Format("html", ".html", _text(to_html)),
+    "latex": Format("latex", ".tex", _text(to_latex)),
+    "docx": Format("docx", ".docx", to_docx),
+    "markdown": Format(
+        "md",
+        ".md",
+        _text(to_markdown),
+        # CommonMark and GFM have no markup for these.
+        limits=frozenset({"u", "sub", "sup"}),
+        gaps={"math": "`$a+b$` stays text, not a formula"},
+    ),
+    "asciidoc": Format(
+        "asciidoc",
+        ".asciidoc",
+        _text(to_asciidoc),
+        # A nested ordered list cannot have arabic numbers. A `.` list, like an
+        # `<ol>` without `start`, gets no marker.
+        limits=frozenset({"marker"}),
+        gaps={
+            "u": "`[.underline]##...##` stays text",
+            "s": "`[.line-through]##...##` stays text",
+            "sub": "`~...~` stays text",
+            "sup": "`^...^` stays text",
+            "math": "`latexmath:[...]` stays text",
+            "ref": "`<<anchor,text>>` stays text",
+            "cell_inline": "the markup in a table cell stays text",
+        },
+    ),
+    "mediawiki": Format(
+        "mediawiki",
+        ".wiki",
+        _text(to_mediawiki),
+        # A `#` list, like an `<ol>` without `start`, gets no marker.
+        limits=frozenset({"marker"}),
+    ),
+    "jats": Format(
+        "jats",
+        ".nxml",
+        _text(to_jats),
+        gaps={
+            "code": "`<monospace>` is plain text, not code",
+            "ref": "`<xref>` to a section is plain text, without its link",
+            "heading_inline": "a section title loses its formatting and links",
+            "item_inline": "a list item loses its formatting and links",
+        },
+    ),
+    "odt": Format(
+        "odf",
+        ".odt",
+        to_odt,
+        # ODF has no code markup, and a formula is an embedded object.
+        limits=frozenset({"code", "math", "codeblock"}),
+    ),
+}
 
 
 def main() -> None:
-    (ROOT / "html" / "sources" / "flat_document.html").write_text(
-        to_html(), encoding="utf-8"
-    )
-    (ROOT / "latex" / "sources" / "flat_document.tex").write_text(
-        to_latex(), encoding="utf-8"
-    )
-    to_docx(ROOT / "docx" / "sources" / "flat_document.docx")
+    for fmt in FORMATS.values():
+        fmt.source("flat_basic").parent.mkdir(parents=True, exist_ok=True)
+        assert not features(BASIC) & fmt.limits, fmt
+        fmt.source("flat_basic").write_bytes(fmt.write(BASIC))
+        fmt.source("flat_document").write_bytes(
+            fmt.write(degrade(CONTENT, fmt.missing))
+        )
 
 
 if __name__ == "__main__":

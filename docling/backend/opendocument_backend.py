@@ -925,6 +925,11 @@ def _odf_element_text_lines(element: Any) -> list[str]:
         return _clean_odf_text_lines(_odf_text_without_notes(element))
 
     if isinstance(element, (Header, Paragraph)):
+        if element.get_element("descendant::text:a") is not None:
+            # odfdo's text_recursive writes a link as "[text](href)" markdown:
+            # take the text of the runs, as for a paragraph.
+            runs = _odf_text_runs(element, None)
+            return _clean_odf_text_lines("".join(run.text for run in runs))
         return _clean_odf_text_lines(_odf_text_without_notes(element))
 
     child_lines: list[str] = []

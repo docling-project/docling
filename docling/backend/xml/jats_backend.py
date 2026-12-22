@@ -1383,9 +1383,18 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 # extract inline formulas
                 for formula in html_cell("inline-formula"):
                     math_parts = formula.text.split("$$")
+                    tex = formula.find("tex-math")
                     if len(math_parts) == 3:
                         math_formula = f"$${math_parts[1]}$$"
                         formula.replace_with(NavigableString(math_formula))
+                    elif isinstance(tex, Tag) and "$" not in tex.get_text():
+                        # The cell text writes an inline formula as $...$, as
+                        # the HTML and LaTeX backends do.
+                        tex_text = JatsDocumentBackend._strip_tex_delimiters(
+                            tex.get_text()
+                        )
+                        if tex_text is not None:
+                            formula.replace_with(NavigableString(f"${tex_text}$"))
 
                 # TODO: extract content correctly from table-cells with lists
                 text = HTMLDocumentBackend.get_text(html_cell).strip()

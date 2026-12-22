@@ -1,0 +1,56 @@
+= Flat document
+
+[[formatting]]
+== Formatting
+
+All combinations: sub, sup, strike, strike sub, strike sup, underline, underline sub, underline sup, underline strike, underline strike sub, underline strike sup, __italic__, __italic sub__, __italic sup__, __italic strike__, __italic strike sub__, __italic strike sup__, __italic underline__, __italic underline sub__, __italic underline sup__, __italic underline strike__, __italic underline strike sub__, __italic underline strike sup__, **bold**, **bold sub**, **bold sup**, **bold strike**, **bold strike sub**, **bold strike sup**, **bold underline**, **bold underline sub**, **bold underline sup**, **bold underline strike**, **bold underline strike sub**, **bold underline strike sup**, __**bold italic**__, __**bold italic sub**__, __**bold italic sup**__, __**bold italic strike**__, __**bold italic strike sub**__, __**bold italic strike sup**__, __**bold italic underline**__, __**bold italic underline sub**__, __**bold italic underline sup**__, __**bold italic underline strike**__, __**bold italic underline strike sub**__, __**bold italic underline strike sup**__.
+
+Inline: **bold** text, code ``print(1)``, a formula a+b, an external https://example.com/docs[link] and a reference to the lists.
+
+=== Heading with **bold**, __italic__, ``code``, x^{2} and https://example.com/h[a link]
+
+==== Third level with strike and H2O
+
+Text under the third level.
+
+[[lists]]
+== Lists
+
+[disc]
+* Level one with **bold** and ``code``
+** Level two with __italic__ and a+b
+*** Level three with a https://example.com/l[link] and underline
+** Level two again
+* Level one again
+
+[arabic]
+. First with strike
+.. Nested with x2
+... Third level with a reference
+.. Nested second
+. Second
+
+[[tables]]
+== Tables
+
+|===
+|Feature |Example
+
+|Formatting |bold and italic
+|Code |call x = 1
+|Formula |a+b
+|Link |link
+|Reference |the code
+|Mixed |b c d e
+|===
+
+[[code]]
+== Code
+
+A code block:
+
+[source,python]
+----
+def add(a, b):
+    return a + b
+----

@@ -418,14 +418,14 @@ def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
 
     assert [(item.label, item.text) for item in doc.texts] == [
         (DocItemLabel.SECTION_HEADER, "Install"),
-        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.TEXT, "Run the installer."),
         (DocItemLabel.SECTION_HEADER, "Usage"),
-        (DocItemLabel.PARAGRAPH, "Call the tool."),
-        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.TEXT, "Call the tool."),
+        (DocItemLabel.TEXT, "Note"),
         (DocItemLabel.CODE, "raw"),
-        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.TEXT, "Inside"),
         (DocItemLabel.CODE, "x"),
-        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.TEXT, "Para line Title"),
         (DocItemLabel.CODE, "y"),
     ]
 
@@ -568,7 +568,7 @@ b. Second option
 """
     doc = _convert_adoc(source)
 
-    paragraphs = [item.text for item in doc.texts if item.label == "paragraph"]
+    paragraphs = [item.text for item in doc.texts if item.label == "text"]
     assert paragraphs == [
         "The report was reviewed. Dr. Smith approved it on Monday.",
         "Fig. 2 shows the architecture.",
@@ -854,7 +854,7 @@ image::next.png[]
 
 def test_block_title_before_list_renders_as_bold_paragraph() -> None:
     # A block title preceding a list (GroupItem) has no caption slot; it must
-    # be emitted as a bold PARAGRAPH immediately before the list.
+    # be emitted as a bold TEXT immediately before the list.
     source = b""".Steps
 
 . First step
@@ -867,7 +867,7 @@ def test_block_title_before_list_renders_as_bold_paragraph() -> None:
     non_list_texts = [item for item in doc.texts if not isinstance(item, ListItem)]
     assert len(non_list_texts) == 1
     title_item = non_list_texts[0]
-    assert title_item.label == DocItemLabel.PARAGRAPH
+    assert title_item.label == DocItemLabel.TEXT
     assert title_item.text == "Steps"
     assert title_item.formatting == Formatting(bold=True)
 
@@ -1372,7 +1372,7 @@ def test_heading_flushes_pending_paragraph() -> None:
     for item, _ in doc.iterate_items():
         if isinstance(item, SectionHeaderItem):
             heading = item.text
-        elif item.label.value == "paragraph":
+        elif item.label.value == "text":
             paras[item.text] = heading
     assert paras == {"body": "S1.1", "body2": "S2"}
 

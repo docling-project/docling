@@ -1358,10 +1358,10 @@ def test_rich_table_cell_hyperlink():
     assert isinstance(link_cell, RichTableCell)
     assert link_cell.text == "Docling"
 
-    # The TextItem inside should carry the hyperlink
+    # The one run is a TextItem in the cell, without an InlineGroup (see
+    # AGENTS.md), and it carries the hyperlink
     group = link_cell.ref.resolve(doc)
-    inline = group.children[0].resolve(doc)
-    linked = [ref.resolve(doc) for ref in inline.children if ref.resolve(doc).hyperlink]
+    linked = [ref.resolve(doc) for ref in group.children if ref.resolve(doc).hyperlink]
     assert linked, "Expected a TextItem with a hyperlink inside the link cell"
     assert "docling-project" in str(linked[0].hyperlink)
 
@@ -1378,7 +1378,7 @@ def test_rich_table_cell_autolinks():
       of ``AutoLink``)
     - ``[label](url)`` — explicit inline link (``marko.inline.Link``)
     """
-    from docling_core.types.doc import RichTableCell
+    from docling_core.types.doc import InlineGroup, RichTableCell
 
     markdown = (
         "| Type | URL |\n"
@@ -1395,11 +1395,13 @@ def test_rich_table_cell_autolinks():
     cells = doc.tables[0].data.table_cells
 
     def _hyperlinks(cell):
+        # One run is in the cell itself; two or more are in an InlineGroup.
         group = cell.ref.resolve(doc)
-        inline = group.children[0].resolve(doc)
+        child = group.children[0].resolve(doc)
+        runs = child.children if isinstance(child, InlineGroup) else [child.get_ref()]
         return [
             str(ref.resolve(doc).hyperlink)
-            for ref in inline.children
+            for ref in runs
             if ref.resolve(doc).hyperlink
         ]
 

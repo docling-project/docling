@@ -544,6 +544,12 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                             hyperlink=None,
                         )
 
+                    if len(inline_refs) == 1 and doc.groups[-1] is inline_group:
+                        # One run is one item, without an InlineGroup (see AGENTS.md).
+                        item = inline_refs[0].resolve(doc)
+                        item.parent = cell_group.get_ref()
+                        cell_group.children = [item.get_ref()]
+                        doc.groups.pop()
                     if inline_refs:
                         doc.add_table_cell(
                             table_item=docling_table,

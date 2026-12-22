@@ -1,0 +1,17 @@
+item-0 at level 0: unspecified: group _root_
+  item-1 at level 1: title: Title
+  item-2 at level 1: section_header: The Heading
+  item-3 at level 1: text: Plain paragraph.
+  item-4 at level 1: inline: group group
+    item-5 at level 2: text: The 
+    item-6 at level 2: text: scale
+    item-7 at level 2: text:  describes 
+    item-8 at level 2: text: time
+    item-9 at level 2: text: .
+  item-10 at level 1: list: group list
+    item-11 at level 2: list_item: A bold item
+  item-12 at level 1: section_header: Sub
+  item-13 at level 1: inline: group group
+    item-14 at level 2: text: Under 
+    item-15 at level 2: text: sub
+    item-16 at level 2: text: .

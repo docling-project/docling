@@ -117,19 +117,31 @@ and pipeline. The pipeline does not flatten, so the tests are the only check.
   copy again.
 - If step 2 fails, fix the backend. Do not call `_flatten()` in the backend
   or in the pipeline, and do not remove the check from the test.
-- `tests/test_flat_document_structure.py` writes one short document in each
-  source format. It checks that each backend gives the same tree and the same
-  DocLang. If you add a backend for a format with headings or inline
-  formatting, add the format to this test. The test also converts each source
-  in `tests/data` with its declarative backend, without the pipeline, and
-  checks that `_flatten()` changes nothing.
-- `tests/generate_flat_document.py` writes `flat_document` in
-  `tests/data/<format>/sources/` for HTML, LaTeX, and DOCX. It holds the corner
-  cases: all combinations of formatting, and inline code, formulas, and links
-  in text, headings, nested lists, and table cells. The test compares the
-  DocLang of each backend with `tests/data/<format>/groundtruth/flat_document.dclg`,
-  and these files must be the same. If you add a case, add it to the generator
-  for each format.
+- `tests/generate_flat_document.py` writes two documents from one content
+  model in `tests/data/<format>/sources/`, for HTML, LaTeX, DOCX, Markdown,
+  AsciiDoc, MediaWiki, JATS, and ODT:
+  - `flat_basic`: a title, headings, paragraphs, bold, italic, a link, and a
+    list. Each backend must give the same tree and the same DocLang.
+  - `flat_document`: the corner cases: all combinations of formatting, and
+    inline code, formulas, and links in text, headings, nested lists, and
+    table cells.
+- Each `Format` in the generator has `limits` (features that the format
+  cannot express, for example underline in Markdown) and `gaps` (features
+  that the format can express but the backend loses). The generator writes
+  `flat_document` without these features. Then
+  `tests/test_flat_document_structure.py` checks that each backend gives the
+  same tree and the same DocLang as the HTML backend for the same content,
+  and compares the DocLang with
+  `tests/data/<format>/groundtruth/flat_document.dclg`.
+- Each gap has a strict expected-failure test (`test_backend_gap`). If you fix
+  a gap, remove it from `gaps`, run the generator, and regenerate the
+  reference data. Do not add a gap to make a test pass: add a gap only for
+  a backend limit that is out of scope, and give the reason.
+- If you add a backend for a format with headings or inline formatting, add a
+  writer and a `Format` to the generator. If you add a case, add it to the
+  content model: each writer gets it. The test also converts each source in
+  `tests/data` with its declarative backend, without the pipeline, and checks
+  that `_flatten()` changes nothing.
 
 ## Security: input documents are not trusted
 

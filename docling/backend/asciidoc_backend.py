@@ -1098,7 +1098,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         ):
             doc.add_text(
                 text="".join(run.text for run in runs) if bold else text,
-                label=DocItemLabel.PARAGRAPH,
+                label=DocItemLabel.TEXT,
                 parent=parent,
                 formatting=Formatting(bold=True) if bold else None,
             )

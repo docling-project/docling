@@ -1,0 +1,92 @@
+<doclang>
+  <heading>Flat document</heading>
+  <heading level="2">Formatting</heading>
+  <text>All combinations: sub, sup, strike, strike sub, strike sup, underline, underline sub, underline sup, underline strike, underline strike sub, underline strike sup, <italic>italic</italic>, <italic>italic sub</italic>, <italic>italic sup</italic>, <italic>italic strike</italic>, <italic>italic strike sub</italic>, <italic>italic strike sup</italic>, <italic>italic underline</italic>, <italic>italic underline sub</italic>, <italic>italic underline sup</italic>, <italic>italic underline strike</italic>, <italic>italic underline strike sub</italic>, <italic>italic underline strike sup</italic>, <bold>bold</bold>, <bold>bold sub</bold>, <bold>bold sup</bold>, <bold>bold strike</bold>, <bold>bold strike sub</bold>, <bold>bold strike sup</bold>, <bold>bold underline</bold>, <bold>bold underline sub</bold>, <bold>bold underline sup</bold>, <bold>bold underline strike</bold>, <bold>bold underline strike sub</bold>, <bold>bold underline strike sup</bold>, <italic><bold>bold italic</bold></italic>, <italic><bold>bold italic sub</bold></italic>, <italic><bold>bold italic sup</bold></italic>, <italic><bold>bold italic strike</bold></italic>, <italic><bold>bold italic strike sub</bold></italic>, <italic><bold>bold italic strike sup</bold></italic>, <italic><bold>bold italic underline</bold></italic>, <italic><bold>bold italic underline sub</bold></italic>, <italic><bold>bold italic underline sup</bold></italic>, <italic><bold>bold italic underline strike</bold></italic>, <italic><bold>bold italic underline strike sub</bold></italic>, <italic><bold>bold italic underline strike sup</bold></italic>.</text>
+  <text>Inline: <bold>bold</bold> text, code <code>print(1)</code>, a formula a+b, an external <text><href uri="https://example.com/docs"/>link</text> and a reference to the lists.</text>
+  <heading level="3">Heading with <bold>bold</bold>, <italic>italic</italic>, <code>code</code>, x^{2} and <text><href uri="https://example.com/h"/>a link</text></heading>
+  <heading level="4">Third level with strike and H2O</heading>
+  <text>Text under the third level.</text>
+  <heading level="2">Lists</heading>
+  <list>
+    <ldiv/>
+    <text>Level one with <bold>bold</bold> and <code>code</code></text>
+    <list>
+      <ldiv/>
+      <text>Level two with <italic>italic</italic> and a+b</text>
+      <list>
+        <ldiv/>
+        <content>Level three with a </content>
+        <text>
+          <href uri="https://example.com/l"/>
+          link
+        </text>
+        <content> and underline</content>
+      </list>
+      <ldiv/>
+      Level two again
+    </list>
+    <ldiv/>
+    Level one again
+  </list>
+  <list class="ordered">
+    <ldiv/>
+    <text>First with strike</text>
+    <list class="ordered">
+      <ldiv/>
+      <text>Nested with x2</text>
+      <list class="ordered">
+        <ldiv/>
+        Third level with a reference
+      </list>
+      <ldiv/>
+      Nested second
+    </list>
+    <ldiv/>
+    Second
+  </list>
+  <heading level="2">Tables</heading>
+  <table>
+    <ched/>
+    Feature
+    <ched/>
+    Example
+    <nl/>
+    <fcel/>
+    Formatting
+    <fcel/>
+    bold and italic
+    <nl/>
+    <fcel/>
+    Code
+    <fcel/>
+    call x = 1
+    <nl/>
+    <fcel/>
+    Formula
+    <fcel/>
+    a+b
+    <nl/>
+    <fcel/>
+    Link
+    <fcel/>
+    link
+    <nl/>
+    <fcel/>
+    Reference
+    <fcel/>
+    the code
+    <nl/>
+    <fcel/>
+    Mixed
+    <fcel/>
+    b c d e
+    <nl/>
+  </table>
+  <heading level="2">Code</heading>
+  <text>A code block:</text>
+  <code>
+    <label value="Python"/>
+    <content>def add(a, b):
+    return a + b</content>
+  </code>
+</doclang>

@@ -3,23 +3,25 @@
 
 """All backends build the same flat `DoclingDocument` for the same document (see AGENTS.md).
 
-One short document, written in each source format: a title, a heading with formatting,
-a plain paragraph, a paragraph with formatting and a link, a list, and a subsection.
-Each backend must give the same tree, and its DocLang must be the same valid text.
+`tests/generate_flat_document.py` writes two documents in each source format, from
+one content model:
 
-One long document, `flat_document`, holds the corner cases, in the source data of each
-backend (written by `tests/generate_flat_document.py`): every combination of bold,
-italic, underline and strikethrough on the baseline, as subscript and as superscript;
-inline code, inline formulas, external links and links to a section, in text, in
-headings, in nested lists and in table cells; and a code block. Each backend must give
-its reference DocLang, and the references of all backends must be the same.
+- `flat_basic`: a title, headings, paragraphs, bold, italic, a link and a list. Each
+  backend must give the tree in `EXPECTED` and the DocLang in `EXPECTED_DOCLANG`.
+- `flat_document`: the corner cases. Each backend must give its reference DocLang.
+  Each backend must also give the same tree and DocLang as the HTML backend for the
+  same content: the content without the features that the format cannot express
+  (`Format.limits`) or that the backend loses (`Format.gaps`).
+
+Each gap has a small test that is an expected failure (strict): when a backend is
+fixed, the test passes, and the gap must be removed from `Format.gaps`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from docling_core.transforms.serializer.doclang import (
@@ -38,7 +40,12 @@ from docling_core.types.doc import (
     TextItem,
     TitleItem,
 )
-from docling_core.types.doc.document import ContentLayer, InlineGroup
+from docling_core.types.doc.document import (
+    ContentLayer,
+    Formatting,
+    InlineGroup,
+    RefItem,
+)
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.datamodel.base_models import DocumentStream, InputFormat
@@ -50,137 +57,20 @@ from docling.document_converter import (
     _get_default_option,
 )
 
+from .generate_flat_document import (
+    BASIC,
+    BASIC_LINK,
+    CONTENT,
+    FEATURE_SAMPLES,
+    FORMATS,
+    Block,
+    degrade,
+    features,
+)
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import flattened_copy
 
-LINK = "https://x.org/t"
-
-HTML = f"""<html><body>
-<h1>Title</h1>
-<h2>The <i>Heading</i></h2>
-<p>Plain paragraph.</p>
-<p>The <b>scale</b> describes <a href="{LINK}">time</a>.</p>
-<ul><li>A <b>bold</b> item</li></ul>
-<h3>Sub</h3>
-<p>Under <b>sub</b>.</p>
-</body></html>
-"""
-
-MARKDOWN = f"""# Title
-
-## The *Heading*
-
-Plain paragraph.
-
-The **scale** describes [time]({LINK}).
-
-- A **bold** item
-
-### Sub
-
-Under **sub**.
-"""
-
-LATEX = rf"""\documentclass{{article}}
-\usepackage{{hyperref}}
-\title{{Title}}
-\begin{{document}}
-\maketitle
-\section{{The \textit{{Heading}}}}
-Plain paragraph.
-
-The \textbf{{scale}} describes \href{{{LINK}}}{{time}}.
-
-\begin{{itemize}}
-\item A \textbf{{bold}} item
-\end{{itemize}}
-
-\subsection{{Sub}}
-Under \textbf{{sub}}.
-\end{{document}}
-"""
-
-ASCIIDOC = f"""= Title
-
-== The _Heading_
-
-Plain paragraph.
-
-The *scale* describes {LINK}[time].
-
-* A *bold* item
-
-=== Sub
-
-Under *sub*.
-"""
-
-MEDIAWIKI = f"""= Title =
-
-== The ''Heading'' ==
-
-Plain paragraph.
-
-The '''scale''' describes [{LINK} time].
-
-* A '''bold''' item
-
-=== Sub ===
-
-Under '''sub'''.
-"""
-
-
-def _docx() -> bytes:
-    from docx import Document
-    from docx.opc.constants import RELATIONSHIP_TYPE
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    document = Document()
-    # The default heading styles are bold; the other sources have no bold there.
-    for style in ("Title", "Heading 1", "Heading 2"):
-        document.styles[style].font.bold = False
-    document.add_paragraph("Title", style="Title")
-    heading = document.add_heading("", level=1)
-    heading.add_run("The ")
-    heading.add_run("Heading").italic = True
-    document.add_paragraph("Plain paragraph.")
-    paragraph = document.add_paragraph("The ")
-    paragraph.add_run("scale").bold = True
-    paragraph.add_run(" describes ")
-    link = OxmlElement("w:hyperlink")
-    link.set(
-        qn("r:id"),
-        paragraph.part.relate_to(LINK, RELATIONSHIP_TYPE.HYPERLINK, is_external=True),
-    )
-    run = OxmlElement("w:r")
-    text = OxmlElement("w:t")
-    text.text = "time"
-    run.append(text)
-    link.append(run)
-    paragraph._p.append(link)
-    paragraph.add_run(".")
-    item = document.add_paragraph("A ", style="List Bullet")
-    item.add_run("bold").bold = True
-    item.add_run(" item")
-    document.add_heading("Sub", level=2)
-    paragraph = document.add_paragraph("Under ")
-    paragraph.add_run("sub").bold = True
-    paragraph.add_run(".")
-    stream = BytesIO()
-    document.save(stream)
-    return stream.getvalue()
-
-
-SOURCES: dict[str, tuple[str, Callable[[], bytes]]] = {
-    "html": ("doc.html", lambda: HTML.encode()),
-    "markdown": ("doc.md", lambda: MARKDOWN.encode()),
-    "latex": ("doc.tex", lambda: LATEX.encode()),
-    "asciidoc": ("doc.adoc", lambda: ASCIIDOC.encode()),
-    "mediawiki": ("doc.wiki", lambda: MEDIAWIKI.encode()),
-    "docx": ("doc.docx", _docx),
-}
+LINK = BASIC_LINK
 
 
 def _run(text: str, *, bold: bool = False, italic: bool = False, link: bool = False):
@@ -279,8 +169,7 @@ def _doclang(doc: DoclingDocument) -> str:
     return DocLangDocSerializer(doc=doc, params=params).serialize().text
 
 
-CASES = list(SOURCES)
-
+DATA = Path(__file__).parent / "data"
 
 _FORMAT_GUESSER = _DocumentConversionInput(path_or_stream_iterator=[])
 
@@ -323,25 +212,16 @@ def _assert_flat(doc: DoclingDocument) -> None:
     flattened_copy(doc, doc.name)
 
 
-def _convert(source: str) -> DoclingDocument:
-    name, content = SOURCES[source]
-    return _backend_convert(DocumentStream(name=name, stream=BytesIO(content())))
+def _convert_content(source: str, content: list[Block]) -> DoclingDocument:
+    """Write the content in the format of `source` and convert it."""
+    fmt = FORMATS[source]
+    stream = BytesIO(fmt.write(content))
+    return _backend_convert(DocumentStream(name=f"sample{fmt.suffix}", stream=stream))
 
 
-@pytest.mark.parametrize("source", CASES)
-def test_backends_build_the_same_flat_document(source: str):
-    doc = _convert(source)
-
-    assert _structure(doc) == EXPECTED
-    _assert_flat(doc)
-
-
-@pytest.mark.parametrize("source", CASES)
-def test_backends_give_the_same_valid_doclang(source: str, tmp_path: Path):
-    doc = _convert(source)
-
-    assert _doclang(doc) == EXPECTED_DOCLANG
-    _validate_doclang(doc, tmp_path)
+def _convert(source: str, name: str = "flat_basic") -> DoclingDocument:
+    """Convert a document that `tests/generate_flat_document.py` wrote."""
+    return _backend_convert(FORMATS[source].source(name))
 
 
 def _validate_doclang(doc: DoclingDocument, tmp_path: Path) -> None:
@@ -358,46 +238,170 @@ def _validate_doclang(doc: DoclingDocument, tmp_path: Path) -> None:
     validate(path, xsd_only=True)
 
 
-DATA = Path(__file__).parent / "data"
-
-FLAT_DOCUMENTS = {
-    "html": DATA / "html" / "sources" / "flat_document.html",
-    "latex": DATA / "latex" / "sources" / "flat_document.tex",
-    "docx": DATA / "docx" / "sources" / "flat_document.docx",
-}
-
-
-def _flat_reference(source: str) -> Path:
-    return DATA / source / "groundtruth" / "flat_document.dclg"
-
-
 def _body_doclang(doc: DoclingDocument) -> str:
     """The pretty DocLang of the body: furniture, such as a LaTeX preamble, is left out."""
     params = DocLangParams(include_version=False, layers={ContentLayer.BODY})
     return DocLangDocSerializer(doc=doc, params=params).serialize().text + "\n"
 
 
-@pytest.mark.parametrize("source", list(FLAT_DOCUMENTS))
+# Fields that are not the content: references, source positions, the source text and
+# the names of groups, which each backend chooses.
+_NOT_CONTENT = {"self_ref", "parent", "children", "prov", "orig", "name"}
+
+
+def _tree_value(doc: DoclingDocument, value: Any) -> Any:
+    if isinstance(value, dict):
+        if set(value) == {"cref"}:
+            return _tree_item(doc, RefItem(cref=value["cref"]).resolve(doc))
+        return {
+            key: _tree_value(doc, item)
+            for key, item in value.items()
+            if key not in _NOT_CONTENT
+        }
+    if isinstance(value, list):
+        return [_tree_value(doc, item) for item in value]
+    return value
+
+
+def _tree_item(doc: DoclingDocument, item: NodeItem) -> dict:
+    tree = _tree_value(doc, item.model_dump(mode="json", exclude_none=True))
+    # A `Formatting` with no style is the same as no `Formatting`.
+    if tree.get("formatting") == Formatting().model_dump(mode="json"):
+        del tree["formatting"]
+    tree["children"] = [_tree_item(doc, ref.resolve(doc)) for ref in item.children]
+    return tree
+
+
+def _tree(doc: DoclingDocument) -> list[dict]:
+    """The full content of the body as nested data, without references.
+
+    DocLang does not show all differences, for example the label `paragraph` and
+    `text`, an empty group, or an `InlineGroup` around one run. This does.
+    """
+    children = (ref.resolve(doc) for ref in doc.body.children)
+    return [
+        _tree_item(doc, child)
+        for child in children
+        if child.content_layer == ContentLayer.BODY
+    ]
+
+
+def _cases(used: set[str]) -> list:
+    """One case for each format; a format with a gap in `used` is an expected failure."""
+    cases = []
+    for source in FORMATS:
+        gaps = {
+            feature: reason
+            for feature, reason in FORMATS[source].gaps.items()
+            if feature in used
+        }
+        marks = (
+            [
+                pytest.mark.xfail(
+                    strict=True,
+                    reason="backend gap: "
+                    + "; ".join(f"{key}: {text}" for key, text in gaps.items()),
+                )
+            ]
+            if gaps
+            else []
+        )
+        cases.append(pytest.param(source, marks=marks, id=source))
+    return cases
+
+
+@pytest.mark.parametrize("source", _cases(features(BASIC)))
+def test_backends_build_the_same_flat_document(source: str):
+    doc = _convert(source)
+
+    assert _structure(doc) == EXPECTED
+    _assert_flat(doc)
+
+
+@pytest.mark.parametrize("source", _cases(features(BASIC)))
+def test_backends_give_the_same_valid_doclang(source: str, tmp_path: Path):
+    doc = _convert(source)
+
+    assert _doclang(doc) == EXPECTED_DOCLANG
+    _validate_doclang(doc, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [(source, name) for source in FORMATS for name in ("flat_basic", "flat_document")],
+)
+def test_flat_sources_are_up_to_date(source: str, name: str):
+    """The source files are the output of `tests/generate_flat_document.py`."""
+    fmt = FORMATS[source]
+    content = BASIC if name == "flat_basic" else degrade(CONTENT, fmt.missing)
+    assert _tree(_convert(source, name)) == _tree(_convert_content(source, content))
+
+
+def _flat_reference(source: str) -> Path:
+    return DATA / FORMATS[source].directory / "groundtruth" / "flat_document.dclg"
+
+
+@pytest.mark.parametrize("source", list(FORMATS))
 def test_flat_document_gives_its_reference_doclang(source: str, tmp_path: Path):
-    doc = _backend_convert(FLAT_DOCUMENTS[source])
+    doc = _convert(source, "flat_document")
     _validate_doclang(doc, tmp_path)
     doclang = _body_doclang(doc)
     reference = _flat_reference(source)
     if GEN_TEST_DATA:
+        reference.parent.mkdir(parents=True, exist_ok=True)
         reference.write_text(doclang, encoding="utf-8")
     assert doclang == reference.read_text(encoding="utf-8")
     _assert_flat(doc)
 
 
+@pytest.mark.parametrize("source", [source for source in FORMATS if source != "html"])
+def test_flat_document_is_the_same_as_html(source: str):
+    """The backend gives what the HTML backend gives for the same content."""
+    doc = _convert(source, "flat_document")
+    expected = _convert_content("html", degrade(CONTENT, FORMATS[source].missing))
+
+    assert _body_doclang(doc) == _body_doclang(expected)
+    assert _tree(doc) == _tree(expected)
+
+
 def test_flat_document_references_are_the_same():
+    """The formats that can express all the content give the same reference."""
+    complete = [source for source, fmt in FORMATS.items() if not fmt.missing]
     references = {
         source: _flat_reference(source).read_text(encoding="utf-8")
-        for source in FLAT_DOCUMENTS
+        for source in complete
     }
-    first = next(iter(references.values()))
+    first = references["html"]
     assert {
         source: text == first for source, text in references.items()
     } == dict.fromkeys(references, True)
+
+
+@pytest.mark.parametrize(
+    ("source", "feature"),
+    [
+        pytest.param(
+            source,
+            feature,
+            marks=pytest.mark.xfail(strict=True, reason=f"backend gap: {reason}"),
+            id=f"{source}-{feature}",
+        )
+        for source, fmt in FORMATS.items()
+        for feature, reason in fmt.gaps.items()
+    ],
+)
+def test_backend_gap(source: str, feature: str):
+    """A feature that the format can express and that the backend loses.
+
+    When the backend is fixed, this test passes: remove the gap from
+    `Format.gaps` in `tests/generate_flat_document.py` and run the generator.
+    """
+    content = degrade(FEATURE_SAMPLES[feature], set(FORMATS[source].limits))
+    doc = _convert_content(source, content)
+    expected = _convert_content("html", content)
+
+    assert _body_doclang(doc) == _body_doclang(expected)
+    assert _tree(doc) == _tree(expected)
 
 
 def _declarative_sources() -> list[Path]:
@@ -441,10 +445,7 @@ def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
     converter = DocumentConverter(
         format_options={InputFormat.HTML: HTMLFormatOption(pipeline_options=options)}
     )
-    name, content = SOURCES["html"]
-    doc = converter.convert(
-        DocumentStream(name=name, stream=BytesIO(content()))
-    ).document
+    doc = converter.convert(FORMATS["html"].source("flat_basic")).document
 
     expected = _convert("html")
     if hierarchical:
@@ -465,12 +466,7 @@ def test_pipeline_does_not_flatten(monkeypatch: pytest.MonkeyPatch):
         raise AssertionError("the pipeline must not call _flatten()")
 
     monkeypatch.setattr(DoclingDocument, "_flatten", fail)
-    name, content = SOURCES["html"]
-    doc = (
-        DocumentConverter()
-        .convert(DocumentStream(name=name, stream=BytesIO(content())))
-        .document
-    )
+    doc = DocumentConverter().convert(FORMATS["html"].source("flat_basic")).document
     assert _structure(doc) == EXPECTED
 
 
