@@ -358,3 +358,66 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "Before.\n\\begin{comment}\n\\section{Old}\nOld draft, 50% } done.\n"
+            "\\end{comment}\nAfter.",
+            "Before.\n\nAfter.",
+        ),
+        (
+            "\\newcommand{\\score}{79.3}\n\\begin{comment}\n"
+            "\\renewcommand{\\score}{76.1}\n\\end{comment}\nWe reach \\score.",
+            "We reach 79.3.",
+        ),
+        (
+            "\\begin{tabular}{lc}Ours & 79.3 \\\\\n\\begin{comment}\nOld & 76.1 \\\\\n"
+            "\\end{comment}\nBase & 70.2\\end{tabular}",
+            "| Ours   |   79.3 |\n|--------|--------|\n| Base   |   70.2 |",
+        ),
+    ],
+)
+def test_latex_comment_environment_is_dropped(body, expected):
+    latex_content = (
+        "\\documentclass{article}\n\\usepackage{comment}\n\\begin{document}\n"
+        f"{body}\n\\end{{document}}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert doc.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        r"\newtheorem{comment}{Comment}",
+        r"\newenvironment{comment}{\begin{quote}}{\end{quote}}",
+        r"\declaretheorem[style=remark]{comment}",
+    ],
+)
+def test_latex_comment_environment_of_the_document_is_kept(definition, tmp_path):
+    (tmp_path / "section.tex").write_text(
+        "\\begin{comment}\nSecond remark.\n\\end{comment}\n"
+    )
+    main = tmp_path / "main.tex"
+    main.write_text(
+        f"\\documentclass{{article}}\n{definition}\n\\begin{{document}}\n"
+        "\\begin{comment}\nFirst remark.\n\\end{comment}\n\\input{section}\n"
+        "\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=main, format=InputFormat.LATEX, backend=LatexDocumentBackend
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main).convert()
+
+    assert doc.export_to_markdown() == "First remark.\n\nSecond remark."

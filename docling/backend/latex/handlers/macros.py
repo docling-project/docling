@@ -238,6 +238,7 @@ def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
 class MacroHandlerMixin:
     if TYPE_CHECKING:
         _source_dir: Path | None
+        _latex_context: Any
         _input_stack: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
@@ -303,7 +304,7 @@ class MacroHandlerMixin:
         try:
             content = decode_latex_content(input_path)
             sub_walker = LatexWalker(
-                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
+                content, tolerant_parsing=True, latex_context=self._latex_context
             )
             sub_nodes, _, _ = sub_walker.get_latex_nodes()
         except Exception as e:
@@ -380,7 +381,9 @@ class MacroHandlerMixin:
             r"newif|def|edef|gdef|xdef)\b"
         )
 
-        verbatim_start = re.compile(r"\\begin\{(verbatim\*?|lstlisting|minted)\}")
+        verbatim_start = re.compile(
+            r"\\begin\{(verbatim\*?|lstlisting|minted|comment)\}"
+        )
         spans: list[tuple[int, int]] = []
         index = 0
         while index < len(text):

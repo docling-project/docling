@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -56,6 +57,18 @@ try:  # pragma: no cover - import-time guard
             )
             args = ParsedMacroArgs(argspec="[{", argnlist=[width, *parsed.argnlist])
             return args, pos, arg_pos + arg_len - pos
+
+    class _CommentArgsParser(MacroStandardArgsParser):
+        """Skip the body of ``comment`` up to its ``\\end{comment}``.
+
+        TeX does not parse the body, so it may hold unbalanced braces.
+        """
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = w.s.find(r"\end{comment}", pos)
+            return ParsedMacroArgs(), pos, max(end - pos, 0)
 
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
@@ -170,6 +183,12 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("href", "[{{")],
         prepend=True,
     )
+    # The comment environment holds text that is commented out.
+    db.add_context_category(
+        "docling-comment",
+        environments=[EnvironmentSpec("comment", _CommentArgsParser())],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",
@@ -196,3 +215,19 @@ def _build_context_db() -> Any:
 
 
 LATEX_CONTEXT_DB: Any = _build_context_db()
+
+_COMMENT_DEFINITION = re.compile(
+    r"\\(?:(?:re)?newenvironment|NewDocumentEnvironment|newtheorem|declaretheorem|"
+    r"newtcolorbox)\*?\s*(?:\[[^\]]*\]\s*)?\{comment\}"
+)
+
+
+def latex_context_for(source: str) -> Any:
+    """Return the parsing context for a document.
+
+    The text of a ``comment`` environment that the document defines itself is
+    printed, so it is parsed like any other.
+    """
+    if _COMMENT_DEFINITION.search(source):
+        return LATEX_CONTEXT_DB.filter_context(exclude_categories=["docling-comment"])
+    return LATEX_CONTEXT_DB

@@ -20,7 +20,7 @@ from docling.backend.latex.handlers.macros import MacroHandlerMixin
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import latex_context_for
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
@@ -108,6 +108,7 @@ class LatexDocumentBackend(
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
         self.latex_text = decode_latex_content(self.path_or_stream)
+        self._latex_context = latex_context_for(self.latex_text)
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -149,7 +150,7 @@ class LatexDocumentBackend(
         else:
             self.latex_preamble = ""
 
-        parser_context = LATEX_CONTEXT_DB.filter_context()
+        parser_context = self._latex_context.filter_context()
         zero_arg_macros = [
             MacroSpec(name, "")
             for name, count in self._custom_macro_num_args.items()
