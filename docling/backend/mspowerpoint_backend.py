@@ -1739,7 +1739,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     @staticmethod
-    def _picture_fill_rid(shape) -> Optional[str]:
+    def _blip_rid(blip) -> Optional[str]:
+        """Prefer the raster fallback, then look for an Office SVG."""
+        rid = blip.get(qn("r:embed"))
+        if rid:
+            return rid
+        svg = blip.find(
+            f"{qn('a:extLst')}/{qn('a:ext')}/"
+            "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip"
+        )
+        return svg.get(qn("r:embed")) if svg is not None else None
+
+    @classmethod
+    def _picture_fill_rid(cls, shape) -> Optional[str]:
         """Return the relationship id of a shape's embedded picture fill.
 
         A shape filled with a picture (Format Shape > Fill > Picture) is a
@@ -1755,7 +1767,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         blip = sp_pr.find(f"{qn('a:blipFill')}/{qn('a:blip')}")
         if blip is None:
             return None
-        rid = blip.get(qn("r:embed"))
+        rid = cls._blip_rid(blip)
         if not rid:
             warnings.warn(
                 "Skipping picture fill without an embedded image",
@@ -1771,17 +1783,25 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         # Read the picture out of the package. A shape that slips past other
         # tools' parsers can still fail here, and there is nothing to record.
         try:
-            if fill_rid is not None:
-                # The picture fill of an ordinary shape lives in the image part
-                # its a:blip references.
-                image = shape.part.related_part(fill_rid).image
-            elif isinstance(shape, Movie):
+            if isinstance(shape, Movie) and fill_rid is None:
                 # A video shows its poster frame where a picture shows its image.
                 image = shape.poster_frame
                 if image is None:
                     raise ValueError("video has no poster frame")
             else:
-                image = shape.image
+                rid = fill_rid
+                if rid is None:
+                    blip = shape._element.find(f"{qn('p:blipFill')}/{qn('a:blip')}")
+                    rid = self._blip_rid(blip) if blip is not None else None
+                if not rid:
+                    raise ValueError("no embedded image")
+                part = shape.part.related_part(rid)
+                if part.content_type == "image/svg+xml":
+                    # Pillow cannot render SVG. Keep the picture and its position.
+                    prov = self._generate_prov(shape, slide_ind, "", slide_size)
+                    doc.add_picture(parent=parent_slide, prov=prov)
+                    return
+                image = part.image
             image_bytes = image.blob
             im_dpi, _ = image.dpi
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
