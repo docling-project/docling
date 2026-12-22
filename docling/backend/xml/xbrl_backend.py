@@ -58,6 +58,7 @@ try:
     from arelle import (
         Cntlr,
         PackageManager as _ArellePackageManager,
+        XmlUtil,
     )
     from arelle.ModelDocument import Type
     from arelle.ModelDtsObject import ModelConcept
@@ -653,6 +654,25 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                     (f"currency: {unit_text}" if unit_text else "", "unit"),
                     (f"decimals: {decimals_text}" if decimals_text else "", "decimals"),
                 ]
+
+                if fact.context is not None:
+                    for dimension_qname, dimension in fact.context.qnameDims.items():
+                        member_text = None
+                        if dimension.isExplicit and dimension.memberQname is not None:
+                            member_text = dimension.memberQname.clarkNotation
+                        elif dimension.isTyped and dimension.typedMember is not None:
+                            # Typed members can be complex XML, not just text. Keep
+                            # namespace declarations so the value is self-contained.
+                            member_text = XmlUtil.xmlstring(
+                                dimension.typedMember, stripXmlns=False
+                            )
+                        if member_text is not None:
+                            value_cells.append(
+                                (
+                                    f"dimension: {dimension_qname.clarkNotation} = {member_text}",
+                                    "dimension",
+                                )
+                            )
 
                 for text, orig in value_cells:
                     self._cells.append(
