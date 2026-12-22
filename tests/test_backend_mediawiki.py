@@ -405,6 +405,43 @@ Lead {{lang|fr|bonjour}} and {{convert|12|km|mi}}.
     assert result.document.tables
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{{lang|2=Bonjour|1=fr}}", "Bonjour"),
+        ("{{lang|2=Bonjour|fr}}", "Bonjour"),
+        ("{{lang|2=x=y|1=fr}}", "x=y"),
+        ("{{lang|2=Bonjour}}", "Bonjour"),
+        ("{{lang|0=zero|1=fr|2=Bonjour}}", "Bonjour"),
+        ("{{lang|01=leading-zero|1=fr|2=Bonjour}}", "Bonjour"),
+        ("{{lang|fr|text|2=updated}}", "updated"),
+        ("{{small|2=second|1=first}}", "first"),
+        ("{{small|2=second}}", ""),
+        ("{{small|1=first|second}}", "second"),
+        ("{{small|\u0662=arabic-two|first}}", "first"),
+        ("{{convert|2=km|1=12}}", "12 km"),
+        ("{{convert|12|3=mi}}", "12"),
+        ("{{birth date|3=15|2=3|1=1990}}", "1990-3-15"),
+        ("{{ubl|2=Second|1=First}}", "First; Second"),
+        ("{{sortname|2=Doe|1=Jane}}", "Jane Doe"),
+        (f"{{{{lang|{'9' * 5000}=ignored|fr|Bonjour}}}}", "Bonjour"),
+    ],
+)
+def test_numbered_template_parameters_use_their_declared_slot(
+    source: str, expected: str
+) -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(f"Lead {source}.", format=InputFormat.MEDIAWIKI)
+        .document
+    )
+    text = doc.export_to_markdown()
+    if expected:
+        assert f"Lead {expected}." == text
+    else:
+        assert text == "Lead ."
+
+
 def test_reference_modes_and_empty_sections() -> None:
     from docling.datamodel.backend_options import MediaWikiBackendOptions
     from docling.document_converter import MediaWikiFormatOption

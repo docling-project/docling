@@ -605,19 +605,31 @@ class _Renderer:
         ):
             return ""
         parts = _split(node.children, tokens.TemplateParamSeparator)
-        positional: list[str] = []
+        # MediaWiki numbers unnamed parameters from 1 in order and binds
+        # explicit positive integer keys (e.g. 2=Bonjour) to their own slot
+        # without advancing the counter for unnamed parameters.
+        numbered: dict[int, str] = {}
+        next_index = 1
         named: list[tuple[str, str]] = []
         for part in parts[1:]:
             keys = _split(part, tokens.TemplateParamEquals)
             if len(keys) > 1:
                 key = _plain(keys[0]).strip()
                 value = self.inlines(part[len(keys[0]) + 1 :]).strip()
-                if key.isdecimal():
-                    positional.append(value)
+                # Bound key length before int() so a huge numeric key cannot hit
+                # Python's integer string digit limit or be treated as an index.
+                if (
+                    key.isascii()
+                    and key.isdigit()
+                    and not key.startswith("0")
+                    and len(key) <= 9
+                ):
+                    numbered[int(key)] = value
                 else:
                     named.append((key, value))
             else:
-                positional.append(self.inlines(part).strip())
+                numbered[next_index] = self.inlines(part).strip()
+                next_index += 1
         if _is_infobox(name):
             rows = []
             for key, value in named:
@@ -630,7 +642,7 @@ class _Renderer:
                 rows.append(f"<tr><th>{label}</th><td>{value}</td></tr>")
             return "<table>" + "".join(rows) + "</table>" if rows else ""
         if name in {"lang", "transl", "transliteration", "in lang"}:
-            return positional[1] if len(positional) > 1 else ""
+            return numbered.get(2, "")
         if name.startswith("lang-") or name in {
             "small",
             "mono",
@@ -638,11 +650,11 @@ class _Renderer:
             "nobr",
             "center",
         }:
-            return positional[0] if positional else ""
+            return numbered.get(1, "")
         if name in {"ubl", "unbulleted list", "plainlist", "hlist"}:
-            return "; ".join(value for value in positional if value)
+            return "; ".join(value for _, value in sorted(numbered.items()) if value)
         if name in {"convert", "cvt"}:
-            return " ".join(value for value in positional[:2] if value)
+            return " ".join(value for index in (1, 2) if (value := numbered.get(index)))
         if name in {
             "birth date",
             "birth date and age",
@@ -652,12 +664,12 @@ class _Renderer:
             "end date",
         }:
             return (
-                "-".join(positional[:3])
-                if len(positional) >= 3
-                else " ".join(positional)
+                "-".join(numbered[index] for index in (1, 2, 3))
+                if all(index in numbered for index in (1, 2, 3))
+                else " ".join(value for _, value in sorted(numbered.items()))
             )
         if name in {"sortname"}:
-            return " ".join(positional[:2])
+            return " ".join(value for index in (1, 2) if (value := numbered.get(index)))
         if name.startswith("cite ") or name == "citation":
             fields = {key.lower().strip(): value for key, value in named}
             return ". ".join(
