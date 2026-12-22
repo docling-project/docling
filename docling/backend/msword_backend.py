@@ -3774,6 +3774,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 )
             )
 
+        if p_style_id == "Title" or "Heading" in p_style_id:
+            # A heading numbered through Word list numbering (an outline list
+            # linked to the Heading styles) carries a numId but is not a list
+            # item. Recording it would make the next paragraph or table close
+            # a list that is not open, which clears the parents stack and
+            # moves that content out of the heading's section.
+            numid, ilevel = None, None
         self._update_history(p_style_id, p_level, numid, ilevel)
         self._record_paragraph_items(para_element, elem_ref, comment_ids)
         return elem_ref
