@@ -40,6 +40,8 @@ from docling_core.types.doc import (
     Formatting,
     GroupLabel,
     ImageRef,
+    ListGroup,
+    ListItem as DoclingListItem,
     NodeItem,
     PictureClassificationLabel,
     PictureClassificationMetaField,
@@ -1685,10 +1687,7 @@ def _add_odf_list(
 
     # A sublist of an emitted list stays in it. ``level`` cannot tell: sublists
     # of a list without item text are added straight to its parent.
-    nested_in_list = getattr(parent, "label", None) in {
-        GroupLabel.LIST,
-        DocItemLabel.LIST_ITEM,
-    }
+    nested_in_list = isinstance(parent, (ListGroup, DoclingListItem))
     headings = [] if nested_in_list else _odf_list_headings(odf_list)
     if headings:
         for heading in headings:
