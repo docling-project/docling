@@ -895,7 +895,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
     def _mhtml_local_path(value: str) -> str | None:
         """Return a filesystem spelling for local paths and file URIs."""
         value = value.strip()
-        parsed = urlparse(value)
+        try:
+            parsed = urlparse(value)
+        except ValueError:
+            return None
         if parsed.scheme.lower() == "file":
             path = unquote(parsed.path)
             if parsed.netloc and parsed.netloc.lower() != "localhost":
@@ -958,9 +961,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """Resolve a location relative to base, handling all MHTML URI schemes."""
         location = location.strip()
         location_is_local = HTMLDocumentBackend._mhtml_local_path(location) is not None
-        if (not location_is_local and urlparse(location).scheme) or location.startswith(
-            "//"
-        ):
+        try:
+            location_scheme = urlparse(location).scheme
+        except ValueError:
+            return location
+        if (not location_is_local and location_scheme) or location.startswith("//"):
             return location
         if base.startswith(_MHTML_SYNTHETIC_BASE):
             base_path = urlparse(base).path
@@ -1000,6 +1005,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         root_location = root_location.strip()
         if root_location.startswith("//"):
             return f"https:{root_location}"
+        try:
+            root_scheme = urlparse(root_location).scheme
+        except ValueError:
+            return root_location
         if ImageResourceLoader.is_remote_url(root_location):
             return root_location
 
@@ -1015,7 +1024,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         if local_root is not None:
             return cls._join_mhtml_location(_MHTML_SYNTHETIC_BASE, local_root)
-        if urlparse(root_location).scheme:
+        if root_scheme:
             return root_location
 
         return cls._join_mhtml_location(_MHTML_SYNTHETIC_BASE, root_location)
