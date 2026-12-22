@@ -742,10 +742,11 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         for part in self.mail.message.walk():
             if part.is_multipart() or not _is_calendar_part(part):
                 continue
+            payload = part.get_payload(decode=True)
+            if not isinstance(payload, bytes):
+                continue
             try:
-                text = read_calendar_text(
-                    part.get_payload(decode=True), part.get_content_charset()
-                )
+                text = read_calendar_text(payload, part.get_content_charset())
             except DocumentLoadError as exc:
                 _log.warning("Skipped a calendar part that cannot be decoded: %s", exc)
                 continue
