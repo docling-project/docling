@@ -262,3 +262,26 @@ def test_pptx_run_slide_jump_action_is_not_a_hyperlink(tmp_path: Path):
     markdown = doc.export_to_markdown()
     assert "slide2.xml" not in markdown
     assert "[the docs](https://example.com/docs)" in markdown
+
+
+def test_pptx_notes_preserve_run_level_formatting_and_hyperlinks(tmp_path: Path):
+    """Speaker notes extract run formatting and hyperlinks into NOTES layer."""
+    from docling_core.types.doc.document import ContentLayer
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_runs(
+        slide.notes_slide.notes_text_frame.paragraphs[0],
+        [
+            ("See the ", False, None),
+            ("Reference Guide", True, "https://example.com/reference-guide"),
+        ],
+    )
+
+    doc = _convert(prs, tmp_path / "notes_links.pptx")
+
+    notes = [t for t in doc.texts if t.content_layer == ContentLayer.NOTES and t.text]
+    assert [(t.text, None if t.formatting is None else t.formatting.bold, None if t.hyperlink is None else str(t.hyperlink)) for t in notes] == [
+        ("See the ", False, None),
+        ("Reference Guide", True, "https://example.com/reference-guide"),
+    ]

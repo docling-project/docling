@@ -2762,24 +2762,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 handle_shapes(shape, parent_slide, slide_ind, doc, slide_size)
 
             # Handle notes slide
-            if slide.has_notes_slide:
-                notes_slide = slide.notes_slide
-                if notes_slide.notes_text_frame is not None:
-                    notes_text = _text_frame_text(notes_slide.notes_text_frame).strip()
-                    if notes_text:
-                        bbox = BoundingBox(l=0, t=0, r=0, b=0)
-                        prov = ProvenanceItem(
-                            page_no=slide_ind + 1,
-                            charspan=[0, len(notes_text)],
-                            bbox=bbox,
-                        )
-                        doc.add_text(
-                            label=DocItemLabel.TEXT,
-                            parent=parent_slide,
-                            text=notes_text,
-                            prov=prov,
-                            content_layer=ContentLayer.NOTES,
-                        )
+            if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+                self._handle_notes_text_frame(
+                    slide.notes_slide.notes_text_frame,
+                    parent_slide=parent_slide,
+                    slide_ind=slide_ind,
+                    doc=doc,
+                )
 
             # Extract comments for this slide
             self._extract_slide_comments(
@@ -2790,6 +2779,59 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 self._hide_slide(doc, parent_slide)
 
         return doc
+
+    def _handle_notes_text_frame(
+        self,
+        notes_text_frame,
+        parent_slide,
+        slide_ind: int,
+        doc: DoclingDocument,
+    ) -> None:
+        """Extract speaker notes paragraphs, preserving run formatting and hyperlinks."""
+        bbox = BoundingBox(l=0, t=0, r=0, b=0)
+        for paragraph in notes_text_frame.paragraphs:
+            non_empty = _block_runs(self._iter_paragraph_runs(paragraph))
+            if not any(text.strip() for _, text, _, _ in non_empty):
+                continue
+
+            if len(non_empty) == 1:
+                label, text, fmt, hyperlink = non_empty[0]
+                text = text.strip()
+                if text:
+                    prov = ProvenanceItem(
+                        page_no=slide_ind + 1,
+                        charspan=[0, len(text)],
+                        bbox=bbox.model_copy(),
+                    )
+                    doc.add_text(
+                        label=label,
+                        parent=parent_slide,
+                        text=text,
+                        prov=prov,
+                        formatting=fmt,
+                        hyperlink=hyperlink,
+                        content_layer=ContentLayer.NOTES,
+                    )
+                continue
+
+            inline = doc.add_inline_group(
+                parent=parent_slide, content_layer=ContentLayer.NOTES
+            )
+            for label, text, fmt, hyperlink in non_empty:
+                prov = ProvenanceItem(
+                    page_no=slide_ind + 1,
+                    charspan=[0, len(text)],
+                    bbox=bbox.model_copy(),
+                )
+                doc.add_text(
+                    label=label,
+                    parent=inline,
+                    text=text,
+                    prov=prov,
+                    formatting=fmt,
+                    hyperlink=hyperlink,
+                    content_layer=ContentLayer.NOTES,
+                )
 
     @staticmethod
     def _with_chartex_frames(shapes, container: etree._Element) -> list[BaseShape]:
