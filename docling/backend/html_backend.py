@@ -986,7 +986,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return posixpath.normpath(
                 posixpath.join(posixpath.dirname(base_local), location_local)
             )
-        return urljoin(base, location)
+        try:
+            return urljoin(base, location)
+        except ValueError:
+            return location
 
     @classmethod
     def _resolve_mhtml_base(
@@ -1008,7 +1011,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         try:
             root_scheme = urlparse(root_location).scheme
         except ValueError:
-            return root_location
+            return configured_base or _MHTML_SYNTHETIC_BASE
         if ImageResourceLoader.is_remote_url(root_location):
             return root_location
 

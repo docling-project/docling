@@ -675,8 +675,13 @@ def test_mhtml_helpers_tolerate_malformed_ipv6_url():
     bad = "https://[invalid/img.png"
 
     assert HTMLDocumentBackend._mhtml_local_path(bad) is None
-    assert HTMLDocumentBackend._resolve_mhtml_base(bad, None) == bad
+    assert HTMLDocumentBackend._resolve_mhtml_base(bad, None) == "thismessage:/"
+    assert (
+        HTMLDocumentBackend._resolve_mhtml_base(bad, "https://example.com/root.html")
+        == "https://example.com/root.html"
+    )
     assert (
         HTMLDocumentBackend._join_mhtml_location("https://example.com/page.html", bad)
         == bad
     )
+    assert HTMLDocumentBackend._join_mhtml_location(bad, "img.png") == "img.png"
