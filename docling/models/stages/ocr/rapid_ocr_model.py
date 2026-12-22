@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import tempfile
+import threading
+import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -53,6 +56,8 @@ _RAPIDOCR_LEGACY_ALIASES = {"chinese": "ch", "english": "en"}
 _RAPIDOCR_DET_MODEL_LANG = "ch"
 _RAPIDOCR_CLS_MODEL_LANG = "ch"
 _RAPIDOCR_MODEL_TYPE = "small"
+
+_TORCH_LOADER_LOCK = threading.Lock()
 _RAPIDOCR_V4V5_MODEL_TYPE = "mobile"
 
 # Inference backends docling supports, derived from the RapidOcrOptions.backend
@@ -472,6 +477,51 @@ def _validate_rapidocr_model_size(
             ) from err
 
 
+def _load_legacy_torch_state_dict(path: Path):
+    """Load a legacy (non-zipfile) PyTorch checkpoint with the restricted unpickler.
+
+    torch 2.16 rejects non-zipfile checkpoints when ``weights_only=True``.
+    RapidOCR's published torch models are still legacy pickles, so lift them
+    through the same restricted unpickler torch uses for safe weights-only
+    loading before RapidOCR reads them.
+    """
+    import torch._weights_only_unpickler as weights_only_unpickler
+    import torch.serialization as torch_serialization
+
+    class _WeightsOnlyPickleModule:
+        Unpickler = weights_only_unpickler.Unpickler
+        load = staticmethod(weights_only_unpickler.load)
+
+    with path.open("rb") as handle:
+        return torch_serialization._legacy_load(handle, "cpu", _WeightsOnlyPickleModule)
+
+
+def _patch_rapidocr_torch_loader() -> None:
+    """Let RapidOCR's torch backend load its legacy checkpoint format."""
+    with _TORCH_LOADER_LOCK:
+        from rapidocr.inference_engine.pytorch.networks.main import ModelLoader
+
+        current = ModelLoader._build_and_load_model
+        if getattr(current, "_docling_legacy_checkpoint_support", False):
+            return
+        original = current
+
+        def _build_and_load_model(self, arch_config, model_path: Path):
+            source = Path(model_path)
+            if zipfile.is_zipfile(source):
+                return original(self, arch_config, model_path)
+            import torch
+
+            with tempfile.TemporaryDirectory(prefix="docling-rapidocr-") as tmp_dir:
+                converted = Path(tmp_dir) / source.name
+                state_dict = _load_legacy_torch_state_dict(source)
+                torch.save(state_dict, converted)
+                return original(self, arch_config, converted)
+
+        setattr(_build_and_load_model, "_docling_legacy_checkpoint_support", True)
+        setattr(ModelLoader, "_build_and_load_model", _build_and_load_model)
+
+
 def _reads_well(lines: list[_OcrLine]) -> bool:
     """Whether enough lines were found and at least half are read with confidence."""
     confident = sum(
@@ -518,6 +568,9 @@ class RapidOcrModel(BaseOcrModel):
                     "RapidOCR is not installed. Please install it via `pip install rapidocr onnxruntime` to use this OCR engine. "
                     "Alternatively, Docling has support for other OCR engines. See the documentation."
                 )
+
+            if self.options.backend == "torch":
+                _patch_rapidocr_torch_loader()
 
             # Decide the accelerator devices
             device = decide_device(accelerator_options.device)

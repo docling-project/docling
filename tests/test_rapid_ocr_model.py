@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import pickle
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -106,3 +108,92 @@ def test_rapidocr_pins_explicit_model_paths(
     assert params["Rec.model_path"] is not None
     assert "Det.lang_type" not in params
     assert "Rec.lang_type" not in params
+
+
+def _build_torch_model_with_fake_rapidocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rapidocr
+
+    class FakeRapidOCR:
+        def __init__(self, *, params):
+            self.params = params
+
+    monkeypatch.setattr(rapidocr, "RapidOCR", FakeRapidOCR)
+    monkeypatch.setattr(
+        "docling.models.stages.ocr.rapid_ocr_model.decide_device",
+        lambda device: "cpu",
+    )
+    RapidOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=RapidOcrOptions(backend="torch"),
+        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+    )
+
+
+def _refuse_legacy_weights_only_like_torch_216(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import torch
+
+    real_load = torch.load
+
+    def load(f, *args, weights_only=None, **kwargs):
+        if weights_only and isinstance(f, (str, Path)) and not zipfile.is_zipfile(f):
+            raise pickle.UnpicklingError(
+                "Cannot use ``weights_only=True`` with a checkpoint that is not "
+                "in the zipfile format"
+            )
+        return real_load(f, *args, weights_only=weights_only, **kwargs)
+
+    monkeypatch.setattr(torch, "load", load)
+
+
+def _load_checkpoint_with_rapidocr_loader(monkeypatch, model_path: Path) -> dict:
+    import torch
+    from rapidocr.inference_engine.pytorch.networks import main as loader_main
+
+    class FakeModel:
+        def __init__(self, arch_config):
+            self.arch_config = arch_config
+            self.state_dict = None
+
+        def load_state_dict(self, state_dict):
+            self.state_dict = state_dict
+
+    monkeypatch.setattr(loader_main, "BaseModel", FakeModel)
+    loader = loader_main.ModelLoader.__new__(loader_main.ModelLoader)
+    model = loader._build_and_load_model({"legacy": {}}, model_path)
+    assert isinstance(model, FakeModel)
+    return model.state_dict
+
+
+def test_rapidocr_torch_loads_legacy_checkpoint(monkeypatch, tmp_path: Path) -> None:
+    """torch 2.16 rejects legacy .pth RapidOCR models under weights_only=True."""
+    import torch
+
+    _refuse_legacy_weights_only_like_torch_216(monkeypatch)
+    model_path = tmp_path / "legacy_model.pth"
+    expected = {"weight": torch.arange(3.0)}
+    torch.save(expected, model_path, _use_new_zipfile_serialization=False)
+    assert not zipfile.is_zipfile(model_path)
+
+    _build_torch_model_with_fake_rapidocr(monkeypatch)
+    loaded = _load_checkpoint_with_rapidocr_loader(monkeypatch, model_path)
+
+    assert set(loaded) == set(expected)
+    assert torch.equal(loaded["weight"], expected["weight"])
+
+
+def test_rapidocr_torch_loads_zipfile_checkpoint(monkeypatch, tmp_path: Path) -> None:
+    import torch
+
+    _refuse_legacy_weights_only_like_torch_216(monkeypatch)
+    model_path = tmp_path / "zip_model.pth"
+    expected = {"weight": torch.arange(3.0)}
+    torch.save(expected, model_path)
+    assert zipfile.is_zipfile(model_path)
+
+    _build_torch_model_with_fake_rapidocr(monkeypatch)
+    loaded = _load_checkpoint_with_rapidocr_loader(monkeypatch, model_path)
+
+    assert torch.equal(loaded["weight"], expected["weight"])
