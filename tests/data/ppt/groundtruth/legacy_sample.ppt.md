@@ -1,6 +1,6 @@
 # Test Table Slide
 
-|  | Class1 | Class1 | Class1 | Class2 | Class2 | Class2 |
+|  | **Class1** | **Class1** | **Class1** | **Class2** | **Class2** | **Class2** |
 | - | - | - | - | - | - | - |
 |  | A merged with B | A merged with B | C | A | B | C |
 | R1 | True | False |  | False | True | True |
