@@ -129,6 +129,9 @@ def _warn_headers_without_origin() -> None:
 # Using Unicode Private Use Area to avoid conflicts with actual content
 _BR_SENTINEL = "\ue000"
 
+# The values of `display` in an inline style, without custom properties
+_DISPLAY_VALUE_RE = re.compile(r"(?:^|;)\s*display\s*:\s*([\w-]+)", re.IGNORECASE)
+
 # The quotation marks that the default style sheet of a browser gives <q>
 # (`quotes: auto`), from the CLDR data of the language: the outer pair, then
 # the pair for a quotation nested in it. The key is the primary language subtag.
@@ -1148,6 +1151,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         for tag in self.soup(hidden=True):
             tag.decompose()
         HTMLDocumentBackend._close_implied_end_tags(self.soup)
+        # After the end tags, so that a hidden row does not hold the next ones
+        HTMLDocumentBackend._remove_hidden_table_content(self.soup)
         # fix flow content that is not permitted inside <p>
         HTMLDocumentBackend._fix_invalid_paragraph_structure(self.soup)
 
@@ -2011,6 +2016,33 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             bbox=bbox,
             charspan=(0, len(text)),
         )
+
+    @staticmethod
+    def _remove_hidden_table_content(soup: BeautifulSoup) -> None:
+        """Remove the elements in a table that have an inline `display:none`.
+
+        A table reads the rows, cells and text of its tree, without the
+        visibility checks of the walk. A hidden `<span>` or `<div>` with MathML
+        stays: older MediaWiki pages show an image of a formula and hide its
+        source.
+
+        Args:
+            soup: The HTML document. The DOM may be rewritten.
+        """
+        stack: list[tuple[Tag, bool]] = [(soup, False)]
+        while stack:
+            parent, in_table = stack.pop()
+            for tag in parent.find_all(True, recursive=False):
+                values = _DISPLAY_VALUE_RE.findall(str(tag.get("style", "")))
+                if (
+                    in_table
+                    and values
+                    and all(value.lower() == "none" for value in values)
+                ):
+                    if tag.name not in {"span", "div"} or tag.find("math") is None:
+                        tag.decompose()
+                else:
+                    stack.append((tag, in_table or tag.name == "table"))
 
     @staticmethod
     def _close_implied_end_tags(soup: BeautifulSoup) -> None:
