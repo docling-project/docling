@@ -12,8 +12,6 @@ _log = logging.getLogger(__name__)
 
 
 def _vulkan_available() -> bool:
-    # The "vulkan" torch device comes from the torchvulkan package, which
-    # registers it on import.
     if importlib.util.find_spec("torchvulkan") is None:
         return False
     import torchvulkan
@@ -66,8 +64,10 @@ def decide_device(
         elif has_xpu:
             device = "xpu"
         elif (
-            supported_devices is None or AcceleratorDevice.VULKAN in supported_devices
-        ) and _vulkan_available():
+            supported_devices is not None
+            and AcceleratorDevice.VULKAN in supported_devices
+            and _vulkan_available()
+        ):
             device = "vulkan"
 
     elif accelerator_device.startswith("cuda"):

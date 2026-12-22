@@ -137,14 +137,15 @@ def test_decide_device_vulkan(monkeypatch):
     monkeypatch.setattr(torch.xpu, "is_available", lambda: False)
     monkeypatch.setattr(accelerator_utils, "_vulkan_available", lambda: True)
 
-    assert decide_device("auto") == "vulkan"
-    assert decide_device("vulkan") == "vulkan"
+    assert decide_device("auto", [AcceleratorDevice.VULKAN]) == "vulkan"
+    assert decide_device("auto") == "cpu"
     assert decide_device("auto", [AcceleratorDevice.CPU]) == "cpu"
+    assert decide_device("vulkan") == "vulkan"
     with pytest.raises(AcceleratorDeviceNotAvailableError):
         decide_device("vulkan", [AcceleratorDevice.CPU, AcceleratorDevice.CUDA])
 
     monkeypatch.setattr(accelerator_utils, "_vulkan_available", lambda: False)
-    assert decide_device("auto") == "cpu"
+    assert decide_device("auto", [AcceleratorDevice.VULKAN]) == "cpu"
     with pytest.raises(AcceleratorDeviceNotAvailableError):
         decide_device("vulkan")
 
