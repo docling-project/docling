@@ -139,25 +139,25 @@ def _split_attributes(text: str) -> list[str]:
     start = 0
     quoted = False
     escaped = False
+    last_char = ""  # the last non-blank character since the last comma
     for index, char in enumerate(text):
         if escaped:
             escaped = False
-            continue
-        if char == "\\":
+        elif char == "\\":
             escaped = True
-            continue
-        if quoted:
+        elif quoted:
             if char == '"':
                 quoted = False
-            continue
-        if char == ",":
+        elif char == ",":
             parts.append(text[start:index])
             start = index + 1
-        elif char == '"':
+            last_char = ""
+            continue
+        elif char == '"' and last_char in ("", "="):
             # AsciiDoc quoting only starts an attribute value.
-            prefix = text[start:index].strip()
-            if not prefix or prefix.endswith("="):
-                quoted = True
+            quoted = True
+        if not char.isspace():
+            last_char = char
     if quoted:
         # An unterminated quoted value: keep the plain comma split.
         parts = []

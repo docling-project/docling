@@ -981,6 +981,36 @@ def test_image_alt_text_becomes_picture_description() -> None:
     assert pictures[2]["meta"]["description"]["text"] == "A queue, two workers"
 
 
+def test_parse_picture_unterminated_quote_keeps_comma_split() -> None:
+    # A quoted value that never closes falls back to the plain comma split, so
+    # the attributes after the next comma are still read. The opening quote
+    # stays in the alt text because nothing closes it.
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example7.png[alt="unterminated, width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == '"unterminated'
+    assert res.get("width", 0) == "100"
+
+
+def test_many_quotes_in_image_attributes_stay_linear() -> None:
+    # A long alt text with many quotes that open no value must convert in
+    # linear time and stay the picture description.
+    alt = 'a"' * 600_000
+    adoc = f"image::flow.png[{alt}]\n".encode()
+
+    start = time.monotonic()
+    doc = _convert_adoc(adoc)
+    elapsed = time.monotonic() - start
+
+    assert len(doc.pictures) == 1
+    picture = doc.pictures[0]
+    assert picture.meta is not None
+    assert picture.meta.description is not None
+    assert picture.meta.description.text == alt
+    assert elapsed < 2.0
+
+
 def _cell_texts(line: str) -> list[str]:
     return [cell.text for cell in AsciiDocBackend._parse_table_cells(line)]
 
