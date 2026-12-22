@@ -271,6 +271,25 @@ def test_convert_embedded_base64_image_enforces_size_limit():
     assert pictures[0].image is None
 
 
+@pytest.mark.parametrize(
+    "limit,message",
+    [
+        ({"max_image_pixels": 10}, "exceeds the limit of 10 pixels"),
+        ({"max_image_data_base64_bytes": 8}, "exceeds size limit"),
+    ],
+)
+def test_convert_raw_html_image_enforces_limits(limit, message):
+    """The image limits also apply to an <img> written as raw HTML."""
+    markdown = f'# Title\n\n<img src="{_png_data_uri(7, 5)}">\n'
+
+    with pytest.warns(UserWarning, match=message):
+        doc = _convert_markdown(
+            markdown, MarkdownBackendOptions(fetch_images=True, **limit)
+        )
+
+    assert [picture.image for picture in doc.pictures] == [None]
+
+
 @pytest.mark.parametrize("as_path", [False, True], ids=["str", "Path"])
 def test_local_relative_image_resolves_from_document_dir(tmp_path: Path, as_path: bool):
     """A local Markdown source resolves relative images from its own directory."""
