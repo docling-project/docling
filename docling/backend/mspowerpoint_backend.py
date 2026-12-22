@@ -2136,7 +2136,10 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         counts = source.xpath(".//c:ptCount/@val")
         if not counts:
             return {}
-        count = int(counts[0])
+        try:
+            count = int(counts[0])
+        except ValueError:
+            return texts
         return {idx: text for idx, text in texts.items() if idx < count}
 
     def _category_labels(
