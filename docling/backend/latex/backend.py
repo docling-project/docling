@@ -13,8 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.backend.latex.constants import ENV_COMMENT
-from docling.backend.latex.constants import MACROS_IGNORED
+from docling.backend.latex.constants import ENV_COMMENT, MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
@@ -212,10 +211,7 @@ class LatexDocumentBackend(
             return nodes
         kept = []
         for node in nodes:
-            if (
-                isinstance(node, LatexEnvironmentNode)
-                and node.envname in ENV_COMMENT
-            ):
+            if isinstance(node, LatexEnvironmentNode) and node.envname in ENV_COMMENT:
                 continue
             for children in iter_child_nodelists(node):
                 children[:] = self._drop_commented_environments(children)
