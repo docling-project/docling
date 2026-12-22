@@ -11,7 +11,10 @@ from docling.utils.layout_postprocessor import LayoutPostprocessor
 
 
 def _text_cell(
-    index: int, bbox: BoundingBox | None = None, text: str | None = None
+    index: int,
+    bbox: BoundingBox | None = None,
+    text: str | None = None,
+    from_ocr: bool = False,
 ) -> TextCell:
     value = f"cell-{index}" if text is None else text
     bbox = bbox or BoundingBox(l=0, t=0, r=1, b=1)
@@ -20,7 +23,7 @@ def _text_cell(
         rect=BoundingRectangle.from_bounding_box(bbox),
         text=value,
         orig=value,
-        from_ocr=False,
+        from_ocr=from_ocr,
     )
 
 
@@ -39,9 +42,10 @@ def _cluster(
 
 
 class _PageStub:
-    def __init__(self, cells: list[TextCell]) -> None:
+    def __init__(self, cells: list[TextCell], size: Size | None = None) -> None:
         self.cells = cells
-        self.size = Size(width=400, height=400)
+        self.size = size or Size(width=400, height=400)
+        self.parsed_page = None
 
 
 def _reference_assignments(
@@ -538,3 +542,65 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+def test_page_spanning_picture_with_text_children_is_emitted_as_text() -> None:
+    # A scan of a text page placed on an undersized PDF page is labelled as a
+    # single page-spanning picture. The OCR text must stay in the reading
+    # order (and therefore the Markdown), not become invisible picture
+    # children.
+    page_size = Size(width=234, height=386)
+    text_boxes = [
+        BoundingBox(l=20, t=20, r=214, b=140),
+        BoundingBox(l=20, t=150, r=214, b=270),
+        BoundingBox(l=20, t=280, r=214, b=360),
+    ]
+    text = "The pileus is convex to plane, the surface dry and finely fibrillose. "
+    cells = [
+        _text_cell(
+            index,
+            BoundingBox(l=box.l + 5, t=box.t + 5, r=box.r - 5, b=box.b - 5),
+            text * 5,
+            from_ocr=True,
+        )
+        for index, box in enumerate(text_boxes)
+    ]
+    picture = _cluster(
+        1, BoundingBox(l=10, t=10, r=224, b=376), DocItemLabel.PICTURE, confidence=0.9
+    )
+    text_clusters = [_cluster(10 + index, box) for index, box in enumerate(text_boxes)]
+
+    postprocessor = LayoutPostprocessor(
+        page=_PageStub(cells, size=page_size),
+        clusters=[picture, *text_clusters],
+        options=LayoutPostprocessorOptions(),
+    )
+
+    result = postprocessor.postprocess()
+
+    assert picture.id not in {cluster.id for cluster in result}
+    assert [cluster.id for cluster in result] == [10, 11, 12]
+    assert all(cluster.label == DocItemLabel.TEXT for cluster in result)
+
+
+def test_page_spanning_picture_with_sparse_text_stays_a_picture() -> None:
+    # A genuine page-sized figure can carry a few labels. Sparse text must not
+    # trigger the text-page demotion.
+    page_size = Size(width=234, height=386)
+    label_box = BoundingBox(l=20, t=20, r=100, b=40)
+    picture = _cluster(
+        1, BoundingBox(l=10, t=10, r=224, b=376), DocItemLabel.PICTURE, confidence=0.9
+    )
+    label = _cluster(2, label_box)
+
+    postprocessor = LayoutPostprocessor(
+        page=_PageStub([_text_cell(0, label_box, "Figure 1")], size=page_size),
+        clusters=[picture, label],
+        options=LayoutPostprocessorOptions(),
+    )
+
+    result = postprocessor.postprocess()
+
+    by_id = {cluster.id: cluster for cluster in result}
+    assert set(by_id) == {1}
+    assert [child.id for child in by_id[1].children] == [2]
