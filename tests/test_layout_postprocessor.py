@@ -510,6 +510,47 @@ def test_removed_picture_does_not_remove_container() -> None:
     assert {cluster.id for cluster in result} == {1, 3}
 
 
+def test_picture_containing_table_does_not_take_table_text() -> None:
+    # e.g. a scanned page region labelled PICTURE that contains a TABLE: the text
+    # inside the table must belong to the table only, or it is emitted twice
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, confidence=0.8)
+    table = _cluster(2, _bbox(50, 50, 350, 250), DocItemLabel.TABLE, confidence=0.9)
+    in_table = _cluster(3, _bbox(60, 60, 200, 100), DocItemLabel.TEXT, confidence=0.9)
+    in_picture = _cluster(
+        4, _bbox(60, 300, 200, 340), DocItemLabel.TEXT, confidence=0.9
+    )
+
+    result = _process_special_clusters(picture, table, in_table, in_picture)
+
+    by_id = {cluster.id: cluster for cluster in result}
+    assert set(by_id) == {1, 2}
+    assert [child.id for child in by_id[2].children] == [3]
+    assert [child.id for child in by_id[1].children] == [4]
+
+
+def test_picture_inside_table_does_not_take_table_text() -> None:
+    table = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.TABLE, confidence=0.9)
+    picture = _cluster(2, _bbox(10, 10, 100, 100), DocItemLabel.PICTURE, confidence=0.8)
+    text = _cluster(3, _bbox(20, 20, 90, 40), DocItemLabel.TEXT, confidence=0.9)
+
+    result = _process_special_clusters(table, picture, text)
+
+    by_id = {cluster.id: cluster for cluster in result}
+    assert [child.id for child in by_id[1].children] == [3]
+    assert by_id[2].children == []
+
+
+def test_picture_text_is_not_double_counted_after_postprocess() -> None:
+    picture = _cluster(1, _bbox(0, 0, 400, 400), DocItemLabel.PICTURE, confidence=0.8)
+    table = _cluster(2, _bbox(50, 50, 350, 250), DocItemLabel.TABLE, confidence=0.9)
+    in_table = _cluster(3, _bbox(60, 60, 200, 100), DocItemLabel.TEXT, confidence=0.9)
+
+    result = _postprocessor(picture, table, in_table).postprocess()
+
+    claims = [c.id for cluster in result for c in cluster.children if c.id == 3]
+    assert claims == [3], "a text region must have exactly one parent"
+
+
 def test_structured_child_uses_tightest_container() -> None:
     form = _cluster(1, _bbox(0, 0, 300, 300), DocItemLabel.FORM, confidence=0.7)
     key_value_region = _cluster(
