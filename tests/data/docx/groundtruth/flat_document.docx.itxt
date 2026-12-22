@@ -9,93 +9,93 @@ item-0 at level 0: unspecified: group _root_
     item-8 at level 2: text: , 
     item-9 at level 2: text: strike
     item-10 at level 2: text: , 
-    item-11 at level 2: text: strike sub
+    item-11 at level 2: text: strike-sub
     item-12 at level 2: text: , 
-    item-13 at level 2: text: strike sup
+    item-13 at level 2: text: strike-sup
     item-14 at level 2: text: , 
     item-15 at level 2: text: underline
     item-16 at level 2: text: , 
-    item-17 at level 2: text: underline sub
+    item-17 at level 2: text: underline-sub
     item-18 at level 2: text: , 
-    item-19 at level 2: text: underline sup
+    item-19 at level 2: text: underline-sup
     item-20 at level 2: text: , 
-    item-21 at level 2: text: underline strike
+    item-21 at level 2: text: underline-strike
     item-22 at level 2: text: , 
-    item-23 at level 2: text: underline strike sub
+    item-23 at level 2: text: underline-strike-sub
     item-24 at level 2: text: , 
-    item-25 at level 2: text: underline strike sup
+    item-25 at level 2: text: underline-strike-sup
     item-26 at level 2: text: , 
     item-27 at level 2: text: italic
     item-28 at level 2: text: , 
-    item-29 at level 2: text: italic sub
+    item-29 at level 2: text: italic-sub
     item-30 at level 2: text: , 
-    item-31 at level 2: text: italic sup
+    item-31 at level 2: text: italic-sup
     item-32 at level 2: text: , 
-    item-33 at level 2: text: italic strike
+    item-33 at level 2: text: italic-strike
     item-34 at level 2: text: , 
-    item-35 at level 2: text: italic strike sub
+    item-35 at level 2: text: italic-strike-sub
     item-36 at level 2: text: , 
-    item-37 at level 2: text: italic strike sup
+    item-37 at level 2: text: italic-strike-sup
     item-38 at level 2: text: , 
-    item-39 at level 2: text: italic underline
+    item-39 at level 2: text: italic-underline
     item-40 at level 2: text: , 
-    item-41 at level 2: text: italic underline sub
+    item-41 at level 2: text: italic-underline-sub
     item-42 at level 2: text: , 
-    item-43 at level 2: text: italic underline sup
+    item-43 at level 2: text: italic-underline-sup
     item-44 at level 2: text: , 
-    item-45 at level 2: text: italic underline strike
+    item-45 at level 2: text: italic-underline-strike
     item-46 at level 2: text: , 
-    item-47 at level 2: text: italic underline strike sub
+    item-47 at level 2: text: italic-underline-strike-sub
     item-48 at level 2: text: , 
-    item-49 at level 2: text: italic underline strike sup
+    item-49 at level 2: text: italic-underline-strike-sup
     item-50 at level 2: text: , 
     item-51 at level 2: text: bold
     item-52 at level 2: text: , 
-    item-53 at level 2: text: bold sub
+    item-53 at level 2: text: bold-sub
     item-54 at level 2: text: , 
-    item-55 at level 2: text: bold sup
+    item-55 at level 2: text: bold-sup
     item-56 at level 2: text: , 
-    item-57 at level 2: text: bold strike
+    item-57 at level 2: text: bold-strike
     item-58 at level 2: text: , 
-    item-59 at level 2: text: bold strike sub
+    item-59 at level 2: text: bold-strike-sub
     item-60 at level 2: text: , 
-    item-61 at level 2: text: bold strike sup
+    item-61 at level 2: text: bold-strike-sup
     item-62 at level 2: text: , 
-    item-63 at level 2: text: bold underline
+    item-63 at level 2: text: bold-underline
     item-64 at level 2: text: , 
-    item-65 at level 2: text: bold underline sub
+    item-65 at level 2: text: bold-underline-sub
     item-66 at level 2: text: , 
-    item-67 at level 2: text: bold underline sup
+    item-67 at level 2: text: bold-underline-sup
     item-68 at level 2: text: , 
-    item-69 at level 2: text: bold underline strike
+    item-69 at level 2: text: bold-underline-strike
     item-70 at level 2: text: , 
-    item-71 at level 2: text: bold underline strike sub
+    item-71 at level 2: text: bold-underline-strike-sub
     item-72 at level 2: text: , 
-    item-73 at level 2: text: bold underline strike sup
+    item-73 at level 2: text: bold-underline-strike-sup
     item-74 at level 2: text: , 
-    item-75 at level 2: text: bold italic
+    item-75 at level 2: text: bold-italic
     item-76 at level 2: text: , 
-    item-77 at level 2: text: bold italic sub
+    item-77 at level 2: text: bold-italic-sub
     item-78 at level 2: text: , 
-    item-79 at level 2: text: bold italic sup
+    item-79 at level 2: text: bold-italic-sup
     item-80 at level 2: text: , 
-    item-81 at level 2: text: bold italic strike
+    item-81 at level 2: text: bold-italic-strike
     item-82 at level 2: text: , 
-    item-83 at level 2: text: bold italic strike sub
+    item-83 at level 2: text: bold-italic-strike-sub
     item-84 at level 2: text: , 
-    item-85 at level 2: text: bold italic strike sup
+    item-85 at level 2: text: bold-italic-strike-sup
     item-86 at level 2: text: , 
-    item-87 at level 2: text: bold italic underline
+    item-87 at level 2: text: bold-italic-underline
     item-88 at level 2: text: , 
-    item-89 at level 2: text: bold italic underline sub
+    item-89 at level 2: text: bold-italic-underline-sub
     item-90 at level 2: text: , 
-    item-91 at level 2: text: bold italic underline sup
+    item-91 at level 2: text: bold-italic-underline-sup
     item-92 at level 2: text: , 
-    item-93 at level 2: text: bold italic underline strike
+    item-93 at level 2: text: bold-italic-underline-strike
     item-94 at level 2: text: , 
-    item-95 at level 2: text: bold italic underline strike sub
+    item-95 at level 2: text: bold-italic-underline-strike-sub
     item-96 at level 2: text: , 
-    item-97 at level 2: text: bold italic underline strike sup
+    item-97 at level 2: text: bold-italic-underline-strike-sup
     item-98 at level 2: text: .
   item-99 at level 1: inline: group group
     item-100 at level 2: text: Inline: 

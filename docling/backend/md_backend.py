@@ -53,6 +53,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
 from docling.utils.code_language import detect_code_language
+from docling.utils.markdown_math import _MATH
 from docling.utils.text_decoding import decode_text
 
 _MARKO_AVAILABLE: bool = False
@@ -92,10 +93,30 @@ try:  # pragma: no cover - import-time guard
         parse_children = True
         parse_group = 1
 
+    class _Math(marko.inline.InlineElement):
+        """A formula: `$...$`, `$$...$$`, `\\(...\\)` or `\\[...\\]`.
+
+        A dollar before a digit is an amount, not a formula (see
+        `docling.utils.markdown_math`). Code spans have a higher priority, so a
+        dollar in code stays code.
+        """
+
+        pattern = _MATH
+        priority = 6
+        parse_children = False
+        parse_group = 0
+
+        def __init__(self, match: re.Match[str]) -> None:
+            super().__init__(match)
+            self.tex = next(
+                (group for group in match.groups() if group is not None), ""
+            ).strip()
+
     _GFM_EXTENSION = MarkoExtension(
         elements=[
             _GfmParagraph,
             _GfmStrikethrough,
+            _Math,
             _gfm_el.Url,
             _gfm_el.Table,
             _gfm_el.TableRow,
@@ -447,6 +468,9 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         def _node_text(node) -> str:
             if isinstance(node, marko.inline.CodeSpan):
                 return str(node.children)
+            if isinstance(node, _Math):
+                # The cell text writes a formula as $...$, as the HTML backend does.
+                return f"${node.tex}$"
             if isinstance(node.children, str):
                 return _decode_char_references(node.children)
             return "".join(_node_text(c) for c in node.children)
@@ -477,6 +501,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             marko.inline.AutoLink,
             marko.inline.Image,
             _GfmStrikethrough,
+            _Math,
         )
 
         def _check(node) -> bool:
@@ -678,6 +703,16 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 item = doc.add_code(
                     parent=inline_parent,
                     text=snippet,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
+                )
+                collected_refs.append(item.get_ref())
+
+        elif isinstance(element, _Math):
+            if element.tex:
+                item = doc.add_formula(
+                    parent=inline_parent,
+                    text=element.tex,
                     formatting=formatting,
                     hyperlink=hyperlink,
                 )
@@ -1154,6 +1189,42 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             # text run does.
             self._pending_hard_line_breaks = 0
             self._pending_soft_line_break = False
+
+        elif isinstance(element, _Math):
+            _log.debug(" - Math: %s", element.tex)
+            if element.tex:
+                if self._pending_hard_line_breaks or self._pending_soft_line_break:
+                    # The break separator never goes inside the formula.
+                    doc.add_text(
+                        label=DocItemLabel.TEXT,
+                        parent=parent_item,
+                        text="\n" * self._pending_hard_line_breaks
+                        if self._pending_hard_line_breaks
+                        else " ",
+                    )
+                if creation_stack:
+                    # A heading or list item that starts with a formula: the item
+                    # holds its runs in a leading InlineGroup (see AGENTS.md).
+                    parent_item = self._flush_creation_stack(
+                        doc=doc,
+                        creation_stack=creation_stack,
+                        snippet_text="",
+                        parent_item=parent_item,
+                        list_ordered_flag_by_ref=list_ordered_flag_by_ref,
+                        list_start_by_ref=list_start_by_ref,
+                        list_item_counter_by_ref=list_item_counter_by_ref,
+                        list_last_item_by_ref=list_last_item_by_ref,
+                        formatting=None,
+                        hyperlink=None,
+                    )
+                doc.add_formula(
+                    parent=parent_item,
+                    text=element.tex,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
+                )
+                self._pending_hard_line_breaks = 0
+                self._pending_soft_line_break = False
 
         elif (
             isinstance(element, marko.block.CodeBlock | marko.block.FencedCode)

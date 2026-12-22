@@ -119,7 +119,8 @@ and pipeline. The pipeline does not flatten, so the tests are the only check.
   or in the pipeline, and do not remove the check from the test.
 - `tests/generate_flat_document.py` writes two documents from one content
   model in `tests/data/<format>/sources/`, for HTML, LaTeX, DOCX, Markdown,
-  AsciiDoc, MediaWiki, JATS, and ODT:
+  AsciiDoc, MediaWiki, JATS, ODT, and inline XBRL (in
+  `tests/data/xbrl/ixbrl/`):
   - `flat_basic`: a title, headings, paragraphs, bold, italic, a link, and a
     list. Each backend must give the same tree and the same DocLang.
   - `flat_document`: the corner cases: all combinations of formatting, and

@@ -20,10 +20,13 @@ from docling_core.types.doc import (
     ImageRef,
     ListItem,
     NodeItem,
+    RichTableCell,
     TableCell,
     TableData,
+    TableItem,
     TextItem,
 )
+from docling_core.types.doc.document import Script
 from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
@@ -122,12 +125,20 @@ _INLINE_FORMAT_RE: Final = re.compile(
     rf"|{_URL_START}(?P<bare_url>{_URL_SCHEME}[^\s\[\]<]*[^\s,.?!\[\]<)])"
     r"|(?<![\w\\])(?:link|(?P<mailto>mailto)):"
     rf"(?P<macro_target>[^:\s\[][^\s\[]*)\[(?P<macro_text>{_LINK_ATTRS})\]"
+    r"|(?<![\w\\])(?:latexmath|stem):\[(?P<math>(?:[^\]\\]|\\.)*)\]"
+    r"|<<(?P<xref>[\w:.-]+)(?:,\s*(?P<xref_text>[^>]*?))?>>"
+    # A span with roles: `[.underline]#text#` or `[.underline.line-through]##text##`.
+    r"|\[\.(?P<urole_name>[\w-]+(?:\.[\w-]+)*)\]##(?P<urole>.+?)##"
+    r"|\[\.(?P<role_name>[\w-]+(?:\.[\w-]+)*)\]#(?P<role>[^#]+?)#"
     r"|``(?P<umono>.+?)``"
     r"|\*\*(?P<ubold>.+?)\*\*"
     r"|__(?P<uitalic>.+?)__"
     r"|(?<!\w)`(?P<mono>[^`\s](?:[^`]*?[^`\s])?)`(?!\w)"
     r"|(?<!\w)\*(?P<bold>[^*\s](?:[^*]*?[^*\s])?)\*(?!\w)"
     r"|(?<!\w)_(?P<italic>[^_\s](?:[^_]*?[^_\s])?)_(?!\w)"
+    # Asciidoctor: subscript and superscript text has no spaces.
+    r"|~(?P<sub>[^~\s]+)~"
+    r"|\^(?P<sup>[^^\s]+)\^"
 )
 
 
@@ -138,6 +149,37 @@ class _InlineRun:
     italic: bool = False
     code: bool = False
     hyperlink: str | None = None
+    underline: bool = False
+    strikethrough: bool = False
+    script: Script = Script.BASELINE
+    formula: bool = False
+
+    def is_rich(self, bold: bool = False) -> bool:
+        """The run has formatting (other than `bold`), a link, code or a formula."""
+        return (
+            self.bold != bold
+            or self.italic
+            or self.code
+            or self.formula
+            or self.hyperlink is not None
+            or self.underline
+            or self.strikethrough
+            or self.script != Script.BASELINE
+        )
+
+    def formatting(self) -> Formatting | None:
+        formatting = Formatting(
+            bold=self.bold,
+            italic=self.italic,
+            underline=self.underline,
+            strikethrough=self.strikethrough,
+            script=self.script,
+        )
+        return None if formatting == Formatting() else formatting
+
+    def plain_text(self) -> str:
+        """The text in a plain cell text: a formula is $...$, as in HTML."""
+        return f"${self.text}$" if self.formula else self.text
 
 
 @dataclass(frozen=True)
@@ -1093,9 +1135,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             return []
         text = AsciiDocBackend._join_lines(text_data)
         runs = AsciiDocBackend._parse_inline(text, bold=bold)
-        if not any(
-            run.bold != bold or run.italic or run.code or run.hyperlink for run in runs
-        ):
+        if not any(run.is_rich(bold) for run in runs):
             doc.add_text(
                 text="".join(run.text for run in runs) if bold else text,
                 label=DocItemLabel.TEXT,
@@ -1112,7 +1152,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     def _mixed_runs(text: str) -> list[_InlineRun] | None:
         """The runs of a line with formatting, links or code, else None."""
         runs = AsciiDocBackend._parse_inline(text)
-        if any(run.bold or run.italic or run.code or run.hyperlink for run in runs):
+        if any(run.is_rich() for run in runs):
             return runs
         return None
 
@@ -1122,6 +1162,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         doc: DoclingDocument,
         parent: NodeItem | None,
         runs: list[_InlineRun] | None,
+        group_runs: bool = True,
     ) -> None:
         """Add runs in an InlineGroup under parent (see AGENTS.md); none: nothing."""
         if not runs:
@@ -1131,8 +1172,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         spaced: list[_InlineRun] = []
         for run in runs:
             core = run.text.strip()
-            if not run.code or not core:
-                spaced.append(replace(run, code=False))
+            if not (run.code or run.formula) or not core:
+                spaced.append(replace(run, code=False, formula=False))
                 continue
             lead, _, trail = run.text.partition(core)
             for part in (_InlineRun(lead), replace(run, text=core), _InlineRun(trail)):
@@ -1143,21 +1184,19 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             get_text=lambda run: run.text,
             with_text=lambda run, text: replace(run, text=text),
         )
-        group = doc.add_inline_group(parent=parent)
+        group = doc.add_inline_group(parent=parent) if group_runs else parent
         for run in trimmed:
             hyperlink = parse_hyperlink(run.hyperlink) if run.hyperlink else None
             if run.code:
                 doc.add_code(text=run.text, parent=group, hyperlink=hyperlink)
+            elif run.formula:
+                doc.add_formula(text=run.text, parent=group, hyperlink=hyperlink)
             else:
                 doc.add_text(
                     text=run.text,
                     label=DocItemLabel.TEXT,
                     parent=group,
-                    formatting=(
-                        Formatting(bold=run.bold, italic=run.italic)
-                        if run.bold or run.italic
-                        else None
-                    ),
+                    formatting=run.formatting(),
                     hyperlink=hyperlink,
                 )
 
@@ -1168,57 +1207,90 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         italic: bool = False,
         hyperlink: str | None = None,
     ) -> list[_InlineRun]:
-        """Split text into runs of plain, bold, italic, monospace and link text.
+        """Split text into runs of formatted text, code, formulas and links.
 
         `hyperlink` is set inside the text of a link. A link has no links in
         it, so a link form found there stays text of the outer link.
         """
+        return AsciiDocBackend._parse_runs(
+            text, _InlineRun("", bold=bold, italic=italic, hyperlink=hyperlink)
+        )
+
+    @staticmethod
+    def _parse_runs(text: str, base: _InlineRun) -> list[_InlineRun]:
+        """Split text into runs; each run has the style of `base` and its own."""
         runs: list[_InlineRun] = []
         position = 0
         for match in _INLINE_FORMAT_RE.finditer(text):
             if match.start() > position:
-                runs.append(
-                    _InlineRun(
-                        text[position : match.start()],
-                        bold=bold,
-                        italic=italic,
-                        hyperlink=hyperlink,
-                    )
-                )
+                runs.append(replace(base, text=text[position : match.start()]))
             if (link := AsciiDocBackend._match_link(match)) is not None:
                 target, link_text = link
-                if hyperlink is not None:
-                    runs.append(
-                        _InlineRun(match.group(0), bold, italic, hyperlink=hyperlink)
-                    )
+                if base.hyperlink is not None:
+                    runs.append(replace(base, text=match.group(0)))
                 elif link_text is None:
                     # No link text: the target itself is shown, as written.
                     shown = match.group("macro_target") or target
-                    runs.append(_InlineRun(shown, bold, italic, hyperlink=target))
+                    runs.append(replace(base, text=shown, hyperlink=target))
                     # Blank brackets have no link text, but their whitespace stays.
                     blank = match.group("url_text") or match.group("macro_text") or ""
                     if blank.isspace():
-                        runs.append(_InlineRun(blank, bold, italic))
+                        runs.append(replace(base, text=blank))
                 else:
                     runs.extend(
-                        AsciiDocBackend._parse_inline(link_text, bold, italic, target)
+                        AsciiDocBackend._parse_runs(
+                            link_text, replace(base, hyperlink=target)
+                        )
                     )
             elif (code := match.group("umono") or match.group("mono")) is not None:
-                runs.append(_InlineRun(code, code=True, hyperlink=hyperlink))
+                runs.append(_InlineRun(code, code=True, hyperlink=base.hyperlink))
+            elif (tex := match.group("math")) is not None:
+                tex = re.sub(r"\\([\]\\])", r"\1", tex).strip()
+                if tex:
+                    runs.append(_InlineRun(tex, formula=True, hyperlink=base.hyperlink))
+            elif (anchor := match.group("xref")) is not None:
+                # A cross reference: a link to the anchor of a section.
+                label = (match.group("xref_text") or "").strip() or anchor
+                if base.hyperlink is not None:
+                    runs.append(replace(base, text=label))
+                else:
+                    runs.extend(
+                        AsciiDocBackend._parse_runs(
+                            label, replace(base, hyperlink=f"#{anchor}")
+                        )
+                    )
             elif (inner := match.group("ubold") or match.group("bold")) is not None:
                 runs.extend(
-                    AsciiDocBackend._parse_inline(inner, True, italic, hyperlink)
+                    AsciiDocBackend._parse_runs(inner, replace(base, bold=True))
+                )
+            elif (inner := match.group("uitalic") or match.group("italic")) is not None:
+                runs.extend(
+                    AsciiDocBackend._parse_runs(inner, replace(base, italic=True))
+                )
+            elif (inner := match.group("urole") or match.group("role")) is not None:
+                # Other roles (for example a color) have no formatting.
+                roles = (match.group("urole_name") or match.group("role_name")).split(
+                    "."
+                )
+                style = replace(
+                    base,
+                    underline=base.underline or "underline" in roles,
+                    strikethrough=base.strikethrough or "line-through" in roles,
+                )
+                runs.extend(AsciiDocBackend._parse_runs(inner, style))
+            elif (inner := match.group("sub")) is not None:
+                runs.extend(
+                    AsciiDocBackend._parse_runs(inner, replace(base, script=Script.SUB))
                 )
             else:
-                inner = match.group("uitalic") or match.group("italic")
-                runs.extend(AsciiDocBackend._parse_inline(inner, bold, True, hyperlink))
+                runs.extend(
+                    AsciiDocBackend._parse_runs(
+                        match.group("sup"), replace(base, script=Script.SUPER)
+                    )
+                )
             position = match.end()
         if position < len(text):
-            runs.append(
-                _InlineRun(
-                    text[position:], bold=bold, italic=italic, hyperlink=hyperlink
-                )
-            )
+            runs.append(replace(base, text=text[position:]))
         return runs
 
     @staticmethod
@@ -1428,7 +1500,41 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             )
 
         data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
-        doc.add_table(data=data, parent=parent, caption=caption)
+        table = doc.add_table(data=data, parent=parent, caption=caption)
+        AsciiDocBackend._add_rich_cells(doc, table)
+
+    @staticmethod
+    def _add_rich_cells(doc: DoclingDocument, table: TableItem) -> None:
+        """Keep the formatting, code, formulas and links of the table cells.
+
+        A cell with them is a `RichTableCell`: its runs are in a group of the
+        table, and its text is the plain text.
+        """
+        cells: list[TableCell] = []
+        for cell in table.data.table_cells:
+            runs = AsciiDocBackend._parse_inline(cell.text)
+            if not any(run.is_rich() for run in runs):
+                cells.append(cell)
+                continue
+            row, col = cell.start_row_offset_idx, cell.start_col_offset_idx
+            group = doc.add_group(
+                label=GroupLabel.UNSPECIFIED,
+                name=f"rich_cell_group_{len(doc.tables) - 1}_{col}_{row}",
+                parent=table,
+            )
+            # One run is one item in the cell; more runs are an InlineGroup.
+            AsciiDocBackend._add_inline_runs(
+                doc=doc, parent=group, runs=runs, group_runs=len(runs) > 1
+            )
+            text = "".join(run.plain_text() for run in runs).strip()
+            cells.append(
+                RichTableCell(
+                    **cell.model_dump(exclude={"text", "ref"}),
+                    text=text,
+                    ref=group.get_ref(),
+                )
+            )
+        table.data.table_cells = cells
 
     @staticmethod
     def _table_column_count(attribute_line: str) -> int | None:

@@ -9,141 +9,194 @@ item-0 at level 0: unspecified: group _root_
     item-8 at level 2: text: , 
     item-9 at level 2: text: strike
     item-10 at level 2: text: , 
-    item-11 at level 2: text: strike sub
+    item-11 at level 2: text: strike-sub
     item-12 at level 2: text: , 
-    item-13 at level 2: text: strike sup
+    item-13 at level 2: text: strike-sup
     item-14 at level 2: text: , 
     item-15 at level 2: text: underline
     item-16 at level 2: text: , 
-    item-17 at level 2: text: underline sub
+    item-17 at level 2: text: underline-sub
     item-18 at level 2: text: , 
-    item-19 at level 2: text: underline sup
+    item-19 at level 2: text: underline-sup
     item-20 at level 2: text: , 
-    item-21 at level 2: text: underline strike
+    item-21 at level 2: text: underline-strike
     item-22 at level 2: text: , 
-    item-23 at level 2: text: underline strike sub
+    item-23 at level 2: text: underline-strike-sub
     item-24 at level 2: text: , 
-    item-25 at level 2: text: underline strike sup
+    item-25 at level 2: text: underline-strike-sup
     item-26 at level 2: text: , 
     item-27 at level 2: text: italic
     item-28 at level 2: text: , 
-    item-29 at level 2: text: italic sub
+    item-29 at level 2: text: italic-sub
     item-30 at level 2: text: , 
-    item-31 at level 2: text: italic sup
+    item-31 at level 2: text: italic-sup
     item-32 at level 2: text: , 
-    item-33 at level 2: text: italic strike
+    item-33 at level 2: text: italic-strike
     item-34 at level 2: text: , 
-    item-35 at level 2: text: italic strike sub
+    item-35 at level 2: text: italic-strike-sub
     item-36 at level 2: text: , 
-    item-37 at level 2: text: italic strike sup
+    item-37 at level 2: text: italic-strike-sup
     item-38 at level 2: text: , 
-    item-39 at level 2: text: italic underline
+    item-39 at level 2: text: italic-underline
     item-40 at level 2: text: , 
-    item-41 at level 2: text: italic underline sub
+    item-41 at level 2: text: italic-underline-sub
     item-42 at level 2: text: , 
-    item-43 at level 2: text: italic underline sup
+    item-43 at level 2: text: italic-underline-sup
     item-44 at level 2: text: , 
-    item-45 at level 2: text: italic underline strike
+    item-45 at level 2: text: italic-underline-strike
     item-46 at level 2: text: , 
-    item-47 at level 2: text: italic underline strike sub
+    item-47 at level 2: text: italic-underline-strike-sub
     item-48 at level 2: text: , 
-    item-49 at level 2: text: italic underline strike sup
+    item-49 at level 2: text: italic-underline-strike-sup
     item-50 at level 2: text: , 
     item-51 at level 2: text: bold
     item-52 at level 2: text: , 
-    item-53 at level 2: text: bold sub
+    item-53 at level 2: text: bold-sub
     item-54 at level 2: text: , 
-    item-55 at level 2: text: bold sup
+    item-55 at level 2: text: bold-sup
     item-56 at level 2: text: , 
-    item-57 at level 2: text: bold strike
+    item-57 at level 2: text: bold-strike
     item-58 at level 2: text: , 
-    item-59 at level 2: text: bold strike sub
+    item-59 at level 2: text: bold-strike-sub
     item-60 at level 2: text: , 
-    item-61 at level 2: text: bold strike sup
+    item-61 at level 2: text: bold-strike-sup
     item-62 at level 2: text: , 
-    item-63 at level 2: text: bold underline
+    item-63 at level 2: text: bold-underline
     item-64 at level 2: text: , 
-    item-65 at level 2: text: bold underline sub
+    item-65 at level 2: text: bold-underline-sub
     item-66 at level 2: text: , 
-    item-67 at level 2: text: bold underline sup
+    item-67 at level 2: text: bold-underline-sup
     item-68 at level 2: text: , 
-    item-69 at level 2: text: bold underline strike
+    item-69 at level 2: text: bold-underline-strike
     item-70 at level 2: text: , 
-    item-71 at level 2: text: bold underline strike sub
+    item-71 at level 2: text: bold-underline-strike-sub
     item-72 at level 2: text: , 
-    item-73 at level 2: text: bold underline strike sup
+    item-73 at level 2: text: bold-underline-strike-sup
     item-74 at level 2: text: , 
-    item-75 at level 2: text: bold italic
+    item-75 at level 2: text: bold-italic
     item-76 at level 2: text: , 
-    item-77 at level 2: text: bold italic sub
+    item-77 at level 2: text: bold-italic-sub
     item-78 at level 2: text: , 
-    item-79 at level 2: text: bold italic sup
+    item-79 at level 2: text: bold-italic-sup
     item-80 at level 2: text: , 
-    item-81 at level 2: text: bold italic strike
+    item-81 at level 2: text: bold-italic-strike
     item-82 at level 2: text: , 
-    item-83 at level 2: text: bold italic strike sub
+    item-83 at level 2: text: bold-italic-strike-sub
     item-84 at level 2: text: , 
-    item-85 at level 2: text: bold italic strike sup
+    item-85 at level 2: text: bold-italic-strike-sup
     item-86 at level 2: text: , 
-    item-87 at level 2: text: bold italic underline
+    item-87 at level 2: text: bold-italic-underline
     item-88 at level 2: text: , 
-    item-89 at level 2: text: bold italic underline sub
+    item-89 at level 2: text: bold-italic-underline-sub
     item-90 at level 2: text: , 
-    item-91 at level 2: text: bold italic underline sup
+    item-91 at level 2: text: bold-italic-underline-sup
     item-92 at level 2: text: , 
-    item-93 at level 2: text: bold italic underline strike
+    item-93 at level 2: text: bold-italic-underline-strike
     item-94 at level 2: text: , 
-    item-95 at level 2: text: bold italic underline strike sub
+    item-95 at level 2: text: bold-italic-underline-strike-sub
     item-96 at level 2: text: , 
-    item-97 at level 2: text: bold italic underline strike sup
+    item-97 at level 2: text: bold-italic-underline-strike-sup
     item-98 at level 2: text: .
   item-99 at level 1: inline: group group
     item-100 at level 2: text: Inline: 
     item-101 at level 2: text: bold
-    item-102 at level 2: text:  text, code print(1), a formula 
-    item-103 at level 2: formula: a+b
-    item-104 at level 2: text: , an external 
-    item-105 at level 2: text: link
-    item-106 at level 2: text:  and a reference to the lists.
-  item-107 at level 1: section_header: Heading with bold, italic, code, x^{2} and a link
-  item-108 at level 1: section_header: Third level with strike and H2O
-  item-109 at level 1: text: Text under the third level.
-  item-110 at level 1: section_header: Lists
-  item-111 at level 1: list: group list
-    item-112 at level 2: list_item: Level one with bold and code
-      item-113 at level 3: list: group list
-        item-114 at level 4: list_item: Level two with italic and a+b
-          item-115 at level 5: list: group list
-            item-116 at level 6: list_item: Level three with a link and underline
-        item-117 at level 4: list_item: Level two again
-    item-118 at level 2: list_item: Level one again
-  item-119 at level 1: list: group list
-    item-120 at level 2: list_item: First with strike
-      item-121 at level 3: list: group list
-        item-122 at level 4: list_item: Nested with x2
-          item-123 at level 5: list: group list
-            item-124 at level 6: list_item: Third level with a reference
-        item-125 at level 4: list_item: Nested second
-    item-126 at level 2: list_item: Second
-  item-127 at level 1: section_header: Tables
-  item-128 at level 1: table with [7x2]
-    item-129 at level 2: unspecified: group rich_cell_group_1_1_1
-      item-130 at level 3: inline: group group
-        item-131 at level 4: text: bold
-        item-132 at level 4: text:  and 
-        item-133 at level 4: text: italic
-    item-134 at level 2: unspecified: group rich_cell_group_1_1_3
-      item-135 at level 3: formula: a+b
-    item-136 at level 2: unspecified: group rich_cell_group_1_1_4
-      item-137 at level 3: text: link
-    item-138 at level 2: unspecified: group rich_cell_group_1_1_6
-      item-139 at level 3: inline: group group
-        item-140 at level 4: text: b
-        item-141 at level 4: text:  c 
-        item-142 at level 4: formula: d
-        item-143 at level 4: text:  
-        item-144 at level 4: text: e
-  item-145 at level 1: section_header: Code
-  item-146 at level 1: text: A code block:
-  item-147 at level 1: code: def add(a, b):
+    item-102 at level 2: text:  text, code 
+    item-103 at level 2: code: print(1)
+    item-104 at level 2: text: , a formula 
+    item-105 at level 2: formula: a+b
+    item-106 at level 2: text: , an external 
+    item-107 at level 2: text: link
+    item-108 at level 2: text:  and a reference to 
+    item-109 at level 2: text: the lists
+    item-110 at level 2: text: .
+  item-111 at level 1: section_header: 
+    item-112 at level 2: inline: group group
+      item-113 at level 3: text: Heading with 
+      item-114 at level 3: text: bold
+      item-115 at level 3: text: , 
+      item-116 at level 3: text: italic
+      item-117 at level 3: text: , 
+      item-118 at level 3: code: code
+      item-119 at level 3: text: , 
+      item-120 at level 3: formula: x^{2}
+      item-121 at level 3: text:  and 
+      item-122 at level 3: text: a link
+  item-123 at level 1: section_header: 
+    item-124 at level 2: inline: group group
+      item-125 at level 3: text: Third level with 
+      item-126 at level 3: text: strike
+      item-127 at level 3: text:  and H
+      item-128 at level 3: text: 2
+      item-129 at level 3: text: O
+  item-130 at level 1: text: Text under the third level.
+  item-131 at level 1: section_header: Lists
+  item-132 at level 1: list: group list
+    item-133 at level 2: list_item: 
+      item-134 at level 3: inline: group group
+        item-135 at level 4: text: Level one with 
+        item-136 at level 4: text: bold
+        item-137 at level 4: text:  and 
+        item-138 at level 4: code: code
+      item-139 at level 3: list: group list
+        item-140 at level 4: list_item: 
+          item-141 at level 5: inline: group group
+            item-142 at level 6: text: Level two with 
+            item-143 at level 6: text: italic
+            item-144 at level 6: text:  and 
+            item-145 at level 6: formula: a+b
+          item-146 at level 5: list: group list
+            item-147 at level 6: list_item: 
+              item-148 at level 7: inline: group group
+                item-149 at level 8: text: Level three with a 
+                item-150 at level 8: text: link
+                item-151 at level 8: text:  and 
+                item-152 at level 8: text: underline
+        item-153 at level 4: list_item: Level two again
+    item-154 at level 2: list_item: Level one again
+  item-155 at level 1: list: group list
+    item-156 at level 2: list_item: 
+      item-157 at level 3: inline: group group
+        item-158 at level 4: text: First with 
+        item-159 at level 4: text: strike
+      item-160 at level 3: list: group list
+        item-161 at level 4: list_item: 
+          item-162 at level 5: inline: group group
+            item-163 at level 6: text: Nested with x
+            item-164 at level 6: text: 2
+          item-165 at level 5: list: group list
+            item-166 at level 6: list_item: 
+              item-167 at level 7: inline: group group
+                item-168 at level 8: text: Third level with 
+                item-169 at level 8: text: a reference
+        item-170 at level 4: list_item: Nested second
+    item-171 at level 2: list_item: Second
+  item-172 at level 1: section_header: Tables
+  item-173 at level 1: table with [7x2]
+    item-174 at level 2: unspecified: group rich_cell_group_1_1_1
+      item-175 at level 3: inline: group group
+        item-176 at level 4: text: bold
+        item-177 at level 4: text:  and 
+        item-178 at level 4: text: italic
+    item-179 at level 2: unspecified: group rich_cell_group_1_1_2
+      item-180 at level 3: inline: group group
+        item-181 at level 4: text: call 
+        item-182 at level 4: code: x = 1
+    item-183 at level 2: unspecified: group rich_cell_group_1_1_3
+      item-184 at level 3: formula: a+b
+    item-185 at level 2: unspecified: group rich_cell_group_1_1_4
+      item-186 at level 3: text: link
+    item-187 at level 2: unspecified: group rich_cell_group_1_1_5
+      item-188 at level 3: text: the code
+    item-189 at level 2: unspecified: group rich_cell_group_1_1_6
+      item-190 at level 3: inline: group group
+        item-191 at level 4: text: b
+        item-192 at level 4: text:  
+        item-193 at level 4: code: c
+        item-194 at level 4: text:  
+        item-195 at level 4: formula: d
+        item-196 at level 4: text:  
+        item-197 at level 4: text: e
+  item-198 at level 1: section_header: Code
+  item-199 at level 1: text: A code block:
+  item-200 at level 1: code: def add(a, b):
     return a + b

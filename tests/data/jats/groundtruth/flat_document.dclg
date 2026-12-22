@@ -1,21 +1,26 @@
 <doclang>
   <heading>Flat document</heading>
   <heading level="2">Formatting</heading>
-  <text>All combinations: <subscript>sub</subscript>, <superscript>sup</superscript>, <strikethrough>strike</strikethrough>, <subscript><strikethrough>strike sub</strikethrough></subscript>, <superscript><strikethrough>strike sup</strikethrough></superscript>, <underline>underline</underline>, <subscript><underline>underline sub</underline></subscript>, <superscript><underline>underline sup</underline></superscript>, <strikethrough><underline>underline strike</underline></strikethrough>, <subscript><strikethrough><underline>underline strike sub</underline></strikethrough></subscript>, <superscript><strikethrough><underline>underline strike sup</underline></strikethrough></superscript>, <italic>italic</italic>, <subscript><italic>italic sub</italic></subscript>, <superscript><italic>italic sup</italic></superscript>, <strikethrough><italic>italic strike</italic></strikethrough>, <subscript><strikethrough><italic>italic strike sub</italic></strikethrough></subscript>, <superscript><strikethrough><italic>italic strike sup</italic></strikethrough></superscript>, <underline><italic>italic underline</italic></underline>, <subscript><underline><italic>italic underline sub</italic></underline></subscript>, <superscript><underline><italic>italic underline sup</italic></underline></superscript>, <strikethrough><underline><italic>italic underline strike</italic></underline></strikethrough>, <subscript><strikethrough><underline><italic>italic underline strike sub</italic></underline></strikethrough></subscript>, <superscript><strikethrough><underline><italic>italic underline strike sup</italic></underline></strikethrough></superscript>, <bold>bold</bold>, <subscript><bold>bold sub</bold></subscript>, <superscript><bold>bold sup</bold></superscript>, <strikethrough><bold>bold strike</bold></strikethrough>, <subscript><strikethrough><bold>bold strike sub</bold></strikethrough></subscript>, <superscript><strikethrough><bold>bold strike sup</bold></strikethrough></superscript>, <underline><bold>bold underline</bold></underline>, <subscript><underline><bold>bold underline sub</bold></underline></subscript>, <superscript><underline><bold>bold underline sup</bold></underline></superscript>, <strikethrough><underline><bold>bold underline strike</bold></underline></strikethrough>, <subscript><strikethrough><underline><bold>bold underline strike sub</bold></underline></strikethrough></subscript>, <superscript><strikethrough><underline><bold>bold underline strike sup</bold></underline></strikethrough></superscript>, <italic><bold>bold italic</bold></italic>, <subscript><italic><bold>bold italic sub</bold></italic></subscript>, <superscript><italic><bold>bold italic sup</bold></italic></superscript>, <strikethrough><italic><bold>bold italic strike</bold></italic></strikethrough>, <subscript><strikethrough><italic><bold>bold italic strike sub</bold></italic></strikethrough></subscript>, <superscript><strikethrough><italic><bold>bold italic strike sup</bold></italic></strikethrough></superscript>, <underline><italic><bold>bold italic underline</bold></italic></underline>, <subscript><underline><italic><bold>bold italic underline sub</bold></italic></underline></subscript>, <superscript><underline><italic><bold>bold italic underline sup</bold></italic></underline></superscript>, <strikethrough><underline><italic><bold>bold italic underline strike</bold></italic></underline></strikethrough>, <subscript><strikethrough><underline><italic><bold>bold italic underline strike sub</bold></italic></underline></strikethrough></subscript>, <superscript><strikethrough><underline><italic><bold>bold italic underline strike sup</bold></italic></underline></strikethrough></superscript>.</text>
-  <text>Inline: <bold>bold</bold> text, code print(1), a formula <formula>a+b</formula>, an external <text><href uri="https://example.com/docs"/>link</text> and a reference to the lists.</text>
-  <heading level="3">Heading with bold, italic, code, x^{2} and a link</heading>
-  <heading level="4">Third level with strike and H2O</heading>
+  <text>All combinations: <subscript>sub</subscript>, <superscript>sup</superscript>, <strikethrough>strike</strikethrough>, <subscript><strikethrough>strike-sub</strikethrough></subscript>, <superscript><strikethrough>strike-sup</strikethrough></superscript>, <underline>underline</underline>, <subscript><underline>underline-sub</underline></subscript>, <superscript><underline>underline-sup</underline></superscript>, <strikethrough><underline>underline-strike</underline></strikethrough>, <subscript><strikethrough><underline>underline-strike-sub</underline></strikethrough></subscript>, <superscript><strikethrough><underline>underline-strike-sup</underline></strikethrough></superscript>, <italic>italic</italic>, <subscript><italic>italic-sub</italic></subscript>, <superscript><italic>italic-sup</italic></superscript>, <strikethrough><italic>italic-strike</italic></strikethrough>, <subscript><strikethrough><italic>italic-strike-sub</italic></strikethrough></subscript>, <superscript><strikethrough><italic>italic-strike-sup</italic></strikethrough></superscript>, <underline><italic>italic-underline</italic></underline>, <subscript><underline><italic>italic-underline-sub</italic></underline></subscript>, <superscript><underline><italic>italic-underline-sup</italic></underline></superscript>, <strikethrough><underline><italic>italic-underline-strike</italic></underline></strikethrough>, <subscript><strikethrough><underline><italic>italic-underline-strike-sub</italic></underline></strikethrough></subscript>, <superscript><strikethrough><underline><italic>italic-underline-strike-sup</italic></underline></strikethrough></superscript>, <bold>bold</bold>, <subscript><bold>bold-sub</bold></subscript>, <superscript><bold>bold-sup</bold></superscript>, <strikethrough><bold>bold-strike</bold></strikethrough>, <subscript><strikethrough><bold>bold-strike-sub</bold></strikethrough></subscript>, <superscript><strikethrough><bold>bold-strike-sup</bold></strikethrough></superscript>, <underline><bold>bold-underline</bold></underline>, <subscript><underline><bold>bold-underline-sub</bold></underline></subscript>, <superscript><underline><bold>bold-underline-sup</bold></underline></superscript>, <strikethrough><underline><bold>bold-underline-strike</bold></underline></strikethrough>, <subscript><strikethrough><underline><bold>bold-underline-strike-sub</bold></underline></strikethrough></subscript>, <superscript><strikethrough><underline><bold>bold-underline-strike-sup</bold></underline></strikethrough></superscript>, <italic><bold>bold-italic</bold></italic>, <subscript><italic><bold>bold-italic-sub</bold></italic></subscript>, <superscript><italic><bold>bold-italic-sup</bold></italic></superscript>, <strikethrough><italic><bold>bold-italic-strike</bold></italic></strikethrough>, <subscript><strikethrough><italic><bold>bold-italic-strike-sub</bold></italic></strikethrough></subscript>, <superscript><strikethrough><italic><bold>bold-italic-strike-sup</bold></italic></strikethrough></superscript>, <underline><italic><bold>bold-italic-underline</bold></italic></underline>, <subscript><underline><italic><bold>bold-italic-underline-sub</bold></italic></underline></subscript>, <superscript><underline><italic><bold>bold-italic-underline-sup</bold></italic></underline></superscript>, <strikethrough><underline><italic><bold>bold-italic-underline-strike</bold></italic></underline></strikethrough>, <subscript><strikethrough><underline><italic><bold>bold-italic-underline-strike-sub</bold></italic></underline></strikethrough></subscript>, <superscript><strikethrough><underline><italic><bold>bold-italic-underline-strike-sup</bold></italic></underline></strikethrough></superscript>.</text>
+  <text>Inline: <bold>bold</bold> text, code <code>print(1)</code>, a formula <formula>a+b</formula>, an external <text><href uri="https://example.com/docs"/>link</text> and a reference to <text><href uri="#lists"/>the lists</text>.</text>
+  <heading level="3">Heading with <bold>bold</bold>, <italic>italic</italic>, <code>code</code>, <formula>x^{2}</formula> and <text><href uri="https://example.com/h"/>a link</text></heading>
+  <heading level="4">Third level with <strikethrough>strike</strikethrough> and H<subscript>2</subscript>O</heading>
   <text>Text under the third level.</text>
   <heading level="2">Lists</heading>
   <list>
     <ldiv/>
-    <text>Level one with bold and code</text>
+    <text>Level one with <bold>bold</bold> and <code>code</code></text>
     <list>
       <ldiv/>
-      <text>Level two with italic and a+b</text>
+      <text>Level two with <italic>italic</italic> and <formula>a+b</formula></text>
       <list>
         <ldiv/>
-        Level three with a link and underline
+        <content>Level three with a </content>
+        <text>
+          <href uri="https://example.com/l"/>
+          link
+        </text>
+        <content> and </content><underline>underline</underline>
       </list>
       <ldiv/>
       Level two again
@@ -27,17 +32,21 @@
     <ldiv>
       <marker>1.</marker>
     </ldiv>
-    <text>First with strike</text>
+    <text>First with <strikethrough>strike</strikethrough></text>
     <list class="ordered">
       <ldiv>
         <marker>1.</marker>
       </ldiv>
-      <text>Nested with x2</text>
+      <text>Nested with x<superscript>2</superscript></text>
       <list class="ordered">
         <ldiv>
           <marker>1.</marker>
         </ldiv>
-        Third level with a reference
+        <content>Third level with </content>
+        <text>
+          <href uri="#formatting"/>
+          a reference
+        </text>
       </list>
       <ldiv>
         <marker>2.</marker>
@@ -64,7 +73,7 @@
     <fcel/>
     Code
     <fcel/>
-    call x = 1
+    <text>call <code>x = 1</code></text>
     <nl/>
     <fcel/>
     Formula
@@ -82,12 +91,15 @@
     <fcel/>
     Reference
     <fcel/>
-    the code
+    <text>
+      <href uri="#code"/>
+      the code
+    </text>
     <nl/>
     <fcel/>
     Mixed
     <fcel/>
-    <text><bold>b</bold> c <formula>d</formula> <text><href uri="https://example.com/e"/>e</text></text>
+    <text><bold>b</bold> <code>c</code> <formula>d</formula> <text><href uri="https://example.com/e"/>e</text></text>
     <nl/>
   </table>
   <heading level="2">Code</heading>

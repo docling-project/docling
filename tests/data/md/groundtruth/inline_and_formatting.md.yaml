@@ -1307,13 +1307,13 @@ texts:
 - children: []
   content_layer: body
   hyperlink: https://en.wikipedia.org/wiki/Albert_Einstein
-  label: text
-  orig: $$E=mc^2$$
+  label: formula
+  orig: E=mc^2
   parent:
     $ref: '#/body'
   prov: []
   self_ref: '#/texts/53'
-  text: $$E=mc^2$$
+  text: E=mc^2
 - children: []
   content_layer: body
   label: section_header

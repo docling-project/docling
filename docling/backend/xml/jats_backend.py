@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import traceback
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
@@ -896,6 +897,69 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return parse_hyperlink(href.strip()) if href else None
 
     @staticmethod
+    def _section_link(ref_type: str | None, rid: str | None) -> AnyUrl | Path | None:
+        """The link of an `<xref>` to a section: `#` and the id of the section."""
+        if ref_type != "sec" or not rid or not rid.strip():
+            return None
+        return parse_hyperlink(f"#{rid.strip()}")
+
+    @staticmethod
+    def _code_segment(
+        text: str,
+        formatting: Formatting | None,
+        hyperlink: AnyUrl | Path | None,
+    ) -> InlineSegment | None:
+        """Inline code: the text of a `<monospace>`, as a CODE run."""
+        text = JatsDocumentBackend._normalize_xml_line_breaks(text)
+        if not text.strip():
+            return None
+        return InlineSegment(
+            label=DocItemLabel.CODE,
+            text=text,
+            formatting=formatting,
+            hyperlink=hyperlink,
+        )
+
+    @staticmethod
+    def _add_rich_item(
+        doc: DoclingDocument,
+        segments: list[InlineSegment],
+        add: Callable[..., NodeItem],
+    ) -> NodeItem:
+        """Add a heading or list item with its runs (see AGENTS.md).
+
+        Plain text, or one run with formatting or a link, is the item itself.
+        Two or more runs, or a formula or code, are in a leading `InlineGroup`
+        and the text of the item is "".
+        """
+        segments = JatsDocumentBackend._trim_segment_edges(segments)
+        if len(segments) == 1 and segments[0].label == DocItemLabel.TEXT:
+            segment = segments[0]
+            return add(
+                text=segment.text,
+                formatting=segment.formatting,
+                hyperlink=segment.hyperlink,
+            )
+        item = add(text="")
+        JatsDocumentBackend._emit_inline(doc, item, segments, always_group=True)
+        return item
+
+    @staticmethod
+    def _heading_segments(nodes: list[etree._Element]) -> list[InlineSegment]:
+        """The runs of a heading's label and title, separated by a space."""
+        segments: list[InlineSegment] = []
+        for node in nodes:
+            part = JatsDocumentBackend._trim_segment_edges(
+                JatsDocumentBackend._walk_inline_formula(node, resolve_ext_links=True)
+            )
+            if not part:
+                continue
+            if segments:
+                JatsDocumentBackend._append_run(segments, " ", None)
+            JatsDocumentBackend._extend_segments(segments, part)
+        return segments
+
+    @staticmethod
     def _trim_segment_edges(segments: list[InlineSegment]) -> list[InlineSegment]:
         """Trim the outer edges of a segment sequence, keeping interior whitespace."""
         return trim_run_edges(
@@ -934,6 +998,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 hyperlink = ext_link
+        if resolve_ext_links and node.tag == "xref":
+            hyperlink = (
+                JatsDocumentBackend._section_link(node.get("ref-type"), node.get("rid"))
+                or hyperlink
+            )
         segments: list[InlineSegment] = []
         if node.text:
             text = JatsDocumentBackend._normalize_xml_line_breaks(node.text)
@@ -961,6 +1030,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                             hyperlink=hyperlink,
                         )
                     )
+            elif tag == "monospace":
+                code = JatsDocumentBackend._code_segment(
+                    "".join(child.itertext()), current, hyperlink
+                )
+                if code is not None:
+                    segments.append(code)
             else:
                 child_segments = JatsDocumentBackend._walk_inline_formula(
                     child,
@@ -1271,17 +1346,33 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 ):
                     # The MathML alternative of a formula already kept as tex-math.
                     continue
+                if child.name == "monospace":
+                    code = JatsDocumentBackend._code_segment(
+                        child.get_text(), formatting, hyperlink
+                    )
+                    if code is not None:
+                        segments.append(code)
+                    continue
                 href = (
                     child.get("xlink:href")
                     if child.name in {"ext-link", "uri"}
                     else None
                 )
+                child_link = (
+                    JatsDocumentBackend._parse_ext_link_href(href)
+                    if isinstance(href, str)
+                    else None
+                )
+                if child.name == "xref":
+                    ref_type, rid = child.get("ref-type"), child.get("rid")
+                    child_link = JatsDocumentBackend._section_link(
+                        ref_type if isinstance(ref_type, str) else None,
+                        rid if isinstance(rid, str) else None,
+                    )
                 child_segments = JatsDocumentBackend._walk_table_cell(
                     child,
                     JatsDocumentBackend._merge_formatting(formatting, child.name),
-                    JatsDocumentBackend._parse_ext_link_href(href)
-                    if isinstance(href, str)
-                    else hyperlink,
+                    child_link or hyperlink,
                 )
                 if (
                     child.name in {"p", "list-item"}
@@ -1666,6 +1757,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 current_hyperlink = ext_link
+        if node.tag == "xref":
+            current_hyperlink = (
+                JatsDocumentBackend._section_link(node.get("ref-type"), node.get("rid"))
+                or current_hyperlink
+            )
         inline_segments: list[InlineSegment] = []
         if node.text:
             JatsDocumentBackend._append_run(
@@ -1688,13 +1784,24 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if child.tag in ("sec", "ack"):
                 header = child.xpath("title|label")
                 text: str | None = None
+                segments: list[InlineSegment] = []
                 if len(header) > 0:
-                    text = JatsDocumentBackend._get_heading_text(header)
+                    # The title keeps its formatting, code, formulas and links.
+                    segments = JatsDocumentBackend._heading_segments(header)
+                    text = "".join(segment.text for segment in segments).strip()
                 elif child.tag == "ack":
                     text = DEFAULT_HEADER_ACKNOWLEDGMENTS
+                    segments = [InlineSegment(label=DocItemLabel.TEXT, text=text)]
                 if text:
                     self.hlevel += 1
-                    doc.add_heading(text=text, parent=parent, level=self.hlevel)
+                    level = self.hlevel
+                    JatsDocumentBackend._add_rich_item(
+                        doc,
+                        segments,
+                        lambda **kwargs: doc.add_heading(
+                            parent=parent, level=level, **kwargs
+                        ),
+                    )
             elif child.tag == "list":
                 new_parent = doc.add_group(
                     label=GroupLabel.LIST, name="list", parent=parent
@@ -1702,23 +1809,37 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             elif child.tag == "list-item":
                 # TODO: address non-paragraph, non-list content inside list-item
                 #       (e.g. disp-formula, fig, table-wrap)
-                text_parts: list[str] = []
+                item_segments: list[InlineSegment] = []
                 nested_lists: list[etree._Element] = []
 
                 for elem in child:
                     if elem.tag == "p":
-                        text_parts.append(JatsDocumentBackend._get_text(elem).strip())
+                        # The item keeps its formatting, code, formulas and links.
+                        part = JatsDocumentBackend._trim_segment_edges(
+                            JatsDocumentBackend._walk_inline_formula(
+                                elem, resolve_ext_links=True
+                            )
+                        )
+                        if part and item_segments:
+                            JatsDocumentBackend._append_run(item_segments, " ", None)
+                        JatsDocumentBackend._extend_segments(item_segments, part)
                     elif elem.tag == "list":
                         nested_lists.append(elem)
 
-                text = " ".join(part for part in text_parts if part)
-
-                new_parent = doc.add_list_item(
-                    text=text,
-                    enumerated=node.get("list-type", "").strip().lower()
-                    in _ORDERED_LIST_TYPES,
-                    marker=JatsDocumentBackend._get_label(child),
-                    parent=parent,
+                enumerated = (
+                    node.get("list-type", "").strip().lower() in _ORDERED_LIST_TYPES
+                )
+                marker = JatsDocumentBackend._get_label(child)
+                list_parent = parent
+                new_parent = JatsDocumentBackend._add_rich_item(
+                    doc,
+                    item_segments,
+                    lambda **kwargs: doc.add_list_item(
+                        enumerated=enumerated,
+                        marker=marker,
+                        parent=list_parent,
+                        **kwargs,
+                    ),
                 )
 
                 for nested in nested_lists:
@@ -1767,6 +1888,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 stop_walk = True
             elif child.tag in ("preformat", "code"):
                 self._add_code_block(doc, parent, child)
+                stop_walk = True
+            elif child.tag == "monospace":
+                code = JatsDocumentBackend._code_segment(
+                    "".join(child.itertext()), current, current_hyperlink
+                )
+                if code is not None:
+                    inline_segments.append(code)
                 stop_walk = True
             elif child.tag == "inline-formula":
                 # Inline formula: tex-math stays inline, unlike block <disp-formula>.

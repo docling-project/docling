@@ -24,9 +24,10 @@ expected failure until the backend is fixed.
 
 Each format uses the different markups that mean the same, for example `<b>` and
 `<strong>`, `\\textit` and `\\emph`, `$...$` and `\\(...\\)`, or MathML and
-`data-math-tex`. USPTO is not here: a patent has a fixed structure (title,
-abstract, claims and description) and not free content. Run from the repository
-root:
+`data-math-tex`. XBRL is an inline XBRL report: XHTML with facts, which the
+XBRL backend reads with the HTML backend. USPTO is not here: a patent has a
+fixed structure (title, abstract, claims and description) and not free content.
+Run from the repository root:
 
     uv run python tests/generate_flat_document.py
 """
@@ -144,7 +145,8 @@ def combinations() -> list[Inline]:
             styles = [key for key, on in zip("bius", flags) if on]
             if not styles and not script:
                 continue
-            name = " ".join(
+            # No spaces: AsciiDoc subscript and superscript text has none.
+            name = "-".join(
                 [NAMES[key] for key in styles] + ([script] if script else [])
             )
             if not first:
@@ -924,25 +926,33 @@ def to_markdown(content: list[Block]) -> str:
 
 # --- AsciiDoc ------------------------------------------------------------------
 
-ADOC_STYLES = {
-    "b": ("**", "**"),
-    "i": ("__", "__"),
-    "u": ("[.underline]##", "##"),
-    "s": ("[.line-through]##", "##"),
-    "sub": ("~", "~"),
-    "sup": ("^", "^"),
-}
+
+def adoc_run(run: Run) -> str:
+    text = run.text
+    # The roles are the inner span: a `##` span in another one would end it.
+    roles = [
+        role
+        for key, role in (("u", "underline"), ("s", "line-through"))
+        if key in run.styles
+    ]
+    if roles:
+        text = f"[.{'.'.join(roles)}]##{text}##"
+    if "sub" in run.styles:
+        text = f"~{text}~"
+    if "sup" in run.styles:
+        text = f"^{text}^"
+    if "i" in run.styles:
+        text = f"__{text}__"
+    if "b" in run.styles:
+        text = f"**{text}**"
+    return text
 
 
 def adoc_inline(parts: list[Inline]) -> str:
     out = []
     for part in parts:
         if isinstance(part, Run):
-            text = part.text
-            for style in sorted(part.styles):
-                start, end = ADOC_STYLES[style]
-                text = f"{start}{text}{end}"
-            out.append(text)
+            out.append(adoc_run(part))
         elif isinstance(part, Code):
             out.append(f"``{part.text}``")
         elif isinstance(part, Math):
@@ -1285,6 +1295,57 @@ def to_odt(content: list[Block]) -> bytes:
     return stream.getvalue()
 
 
+# --- Inline XBRL ---------------------------------------------------------------
+
+IXBRL_NAMESPACES = (
+    'xmlns="http://www.w3.org/1999/xhtml"'
+    ' xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"'
+    ' xmlns:xbrli="http://www.xbrl.org/2003/instance"'
+    ' xmlns:link="http://www.xbrl.org/2003/linkbase"'
+    ' xmlns:xlink="http://www.w3.org/1999/xlink"'
+    ' xmlns:dei="http://xbrl.sec.gov/dei/2025"'
+)
+
+# The facts of the report are in a hidden header, as in a real report.
+IXBRL_HEADER = (
+    '  <div style="display:none"><ix:header><ix:resources>'
+    '<xbrli:context id="c1"><xbrli:entity>'
+    '<xbrli:identifier scheme="http://www.sec.gov/CIK">0000000000</xbrli:identifier>'
+    "</xbrli:entity><xbrli:period><xbrli:instant>2026-12-31</xbrli:instant>"
+    "</xbrli:period></xbrli:context>"
+    "</ix:resources></ix:header></div>"
+)
+
+
+def to_ixbrl(content: list[Block]) -> str:
+    """An inline XBRL report: XHTML with the title tagged as a fact."""
+    body = to_html(content).split("<body>\n", 1)[1].rsplit("</body>", 1)[0]
+    # The title is a fact: the tag is transparent for the text.
+    body = re.sub(
+        r"<h1>(.*?)</h1>",
+        r'<h1><ix:nonNumeric name="dei:DocumentType" contextRef="c1">\1'
+        r"</ix:nonNumeric></h1>",
+        body,
+        count=1,
+    )
+    body = body.replace("<math ", '<math xmlns="http://www.w3.org/1998/Math/MathML" ')
+    return "\n".join(
+        [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            f"<html {IXBRL_NAMESPACES}>",
+            "<head>",
+            '  <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>',
+            "  <title>Report</title>",
+            "</head>",
+            "<body>",
+            IXBRL_HEADER,
+            body + "</body>",
+            "</html>",
+            "",
+        ]
+    )
+
+
 # --- Formats -------------------------------------------------------------------
 
 
@@ -1303,13 +1364,14 @@ class Format:
     limits: frozenset[str] = frozenset()
     # The format can express these features, but the backend loses them.
     gaps: Mapping[str, str] = field(default_factory=dict)
+    sources: str = "sources"  # the directory of the sources in `directory`
 
     @property
     def missing(self) -> set[str]:
         return set(self.limits) | set(self.gaps)
 
     def source(self, name: str) -> Path:
-        return ROOT / self.directory / "sources" / f"{name}{self.suffix}"
+        return ROOT / self.directory / self.sources / f"{name}{self.suffix}"
 
 
 FORMATS: dict[str, Format] = {
@@ -1322,7 +1384,6 @@ FORMATS: dict[str, Format] = {
         _text(to_markdown),
         # CommonMark and GFM have no markup for these.
         limits=frozenset({"u", "sub", "sup"}),
-        gaps={"math": "`$a+b$` stays text, not a formula"},
     ),
     "asciidoc": Format(
         "asciidoc",
@@ -1331,15 +1392,6 @@ FORMATS: dict[str, Format] = {
         # A nested ordered list cannot have arabic numbers. A `.` list, like an
         # `<ol>` without `start`, gets no marker.
         limits=frozenset({"marker"}),
-        gaps={
-            "u": "`[.underline]##...##` stays text",
-            "s": "`[.line-through]##...##` stays text",
-            "sub": "`~...~` stays text",
-            "sup": "`^...^` stays text",
-            "math": "`latexmath:[...]` stays text",
-            "ref": "`<<anchor,text>>` stays text",
-            "cell_inline": "the markup in a table cell stays text",
-        },
     ),
     "mediawiki": Format(
         "mediawiki",
@@ -1348,17 +1400,8 @@ FORMATS: dict[str, Format] = {
         # A `#` list, like an `<ol>` without `start`, gets no marker.
         limits=frozenset({"marker"}),
     ),
-    "jats": Format(
-        "jats",
-        ".nxml",
-        _text(to_jats),
-        gaps={
-            "code": "`<monospace>` is plain text, not code",
-            "ref": "`<xref>` to a section is plain text, without its link",
-            "heading_inline": "a section title loses its formatting and links",
-            "item_inline": "a list item loses its formatting and links",
-        },
-    ),
+    "jats": Format("jats", ".nxml", _text(to_jats)),
+    "xbrl": Format("xbrl", ".htm", _text(to_ixbrl), sources="ixbrl"),
     "odt": Format(
         "odf",
         ".odt",
