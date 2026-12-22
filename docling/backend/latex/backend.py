@@ -13,6 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.latex.constants import ENV_COMMENT
 from docling.backend.latex.constants import MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
@@ -170,6 +171,7 @@ class LatexDocumentBackend(
             doc.add_text(label=DocItemLabel.TEXT, text=self.latex_text)
             return doc
 
+        nodes = self._drop_commented_environments(nodes)
         self._preserve_source_commands(nodes, doc)
 
         workers = max(1, (os.cpu_count() or 2) - 1)
@@ -197,6 +199,28 @@ class LatexDocumentBackend(
             self._tikz_executor.shutdown(wait=False)
 
         return doc
+
+    def _drop_commented_environments(self, nodes):
+        """Remove ``comment`` environments from the parse tree.
+
+        The comment package typesets nothing between ``\\begin{comment}`` and
+        ``\\end{comment}``, so the content has to be dropped before any handler
+        walks the tree: otherwise it lands in the document, and inside a table
+        it is merged into the neighbouring row.
+        """
+        if not nodes:
+            return nodes
+        kept = []
+        for node in nodes:
+            if (
+                isinstance(node, LatexEnvironmentNode)
+                and node.envname in ENV_COMMENT
+            ):
+                continue
+            for children in iter_child_nodelists(node):
+                children[:] = self._drop_commented_environments(children)
+            kept.append(node)
+        return kept
 
     def _preserve_source_commands(self, nodes, doc: DoclingDocument) -> None:
         """Keep source commands in a layer supported by DocLang."""
