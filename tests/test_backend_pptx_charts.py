@@ -593,3 +593,24 @@ def test_chart_title_becomes_the_caption(tmp_path: Path, linked: bool):
     doc = get_converter().convert(path).document
     assert len(doc.pictures) == 1
     assert doc.pictures[0].caption_text(doc) == "Sales 2026"
+
+
+@pytest.mark.parametrize("bad_count", ["abc", "3.0", ""])
+def test_chart_ignores_malformed_ptcount_val(tmp_path: Path, bad_count: str):
+    """A non-integer c:ptCount/@val must not drop the chart data table."""
+    from pptx.oxml.ns import qn
+
+    prs, plot = _single_plot_deck("barChart")
+    for pt_count in plot.iter(qn("c:ptCount")):
+        pt_count.set("val", bad_count)
+    path = tmp_path / "bad_ptcount.pptx"
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    assert _grid(doc.pictures[0]) == [
+        ["", "2026"],
+        ["Q1", "10"],
+        ["Q2", "20"],
+        ["Q3", "30"],
+    ]
