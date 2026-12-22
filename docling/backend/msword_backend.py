@@ -2595,9 +2595,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """
         return any("title" in label.lower() for label in labels if label)
 
-    @classmethod
     def _get_format_from_run(
-        cls,
+        self,
         run: Run,
         paragraph: Paragraph | None = None,
         style_chain: Sequence[CharacterStyle] | None = None,
@@ -2673,7 +2672,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
                 if not is_bold and paragraph is not None:
                     if style_chain is None:
-                        style_chain = tuple(cls._iter_style_chain(paragraph.style))
+                        style_chain = self._get_style_chain(paragraph.style)
                     for chain_style in style_chain:
                         if chain_style.font.bold:
                             is_bold = True
@@ -2686,10 +2685,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # ancestors.
         inherited: tuple[CharacterStyle, ...] = ()
         try:
-            inherited = tuple(cls._iter_style_chain(run.style))
+            inherited = self._get_style_chain(run.style)
             if paragraph is not None:
                 if style_chain is None:
-                    style_chain = tuple(cls._iter_style_chain(paragraph.style))
+                    style_chain = self._get_style_chain(paragraph.style)
                 inherited += tuple(style_chain)
         except Exception:
             pass
@@ -4595,7 +4594,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             for rn in runs:
                 item: Run = Run(rn, self.docx_obj)
                 if item is not None:
-                    fm = MsWordDocumentBackend._get_format_from_run(item)
+                    fm = self._get_format_from_run(item)
                     if fm != Formatting():
                         return True
 
