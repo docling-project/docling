@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import importlib.util
 import logging
 from typing import List, Optional
 
@@ -8,6 +9,16 @@ from docling.datamodel.accelerator_options import AcceleratorDevice
 from docling.exceptions import AcceleratorDeviceNotAvailableError
 
 _log = logging.getLogger(__name__)
+
+
+def _vulkan_available() -> bool:
+    # The "vulkan" torch device comes from the torchvulkan package, which
+    # registers it on import.
+    if importlib.util.find_spec("torchvulkan") is None:
+        return False
+    import torchvulkan
+
+    return torchvulkan.is_available()
 
 
 def decide_device(
@@ -54,6 +65,10 @@ def decide_device(
             device = "mps"
         elif has_xpu:
             device = "xpu"
+        elif (
+            supported_devices is None or AcceleratorDevice.VULKAN in supported_devices
+        ) and _vulkan_available():
+            device = "vulkan"
 
     elif accelerator_device.startswith("cuda"):
         if (
@@ -124,13 +139,30 @@ def decide_device(
                 "Please ensure PyTorch with Intel XPU support is installed, or use --device auto/cpu."
             )
 
+    elif accelerator_device == AcceleratorDevice.VULKAN.value:
+        if (
+            supported_devices is not None
+            and AcceleratorDevice.VULKAN not in supported_devices
+        ):
+            raise AcceleratorDeviceNotAvailableError(
+                f"Vulkan is not supported by this model. Supported devices: {[d.value for d in supported_devices]}"
+            )
+
+        if _vulkan_available():
+            device = "vulkan"
+        else:
+            raise AcceleratorDeviceNotAvailableError(
+                "Vulkan is not available in the system. "
+                "Please ensure torchvulkan is installed and a Vulkan driver is present, or use --device auto/cpu."
+            )
+
     elif accelerator_device == AcceleratorDevice.CPU.value:
         device = "cpu"
 
     else:
         raise AcceleratorDeviceNotAvailableError(
             f"Unknown device option '{accelerator_device}'. "
-            f"Valid options are: auto, cpu, cuda, mps, xpu, or cuda:N"
+            f"Valid options are: auto, cpu, cuda, mps, xpu, vulkan, or cuda:N"
         )
 
     _log.info("Accelerator device: '%s'", device)

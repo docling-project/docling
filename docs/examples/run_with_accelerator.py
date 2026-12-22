@@ -1,5 +1,5 @@
 # %% [markdown]
-# Run conversion with an explicit accelerator configuration (CPU/MPS/CUDA/XPU).
+# Run conversion with an explicit accelerator configuration (CPU/MPS/CUDA/XPU/Vulkan).
 #
 # What this example does
 # - Shows how to select the accelerator device and thread count.
@@ -7,13 +7,14 @@
 #
 # How to run
 # - From the repo root: `python docs/examples/run_with_accelerator.py`.
-# - Toggle the commented `AcceleratorOptions` examples to try AUTO/MPS/CUDA/XPU.
+# - Toggle the commented `AcceleratorOptions` examples to try AUTO/MPS/CUDA/XPU/VULKAN.
 #
 # Notes
 # - EasyOCR does not support `cuda:N` device selection (defaults to `cuda:0`).
 # - `settings.debug.profile_pipeline_timings = True` prints profiling details.
 # - `AcceleratorDevice.MPS` is macOS-only; `CUDA` and `XPU` require a compatible GPU and
-#   CUDA/XPU-enabled PyTorch build. CPU mode works everywhere.
+#   CUDA/XPU-enabled PyTorch build. `VULKAN` requires the `torchvulkan` package and a
+#   Vulkan driver. CPU mode works everywhere.
 
 # %%
 
@@ -54,6 +55,9 @@ def main():
     # )
     # accelerator_options = AcceleratorOptions(
     #     num_threads=8, device=AcceleratorDevice.CUDA
+    # )
+    # accelerator_options = AcceleratorOptions(
+    #     num_threads=8, device=AcceleratorDevice.VULKAN
     # )
 
     # EasyOCR doesn't support cuda:N allocation, defaults to cuda:0

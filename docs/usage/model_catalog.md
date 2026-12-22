@@ -201,7 +201,7 @@ The following table shows all processing stages in Docling, their model families
 
 | Model | Inference Engine | Supported Devices |
 |-------|------------------|-------------------|
-| All layout models | Transformers | CPU, CUDA, MPS, XPU |
+| All layout models | Transformers | CPU, CUDA, MPS, XPU, Vulkan |
 
 **Note:** Layout models run through `AutoModelForObjectDetection`, reading their label map
 from the model repository's own `config.json`. Only `docling-layout-heron` also supports ONNXRuntime.
@@ -214,10 +214,12 @@ object-detection path — but selecting `DOCLING_LAYOUT_V2` warns and falls back
 
 | Model | Inference Engine | Supported Devices |
 |-------|------------------|-------------------|
-| TableFormer (fast) | docling-ibm-models | CPU, CUDA, XPU |
-| TableFormer (accurate) | docling-ibm-models | CPU, CUDA, XPU |
+| TableFormer (fast) | docling-ibm-models | CPU, CUDA, XPU, Vulkan |
+| TableFormer (accurate) | docling-ibm-models | CPU, CUDA, XPU, Vulkan |
 
 **Note:** MPS is currently disabled for TableFormer due to performance issues.
+
+**Vulkan:** the `vulkan` device needs the [torchvulkan](https://github.com/zainsharief/torchvulkan) package (`pip install torchvulkan`), which runs PyTorch on any GPU with a Vulkan driver, such as AMD or Intel GPUs without ROCm or XPU support.
 
 ### Image Classifier (Picture Classifier)
 
