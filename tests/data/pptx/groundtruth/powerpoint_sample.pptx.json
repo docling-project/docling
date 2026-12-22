@@ -127,6 +127,9 @@
         },
         {
           "$ref": "#/texts/26"
+        },
+        {
+          "$ref": "#/texts/27"
         }
       ],
       "content_layer": "body",
@@ -524,7 +527,14 @@
         }
       ],
       "orig": "Some notes on the second slide.",
-      "text": "Some notes on the second slide."
+      "text": "Some notes on the second slide.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/9",
@@ -1154,12 +1164,53 @@
           },
           "charspan": [
             0,
-            53
+            31
           ]
         }
       ],
-      "orig": "Final notes on the third slide.\nSecond line of notes.",
-      "text": "Final notes on the third slide.\nSecond line of notes."
+      "orig": "Final notes on the third slide.",
+      "text": "Final notes on the third slide.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/27",
+      "parent": {
+        "$ref": "#/groups/3"
+      },
+      "children": [],
+      "content_layer": "notes",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 3,
+          "bbox": {
+            "l": 0.0,
+            "t": 0.0,
+            "r": 0.0,
+            "b": 0.0,
+            "coord_origin": "TOPLEFT"
+          },
+          "charspan": [
+            0,
+            21
+          ]
+        }
+      ],
+      "orig": "Second line of notes.",
+      "text": "Second line of notes.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     }
   ],
   "pictures": [],

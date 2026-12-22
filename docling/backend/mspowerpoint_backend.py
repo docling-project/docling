@@ -1515,6 +1515,54 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
         return item
 
+    def _handle_notes(
+        self, text_frame, parent_slide, slide_ind: int, doc: DoclingDocument
+    ) -> None:
+        """Add the speaker notes of a slide, keeping the links and formatting of runs.
+
+        Each non-empty notes paragraph goes into the notes layer: a single run
+        gives one item with its formatting and link, and several runs go into an
+        inline group, as for body text.
+
+        Args:
+            text_frame: The notes text frame of the slide.
+            parent_slide: The slide group to add the notes under.
+            slide_ind: The zero-based index of the slide.
+            doc: The document to add the notes to.
+        """
+
+        def make_prov(text: str) -> ProvenanceItem:
+            return ProvenanceItem(
+                page_no=slide_ind + 1,
+                charspan=[0, len(text)],
+                bbox=BoundingBox(l=0, t=0, r=0, b=0),
+            )
+
+        for paragraph in text_frame.paragraphs:
+            runs = _block_runs(self._iter_paragraph_runs(paragraph))
+            if not any(text.strip() for _, text, _, _ in runs):
+                continue
+            if len(runs) == 1:
+                label, text, format, hyperlink = runs[0]
+                runs = [(label, text.strip(), format, hyperlink)]
+            parent = (
+                doc.add_inline_group(
+                    parent=parent_slide, content_layer=ContentLayer.NOTES
+                )
+                if len(runs) > 1
+                else parent_slide
+            )
+            for label, text, format, hyperlink in runs:
+                doc.add_text(
+                    label=label,
+                    parent=parent,
+                    text=text,
+                    prov=make_prov(text),
+                    formatting=format,
+                    hyperlink=hyperlink,
+                    content_layer=ContentLayer.NOTES,
+                )
+
     def _handle_text_elements(
         self,
         shape,
@@ -2765,21 +2813,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             if slide.has_notes_slide:
                 notes_slide = slide.notes_slide
                 if notes_slide.notes_text_frame is not None:
-                    notes_text = _text_frame_text(notes_slide.notes_text_frame).strip()
-                    if notes_text:
-                        bbox = BoundingBox(l=0, t=0, r=0, b=0)
-                        prov = ProvenanceItem(
-                            page_no=slide_ind + 1,
-                            charspan=[0, len(notes_text)],
-                            bbox=bbox,
-                        )
-                        doc.add_text(
-                            label=DocItemLabel.TEXT,
-                            parent=parent_slide,
-                            text=notes_text,
-                            prov=prov,
-                            content_layer=ContentLayer.NOTES,
-                        )
+                    self._handle_notes(
+                        notes_slide.notes_text_frame, parent_slide, slide_ind, doc
+                    )
 
             # Extract comments for this slide
             self._extract_slide_comments(
