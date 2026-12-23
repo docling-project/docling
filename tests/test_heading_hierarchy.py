@@ -881,6 +881,73 @@ def test_one_numbered_heading_does_not_set_the_scale_for_the_unnumbered_ones():
     assert [levels[0], levels[1], levels[3]] == [1, 2, 3]
 
 
+def test_top_level_in_a_small_style_does_not_flatten_the_unnumbered_headings():
+    # The example of #5918: the introduction lists the chapters in a small style, and the
+    # "Chapter" keyword outranks the Arabic sections. There are more chapter entries than "1."
+    # sections, but the "1.1" sections contradict the small top level as well.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Chapter 2: System Architecture", 8),
+            ("Chapter 3: Functional Specifications", 8),
+            ("Chapter 4: Additional Information", 8),
+            ("1. Introduction", 24),
+            ("1.1 Purpose", 18),
+            ("1.2 Scope", 18),
+            ("2. Architecture", 24),
+            ("General overview", 24),
+            ("Design goals", 21),
+            ("Conventions", 18),
+            ("Remarks", 12),
+            ("Advanced usage", 8),
+        ]
+    )
+
+    assert levels[:7] == [1, 1, 1, 2, 3, 3, 2]
+    # In the style of "1.", between "1." and "1.1", in the style of "1.1", below every section
+    # and in the style of "Chapter 2:".
+    assert levels[7:] == [2, 2, 3, 4, 1]
+
+
+def test_unnumbered_heading_nests_below_the_sections_that_outrank_a_small_top_level():
+    # The parts are set smaller than the "1." sections they hold. "Notes" is less prominent than
+    # both, so it belongs to the section before it and is not a peer of the parts.
+    levels = _numbered_and_styled_levels(
+        [
+            ("PART I", 18),
+            ("1. Definitions", 24),
+            ("1.1 Interpretation", 12),
+            ("PART II", 18),
+            ("2. Term", 24),
+            ("Notes", 15),
+            ("Closing remarks", 24),
+        ]
+    )
+
+    assert levels == [1, 2, 3, 1, 2, 2, 2]
+
+
+@pytest.mark.parametrize(
+    "sections",
+    [
+        [("1. Install", 20), ("2. Use", 20), ("3. Maintain", 20)],
+        [("1. Install", 20), ("1.1 Linux", 14), ("1.2 Windows", 14), ("2. Use", 20)],
+    ],
+)
+def test_prominent_deep_headings_do_not_pull_the_title_down(sections):
+    # "5.1.2" reads as a deep marker. Two such headings, on the cover and the title page, are
+    # outnumbered by the sections, so the title in the same style keeps the top level.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Installation Guide", 30),
+            ("5.1.2 Release Notes", 30),
+            ("5.1.2 Release Notes", 30),
+            *sections,
+        ]
+    )
+
+    assert levels[0] == 1
+
+
 def _finished_page(cells, clusters) -> Page:
     page = Page(page_no=1, parsed_page=_segmented_page(cells))
     page.predictions.layout = LayoutPrediction(
