@@ -742,6 +742,7 @@ class MacroHandlerMixin:
                     if node.latex_verbatim()[-1].isspace():
                         text_buffer.append(" ")
                     return consumed
+                expansion = self._resolve_xspace(expansion, siblings, next_index)
                 text_buffer.append(
                     self._parse_custom_macro_expansion(node.macroname, expansion)
                 )

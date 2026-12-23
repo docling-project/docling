@@ -576,6 +576,28 @@ class TextHelperMixin:
                 return "" if term in ("\N{EN DASH}", "\N{EM DASH}") else term
         return ""
 
+    def _xspace_text(self, siblings, next_index) -> str:
+        # A space unless punctuation follows.
+        for sibling in siblings[next_index:]:
+            chars = getattr(sibling, "chars", None)
+            if chars:
+                stripped = chars.lstrip()
+                if stripped:
+                    return "" if stripped[0] in ".,;:!?%)]}" else " "
+            elif getattr(sibling, "macroname", None):
+                return " "
+        return ""
+
+    def _resolve_xspace(self, expansion, siblings, next_index) -> str:
+        token = chr(92) + "xspace"
+        if token not in expansion:
+            return expansion
+        expansion = re.sub(chr(92)*2 + "xspace(?=" + chr(92) + "s*[.,;:!?%" + chr(92) + ")" + chr(92) + "]" + chr(92) + "}])", "", expansion)
+        expansion = re.sub(chr(92)*2 + "xspace(?=" + chr(92) + "s|" + chr(92) + "w)", " ", expansion)
+        if expansion.rstrip().endswith(token):
+            expansion = expansion.rstrip()[:-len(token)] + self._xspace_text(siblings, next_index)
+        return expansion.replace(token, " ")
+
     def _macro_node_to_text(
         self, node: LatexMacroNode, siblings: list, next_index: int
     ) -> tuple:
@@ -619,6 +641,7 @@ class TextHelperMixin:
             expansion, consumed = self._expand_custom_macro_invocation(
                 node, siblings, next_index
             )
+            expansion = self._resolve_xspace(expansion, siblings, next_index)
             return (
                 self._parse_custom_macro_expansion(node.macroname, expansion),
                 consumed,
