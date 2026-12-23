@@ -3,6 +3,7 @@
 
 import ctypes
 import logging
+import math
 import random
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
@@ -30,6 +31,13 @@ from rtree import index
 from docling.backend.managed_pdfium_backend import (
     ManagedPdfiumDocumentBackend,
     ManagedPdfiumPageBackend,
+)
+from docling.backend.pdf_backend import (
+    MAX_SHAPE_PRIMITIVES,
+    MAX_SHAPE_VERTICES,
+    PdfShapePrimitive,
+    build_shape_primitive,
+    rect_to_display_frame,
 )
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.exceptions import DocumentLoadError
@@ -165,46 +173,7 @@ def get_pdf_page_geometry(
         )
 
 
-def _rect_to_display_frame(
-    rect: tuple[float, float, float, float],
-    rotation: int,
-    page_size: Size,
-    origin: tuple[float, float],
-) -> tuple[float, float, float, float]:
-    """Map a rect from the page's unrotated frame to its rotated display frame.
-
-    PDFium reports page-object and text coordinates in the unrotated PDF user
-    space, ignoring the page's ``/Rotate`` entry and the position of its visible
-    box. ``PdfPage.get_size()`` and the rendered page bitmap, on the other hand,
-    are relative to the visible box (``PdfPage.get_bbox()``) and already in the
-    rotated display frame. Moving the rect to the box origin and applying the
-    rotation here puts everything the backend returns into that single frame.
-
-    Args:
-        rect: ``(x0, y0, x1, y1)`` in the unrotated frame, bottom-left origin.
-        rotation: page rotation in degrees (``PdfPage.get_rotation()``).
-        page_size: page size in the display frame (``get_size()``).
-        origin: lower-left corner of the visible page box in the unrotated
-            frame (``PdfPage.get_bbox()[:2]``).
-
-    Returns:
-        ``(x0, y0, x1, y1)`` in the display frame, bottom-left origin.
-    """
-    x0, y0, x1, y1 = rect
-    ox, oy = origin
-    x0, y0, x1, y1 = x0 - ox, y0 - oy, x1 - ox, y1 - oy
-    if rotation == 90:
-        return (y0, page_size.height - x1, y1, page_size.height - x0)
-    elif rotation == 180:
-        return (
-            page_size.width - x1,
-            page_size.height - y1,
-            page_size.width - x0,
-            page_size.height - y0,
-        )
-    elif rotation == 270:
-        return (page_size.width - y1, x0, page_size.width - y0, x1)
-    return (x0, y0, x1, y1)
+_rect_to_display_frame = rect_to_display_frame
 
 
 def _rect_to_pdf_frame(
@@ -768,6 +737,146 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
         return _merge_overlapping_boxes(
             list(self._object_rects(pdfium_c.FPDF_PAGEOBJ_PATH)), tolerance
         )
+
+    def get_shape_primitives(self) -> Optional[list[PdfShapePrimitive]]:
+        """Extract per-subpath geometry and paint summaries from PDFium path objects."""
+        if not self.valid:
+            return []
+
+        page_size = self.get_size()
+        primitives: list[PdfShapePrimitive] = []
+        vertex_count = 0
+
+        fill_mode = ctypes.c_int()
+        stroke_flag = ctypes.c_int()
+        stroke_width = ctypes.c_float()
+        fr, fg, fb, fa = (
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+        )
+        sr, sg, sb, sa = (
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+            ctypes.c_uint(),
+        )
+        matrix = pdfium_c.FS_MATRIX()
+        px, py = ctypes.c_float(), ctypes.c_float()
+
+        with pypdfium2_lock:
+            page = self._require_page()
+            rotation = page.get_rotation()
+            origin = page.get_bbox()[:2]
+
+            for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_PATH]):
+                pdfium_c.FPDFPath_GetDrawMode(obj.raw, fill_mode, stroke_flag)
+                has_fill = fill_mode.value != pdfium_c.FPDF_FILLMODE_NONE
+                has_stroke = bool(stroke_flag.value)
+                if not has_fill and not has_stroke:
+                    continue
+
+                fill_rgb = (0, 0, 0)
+                if has_fill:
+                    if pdfium_c.FPDFPageObj_GetFillColor(obj.raw, fr, fg, fb, fa):
+                        has_fill = fa.value > 0
+                        fill_rgb = (int(fr.value), int(fg.value), int(fb.value))
+
+                has_matrix = bool(pdfium_c.FPDFPageObj_GetMatrix(obj.raw, matrix))
+                effective_lw = 0.0
+                if has_stroke:
+                    if pdfium_c.FPDFPageObj_GetStrokeColor(obj.raw, sr, sg, sb, sa):
+                        has_stroke = sa.value > 0
+                if has_stroke:
+                    pdfium_c.FPDFPageObj_GetStrokeWidth(obj.raw, stroke_width)
+                    scale = (
+                        max(
+                            math.hypot(matrix.a, matrix.b),
+                            math.hypot(matrix.c, matrix.d),
+                        )
+                        if has_matrix
+                        else 1.0
+                    )
+                    effective_lw = stroke_width.value * scale
+
+                if not has_fill and not has_stroke:
+                    continue
+
+                n_segs = pdfium_c.FPDFPath_CountSegments(obj.raw)
+                if n_segs <= 0:
+                    continue
+                vertex_count += n_segs
+                if vertex_count > MAX_SHAPE_VERTICES:
+                    return None
+
+                subpaths: list[tuple[list[tuple[float, float]], bool, bool]] = []
+                cur_pts: list[tuple[float, float]] = []
+                cur_closed = False
+                cur_curve = False
+
+                for seg_idx in range(n_segs):
+                    seg = pdfium_c.FPDFPath_GetPathSegment(obj.raw, seg_idx)
+                    seg_type = pdfium_c.FPDFPathSegment_GetType(seg)
+                    pdfium_c.FPDFPathSegment_GetPoint(seg, px, py)
+                    x, y = float(px.value), float(py.value)
+                    if has_matrix:
+                        x, y = (
+                            matrix.a * x + matrix.c * y + matrix.e,
+                            matrix.b * x + matrix.d * y + matrix.f,
+                        )
+                    is_close = bool(pdfium_c.FPDFPathSegment_GetClose(seg))
+
+                    if seg_type == pdfium_c.FPDF_SEGMENT_MOVETO:
+                        if cur_pts:
+                            subpaths.append((cur_pts, cur_closed, cur_curve))
+                        cur_pts = [(x, y)]
+                        cur_closed = is_close
+                        cur_curve = False
+                    elif seg_type == pdfium_c.FPDF_SEGMENT_LINETO:
+                        cur_pts.append((x, y))
+                        if is_close:
+                            cur_closed = True
+                    elif seg_type == pdfium_c.FPDF_SEGMENT_BEZIERTO:
+                        cur_pts.append((x, y))
+                        cur_curve = True
+                        if is_close:
+                            cur_closed = True
+                    else:
+                        cur_pts.append((x, y))
+                        cur_curve = True
+
+                if cur_pts:
+                    subpaths.append((cur_pts, cur_closed, cur_curve))
+
+                if len(primitives) + len(subpaths) > MAX_SHAPE_PRIMITIVES:
+                    return None
+
+                raw_bounds: tuple[float, float, float, float] | None = None
+                if len(subpaths) == 1:
+                    if _PYPDFIUM2_MAJOR_VERSION >= 5:
+                        raw_bounds = obj.get_bounds()
+                    else:
+                        raw_bounds = obj.get_pos()
+
+                for pts, closed, has_curve in subpaths:
+                    prim = build_shape_primitive(
+                        pts,
+                        closed=closed,
+                        has_curve=has_curve,
+                        filled=has_fill,
+                        stroked=has_stroke,
+                        fill_rgb=fill_rgb,
+                        line_width=effective_lw,
+                        rotation=rotation,
+                        page_size=page_size,
+                        origin=origin,
+                        raw_bounds=raw_bounds,
+                    )
+                    if prim is not None:
+                        primitives.append(prim)
+
+        return primitives
 
     def get_text_in_rect(self, bbox: BoundingBox) -> str:
         with pypdfium2_lock:

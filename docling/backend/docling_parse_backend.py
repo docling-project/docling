@@ -19,7 +19,14 @@ from docling_core.types.doc.page import (
 )
 from PIL import Image
 
-from docling.backend.pdf_backend import PdfDocumentBackend, PdfPageBackend
+from docling.backend.pdf_backend import (
+    MAX_SHAPE_PRIMITIVES,
+    MAX_SHAPE_VERTICES,
+    PdfDocumentBackend,
+    PdfPageBackend,
+    PdfShapePrimitive,
+    build_shape_primitive,
+)
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.backend_options import (
     PdfBackendOptions,
@@ -327,6 +334,109 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
             if min(box.width, box.height) <= max_thickness:
                 boxes.append(box.to_top_left_origin(page_height))
         return boxes
+
+    def get_shape_primitives(self) -> Optional[list[PdfShapePrimitive]]:
+        """Extract per-subpath geometry and paint summaries from docling-parse."""
+        if not self.is_valid():
+            return []
+
+        render_data = (
+            self._result._require_page_decoder().export_render_instructions_json()
+        )
+        size_info = render_data.get("size_instruction") or {}
+        rotation = int(size_info.get("angle", 0)) % 360
+        crop_bbox = size_info.get("crop_bbox")
+        if isinstance(crop_bbox, list) and len(crop_bbox) >= 2:
+            origin = (float(crop_bbox[0]), float(crop_bbox[1]))
+        else:
+            origin = (0.0, 0.0)
+        page_size = self.get_size()
+
+        primitives: list[PdfShapePrimitive] = []
+        vertex_count = 0
+
+        for ins in render_data.get("instructions") or ():
+            if ins.get("type") != "shape":
+                continue
+
+            paint_mode = ins.get("paint_mode")
+            raw_stroke_alpha = ins.get("stroke_alpha")
+            raw_fill_alpha = ins.get("fill_alpha")
+            stroke_alpha = 1.0 if raw_stroke_alpha is None else float(raw_stroke_alpha)
+            fill_alpha = 1.0 if raw_fill_alpha is None else float(raw_fill_alpha)
+            # docling-parse paint modes: 0 = stroke, 1 = fill, 2 = fill + stroke.
+            stroked = paint_mode in (0, 2) and stroke_alpha > 0.0
+            filled = paint_mode in (1, 2) and fill_alpha > 0.0
+            if not filled and not stroked:
+                continue
+
+            raw_rgb = ins.get("rgb_filling")
+            if isinstance(raw_rgb, list) and len(raw_rgb) >= 3:
+                fill_rgb = (int(raw_rgb[0]), int(raw_rgb[1]), int(raw_rgb[2]))
+            else:
+                fill_rgb = (0, 0, 0)
+            raw_lw = ins.get("line_width")
+            line_width = (0.0 if raw_lw is None else float(raw_lw)) if stroked else 0.0
+
+            for sp in ins.get("subpaths") or ():
+                if len(primitives) >= MAX_SHAPE_PRIMITIVES:
+                    return None
+                px = sp.get("px") or ()
+                py = sp.get("py") or ()
+                ops = sp.get("ops") or ()
+                vertex_count += len(px) + 1
+                if vertex_count > MAX_SHAPE_VERTICES:
+                    return None
+
+                raw_x0 = sp.get("x0")
+                raw_y0 = sp.get("y0")
+                points: list[tuple[float, float]] = [
+                    (
+                        0.0 if raw_x0 is None else float(raw_x0),
+                        0.0 if raw_y0 is None else float(raw_y0),
+                    )
+                ]
+                has_curve = False
+                pt_idx = 0
+                n_pts = min(len(px), len(py))
+                for op in ops:
+                    if op == 0:
+                        if pt_idx >= n_pts:
+                            has_curve = True
+                            break
+                        points.append((float(px[pt_idx]), float(py[pt_idx])))
+                        pt_idx += 1
+                    elif op == 1:
+                        has_curve = True
+                        if pt_idx + 3 > n_pts:
+                            break
+                        for k in range(3):
+                            points.append(
+                                (float(px[pt_idx + k]), float(py[pt_idx + k]))
+                            )
+                        pt_idx += 3
+                    else:
+                        has_curve = True
+                        break
+
+                # docling-parse closing types: 1 = open, 2 = closed.
+                closed = sp.get("closing_type") == 2
+                prim = build_shape_primitive(
+                    points,
+                    closed=closed,
+                    has_curve=has_curve,
+                    filled=filled,
+                    stroked=stroked,
+                    fill_rgb=fill_rgb,
+                    line_width=line_width,
+                    rotation=rotation,
+                    page_size=page_size,
+                    origin=origin,
+                )
+                if prim is not None:
+                    primitives.append(prim)
+
+        return primitives
 
     def get_page_image(
         self, scale: float = 1, cropbox: Optional[BoundingBox] = None

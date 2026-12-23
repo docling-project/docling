@@ -4,6 +4,7 @@
 """OCR rect selection must not OCR programmatic text just because a vector shape crosses it."""
 
 from collections.abc import Iterable
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -121,12 +122,16 @@ def _make_model() -> _OcrRectsOnlyModel:
     )
 
 
-def _make_page(page_backend: PdfPageBackend, cluster_bbox: BoundingBox) -> Page:
+def _make_page(
+    page_backend: PdfPageBackend,
+    cluster_bbox: BoundingBox,
+    label: DocItemLabel = DocItemLabel.TEXT,
+) -> Page:
     page = Page(page_no=0)
     page._backend = page_backend
     page.size = page_backend.get_size()
     page.predictions.layout = LayoutPrediction(
-        clusters=[Cluster(id=0, label=DocItemLabel.TEXT, bbox=cluster_bbox)]
+        clusters=[Cluster(id=0, label=label, bbox=cluster_bbox)]
     )
     return page
 
@@ -142,6 +147,165 @@ def _load_first_page(backend_cls, fixture: Path = FIXTURE):
     if backend_cls is ThreadedDoclingParseDocumentBackend:
         return doc_backend, next(iter(doc_backend.iter_pages()))
     return doc_backend, doc_backend.load_page(0)
+
+
+def _load_pdf_bytes(backend_cls, pdf_bytes: bytes):
+    doc_backend = InputDocument(
+        path_or_stream=BytesIO(pdf_bytes),
+        format=InputFormat.PDF,
+        backend=backend_cls,
+        filename="synthetic.pdf",
+    )._backend
+
+    if backend_cls is ThreadedDoclingParseDocumentBackend:
+        return doc_backend, next(iter(doc_backend.iter_pages()))
+    return doc_backend, doc_backend.load_page(0)
+
+
+def _build_synthetic_pdf(
+    content: str,
+    *,
+    width: int = 612,
+    height: int = 792,
+    extra_objects: tuple[bytes, ...] = (),
+    resources: str = "",
+) -> bytes:
+    """Build a minimal single-page PDF with Helvetica text and raw drawing operators."""
+    stream = content.encode("latin-1")
+    objs = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            f"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] "
+            f"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> {resources} >> >>\nendobj\n"
+        ).encode("latin-1"),
+        f"4 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("latin-1")
+        + stream
+        + b"\nendstream\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        *extra_objects,
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_offset = len(out)
+    out.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("latin-1"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+    out.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode(
+            "latin-1"
+        )
+    )
+    return bytes(out)
+
+
+# Synthetic form & table page (612x792, PDF bottom-left origin converted to top-left):
+# - Form with stroke-only hollow checkbox (10x10)
+# - Form with 4-stroke hollow checkbox (10x10)
+# - Form with white-filled stroked field box (58x13)
+# - Word-style bordered table using 0.5pt filled border strips + corner dots + empty cells
+# - Stroked-cell bordered table (re S per cell) with empty cells
+# - Thin stroked-grid bordered table (m l S) with empty cells
+_DECORATIVE_FRAMES_PDF = _build_synthetic_pdf(
+    """
+BT /F1 10 Tf 50 730 Td (1. Name of taxpayer:) Tj ET
+q 0 0 0 RG 0.5 w 50 705 10 10 re S Q
+BT /F1 10 Tf 65 706 Td (Individual/sole proprietor) Tj ET
+
+q 0 0 0 RG 0.5 w
+  50 675 m 60 675 l S
+  60 675 m 60 685 l S
+  60 685 m 50 685 l S
+  50 685 m 50 675 l S
+Q
+BT /F1 10 Tf 65 676 Td (C Corporation) Tj ET
+
+q 1 1 1 rg 0 0 0 RG 0.5 w 50 640 58 13 re B Q
+BT /F1 10 Tf 115 643 Td (Tax classification) Tj ET
+
+BT /F1 9 Tf 60 560 Td (Item) Tj 180 0 Td (Qty) Tj 170 0 Td (Notes) Tj ET
+BT /F1 9 Tf 60 500 Td (Widget A) Tj 180 0 Td (3) Tj ET
+BT /F1 9 Tf 60 420 Td (Widget B) Tj 180 0 Td (7) Tj ET
+q 0 0 0 rg
+  50 580 500 0.5 re f
+  50 520 500 0.5 re f
+  50 450 500 0.5 re f
+  50 390 500 0.5 re f
+  50 390 0.5 190 re f
+  230 390 0.5 190 re f
+  400 390 0.5 190 re f
+  550 390 0.5 190 re f
+  50 580 0.5 0.5 re f
+  50 390 0.5 0.5 re f
+Q
+
+BT /F1 9 Tf 60 320 Td (Header) Tj 200 0 Td (Value) Tj ET
+BT /F1 9 Tf 60 250 Td (Row 1) Tj ET
+q 0 0 0 RG 0.5 w
+  50 290 200 50 re S
+  250 290 200 50 re S
+  50 200 200 90 re S
+  250 200 200 90 re S
+Q
+
+BT /F1 9 Tf 60 130 Td (Alpha) Tj 200 0 Td (Beta) Tj ET
+BT /F1 9 Tf 60 75 Td (Gamma) Tj ET
+q 0 0 0 RG 0.5 w
+  50 150 m 450 150 l S
+  50 100 m 450 100 l S
+  50 50 m 450 50 l S
+  50 50 m 50 150 l S
+  250 50 m 250 150 l S
+  450 50 m 450 150 l S
+Q
+"""
+)
+
+# Negative controls (612x792): every cluster mixes programmatic text with non-decorative ink.
+_NEGATIVE_CONTROLS_PDF = _build_synthetic_pdf(
+    """
+% Dark-filled checkbox tick inside a hollow checkbox frame
+q 0 0 0 RG 0.5 w 50 710 12 12 re S Q
+q 0 0 0 rg 53 713 6 6 re f Q
+BT /F1 10 Tf 70 712 Td (Selected option) Tj ET
+
+% Stroked diagonal X inside a hollow checkbox frame
+q 0 0 0 RG 0.5 w 50 660 12 12 re S Q
+q 0 0 0 RG 0.8 w 51 661 m 61 671 l 51 671 m 61 661 l S Q
+BT /F1 10 Tf 70 662 Td (Marked option) Tj ET
+
+% Thin-stroked (1pt) open-path vector glyph "HI" with no long rule
+q 0 0 0 RG 1.0 w
+  50 580 m 50 604 l S
+  66 580 m 66 604 l S
+  50 592 m 66 592 l S
+  78 580 m 78 604 l S
+Q
+BT /F1 10 Tf 95 588 Td (Beside thin stroked glyphs) Tj ET
+
+% Tiny box with thick stroke (visually solid tick, not a hollow frame)
+q 0 0 0 RG 4.0 w 54 520 4 4 re S Q
+BT /F1 10 Tf 70 518 Td (Solid-stroked mark) Tj ET
+
+% Curved vector glyph (Bezier curve)
+q 0 0 0 RG 0.8 w 50 450 m 50 475 75 475 75 450 c S Q
+BT /F1 10 Tf 90 455 Td (Beside curved glyph) Tj ET
+
+% Bordered table containing a 1x1 raster bitmap
+BT /F1 9 Tf 60 350 Td (Label) Tj 180 0 Td (Scan) Tj ET
+q 0 0 0 RG 0.5 w 50 310 200 60 re S 250 310 200 60 re S Q
+q 12 0 0 12 270 330 cm /Im0 Do Q
+""",
+    extra_objects=(
+        b"6 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 "
+        b"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\n"
+        b"stream\n\x00\x00\x00\nendstream\nendobj\n",
+    ),
+    resources="/XObject << /Im0 6 0 R >>",
+)
 
 
 @pytest.mark.parametrize(
@@ -400,5 +564,186 @@ def test_a_caption_does_not_account_for_a_figure(
                 _make_page(page_backend, region)
             )
             assert rects == []
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "native_queries"),
+    [
+        (ThreadedDoclingParseDocumentBackend, True),
+        (PyPdfiumDocumentBackend, True),
+        (ThreadedDoclingParseDocumentBackend, False),
+    ],
+    ids=["threaded", "pypdfium2", "threaded-spatial-index"],
+)
+@pytest.mark.parametrize(
+    ("cluster_bbox", "label"),
+    [
+        # Stroke-only checkbox square (10x10 re S) in a form cluster.
+        (
+            BoundingBox(l=40, t=50, r=320, b=95, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # 4-stroke hollow checkbox (4 separate m l S edges) in a form cluster.
+        (
+            BoundingBox(l=40, t=100, r=320, b=125, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # White-filled stroked field box (58x13 re B) in a form cluster.
+        (
+            BoundingBox(l=40, t=130, r=320, b=160, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # Word-style bordered table (0.5pt filled border strips + corner dots + empty cells).
+        (
+            BoundingBox(l=45, t=205, r=555, b=408, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+        ),
+        # Stroked-cell bordered table (re S per cell) with empty cells.
+        (
+            BoundingBox(l=45, t=445, r=455, b=598, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+        ),
+        # Thin stroked-grid bordered table (m l S H/V grid) with empty cells.
+        (
+            BoundingBox(l=45, t=635, r=455, b=748, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+        ),
+    ],
+    ids=[
+        "hollow-checkbox-re",
+        "hollow-checkbox-4-strokes",
+        "white-filled-field-box",
+        "word-filled-border-table",
+        "stroked-cell-table",
+        "stroked-grid-table",
+    ],
+)
+def test_hollow_frames_and_bordered_tables_do_not_force_ocr(
+    cluster_bbox, label, backend_cls, native_queries, monkeypatch
+):
+    """Empty hollow boxes and bordered tables must not send text-bearing clusters to OCR.
+
+    Regression for issue #4489: hollow checkboxes/field boxes inside forms and
+    bordered tables with empty cells or connected hairline borders previously
+    triggered full-cluster OCR on native text-layer PDFs.
+    """
+    doc_backend, page_backend = _load_pdf_bytes(backend_cls, _DECORATIVE_FRAMES_PDF)
+    model = _make_model()
+    if not native_queries:
+        monkeypatch.setattr(page_backend, "has_content_in", lambda **kwargs: None)
+
+    try:
+        assert page_backend.get_text_in_rect(cluster_bbox).strip()
+        rects = model._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, cluster_bbox, label=label)
+        )
+        assert rects == []
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "native_queries"),
+    [
+        (ThreadedDoclingParseDocumentBackend, True),
+        (PyPdfiumDocumentBackend, True),
+        (ThreadedDoclingParseDocumentBackend, False),
+    ],
+    ids=["threaded", "pypdfium2", "threaded-spatial-index"],
+)
+@pytest.mark.parametrize(
+    ("cluster_bbox", "label"),
+    [
+        # Dark-filled checkbox tick inside a hollow frame.
+        (
+            BoundingBox(l=40, t=60, r=260, b=90, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # Diagonal X mark inside a hollow checkbox frame.
+        (
+            BoundingBox(l=40, t=110, r=260, b=140, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # Thin-stroked (1pt) open-path vector glyph "HI" with no long rule.
+        (
+            BoundingBox(l=40, t=180, r=260, b=220, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TEXT,
+        ),
+        # Small box with thick stroke (solid-looking tick, not a hollow frame).
+        (
+            BoundingBox(l=40, t=255, r=260, b=285, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
+        # Curved vector glyph (Bezier curve).
+        (
+            BoundingBox(l=40, t=310, r=260, b=350, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TEXT,
+        ),
+        # Bordered table containing a raster bitmap.
+        (
+            BoundingBox(l=45, t=415, r=455, b=490, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+        ),
+    ],
+    ids=[
+        "dark-filled-tick",
+        "diagonal-x-in-checkbox",
+        "thin-stroked-glyphs",
+        "thick-stroked-mark",
+        "curved-vector-glyph",
+        "bitmap-in-bordered-table",
+    ],
+)
+def test_marks_glyphs_curves_and_bitmaps_still_force_ocr(
+    cluster_bbox, label, backend_cls, native_queries, monkeypatch
+):
+    """Non-decorative ink (ticks, X marks, vector glyphs, curves, bitmaps) still triggers OCR."""
+    doc_backend, page_backend = _load_pdf_bytes(backend_cls, _NEGATIVE_CONTROLS_PDF)
+    model = _make_model()
+    if not native_queries:
+        monkeypatch.setattr(page_backend, "has_content_in", lambda **kwargs: None)
+
+    try:
+        assert page_backend.get_text_in_rect(cluster_bbox).strip()
+        rects = model._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, cluster_bbox, label=label)
+        )
+        assert len(rects) == 1
+        assert rects[0].intersection_over_self(cluster_bbox) > 0
+    finally:
+        doc_backend.unload()
+
+
+def test_real_word_table_borders_filter_to_empty():
+    """The real table fixture consists solely of thin filled border strips and corner dots."""
+    fixture = Path("./tests/data/pdf/fixtures/table_example_page_13.pdf")
+    model = _make_model()
+    for backend_cls in (ThreadedDoclingParseDocumentBackend, PyPdfiumDocumentBackend):
+        doc_backend, page_backend = _load_first_page(backend_cls, fixture)
+        try:
+            primitives = page_backend.get_shape_primitives()
+            assert primitives is not None and len(primitives) > 0
+            assert model._filter_ocr_relevant_shapes(primitives) == []
+        finally:
+            doc_backend.unload()
+
+
+def test_shape_primitives_fallback_preserves_ocr_when_unavailable(monkeypatch):
+    """If a backend returns `None` for shape primitives, OCR selection falls back safely."""
+    doc_backend, page_backend = _load_pdf_bytes(
+        ThreadedDoclingParseDocumentBackend, _DECORATIVE_FRAMES_PDF
+    )
+    model = _make_model()
+    monkeypatch.setattr(page_backend, "get_shape_primitives", lambda: None)
+    cluster_bbox = BoundingBox(
+        l=40, t=50, r=320, b=95, coord_origin=CoordOrigin.TOPLEFT
+    )
+    try:
+        rects = model._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, cluster_bbox, label=DocItemLabel.FORM)
+        )
+        assert len(rects) == 1
     finally:
         doc_backend.unload()

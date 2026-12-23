@@ -21,6 +21,7 @@ from docling_core.types.doc.page import (
 )
 from PIL import Image, ImageDraw
 
+from docling.backend.pdf_backend import PdfShapePrimitive
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import Page
 from docling.datamodel.document import ConversionResult
@@ -174,6 +175,20 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     THIN_SHAPE_LINE_HEIGHTS = 2.0
     # A thicker shape is accounted for only when text covers this share of its area.
     TEXT_BACKED_MIN_COVERAGE = 0.1
+    # Hollow decorative frames (empty checkboxes, form field boxes, stroked table cells):
+    # stroke-only or near-white-filled closed axis-aligned rectangles with thin strokes.
+    MAX_FRAME_STROKE_WIDTH = 2.0
+    # Every RGB channel at or above this value counts as white / near-white page fill.
+    WHITE_FILL_MIN_CHANNEL = 240
+    # Thin axis-aligned lines or filled border strips (and Word's hairline corner joints)
+    # that assemble into table grids. Kept below 2.0pt so stroked glyphs like the 2pt
+    # "HI" fixture stay suspicious.
+    MAX_BORDER_THICKNESS = 1.5
+    # A connected cluster of thin border pieces counts as a rule/table grid when it
+    # contains at least one axis-aligned rule of at least this length (in points).
+    MIN_RULE_LENGTH = 36.0
+    # Tolerance when connecting adjacent thin border pieces into a table grid.
+    BORDER_CONNECT_TOLERANCE = 0.5
 
     # Whether the engine can run several languages at once
     multiple_languages: ClassVar[bool] = False
@@ -391,6 +406,207 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             return True  # a degenerate segment is a line by construction
         return max(bbox.width, bbox.height) / thickness >= cls.RULE_LIKE_ASPECT_RATIO
 
+    @classmethod
+    def _is_near_white(cls, rgb: tuple[int, int, int]) -> bool:
+        return (
+            rgb[0] >= cls.WHITE_FILL_MIN_CHANNEL
+            and rgb[1] >= cls.WHITE_FILL_MIN_CHANNEL
+            and rgb[2] >= cls.WHITE_FILL_MIN_CHANNEL
+        )
+
+    @classmethod
+    def _is_hollow_or_blank_rect(cls, prim: PdfShapePrimitive) -> bool:
+        """Whether a subpath is a hollow or white-filled axis-aligned frame.
+
+        Matches empty checkboxes (`re S`), white-filled input field boxes (`1 1 1 rg
+        ... re B`), stroked table cells, and blank white cell backgrounds, while
+        rejecting dark/colored fills, solid-looking thick strokes, curves, diagonals,
+        and non-rectangular paths.
+        """
+        if not prim.is_closed_axis_rect:
+            return False
+        if prim.stroked:
+            min_side = min(prim.bbox.width, prim.bbox.height)
+            if (
+                prim.line_width > cls.MAX_FRAME_STROKE_WIDTH
+                or min_side <= 3.0 * prim.line_width
+            ):
+                return False
+        if prim.filled and not cls._is_near_white(prim.fill_rgb):
+            return False
+        return True
+
+    @classmethod
+    def _is_thin_border_piece(cls, prim: PdfShapePrimitive) -> bool:
+        """Whether a subpath is a thin axis-aligned border line or filled strip."""
+        if prim.is_axis_line and not prim.filled and prim.stroked:
+            return prim.line_width <= cls.MAX_BORDER_THICKNESS
+        if prim.is_closed_axis_rect and (prim.filled or prim.stroked):
+            if prim.stroked and prim.line_width > cls.MAX_BORDER_THICKNESS:
+                return False
+            return min(prim.bbox.width, prim.bbox.height) <= cls.MAX_BORDER_THICKNESS
+        return False
+
+    @classmethod
+    def _is_four_stroke_rect(
+        cls,
+        members: list[PdfShapePrimitive],
+        comp_bbox: BoundingBox,
+    ) -> bool:
+        """Whether 4 thin axis-aligned line segments form one hollow rectangle."""
+        if len(members) != 4:
+            return False
+        if not all(m.is_axis_line and not m.filled and m.stroked for m in members):
+            return False
+        w, h = comp_bbox.width, comp_bbox.height
+        max_lw = max(m.line_width for m in members)
+        if min(w, h) <= 3.0 * max_lw:
+            return False
+        tol = cls.MAX_BORDER_THICKNESS + 1e-2
+        has_top = has_bottom = has_left = has_right = False
+        for m in members:
+            b = m.bbox
+            if b.width >= 0.8 * w and b.height <= tol:
+                if abs(b.t - comp_bbox.t) <= tol:
+                    has_top = True
+                elif abs(b.b - comp_bbox.b) <= tol:
+                    has_bottom = True
+            elif b.height >= 0.8 * h and b.width <= tol:
+                if abs(b.l - comp_bbox.l) <= tol:
+                    has_left = True
+                elif abs(b.r - comp_bbox.r) <= tol:
+                    has_right = True
+        return has_top and has_bottom and has_left and has_right
+
+    @staticmethod
+    def _connected_components(
+        boxes: list[BoundingBox], tolerance: float = 0.0
+    ) -> list[tuple[BoundingBox, list[int]]]:
+        """Group overlapping boxes (within `tolerance`) into connected components."""
+        if not boxes:
+            return []
+        index = BoundingBoxSpatialIndex()
+        for i, bbox in enumerate(boxes):
+            index.insert(i, bbox)
+
+        components: list[tuple[BoundingBox, list[int]]] = []
+        visited: set[int] = set()
+        for start in range(len(boxes)):
+            if start in visited:
+                continue
+            visited.add(start)
+            stack = [start]
+            members: list[int] = []
+            left, top, right, bottom = (
+                boxes[start].l,
+                boxes[start].t,
+                boxes[start].r,
+                boxes[start].b,
+            )
+            while stack:
+                idx = stack.pop()
+                members.append(idx)
+                cur = boxes[idx]
+                left = min(left, cur.l)
+                top = min(top, cur.t)
+                right = max(right, cur.r)
+                bottom = max(bottom, cur.b)
+                query = (
+                    BoundingBox(
+                        l=cur.l - tolerance,
+                        t=cur.t - tolerance,
+                        r=cur.r + tolerance,
+                        b=cur.b + tolerance,
+                        coord_origin=cur.coord_origin,
+                    )
+                    if tolerance > 0
+                    else cur
+                )
+                for neighbor in index.intersection(query):
+                    if neighbor not in visited:
+                        visited.add(neighbor)
+                        stack.append(neighbor)
+            components.append(
+                (
+                    BoundingBox(
+                        l=left,
+                        t=top,
+                        r=right,
+                        b=bottom,
+                        coord_origin=boxes[start].coord_origin,
+                    ),
+                    members,
+                )
+            )
+        return components
+
+    @classmethod
+    def _filter_ocr_relevant_shapes(
+        cls, primitives: list[PdfShapePrimitive]
+    ) -> list[BoundingBox]:
+        """Drop hollow frames and thin table-grid borders, then merge the rest."""
+        suspicious: list[BoundingBox] = []
+        border_candidates: list[PdfShapePrimitive] = []
+
+        for prim in primitives:
+            if not prim.filled and not prim.stroked:
+                continue
+            if cls._is_hollow_or_blank_rect(prim):
+                continue
+            if cls._is_thin_border_piece(prim):
+                border_candidates.append(prim)
+            else:
+                suspicious.append(prim.bbox)
+
+        if border_candidates:
+            border_boxes = [p.bbox for p in border_candidates]
+            for comp_bbox, member_ids in cls._connected_components(
+                border_boxes, tolerance=cls.BORDER_CONNECT_TOLERANCE
+            ):
+                members = [border_candidates[i] for i in member_ids]
+                has_long_rule = any(
+                    max(m.bbox.width, m.bbox.height) >= cls.MIN_RULE_LENGTH
+                    and cls._is_rule_like(m.bbox)
+                    for m in members
+                )
+                if has_long_rule or cls._is_four_stroke_rect(members, comp_bbox):
+                    continue
+                suspicious.append(comp_bbox)
+
+        return [
+            comp_bbox
+            for comp_bbox, _ in cls._connected_components(suspicious, tolerance=0.0)
+        ]
+
+    @classmethod
+    def _has_unexplained_shape(
+        cls,
+        shape_boxes: list[BoundingBox],
+        cluster_bbox: BoundingBox,
+        page: Page,
+        text_geometry: list[tuple[list[BoundingBox], BoundingBoxSpatialIndex]],
+    ) -> bool:
+        """Whether any shape in `shape_boxes` leaves unexplained ink inside `cluster_bbox`."""
+        for shape in shape_boxes:
+            if not cls._boxes_touch(shape, cluster_bbox):
+                continue
+            if cls._is_rule_like(shape):
+                continue
+            # Judge only the part of the shape that lies inside the cluster. A
+            # connected shape can reach far beyond it -- an outlined glyph fused
+            # with a page-wide fill, say -- and text under the fill elsewhere on
+            # the page says nothing about the glyph. A sliver of a neighbouring
+            # fill that just crosses the cluster edge is treated like a rule.
+            probe = cls._clip_box(shape, cluster_bbox)
+            if cls._is_rule_like(probe):
+                continue
+            if not text_geometry:
+                text_geometry.append(cls._text_geometry(page))
+            text_boxes, text_index = text_geometry[0]
+            if not cls._text_accounts_for(probe, text_boxes, text_index):
+                return True
+        return False
+
     def _find_pdf_aware_layout_ocr_rects(self, page: Page) -> list[BoundingBox]:
         r"""
         Compute the OCR rects from the layout clusters of a programmatic PDF.
@@ -455,6 +671,15 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         # carry both text and shapes. Reading it is costly on chart-heavy pages, and
         # the overwhelming majority of text clusters never need it.
         shape_boxes: list[BoundingBox] | None = None
+        # Per-subpath refined shapes, read at most once and only when a connected
+        # shape box would otherwise send a text-bearing cluster to OCR.
+        refined_loaded = False
+        refined_shape_boxes: list[BoundingBox] | None = None
+        text_geometry: list[tuple[list[BoundingBox], BoundingBoxSpatialIndex]] = (
+            [(text_boxes, text_index)]
+            if text_boxes is not None and text_index is not None
+            else []
+        )
 
         # Collect the non-eliminated cluster bboxes
         ocr_rects: list[BoundingBox] = []
@@ -490,9 +715,9 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
 
             # The cluster carries programmatic text, but that text layer need not
             # account for all of it: glyphs drawn as filled paths are invisible to it.
-            # A shape is accounted for when it is a stroked segment, or when text sits
-            # inside it (a highlight, a filled table cell). Anything else may be an
-            # outlined glyph, so the cluster still needs OCR.
+            # A shape is accounted for when it is a rule, a hollow frame, a thin table
+            # border grid, or sits behind text. Anything else may be an outlined glyph,
+            # so the cluster still needs OCR.
             if (
                 backend.has_content_in(
                     bbox=cluster_bbox, chars=False, shapes=True, bitmaps=False
@@ -501,27 +726,33 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             ):
                 continue  # no shapes here, so the text layer accounts for everything
 
+            if refined_shape_boxes is not None:
+                if self._has_unexplained_shape(
+                    refined_shape_boxes, cluster_bbox, page, text_geometry
+                ):
+                    ocr_rects.append(cluster_bbox)
+                continue
+
             if shape_boxes is None:
                 shape_boxes = backend.get_connected_shape_bounding_boxes() or []
 
-            for shape in shape_boxes:
-                if not self._boxes_touch(shape, cluster_bbox):
-                    continue
-                if self._is_rule_like(shape):
-                    continue
-                # Judge only the part of the shape that lies inside the cluster. A
-                # connected shape can reach far beyond it -- an outlined glyph fused
-                # with a page-wide fill, say -- and text under the fill elsewhere on
-                # the page says nothing about the glyph. A sliver of a neighbouring
-                # fill that just crosses the cluster edge is treated like a rule.
-                probe = self._clip_box(shape, cluster_bbox)
-                if self._is_rule_like(probe):
-                    continue
-                if text_boxes is None or text_index is None:
-                    text_boxes, text_index = self._text_geometry(page)
-                if not self._text_accounts_for(probe, text_boxes, text_index):
-                    ocr_rects.append(cluster_bbox)
-                    break
+            if not self._has_unexplained_shape(
+                shape_boxes, cluster_bbox, page, text_geometry
+            ):
+                continue
+
+            if not refined_loaded:
+                refined_loaded = True
+                primitives = backend.get_shape_primitives()
+                if primitives is not None:
+                    refined_shape_boxes = self._filter_ocr_relevant_shapes(primitives)
+
+            if refined_shape_boxes is None:
+                ocr_rects.append(cluster_bbox)
+            elif self._has_unexplained_shape(
+                refined_shape_boxes, cluster_bbox, page, text_geometry
+            ):
+                ocr_rects.append(cluster_bbox)
 
         # Deduplicate the surviving cluster bboxes.
         _, ocr_rects = self._deduplicate_rects(
