@@ -767,6 +767,19 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
 
         with pypdfium2_lock:
             page = self._require_page()
+            obj_count = pdfium_c.FPDFPage_CountObjects(page.raw)
+            if obj_count > MAX_SHAPE_PRIMITIVES:
+                path_count = 0
+                for i in range(obj_count):
+                    if (
+                        pdfium_c.FPDFPageObj_GetType(
+                            pdfium_c.FPDFPage_GetObject(page.raw, i)
+                        )
+                        == pdfium_c.FPDF_PAGEOBJ_PATH
+                    ):
+                        path_count += 1
+                        if path_count > MAX_SHAPE_PRIMITIVES:
+                            return None
             rotation = page.get_rotation()
             origin = page.get_bbox()[:2]
 

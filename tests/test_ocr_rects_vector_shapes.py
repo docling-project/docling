@@ -11,8 +11,16 @@ import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.labels import DocItemLabel
 
+from docling.backend import (
+    docling_parse_backend as docling_parse_backend_mod,
+    pypdfium2_backend as pypdfium2_backend_mod,
+)
 from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
-from docling.backend.pdf_backend import PdfPageBackend, classify_subpath_points
+from docling.backend.pdf_backend import (
+    MAX_SHAPE_PRIMITIVES,
+    PdfPageBackend,
+    classify_subpath_points,
+)
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import (
@@ -878,5 +886,139 @@ def test_shape_primitives_fallback_preserves_ocr_when_unavailable(monkeypatch):
             _make_page(page_backend, cluster_bbox, label=DocItemLabel.FORM)
         )
         assert len(rects) == 1
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "native_queries"),
+    [
+        (ThreadedDoclingParseDocumentBackend, True),
+        (PyPdfiumDocumentBackend, True),
+        (ThreadedDoclingParseDocumentBackend, False),
+    ],
+    ids=["threaded", "pypdfium2", "threaded-spatial-index"],
+)
+def test_cluster_order_does_not_change_ocr_rects(
+    backend_cls, native_queries, monkeypatch
+):
+    """Loading refined shapes for one cluster must not change another cluster's result."""
+    pdf = _build_synthetic_pdf(
+        """
+q 0 0 0 RG 0.5 w 50 700 10 10 re S Q
+BT /F1 10 Tf 65 701 Td (Hollow checkbox) Tj ET
+
+q 0 0 0 rg 50 500 20 20 re f Q
+q 0 0 0 RG 0.5 w 70 505 m 470 505 l S Q
+BT /F1 10 Tf 100 510 Td (Text beside square on rule) Tj ET
+"""
+    )
+    cluster_a = Cluster(
+        id=0,
+        label=DocItemLabel.FORM,
+        bbox=BoundingBox(l=40, t=72, r=250, b=102, coord_origin=CoordOrigin.TOPLEFT),
+    )
+    cluster_b = Cluster(
+        id=1,
+        label=DocItemLabel.TEXT,
+        bbox=BoundingBox(l=40, t=262, r=480, b=302, coord_origin=CoordOrigin.TOPLEFT),
+    )
+    model = _make_model()
+    doc_backend, page_backend = _load_pdf_bytes(backend_cls, pdf)
+    if not native_queries:
+        monkeypatch.setattr(page_backend, "has_content_in", lambda **kwargs: None)
+
+    try:
+        results = []
+        for clusters in ([cluster_a, cluster_b], [cluster_b, cluster_a]):
+            page = Page(page_no=0)
+            page._backend = page_backend
+            page.size = page_backend.get_size()
+            page.predictions.layout = LayoutPrediction(clusters=clusters)
+            results.append(model._find_pdf_aware_layout_ocr_rects(page))
+        assert results[0] == []
+        assert results[1] == []
+    finally:
+        doc_backend.unload()
+
+
+def test_docling_parse_shape_limit_short_circuits_before_export(monkeypatch):
+    """docling-parse must check shape/point caps before materializing render JSON."""
+    pdf = _build_synthetic_pdf(
+        "q 0 0 0 RG 0.5 w 10 10 5 5 re S 20 10 5 5 re S 30 10 5 5 re S Q"
+    )
+    doc_backend, page_backend = _load_pdf_bytes(
+        ThreadedDoclingParseDocumentBackend, pdf
+    )
+    try:
+        real_decoder = page_backend._result._require_page_decoder()
+
+        class _GuardDecoder:
+            def __init__(self, shapes):
+                self._shapes = shapes
+
+            def get_page_shapes(self):
+                return self._shapes
+
+            def export_render_instructions_json(self):
+                pytest.fail("export_render_instructions_json must not be called")
+
+        monkeypatch.setattr(docling_parse_backend_mod, "MAX_SHAPE_PRIMITIVES", 2)
+        monkeypatch.setattr(
+            page_backend._result,
+            "_require_page_decoder",
+            lambda: _GuardDecoder(real_decoder.get_page_shapes()),
+        )
+        assert page_backend.get_shape_primitives() is None
+
+        monkeypatch.setattr(
+            docling_parse_backend_mod, "MAX_SHAPE_PRIMITIVES", MAX_SHAPE_PRIMITIVES
+        )
+        monkeypatch.setattr(docling_parse_backend_mod, "MAX_SHAPE_VERTICES", 1)
+        monkeypatch.setattr(
+            page_backend._result,
+            "_require_page_decoder",
+            lambda: _GuardDecoder([[0] * (3 * 1 + 1)]),
+        )
+        assert page_backend.get_shape_primitives() is None
+    finally:
+        doc_backend.unload()
+
+
+def test_pypdfium2_shape_limit_short_circuits_before_inspecting_paths(monkeypatch):
+    """PDFium must short-circuit excess paths without rejecting text-heavy pages."""
+    paths_pdf = _build_synthetic_pdf(
+        "q 0 0 0 RG 0.5 w 10 10 5 5 re S 20 10 5 5 re S 30 10 5 5 re S Q"
+    )
+    text_and_path_pdf = _build_synthetic_pdf(
+        "BT /F1 10 Tf 10 10 Td (A) Tj 20 0 Td (B) Tj 20 0 Td (C) Tj ET\n"
+        "q 0 0 0 RG 0.5 w 10 30 5 5 re S Q"
+    )
+    monkeypatch.setattr(pypdfium2_backend_mod, "MAX_SHAPE_PRIMITIVES", 2)
+
+    doc_backend, page_backend = _load_pdf_bytes(PyPdfiumDocumentBackend, paths_pdf)
+    try:
+        with monkeypatch.context() as ctx:
+            ctx.setattr(
+                pypdfium2_backend_mod.pdfium_c,
+                "FPDFPath_GetDrawMode",
+                lambda *args: pytest.fail("FPDFPath_GetDrawMode must not be called"),
+            )
+            assert page_backend.get_shape_primitives() is None
+    finally:
+        doc_backend.unload()
+
+    doc_backend, page_backend = _load_pdf_bytes(
+        PyPdfiumDocumentBackend, text_and_path_pdf
+    )
+    try:
+        assert (
+            pypdfium2_backend_mod.pdfium_c.FPDFPage_CountObjects(
+                page_backend._require_page().raw
+            )
+            > 2
+        )
+        primitives = page_backend.get_shape_primitives()
+        assert primitives is not None and len(primitives) == 1
     finally:
         doc_backend.unload()

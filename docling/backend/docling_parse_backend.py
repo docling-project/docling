@@ -352,9 +352,20 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
         if not self.is_valid():
             return []
 
-        render_data = (
-            self._result._require_page_decoder().export_render_instructions_json()
-        )
+        decoder = self._result._require_page_decoder()
+        shapes = decoder.get_page_shapes()
+        if len(shapes) > MAX_SHAPE_PRIMITIVES:
+            return None
+        # Each cubic Bezier expands from 3 control points in render instructions
+        # to 7 sampled points in PdfShape (<= 3x vertices even when closed).
+        max_shape_points = 3 * MAX_SHAPE_VERTICES
+        shape_points = 0
+        for shape in shapes:
+            shape_points += len(shape)
+            if shape_points > max_shape_points:
+                return None
+
+        render_data = decoder.export_render_instructions_json()
         size_info = render_data.get("size_instruction") or {}
         rotation = int(size_info.get("angle", 0)) % 360
         crop_bbox = size_info.get("crop_bbox")

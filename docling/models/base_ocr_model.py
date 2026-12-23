@@ -820,13 +820,6 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             ):
                 continue  # no shapes here, so the text layer accounts for everything
 
-            if refined_shape_boxes is not None:
-                if self._has_unexplained_shape(
-                    refined_shape_boxes, cluster_bbox, page, text_geometry
-                ):
-                    ocr_rects.append(cluster_bbox)
-                continue
-
             if shape_boxes is None:
                 shape_boxes = backend.get_connected_shape_bounding_boxes() or []
 
