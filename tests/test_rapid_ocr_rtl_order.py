@@ -38,6 +38,21 @@ def _texts(lines) -> list[str]:
             id="number-in-arabic-line",
         ),
         pytest.param(
+            ["القاهرة", "في", "2024", "عام", "افتتح"],
+            ["افتتح", "عام", "2024", "في", "القاهرة"],
+            id="year-in-arabic-line",
+        ),
+        pytest.param(
+            ["؟", "Kubernetes", "تستخدم", "هل"],
+            ["هل", "تستخدم", "Kubernetes", "؟"],
+            id="question-mark-in-its-own-box",
+        ),
+        pytest.param(
+            ["يوميا", "Visual", "Studio", "Code", "نستخدم"],
+            ["نستخدم", "Visual", "Studio", "Code", "يوميا"],
+            id="long-latin-name-between-arabic-words",
+        ),
+        pytest.param(
             ["The", "word", "جديدة", "خدمة", "means", "new", "service"],
             ["The", "word", "خدمة", "جديدة", "means", "new", "service"],
             id="arabic-phrase-in-latin-line",

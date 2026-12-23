@@ -534,12 +534,19 @@ def _order_rtl_boxes(lines: list[_OcrLine]) -> list[_OcrLine]:
     for row in _group_rows(lines):
         if len(row) == 1 or not any(balances[ix] > 0 for ix in row):
             continue
-        row_balance = sum(balances[ix] for ix in row)
-        row_is_rtl = row_balance > 0 or (row_balance == 0 and region_is_rtl)
-        # Numbers and punctuation have no direction and follow the row, unless the
-        # nearest words on both sides agree on the other direction.
         left_to_right = sorted(row, key=lambda ix: min(x for x, _ in lines[ix][0]))
         known = [balances[ix] > 0 if balances[ix] else None for ix in left_to_right]
+        # A line that starts and ends with right-to-left words is right-to-left, even
+        # if a long left-to-right name is in the middle.
+        words = [rtl for rtl in known if rtl is not None]
+        row_balance = sum(balances[ix] for ix in row)
+        row_is_rtl = (
+            (words[0] and words[-1])
+            or row_balance > 0
+            or (row_balance == 0 and region_is_rtl)
+        )
+        # Numbers and punctuation have no direction and follow the row, unless the
+        # nearest words on both sides agree on the other direction.
         before = list(accumulate(known, lambda a, b: a if b is None else b))
         after = list(accumulate(known[::-1], lambda a, b: a if b is None else b))[::-1]
         is_rtl = [
