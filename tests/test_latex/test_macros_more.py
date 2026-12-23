@@ -316,6 +316,36 @@ def test_latex_citations_keep_key_and_notes(tmp_path, macro):
     assert [cell.text for cell in doc.tables[0].data.table_cells] == ["[see a, 12]"]
 
 
+@pytest.mark.parametrize(
+    ("definition", "use", "expected"),
+    [
+        (r"\newcommand{\supercite}{SC}", r"\supercite", "SC"),
+        (r"\newcommand{\textcite}[1]{Author #1}", r"\textcite{k}", "Author k"),
+        (r"\newcommand{\cref}[1]{Fig #1}", r"\cref{k}", "Fig k"),
+    ],
+)
+def test_latex_custom_macro_wins_over_citation_command(
+    tmp_path, definition, use, expected
+):
+    latex_path = tmp_path / "custom-citation.tex"
+    latex_path.write_text(
+        rf"\documentclass{{article}}{definition}\begin{{document}}"
+        rf"In {use}. \textbf{{Bold {use}}}."
+        rf"\begin{{tabular}}{{l}} Cell {use} \\ \end{{tabular}}"
+        r"\end{document}",
+        encoding="utf-8",
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    texts = [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY]
+    assert texts == [f"In {expected}. Bold {expected}."]
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        f"Cell {expected}"
+    ]
+
+
 def test_latex_citet_macro():
     """Test citet macro (textual citation)"""
     latex_content = b"""

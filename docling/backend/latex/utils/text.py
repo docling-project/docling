@@ -598,6 +598,15 @@ class TextHelperMixin:
                 if isinstance(text_arg, LatexGroupNode):
                     return (self._nodes_to_text(text_arg.nodelist), consumed)
             return ("", consumed)
+        # A document can define its own \textcite or \cref. That definition wins.
+        if node.macroname in self._custom_macros:
+            expansion, consumed = self._expand_custom_macro_invocation(
+                node, siblings, next_index
+            )
+            return (
+                self._parse_custom_macro_expansion(node.macroname, expansion),
+                consumed,
+            )
         if node.macroname in MACROS_CITATION_VARIANTS:
             return (self._citation_text(node), consumed)
         if node.macroname in MACROS_CITATION:
@@ -615,14 +624,6 @@ class TextHelperMixin:
             return (f"{term}: " if term else "", consumed)
         if node.macroname in MACROS_ESCAPED:
             return (node.macroname, consumed)
-        if node.macroname in self._custom_macros:
-            expansion, consumed = self._expand_custom_macro_invocation(
-                node, siblings, next_index
-            )
-            return (
-                self._parse_custom_macro_expansion(node.macroname, expansion),
-                consumed,
-            )
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []
