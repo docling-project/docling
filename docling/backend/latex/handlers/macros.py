@@ -63,6 +63,16 @@ except ImportError:
 
 _log = logging.getLogger(__name__)
 
+# Stands for a ``\xspace`` in a rendered macro definition until the text that
+# follows the macro is known. A private-use character never occurs in the
+# source text that survives parsing.
+_XSPACE_MARK = "\ue000"
+# What ``\xspace`` does not put a space before (the xspace package exceptions).
+_XSPACE_NO_SPACE_CHARS = frozenset(",.'/?;:!~-)")
+_XSPACE_NO_SPACE_MACROS = frozenset(
+    ["footnote", "footnotemark", "/", "space", "~", " "]
+)
+
 # pypdfium2 ships with the PDF extras, not with format-latex. Only \includegraphics
 # of a .pdf file needs it, so guard the import and report it on that path instead
 # of breaking every LaTeX conversion at import time.
@@ -743,7 +753,11 @@ class MacroHandlerMixin:
                         text_buffer.append(" ")
                     return consumed
                 text_buffer.append(
-                    self._parse_custom_macro_expansion(node.macroname, expansion)
+                    self._resolve_xspace(
+                        self._parse_custom_macro_expansion(node.macroname, expansion),
+                        siblings,
+                        next_index + consumed,
+                    )
                 )
             return consumed
         elif node.macroname in MACROS_CITATION:
@@ -1211,6 +1225,48 @@ class MacroHandlerMixin:
         finally:
             self._active_macro_expansions.discard(macro_name)
 
+    @staticmethod
+    def _xspace_follows(next_char: str | None, next_macro: str | None) -> bool:
+        if next_macro is not None:
+            return next_macro not in _XSPACE_NO_SPACE_MACROS
+        return (
+            bool(next_char)
+            and not next_char.isspace()
+            and next_char not in _XSPACE_NO_SPACE_CHARS
+        )
+
+    def _resolve_xspace(self, text: str, siblings: list, index: int) -> str:
+        r"""Turn each ``\xspace`` left by a macro definition into a space or nothing.
+
+        ``\xspace`` adds a space after the macro unless the next character is
+        punctuation or a space. At the end of ``text`` the next character is the
+        first one of ``siblings[index]``; at the end of the siblings, nothing.
+        """
+        if _XSPACE_MARK not in text:
+            return text
+        following_char: str | None = None
+        following_macro: str | None = None
+        if index < len(siblings):
+            following = siblings[index]
+            if isinstance(following, LatexCharsNode):
+                following_char = following.chars[:1]
+            elif isinstance(following, LatexMacroNode):
+                following_macro = following.macroname
+            else:
+                following_char = "x"
+        parts = text.split(_XSPACE_MARK)
+        out = [parts[0]]
+        for position, part in enumerate(parts[1:], start=1):
+            is_last = position == len(parts) - 1
+            if part:
+                needs_space = self._xspace_follows(part[0], None)
+            elif is_last:
+                needs_space = self._xspace_follows(following_char, following_macro)
+            else:
+                needs_space = False
+            out.append((" " if needs_space else "") + part)
+        return "".join(out)
+
     def _custom_expansion_nodes_to_text(self, nodes) -> str:
         """Render a zero-argument macro definition without dropping unknown parts.
 
@@ -1233,7 +1289,9 @@ class MacroHandlerMixin:
                     self._custom_expansion_nodes_to_text(node.nodelist or [])
                 )
             elif isinstance(node, LatexMacroNode):
-                if node.macroname in self._custom_macros:
+                if node.macroname == "xspace":
+                    text_parts.append(_XSPACE_MARK)
+                elif node.macroname in self._custom_macros:
                     macro_expansion, consumed = self._expand_custom_macro_invocation(
                         node, nodes, idx + 1
                     )
