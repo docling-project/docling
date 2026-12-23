@@ -76,6 +76,8 @@ _ARABIC = re.compile(r"^\(?\s*(\d+)\s*(?:\.(?!\d)|" + _SEP + r")")
 _BARE_ARABIC = re.compile(r"^(\d+)\s+\S")
 # Single/multi letter marker, optionally parenthesized: (a) / A. / (iv) / IV. / A: / A -
 _LETTER = re.compile(r"^\(?\s*([A-Za-z]+)\s*(?:\.|" + _SEP + r")")
+# A longer digit run is not a section number, and int() refuses very long ones.
+_MAX_NUMBER_DIGITS = 9
 
 
 @dataclass
@@ -193,9 +195,10 @@ def _resolve_bare_arabic(
             continue
         text = heading.text.strip()
         match = _ARABIC.match(text) if marker is not None else _BARE_ARABIC.match(text)
-        if match is None:
+        parsed = None if match is None else _int_tuple([match.group(1)])
+        if parsed is None:
             continue
-        number = int(match.group(1))
+        number = parsed[0]
         if number == 1:
             sequence = [i]
         elif sequence and number == len(sequence) + 1:
@@ -206,6 +209,12 @@ def _resolve_bare_arabic(
                     markers[index] = _Marker(family="arabic")
         else:
             sequence = []
+
+
+def _int_tuple(parts: list[str]) -> tuple[int, ...] | None:
+    if any(len(part) > _MAX_NUMBER_DIGITS for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
 
 
 def _infer_from_numbering(

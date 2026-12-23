@@ -156,6 +156,13 @@ def test_bare_arabic_chapters_respect_custom_scheme_order():
     ) == {0: 3, 1: 1, 2: 2, 3: 1}
 
 
+def test_a_very_long_arabic_number_does_not_stop_the_numbering_pass():
+    # int() refuses more than 4300 digits, which used to raise out of the bare-number check.
+    levels = _levels(["1. Introduction", "1" * 5000 + ". Overflow", "2. End"])
+
+    assert levels == {0: 1, 1: 1, 2: 1}
+
+
 def test_unnumbered_headings_have_no_numbering_level():
     levels = _levels(["Introduction", "1. Scope", "Summary"])
     assert levels == {1: 1}  # only the numbered heading gets a level
