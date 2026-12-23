@@ -850,3 +850,33 @@ def test_patent_uspto_grant_aps_keeps_parent_case_and_government_interest(
     assert len(matches) == 1
     assert matches[0].label == DocItemLabel.PARAGRAPH
     assert matches[0].parent.cref == "#/texts/0"
+
+
+@pytest.mark.parametrize("next_section", ["BSUM", "DRWD", "DETD"])
+@pytest.mark.parametrize("section", ["PARN", "GOVT"])
+def test_patent_uspto_grant_aps_caption_does_not_own_next_section(
+    section: str, next_section: str
+) -> None:
+    content = (
+        "PATN\nTTL  Widget holder\nABST\nPAL  Abstract text.\n"
+        f"{section}\nPAC  Government interests\nPAR  Government support.\n"
+        f"{next_section}\nPAR  Summary paragraph.\n"
+        "PAC  SUMMARY OF THE INVENTION\nPAR  Another summary paragraph.\n"
+    )
+    stream = DocumentStream(
+        name="pftaps055555555.txt", stream=BytesIO(content.encode())
+    )
+    converter = DocumentConverter(allowed_formats=[InputFormat.XML_USPTO])
+    doc = converter.convert(stream).document
+
+    parent_text = {
+        item.text: item.parent.resolve(doc).text
+        for item in doc.texts
+        if item.label == DocItemLabel.PARAGRAPH
+    }
+    assert parent_text == {
+        "Abstract text.": "ABSTRACT",
+        "Government support.": "Government interests",
+        "Summary paragraph.": "Widget holder",
+        "Another summary paragraph.": "SUMMARY OF THE INVENTION",
+    }

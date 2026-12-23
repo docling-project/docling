@@ -1104,8 +1104,12 @@ class PatentUsptoGrantAps(PatentUspto):
         elif section in (
             self.Section.PARENT_CASE.value,
             self.Section.GOVERNMENT_INTEREST.value,
+            self.Section.SUMMARY.value,
+            self.Section.DETAILS.value,
+            self.Section.DRAWINGS.value,
         ):
-            # no heading: the paragraphs go under the title, not the abstract
+            # no heading: until a caption comes, the paragraphs go under the title,
+            # not under the last heading of the previous section
             self.level = (
                 PatentHeading.ABSTRACT.level
                 if PatentHeading.ABSTRACT.level in self.parents
