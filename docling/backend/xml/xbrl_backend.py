@@ -571,6 +571,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
             add_title=False,
         )
 
+        text_blocks: list[DoclingDocument] = []
         _log.debug("Parsing text block items and key-value items...")
 
         for fact in self.model_xbrl.facts:
@@ -596,8 +597,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                     path_or_stream=stream,
                     options=html_options,
                 )
-                html_doc = html_backend.convert()
-                doc = DoclingDocument.concatenate(docs=(doc, html_doc))
+                text_blocks.append(html_backend.convert())
 
             if fact.concept.isNumeric and fact.localName and fact.value:
                 # period
@@ -691,6 +691,10 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                         )
                     )
                     self._kv_idx += 1
+
+        # Reindex each disclosure only once, in filing order.
+        if text_blocks:
+            doc = DoclingDocument.concatenate(docs=[doc, *text_blocks])
 
         self._build_presentation_hierarchy()
         self._build_calculation_hierarchy()
