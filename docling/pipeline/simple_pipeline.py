@@ -124,6 +124,8 @@ class SimplePipeline(ConvertPipeline):
         loaded: dict[str, bytes | None] = {}
         converted: dict[str, DoclingDocument | None] = {}
         for track in list(doc.tracks):
+            if self._check_timeout(conv_res, "media conversion"):
+                return
             if (media := track_media(track)) is None:
                 continue
             kind, ref = media
@@ -135,6 +137,8 @@ class SimplePipeline(ConvertPipeline):
                 continue
             if location not in loaded:
                 loaded[location] = self._load_media_file(conv_res, backend, location)
+                if self._check_timeout(conv_res, "media loading"):
+                    return
             if (data := loaded[location]) is None:
                 continue
             if options.keep_media:
@@ -147,6 +151,8 @@ class SimplePipeline(ConvertPipeline):
                     )
                 if (media_doc := converted[location]) is not None:
                     self._add_media_document(doc, track, media_doc)
+                if self._check_timeout(conv_res, "media conversion"):
+                    return
 
     @staticmethod
     def _is_convertible(kind: MediaKind, location: str) -> bool:
@@ -192,6 +198,8 @@ class SimplePipeline(ConvertPipeline):
         except ImportError as exc:
             # Like a missing ffmpeg, a missing ASR extra fails the media only.
             self._add_media_error(conv_res, location, f"cannot be converted: {exc}")
+            return None
+        if self._check_timeout(conv_res, "media conversion"):
             return None
         media_input = InputDocument(
             path_or_stream=BytesIO(data),
