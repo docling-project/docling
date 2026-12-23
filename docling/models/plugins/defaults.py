@@ -65,20 +65,31 @@ def layout_engines():
 
 
 def table_structure_engines():
+    import logging
+
     from docling.models.stages.table_structure.table_structure_model import (
         TableStructureModel,
     )
-    from docling.models.stages.table_structure.table_structure_model_granite_vision import (
-        GraniteVisionTableStructureModel,
-    )
-    from docling.models.stages.table_structure.table_structure_model_v2 import (
-        TableStructureModelV2,
-    )
 
-    return {
-        "table_structure_engines": [
-            TableStructureModel,
+    _log = logging.getLogger(__name__)
+    engines = [TableStructureModel]
+
+    try:
+        from docling.models.stages.table_structure.table_structure_model_v2 import (
             TableStructureModelV2,
+        )
+
+        engines.append(TableStructureModelV2)
+    except ImportError as exc:
+        _log.debug("Skipping TableStructureModelV2 plugin: %s", exc)
+
+    try:
+        from docling.models.stages.table_structure.table_structure_model_granite_vision import (
             GraniteVisionTableStructureModel,
-        ]
-    }
+        )
+
+        engines.append(GraniteVisionTableStructureModel)
+    except ImportError as exc:
+        _log.debug("Skipping GraniteVisionTableStructureModel plugin: %s", exc)
+
+    return {"table_structure_engines": engines}
