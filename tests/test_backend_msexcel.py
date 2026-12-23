@@ -1597,6 +1597,7 @@ def test_format_excel_value_matches_excel_display() -> None:
         (-5, '"$"#,##0.00', "-$5.00"),
         (0.125, "0%", "13%"),
         (-0.125, "0%", "-13%"),
+        (-0.004, '"$"0.00', "$0.00"),
         (0.0125, "0.00%", "1.25%"),
         (12.5, '"$"#,##0', "$13"),
         (-12.5, '"$"#,##0', "-$13"),
@@ -1606,6 +1607,7 @@ def test_format_excel_value_matches_excel_display() -> None:
         # Keep quoted and escaped question marks in zero sections.
         (0, '0;[Red]-0;"Pending?"', "Pending?"),
         (0, r"0;-0;\?", "?"),
+        (0, r"0;-0;\ ", ""),
         (12.5, '0.00"$"', "12.50$"),
         # Currencies other than $: quoted symbols and [$<symbol>-<locale>] tags.
         (1234.5, '"€"#,##0.00', "€1,234.50"),
@@ -1651,6 +1653,30 @@ def test_format_excel_value_matches_excel_display() -> None:
             '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)',
             "$ (1,234.50)",
         ),
+        # Text beside the number: currency codes, currency signs with letters, units.
+        (5000, r"[$AED]\ #,##0.00", "AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00", "-AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00_);\([$AED]\ #,##0.00\)", "(AED 5,000.00)"),
+        (
+            1234.5,
+            r'_-"R$"\ * #,##0.00_-;\-"R$"\ * #,##0.00_-;_-"R$"\ * "-"??_-;_-@_-',
+            "R$ 1,234.50",
+        ),
+        (1234.5, r'#,##0.00\ "zł"', "1,234.50 zł"),
+        (1234.5, r"#,##0.00\ [$kr.-406]", "1,234.50 kr."),
+        (1234.5, '"Rs."#,##0.00', "Rs.1,234.50"),
+        (5000, '"$"#,##0.00" USD"', "$5,000.00 USD"),
+        (250, '0" mg"', "250 mg"),
+        (12.5, r"0.0\x", "12.5x"),
+        (100, '0" m2"', "100 m2"),
+        (5, '"<"0', "<5"),
+        (1.5, r'"kg"\ 0.00\ ', "kg 1.50"),
+        (-3, '0" left";0" over"', "3 over"),
+        (1.5, '+0.0" pts";-0.0" pts"', "+1.5 pts"),
+        (-0.4, '0" kg"', "0 kg"),
+        # Only a percent sign that is not a literal scales the value.
+        (0.045, '0.0%" p.a."', "4.5% p.a."),
+        (4.5, '0.0"%"', "4.5%"),
         # Unsupported formats retain the value instead of dropping format semantics.
         # Excel shows ##### for a negative duration in the 1900 date system.
         (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
@@ -1659,6 +1685,13 @@ def test_format_excel_value_matches_excel_display() -> None:
         (0.125, "[>=1]0%;0.0%", "0.125"),
         (12.5, '"$"0.##', "12.5"),
         (12.5, '"$0"0.00', "12.5"),
+        (12.5, '0.0"0 kg"', "12.5"),
+        (12.5, '"AED" 0.0#', "12.5"),
+        # Only the color, which is not in the text, marks the value as negative.
+        (-5000, "[$AED] #,##0.00;[Red][$AED] #,##0.00", "-5000"),
+        # Longer than Office accepts.
+        (12.5, '"' + "k" * 255 + '"0', "12.5"),
+        (12.5, '"' + "k" * 255 + '"', "12.5"),
         (12.5, '"$"0.0?', "12.5"),
         (12.5, '"$"€0.00', "12.5"),
         # Accounting without a currency sign or percent (built-in 43) stays raw.
@@ -1721,6 +1754,9 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
+        ("Dirham", 5000, "[$AED] #,##0.00", "AED 5,000.00"),
+        ("Dollar", 5000, "[$USD] #,##0.00", "USD 5,000.00"),
+        ("Dose", 250, '0" mg"', "250 mg"),
         ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "26:07:00"),
         ("Minutes total", timedelta(minutes=2, seconds=5), "[mm]:ss", "02:05"),
     ]
