@@ -717,3 +717,44 @@ def test_latex_span_macros_optional_args_shorthand_nesting_and_math():
     assert table.grid[3][0].text == "A"
     assert table.grid[3][1].text == "B"
     assert "x^2" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        rb"\textbf{\multirow{2}{*}{75.1}}",
+        rb"{\multirow{2}{*}{75.1}}",
+        rb"{\bf \multirow{2}{*}{75.1}}",
+        rb"\textbf{\textit{\multirow{2}{*}{75.1}}}",
+        rb"\multicolumn{1}{c}{\textbf{\multirow{2}{*}{75.1}}}",
+    ],
+)
+def test_latex_multirow_in_text_style(cell: bytes):
+    """A styled \\multirow spans rows and keeps its arguments out of the text."""
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\usepackage{multirow}\begin{document}"
+        rb"\begin{tabular}{lll}RAG & " + cell + rb" & 5 \\ BART & & 6 \\"
+        rb"\end{tabular}\end{document}"
+    )
+    table = doc.tables[0]
+
+    assert [(c.text, c.row_span) for c in table.data.table_cells] == [
+        ("RAG", 1),
+        ("75.1", 2),
+        ("5", 1),
+        ("BART", 1),
+        ("6", 1),
+    ]
+
+
+def test_latex_multirow_with_other_group_content():
+    """Text beside a \\multirow in the same group is not lost."""
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\usepackage{multirow}\begin{document}"
+        rb"\begin{tabular}{lll}RAG & {\multirow{2}{*}{a} b} & 5 \\ BART & & 6 \\"
+        rb"\end{tabular}\end{document}"
+    )
+    table = doc.tables[0]
+
+    text = table.data.table_cells[1].text
+    assert "a" in text and "b" in text
