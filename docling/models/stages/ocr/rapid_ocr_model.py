@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import accumulate, chain, groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Type, get_args
 
@@ -486,6 +488,76 @@ def _confident_chars(lines: list[_OcrLine]) -> int:
     )
 
 
+# Boxes share a printed line when they overlap vertically by more than this part of
+# the height of the shorter box.
+_MIN_ROW_OVERLAP = 0.5
+
+
+def _rtl_balance(text: str) -> int:
+    """Count the right-to-left words minus the left-to-right words."""
+    balance = 0
+    for word in text.split():
+        classes = {unicodedata.bidirectional(char) for char in word}
+        balance += bool(classes & {"R", "AL"}) - ("L" in classes)
+    return balance
+
+
+def _group_rows(lines: list[_OcrLine]) -> list[list[int]]:
+    """Group the indices of the boxes that share a printed line."""
+    spans = [(min(y for _, y in quad), max(y for _, y in quad)) for quad, _, _ in lines]
+    rows: list[list[int]] = []
+    for ix in sorted(range(len(lines)), key=lambda i: sum(spans[i])):
+        top, bottom = spans[ix]
+        if rows:
+            row_top, row_bottom = spans[rows[-1][0]]
+            overlap = min(bottom, row_bottom) - max(top, row_top)
+            if overlap > _MIN_ROW_OVERLAP * min(bottom - top, row_bottom - row_top):
+                rows[-1].append(ix)
+                continue
+        rows.append([ix])
+    return rows
+
+
+def _order_rtl_boxes(lines: list[_OcrLine]) -> list[_OcrLine]:
+    """Put the boxes of right-to-left printed lines in reading order.
+
+    RapidOCR enlarges small regions before detection, which can split a printed line
+    into word boxes. It returns the boxes left to right, so right-to-left text would
+    be joined backwards. Lines without right-to-left text keep their order.
+    """
+    balances = [_rtl_balance(text) for _, text, _ in lines]
+    if not any(balance > 0 for balance in balances):
+        return lines
+
+    region_is_rtl = sum(balances) > 0
+    ordered = list(lines)
+    for row in _group_rows(lines):
+        if len(row) == 1 or not any(balances[ix] > 0 for ix in row):
+            continue
+        row_balance = sum(balances[ix] for ix in row)
+        row_is_rtl = row_balance > 0 or (row_balance == 0 and region_is_rtl)
+        # Numbers and punctuation have no direction and follow the row, unless the
+        # nearest words on both sides agree on the other direction.
+        left_to_right = sorted(row, key=lambda ix: min(x for x, _ in lines[ix][0]))
+        known = [balances[ix] > 0 if balances[ix] else None for ix in left_to_right]
+        before = list(accumulate(known, lambda a, b: a if b is None else b))
+        after = list(accumulate(known[::-1], lambda a, b: a if b is None else b))[::-1]
+        is_rtl = [
+            a if a is not None and a == b else row_is_rtl for a, b in zip(before, after)
+        ]
+        runs = [
+            [ix for ix, _ in run][:: -1 if rtl else 1]
+            for rtl, run in groupby(
+                zip(left_to_right, is_rtl), key=lambda pair: pair[1]
+            )
+        ]
+        if row_is_rtl:
+            runs.reverse()
+        for slot, ix in zip(sorted(row), chain.from_iterable(runs)):
+            ordered[slot] = lines[ix]
+    return ordered
+
+
 class RapidOcrModel(BaseOcrModel):
     _model_repo_folder = "RapidOcr"
 
@@ -857,7 +929,8 @@ class RapidOcrModel(BaseOcrModel):
         )
         if result is None or result.boxes is None:
             return None
-        return list(zip(result.boxes.tolist(), result.txts, result.scores))
+        lines = list(zip(result.boxes.tolist(), result.txts, result.scores))
+        return _order_rtl_boxes(lines)
 
     def _read_upright(
         self, image: Image.Image, lines: list[_OcrLine]
