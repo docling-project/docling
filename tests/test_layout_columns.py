@@ -7,15 +7,29 @@ The page is written row by row (left line, then right line), so the line
 cells of one cluster over both columns join across the gutter.
 """
 
+from pathlib import PurePath
+
+import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, Size
 from docling_core.types.doc.page import BoundingRectangle, TextCell
 
-from docling.datamodel.base_models import Cluster
+from docling.datamodel.base_models import (
+    AssembledUnit,
+    Cluster,
+    InputFormat,
+    Page,
+    TextElement,
+)
+from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import LayoutPostprocessorOptions
 from docling.models.postprocessing.reading_order_rb import (
     PageElement,
     ReadingOrderPredictor,
     column_gutter_separators,
+)
+from docling.models.stages.reading_order.readingorder_model import (
+    ReadingOrderModel,
+    ReadingOrderOptions,
 )
 from docling.utils.layout_postprocessor import LayoutPostprocessor
 
@@ -224,3 +238,51 @@ def test_a_column_gutter_stops_the_columns_from_being_read_across() -> None:
     assert order(None) == [0, 1, 2, 3, 4]
     separators = column_gutter_separators(page_no=1, page_size=PAGE, gutters=[gutter])
     assert order(separators) == [0, 2, 1, 3, 4]
+
+
+@pytest.mark.parametrize("use_page_separators", [True, False])
+def test_column_gutters_do_not_depend_on_the_visible_rule_option(
+    use_page_separators: bool,
+) -> None:
+    pieces = [
+        ("The river", DocItemLabel.SECTION_HEADER, (72, 100, 119, 114)),
+        ("The town", DocItemLabel.SECTION_HEADER, (267.5, 100, 309, 114)),
+        (" ".join(ALPHA), DocItemLabel.TEXT, (72, 130, 218, 177)),
+        (" ".join(BRAVO), DocItemLabel.TEXT, (267.5, 130, 413, 177)),
+    ]
+    elements = [
+        TextElement(
+            id=cid,
+            page_no=1,
+            label=label,
+            text=text,
+            cluster=Cluster(
+                id=cid,
+                label=label,
+                bbox=BoundingBox(l=left, t=top, r=right, b=bottom),
+            ),
+        )
+        for cid, (text, label, (left, top, right, bottom)) in enumerate(pieces)
+    ]
+    page = Page(page_no=1, size=PAGE)
+    page._column_gutters = [BoundingBox(l=218, t=100, r=267.5, b=177)]
+    conv_res = ConversionResult(
+        input=InputDocument.model_construct(
+            file=PurePath("input.pdf"),
+            document_hash="0" * 64,
+            valid=True,
+            format=InputFormat.PDF,
+        ),
+        pages=[page],
+        assembled=AssembledUnit(elements=elements, body=elements),
+    )
+    options = ReadingOrderOptions(use_page_separators=use_page_separators)
+
+    document = ReadingOrderModel(options)(conv_res)
+
+    assert [item.text for item in document.texts] == [
+        "The river",
+        " ".join(ALPHA),
+        "The town",
+        " ".join(BRAVO),
+    ]

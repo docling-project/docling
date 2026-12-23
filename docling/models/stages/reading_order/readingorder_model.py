@@ -1164,6 +1164,9 @@ class ReadingOrderModel:
                             category=FailureCategory.TIMEOUT,
                         )
                     )
+            # Column gutters are not visible rules, so `use_page_separators` does
+            # not control them: without its gutter, a split region is read as both
+            # headings, then both columns.
             for page in conv_res.pages:
                 if page.size is None or not page._column_gutters:
                     continue
