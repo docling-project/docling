@@ -2699,6 +2699,24 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = True
+    reading_order_separator_timeout: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            description=(
+                "Maximum time in seconds spent on reading-order separator extraction "
+                "per document. When exceeded, remaining pages fall back to the "
+                "pre-separator reading order with a warning logged instead of "
+                "recording a document timeout error or skipping enrichment. When "
+                "both this option and `document_timeout` are set, the effective "
+                "budget is the smaller of this value and the remaining document "
+                "timeout (clamped to 0.0 if already expired). If None, separator "
+                "extraction uses the remaining `document_timeout`, or no limit "
+                "when `document_timeout` is unset."
+            ),
+            examples=[5.0, 10.0],
+        ),
+    ] = None
     heading_hierarchy_options: Annotated[
         HeadingHierarchyOptions,
         Field(
