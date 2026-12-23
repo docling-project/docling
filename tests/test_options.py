@@ -130,6 +130,13 @@ def test_accelerator_options():
 def test_decide_device_vulkan(monkeypatch):
     import torch
 
+    from docling.datamodel.object_detection_engine_options import (
+        TransformersObjectDetectionEngineOptions,
+    )
+    from docling.datamodel.stage_model_specs import EngineModelConfig
+    from docling.models.inference_engines.object_detection.transformers_engine import (
+        TransformersObjectDetectionEngine,
+    )
     from docling.utils import accelerator_utils
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -144,10 +151,34 @@ def test_decide_device_vulkan(monkeypatch):
     with pytest.raises(AcceleratorDeviceNotAvailableError):
         decide_device("vulkan", [AcceleratorDevice.CPU, AcceleratorDevice.CUDA])
 
+    engine = TransformersObjectDetectionEngine(
+        options=TransformersObjectDetectionEngineOptions(),
+        model_config=EngineModelConfig(repo_id="docling-project/docling-layout-heron"),
+        accelerator_options=AcceleratorOptions(device=AcceleratorDevice.AUTO),
+    )
+    assert engine._resolve_device() == torch.device("vulkan")
+
     monkeypatch.setattr(accelerator_utils, "_vulkan_available", lambda: False)
     assert decide_device("auto", [AcceleratorDevice.VULKAN]) == "cpu"
     with pytest.raises(AcceleratorDeviceNotAvailableError):
         decide_device("vulkan")
+
+
+def test_vulkan_available(monkeypatch):
+    import importlib.util
+    import sys
+    import types
+
+    from docling.utils.accelerator_utils import _vulkan_available
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert not _vulkan_available()
+
+    fake_torchvulkan = types.ModuleType("torchvulkan")
+    fake_torchvulkan.is_available = lambda: True
+    monkeypatch.setitem(sys.modules, "torchvulkan", fake_torchvulkan)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert _vulkan_available()
 
 
 def test_kserve_v2_binary_data_deprecated_alias():
