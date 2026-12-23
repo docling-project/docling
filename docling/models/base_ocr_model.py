@@ -7,7 +7,7 @@ from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 from docling_core.types.doc import BoundingBox, CoordOrigin, Size
@@ -21,7 +21,6 @@ from docling_core.types.doc.page import (
 )
 from PIL import Image, ImageDraw
 
-from docling.backend.pdf_backend import PdfShapePrimitive
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import Page
 from docling.datamodel.document import ConversionResult
@@ -35,6 +34,9 @@ from docling.utils.ocr_language import (
     OcrLanguageResolver,
     OcrLanguageSupport,
 )
+
+if TYPE_CHECKING:
+    from docling.backend.pdf_backend import PdfShapePrimitive
 
 _log = logging.getLogger(__name__)
 
@@ -415,7 +417,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         )
 
     @classmethod
-    def _is_hollow_or_blank_rect(cls, prim: PdfShapePrimitive) -> bool:
+    def _is_hollow_or_blank_rect(cls, prim: "PdfShapePrimitive") -> bool:
         """Whether a subpath is a hollow or white-filled axis-aligned frame.
 
         Matches empty checkboxes (`re S`), white-filled input field boxes (`1 1 1 rg
@@ -437,7 +439,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         return True
 
     @classmethod
-    def _is_thin_border_piece(cls, prim: PdfShapePrimitive) -> bool:
+    def _is_thin_border_piece(cls, prim: "PdfShapePrimitive") -> bool:
         """Whether a subpath is a thin axis-aligned border line or filled strip."""
         if prim.is_axis_line and not prim.filled and prim.stroked:
             return prim.line_width <= cls.MAX_BORDER_THICKNESS
@@ -450,7 +452,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     @classmethod
     def _is_four_stroke_rect(
         cls,
-        members: list[PdfShapePrimitive],
+        members: list["PdfShapePrimitive"],
         comp_bbox: BoundingBox,
     ) -> bool:
         """Whether 4 thin axis-aligned line segments form one hollow rectangle."""
@@ -604,7 +606,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
 
     @classmethod
     def _filter_ocr_relevant_shapes(
-        cls, primitives: list[PdfShapePrimitive]
+        cls, primitives: list["PdfShapePrimitive"]
     ) -> list[BoundingBox]:
         """Drop hollow frames and thin table-grid borders, then merge the rest."""
         suspicious: list[BoundingBox] = []
