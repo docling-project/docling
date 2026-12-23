@@ -773,17 +773,19 @@ def _remove_xml_comment_nodes(docx_obj: DocxDocument) -> list[str]:
 
 _CONTENT_TYPES_PART = "[Content_Types].xml"
 _DOCX_MAIN_CONTENT_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+    b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
 # Word also writes the same document part under a macro-enabled or template
 # content type. python-docx accepts only the plain document one, so a valid
 # .docm/.dotx/.dotm is rejected before a single paragraph is read.
-_ALT_MAIN_CONTENT_TYPES = frozenset(
-    {
-        "application/vnd.ms-word.document.macroEnabled.main+xml",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
-        "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
-    }
+_ALT_MAIN_CONTENT_TYPES = (
+    b"application/vnd.ms-word.document.macroEnabled.main+xml",
+    b"application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+    b"application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+)
+# Media types are case-insensitive. Match the same spellings in both passes.
+_ALT_MAIN_CONTENT_TYPE_RE = re.compile(
+    b"|".join(map(re.escape, _ALT_MAIN_CONTENT_TYPES)), re.IGNORECASE
 )
 
 
@@ -799,8 +801,7 @@ def _has_alt_main_part(archive: zipfile.ZipFile, limits: ArchiveLimits) -> bool:
         if info.filename != _CONTENT_TYPES_PART:
             continue
         content = read_member(archive, info, limits.max_file_bytes)
-        text = content.decode("utf-8", errors="ignore")
-        return any(content_type in text for content_type in _ALT_MAIN_CONTENT_TYPES)
+        return _ALT_MAIN_CONTENT_TYPE_RE.search(content) is not None
     return False
 
 
@@ -824,10 +825,9 @@ def _normalize_alt_main_part(
         for info in archive.infolist():
             content = read_member(archive, info, limits.max_file_bytes)
             if info.filename == _CONTENT_TYPES_PART:
-                text = content.decode("utf-8")
-                for content_type in _ALT_MAIN_CONTENT_TYPES:
-                    text = text.replace(content_type, _DOCX_MAIN_CONTENT_TYPE)
-                content = text.encode("utf-8")
+                content = _ALT_MAIN_CONTENT_TYPE_RE.sub(
+                    _DOCX_MAIN_CONTENT_TYPE, content
+                )
             target.writestr(info, content)
     normalized.seek(0)
     return normalized
