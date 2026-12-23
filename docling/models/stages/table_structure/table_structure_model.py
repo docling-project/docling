@@ -6,7 +6,7 @@ import logging
 import warnings
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 import numpy
 from docling_core.types.doc import BoundingBox, DocItemLabel, TableCell
@@ -15,7 +15,7 @@ from docling_core.types.doc.page import (
     TextCell,
     TextCellUnit,
 )
-from PIL import ImageDraw
+from PIL import Image, ImageDraw
 
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
 from docling.datamodel.base_models import Page, Table, TableStructurePrediction
@@ -31,6 +31,7 @@ from docling.models.base_table_model import (
     degenerate_structure_reason,
     keep_table_text_as_child,
 )
+from docling.models.stages.table_structure.tilt import find_tilt_correction
 from docling.models.utils.hf_model_download import download_hf_model
 from docling.utils.accelerator_utils import decide_device
 from docling.utils.profiling import TimeRecorder
@@ -299,21 +300,33 @@ class TableStructureModel(BaseTableStructureModel):
                     else:
                         # Otherwise - we use normal (line/phrase) cells
                         tcells = table_cluster.cells
+                    # A table without native text comes from a scan, which can
+                    # be tilted. Native text has exact positions.
+                    page_image = page_input["image"]
+                    tilt = None
+                    if tcells and all(c.from_ocr for c in tcells):
+                        tilt = find_tilt_correction(page_image, tbl_box)
+                    table_input: dict[str, Any] = dict(page_input)
+                    if tilt is not None:
+                        table_input["image"] = numpy.asarray(
+                            tilt.straighten_image(Image.fromarray(page_image))
+                        )
                     tokens = []
                     for c in tcells:
                         # Only allow non empty strings (spaces) into the cells of a table
                         if len(c.text.strip()) > 0:
-                            new_cell = copy.deepcopy(c)
-                            new_cell.rect = BoundingRectangle.from_bounding_box(
-                                new_cell.rect.to_bounding_box().scaled(scale=self.scale)
+                            token_bbox = c.rect.to_bounding_box().scaled(
+                                scale=self.scale
                             )
+                            if tilt is not None:
+                                token_bbox = tilt.straighten(token_bbox)
                             tokens.append(
                                 {
                                     # Native word and OCR cell indices can collide,
                                     # and the cell matcher keys tokens by id.
                                     "id": len(tokens),
-                                    "text": new_cell.text,
-                                    "bbox": new_cell.rect.to_bounding_box().model_dump(),
+                                    "text": c.text,
+                                    "bbox": token_bbox.model_dump(),
                                 }
                             )
                     if self.do_cell_matching and not tokens:
@@ -330,23 +343,26 @@ class TableStructureModel(BaseTableStructureModel):
                         )
                         continue
 
-                    page_input["tokens"] = tokens
+                    table_input["tokens"] = tokens
 
                     tf_output = self.tf_predictor.multi_table_predict(
-                        page_input, [tbl_box], do_matching=self.do_cell_matching
+                        table_input, [tbl_box], do_matching=self.do_cell_matching
                     )
                     table_out = tf_output[0]
                     table_cells = []
                     for element in table_out["tf_responses"]:
                         if not self.do_cell_matching:
-                            the_bbox = BoundingBox.model_validate(
-                                element["bbox"]
-                            ).scaled(1 / self.scale)
+                            the_bbox = BoundingBox.model_validate(element["bbox"])
+                            if tilt is not None:
+                                the_bbox = tilt.restore(the_bbox)
+                            the_bbox = the_bbox.scaled(1 / self.scale)
                             text_piece = page._backend.get_text_in_rect(the_bbox)
                             element["bbox"]["token"] = text_piece
 
                         tc = TableCell.model_validate(element)
                         if tc.bbox is not None:
+                            if tilt is not None:
+                                tc.bbox = tilt.restore(tc.bbox)
                             tc.bbox = tc.bbox.scaled(1 / self.scale)
                         tc.text = normalize_extracted_text(tc.text)
                         table_cells.append(tc)
