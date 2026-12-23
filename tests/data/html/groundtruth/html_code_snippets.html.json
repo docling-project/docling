@@ -180,23 +180,6 @@
       "content_layer": "body",
       "name": "group",
       "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/7",
-      "parent": {
-        "$ref": "#/texts/28"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/29"
-        },
-        {
-          "$ref": "#/texts/30"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
     }
   ],
   "texts": [
@@ -626,40 +609,28 @@
       },
       "children": [
         {
-          "$ref": "#/groups/7"
+          "$ref": "#/texts/29"
         }
       ],
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "",
-      "text": "",
+      "orig": "Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id:",
+      "text": "Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id:",
       "enumerated": false,
       "marker": ""
     },
     {
       "self_ref": "#/texts/29",
       "parent": {
-        "$ref": "#/groups/7"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id: ",
-      "text": "Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id: "
-    },
-    {
-      "self_ref": "#/texts/30",
-      "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/texts/28"
       },
       "children": [],
       "content_layer": "body",
       "label": "code",
       "prov": [],
-      "orig": "$ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...",
-      "text": "$ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...",
+      "orig": "            $ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview\n            Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...",
+      "text": "            $ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview\n            Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...",
       "captions": [],
       "references": [],
       "footnotes": [],
