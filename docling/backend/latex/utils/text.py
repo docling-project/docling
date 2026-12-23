@@ -592,10 +592,11 @@ class TextHelperMixin:
         token = chr(92) + "xspace"
         if token not in expansion:
             return expansion
-        expansion = re.sub(chr(92)*2 + "xspace(?=" + chr(92) + "s*[.,;:!?%" + chr(92) + ")" + chr(92) + "]" + chr(92) + "}])", "", expansion)
-        expansion = re.sub(chr(92)*2 + "xspace(?=" + chr(92) + "s|" + chr(92) + "w)", " ", expansion)
+        expansion = re.sub(r"\\xspace(?=\s*[.,;:!?%\)\]\}])", "", expansion)
+        expansion = re.sub(r"\\xspace(?=\s|\w)", " ", expansion)
         if expansion.rstrip().endswith(token):
-            expansion = expansion.rstrip()[:-len(token)] + self._xspace_text(siblings, next_index)
+            expansion = expansion.rstrip()[: -len(token)]
+            expansion += self._xspace_text(siblings, next_index)
         return expansion.replace(token, " ")
 
     def _macro_node_to_text(
