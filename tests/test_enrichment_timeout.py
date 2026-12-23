@@ -291,6 +291,34 @@ def test_enrichment_skips_model_call_when_prepare_element_exceeds_timeout(monkey
     assert result.errors[0].category == FailureCategory.TIMEOUT
 
 
+def test_enrichment_records_one_timeout_when_partial_batch_is_flushed(
+    monkeypatch, caplog
+):
+    clock = _FakeClock()
+    monkeypatch.setattr(time, "monotonic", clock)
+    model = _RecordingEnrichmentModel(
+        elements_batch_size=2, clock=clock, prepare_step_s=6.0
+    )
+    pipeline = _TimeoutPipeline(
+        timed_out=False,
+        document_timeout=5.0,
+        num_items=3,
+        clock=clock,
+        enrichment_models=[model],
+    )
+
+    with caplog.at_level("WARNING", logger="docling.pipeline.base_pipeline"):
+        result = pipeline.execute(_input_document(), raises_on_error=True)
+
+    # The timeout stops preparation after one element. chunkify() still yields
+    # that partial batch, so the batch loop sees the same expired deadline.
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    assert model.calls == 1
+    assert model.batch_calls == 0
+    assert [error.category for error in result.errors] == [FailureCategory.TIMEOUT]
+    assert len([r for r in caplog.records if "timeout" in r.getMessage()]) == 1
+
+
 def test_enrichment_completes_within_document_timeout(monkeypatch):
     clock = _FakeClock()
     monkeypatch.setattr(time, "monotonic", clock)

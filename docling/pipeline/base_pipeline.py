@@ -186,7 +186,7 @@ class BasePipeline(ABC):
         return conv_res
 
     def _check_timeout(self, conv_res: ConversionResult, stage_label: str) -> bool:
-        """Record a timeout error and return True when the conversion deadline has passed."""
+        """Return True when the conversion deadline has passed, recording it once."""
         timeout = self.pipeline_options.document_timeout
         deadline = conv_res._conversion_deadline
         if timeout is None or deadline is None:
@@ -194,6 +194,10 @@ class BasePipeline(ABC):
         now = time.monotonic()
         if now <= deadline:
             return False
+        conv_res.status = ConversionStatus.PARTIAL_SUCCESS
+        # Several checks can see the same expired deadline: record it only once.
+        if conv_res.has_timeout_errors():
+            return True
         elapsed = now - (deadline - timeout)
         timeout_msg = (
             f"Document processing timeout during {stage_label}: "
@@ -208,7 +212,6 @@ class BasePipeline(ABC):
                 category=FailureCategory.TIMEOUT,
             )
         )
-        conv_res.status = ConversionStatus.PARTIAL_SUCCESS
         return True
 
     def _enrich_document(self, conv_res: ConversionResult) -> ConversionResult:
