@@ -86,6 +86,10 @@ _WHITE_MIN_CHANNEL = 240
 _MIN_PATTERN_INK_SHARE = 0.02
 # What PDFium reports for a tiling pattern fill.
 _PATTERN_FILL_RGB = (191, 191, 191)
+# Bound pixel work in _recolor_pattern_fills relative to page area (highest
+# ratio across tests/data is 5.61), with a hard cap on oversized pages.
+_MAX_PATTERN_RECOLOR_AREA_MULTIPLIER = 16.0
+_MAX_PATTERN_RECOLOR_PIXELS = 32_000_000
 
 
 def _visible_text_cells(cells: Iterable[TextCell]) -> list[TextCell]:
@@ -377,9 +381,14 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
 
         primitives: list[PdfShapePrimitive] = []
         vertex_count = 0
+        has_shading = False
 
         for ins in render_data.get("instructions") or ():
-            if ins.get("type") != "shape":
+            ins_type = ins.get("type")
+            if ins_type == "shading":
+                has_shading = True
+                continue
+            if ins_type != "shape":
                 continue
 
             paint_mode = ins.get("paint_mode")
@@ -459,16 +468,19 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 if prim is not None:
                     primitives.append(prim)
 
-        return self._recolor_pattern_fills(primitives)
+        return self._recolor_pattern_fills(primitives, has_shading=has_shading)
 
     def _recolor_pattern_fills(
-        self, primitives: list[PdfShapePrimitive]
-    ) -> list[PdfShapePrimitive]:
+        self, primitives: list[PdfShapePrimitive], *, has_shading: bool = False
+    ) -> Optional[list[PdfShapePrimitive]]:
         """Give white-filled rects that are really painted with a pattern a gray fill.
 
         docling-parse reports a tiling pattern with whatever fill color was set before
         it, and has no flag for it. The page render shows whether a "white" rect
         contains ink that no text, bitmap or other shape explains.
+
+        Returns ``None`` when the estimated pixel work exceeds the safety budget so
+        callers fall back to connected shape boxes instead of hiding patterns.
         """
 
         def is_white_rect(prim: PdfShapePrimitive) -> bool:
@@ -478,8 +490,44 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 and min(prim.fill_rgb) >= _WHITE_MIN_CHANNEL
             )
 
-        if not self._rendered or not any(is_white_rect(p) for p in primitives):
+        if (
+            has_shading
+            or not self._rendered
+            or not any(is_white_rect(p) for p in primitives)
+        ):
             return primitives
+
+        page_size = self.get_size()
+        page_w, page_h = page_size.width, page_size.height
+        remaining = min(
+            _MAX_PATTERN_RECOLOR_AREA_MULTIPLIER * max(page_w * page_h, 1.0),
+            _MAX_PATTERN_RECOLOR_PIXELS,
+        )
+
+        def clipped_area(left: float, top: float, right: float, bottom: float) -> float:
+            cw = max(0.0, min(right, page_w) - max(left, 0.0))
+            ch = max(0.0, min(bottom, page_h) - max(top, 0.0))
+            return cw * ch
+
+        # Check worst-case primitive pixel work before reading the rendered image.
+        for prim in primitives:
+            box, lw = prim.bbox, prim.line_width
+            if is_white_rect(prim):
+                cost = 2.0 * clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            elif prim.filled or not prim.is_closed_axis_rect:
+                cost = clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            elif prim.stroked:
+                cost = (
+                    clipped_area(box.l - 1, box.t - 1, box.r + 1, box.t + lw + 1)
+                    + clipped_area(box.l - 1, box.b - lw - 1, box.r + 1, box.b + 1)
+                    + clipped_area(box.l - 1, box.t - 1, box.l + lw + 1, box.b + 1)
+                    + clipped_area(box.r - lw - 1, box.t - 1, box.r + 1, box.b + 1)
+                )
+            else:
+                cost = 0.0
+            remaining -= cost
+            if remaining < 0:
+                return None
 
         pixels = np.asarray(self.get_page_image(scale=1))
         ink = (pixels < _WHITE_MIN_CHANNEL).any(axis=2)
@@ -491,12 +539,14 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 max(math.floor(left) - 1, 0) : max(math.ceil(right) + 1, 0),
             ] = False
 
-        page_height = self.get_size().height
         text_boxes = [
-            cell.rect.to_bounding_box().to_top_left_origin(page_height)
+            cell.rect.to_bounding_box().to_top_left_origin(page_h)
             for cell in self.get_visible_text_cells() or ()
         ]
         for box in (*text_boxes, *self.get_bitmap_rects()):
+            remaining -= clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            if remaining < 0:
+                return None
             clear(box.l, box.t, box.r, box.b)
         for prim in primitives:
             box, lw = prim.bbox, prim.line_width
@@ -518,12 +568,19 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
             ]
             return bool(interior.size) and interior.mean() >= _MIN_PATTERN_INK_SHARE
 
-        return [
-            replace(prim, fill_rgb=_PATTERN_FILL_RGB)
-            if is_white_rect(prim) and has_pattern(prim)
-            else prim
-            for prim in primitives
-        ]
+        # Test inner rects first and clear detected patterns so a pattern inside
+        # a full-page white background does not recolor the whole page.
+        result = list(primitives)
+        for i in sorted(
+            (idx for idx, p in enumerate(primitives) if is_white_rect(p)),
+            key=lambda idx: primitives[idx].bbox.area(),
+        ):
+            prim = result[i]
+            if has_pattern(prim):
+                result[i] = replace(prim, fill_rgb=_PATTERN_FILL_RGB)
+                box = prim.bbox
+                clear(box.l, box.t, box.r, box.b)
+        return result
 
     def get_page_image(
         self, scale: float = 1, cropbox: Optional[BoundingBox] = None

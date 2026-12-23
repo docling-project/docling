@@ -543,22 +543,14 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         return components
 
     @classmethod
-    def _glyphs_on_rules(cls, pieces: list[BoundingBox]) -> list[BoundingBox]:
-        """Thin-stroked glyphs among connected border pieces that include a long rule.
+    def _glyphs_on_rules(cls, runs: list[BoundingBox]) -> list[BoundingBox]:
+        """Thin-stroked glyphs among collinear border runs that include a long rule.
 
         Look for joined short strokes with a free end, or stems joined by a
-        crossbar. Table cell borders end on other borders. Comb ticks meet
+        short crossbar. Table cell borders end on other borders. Comb ticks meet
         their baseline only at their ends.
         """
         tol = cls.BORDER_CONNECT_TOLERANCE
-        # Join collinear pieces first: a border is often drawn cell by cell.
-        horizontal = [b for b in pieces if b.width >= b.height]
-        vertical = [b for b in pieces if b.height >= b.width]
-        runs = [
-            run
-            for group in (horizontal, vertical)
-            for run, _ in cls._connected_components(group, tolerance=tol)
-        ]
         index = BoundingBoxSpatialIndex()
         for i, run in enumerate(runs):
             index.insert(i, run)
@@ -579,21 +571,41 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             for end in ends:
                 yield BoundingBox.from_tuple(end, origin=run.coord_origin)
 
-        # A stem in large type can exceed MIN_RULE_LENGTH. Keep the longest
-        # runs as rules, even when an open table leaves their ends exposed.
         longest = max(max(run.width, run.height) for run in runs)
-        strokes = [
-            i
-            for i, run in enumerate(runs)
-            if cls.MAX_BORDER_THICKNESS < max(run.width, run.height) < longest - tol
+        is_glyph_run = [
+            max(run.width, run.height) > cls.MAX_BORDER_THICKNESS for run in runs
         ]
-        free = {
-            i
-            for i in strokes
-            if any(
-                all(j == i for j in index.intersection(end)) for end in ends_of(runs[i])
+        # Free-ended runs. Keep the longest runs as rules when an open table
+        # leaves their ends exposed, unless a run meets only one short bar no
+        # less than a quarter of its length (a standalone tall H).
+        free: set[int] = set()
+        for i, run in enumerate(runs):
+            if not is_glyph_run[i]:
+                continue
+            if not any(
+                all(j == i for j in index.intersection(end)) for end in ends_of(run)
+            ):
+                continue
+            if max(run.width, run.height) < longest - tol:
+                free.add(i)
+                continue
+            expanded = BoundingBox(
+                l=run.l - tol,
+                t=run.t - tol,
+                r=run.r + tol,
+                b=run.b + tol,
+                coord_origin=run.coord_origin,
             )
-        }
+            neighbors = [j for j in index.intersection(expanded) if j != i]
+            if len(neighbors) == 1:
+                bar = runs[neighbors[0]]
+                bar_len = max(bar.width, bar.height)
+                if (
+                    bar_len < cls.MIN_RULE_LENGTH
+                    and max(run.width, run.height) <= 4.0 * bar_len
+                ):
+                    free.add(i)
+
         if not free:
             return []
 
@@ -611,16 +623,16 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             return None
 
         stroke_ids: set[int] = set()
-        for i in strokes:
-            bar = runs[i]
-            if max(bar.width, bar.height) < cls.MIN_RULE_LENGTH:
-                stroke_ids.add(i)
+        for i, bar in enumerate(runs):
+            if not is_glyph_run[i] or max(bar.width, bar.height) >= cls.MIN_RULE_LENGTH:
+                continue
+            stroke_ids.add(i)
             first, last = ends_of(bar)
             a = stem_at(bar, first)
             if a is not None:
                 b = stem_at(bar, last)
                 if b is not None and a != b:
-                    stroke_ids.update((i, a, b))
+                    stroke_ids.update((a, b))
 
         candidates = sorted(stroke_ids)
         return [
@@ -655,13 +667,25 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 border_boxes, tolerance=cls.BORDER_CONNECT_TOLERANCE
             ):
                 members = [border_candidates[i] for i in member_ids]
+                member_boxes = [m.bbox for m in members]
+                # Join collinear pieces first: a border is often drawn cell by cell.
+                runs = [
+                    run
+                    for group in (
+                        [b for b in member_boxes if b.width >= b.height],
+                        [b for b in member_boxes if b.height >= b.width],
+                    )
+                    for run, _ in cls._connected_components(
+                        group, tolerance=cls.BORDER_CONNECT_TOLERANCE
+                    )
+                ]
                 has_long_rule = any(
-                    max(m.bbox.width, m.bbox.height) >= cls.MIN_RULE_LENGTH
-                    and cls._is_rule_like(m.bbox)
-                    for m in members
+                    max(run.width, run.height) >= cls.MIN_RULE_LENGTH
+                    and cls._is_rule_like(run)
+                    for run in runs
                 )
                 if has_long_rule:
-                    suspicious.extend(cls._glyphs_on_rules([m.bbox for m in members]))
+                    suspicious.extend(cls._glyphs_on_rules(runs))
                     continue
                 if cls._is_four_stroke_rect(members, comp_bbox):
                     continue

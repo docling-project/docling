@@ -269,6 +269,14 @@ q 0 0 0 RG 0.5 w
   250 50 m 250 150 l S
   450 50 m 450 150 l S
 Q
+
+q 0 0 0 RG 1.0 w
+  50 20 m 60 20 l S
+  60 20 m 60 30 l S
+  60 30 m 50 30 l S
+  50 30 m 50 20 l S
+Q
+BT /F1 10 Tf 65 21 Td (Default width box) Tj ET
 """
 )
 
@@ -681,6 +689,11 @@ def test_a_caption_does_not_account_for_a_figure(
             BoundingBox(l=45, t=635, r=455, b=748, coord_origin=CoordOrigin.TOPLEFT),
             DocItemLabel.TABLE,
         ),
+        # 4-stroke hollow checkbox at PDF default 1.0pt stroke width.
+        (
+            BoundingBox(l=40, t=755, r=220, b=780, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.FORM,
+        ),
     ],
     ids=[
         "hollow-checkbox-re",
@@ -689,6 +702,7 @@ def test_a_caption_does_not_account_for_a_figure(
         "word-filled-border-table",
         "stroked-cell-table",
         "stroked-grid-table",
+        "hollow-checkbox-4-strokes-1pt",
     ],
 )
 def test_hollow_frames_and_bordered_tables_do_not_force_ocr(
@@ -1020,5 +1034,224 @@ def test_pypdfium2_shape_limit_short_circuits_before_inspecting_paths(monkeypatc
         )
         primitives = page_backend.get_shape_primitives()
         assert primitives is not None and len(primitives) == 1
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "native_queries"),
+    [
+        (ThreadedDoclingParseDocumentBackend, True),
+        (PyPdfiumDocumentBackend, True),
+        (ThreadedDoclingParseDocumentBackend, False),
+    ],
+    ids=["threaded", "pypdfium2", "threaded-spatial-index"],
+)
+@pytest.mark.parametrize(
+    ("content", "cluster_bbox", "label", "needs_ocr"),
+    [
+        # Open-bottom table with 150pt vertical dividers and a 150pt partial rule.
+        (
+            """
+q 0 0 0 RG 0.5 w
+  50 700 m 450 700 l S
+  50 700 m 50 550 l S
+  200 700 m 200 550 l S
+  350 700 m 350 550 l S
+  450 700 m 450 550 l S
+  50 650 m 200 650 l S
+Q
+BT /F1 9 Tf 60 670 Td (Header A) Tj 150 0 Td (Header B) Tj ET
+BT /F1 9 Tf 60 620 Td (Row 1) Tj ET
+""",
+            BoundingBox(l=45, t=85, r=455, b=250, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+            False,
+        ),
+        # Standalone 40pt thin-stroked "H" with no longer rule attached.
+        (
+            """
+q 0 0 0 RG 1.0 w
+  60 700 m 60 740 l S
+  76 700 m 76 740 l S
+  60 720 m 76 720 l S
+Q
+BT /F1 10 Tf 95 715 Td (Beside standalone tall H) Tj ET
+""",
+            BoundingBox(l=45, t=45, r=280, b=100, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TEXT,
+            True,
+        ),
+        # Cell-by-cell narrow table whose individual strips are all < 36pt.
+        (
+            "q 0 0 0 rg\n"
+            + "\n".join(
+                f"{50 + i * 30} {r} 30 0.5 re f"
+                for r in (600, 586, 572, 558, 544)
+                for i in range(12)
+            )
+            + "\n"
+            + "\n".join(
+                f"{50 + i * 30} {r} 0.5 14 re f"
+                for r in (600, 586, 572, 558)
+                for i in range(13)
+            )
+            + "\nQ\nBT /F1 9 Tf 55 589 Td (10) Tj 30 0 Td (20) Tj ET",
+            BoundingBox(l=45, t=185, r=415, b=255, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+            False,
+        ),
+        # 2-column 1-row borderless-side table (300pt rules, 30pt divider).
+        (
+            """
+q 0 0 0 RG 0.5 w
+  50 700 m 350 700 l S
+  50 670 m 350 670 l S
+  200 670 m 200 700 l S
+Q
+BT /F1 9 Tf 60 682 Td (Left col) Tj 160 0 Td (Right col) Tj ET
+""",
+            BoundingBox(l=45, t=85, r=355, b=130, coord_origin=CoordOrigin.TOPLEFT),
+            DocItemLabel.TABLE,
+            False,
+        ),
+    ],
+    ids=[
+        "open-bottom-partial-rule",
+        "standalone-tall-h",
+        "narrow-cell-by-cell-table",
+        "two-col-borderless-sides",
+    ],
+)
+def test_rule_and_glyph_edge_cases(
+    content, cluster_bbox, label, needs_ocr, backend_cls, native_queries, monkeypatch
+):
+    """Open tables, narrow cell-by-cell tables, and standalone tall glyphs classify accurately."""
+    doc_backend, page_backend = _load_pdf_bytes(
+        backend_cls, _build_synthetic_pdf(content)
+    )
+    if not native_queries:
+        monkeypatch.setattr(page_backend, "has_content_in", lambda **kwargs: None)
+    try:
+        assert page_backend.get_text_in_rect(cluster_bbox).strip()
+        rects = _make_model()._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, cluster_bbox, label=label)
+        )
+        assert len(rects) == int(needs_ocr)
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("paint_cmd", "extra_objects", "resources", "expect_pattern_ocr"),
+    [
+        (
+            "q 1 1 1 rg /Pattern cs /P1 scn 50 500 400 120 re f Q",
+            (
+                b"6 0 obj\n<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
+                b"/BBox [0 0 6 6] /XStep 6 /YStep 6 /Resources << >> /Length 21 >>\n"
+                b"stream\n0 0 0 rg 0 0 6 3 re f\nendstream\nendobj\n",
+            ),
+            "/Pattern << /P1 6 0 R >>",
+            True,
+        ),
+        (
+            "q 50 500 400 120 re W n /Sh1 sh Q",
+            (
+                b"6 0 obj\n<< /ShadingType 2 /ColorSpace /DeviceRGB "
+                b"/Coords [50 500 450 500] /Function 7 0 R /Extend [true true] >>\nendobj\n",
+                b"7 0 obj\n<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >>\nendobj\n",
+            ),
+            "/Shading << /Sh1 6 0 R >>",
+            False,
+        ),
+    ],
+    ids=["pattern-banner", "shading-banner"],
+)
+def test_white_page_background_not_recolored_by_inner_pattern_or_shading(
+    paint_cmd, extra_objects, resources, expect_pattern_ocr
+):
+    """A full-page white rect must stay white when a pattern or shading sits inside it."""
+    pdf = _build_synthetic_pdf(
+        f"""
+q 1 1 1 rg 0 0 612 792 re f Q
+{paint_cmd}
+BT /F1 10 Tf 60 550 Td (Banner text) Tj ET
+q 0 0 0 RG 0.5 w
+  50 200 200 50 re S
+  250 200 200 50 re S
+Q
+BT /F1 9 Tf 60 220 Td (Table cell) Tj ET
+""",
+        extra_objects=extra_objects,
+        resources=resources,
+    )
+    banner_box = BoundingBox(
+        l=45, t=165, r=455, b=298, coord_origin=CoordOrigin.TOPLEFT
+    )
+    table_box = BoundingBox(l=45, t=535, r=455, b=600, coord_origin=CoordOrigin.TOPLEFT)
+    doc_backend, page_backend = _load_pdf_bytes(
+        ThreadedDoclingParseDocumentBackend, pdf
+    )
+    try:
+        model = _make_model()
+        assert (
+            model._find_pdf_aware_layout_ocr_rects(
+                _make_page(page_backend, table_box, label=DocItemLabel.TABLE)
+            )
+            == []
+        )
+        banner_rects = model._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, banner_box)
+        )
+        assert len(banner_rects) == int(expect_pattern_ocr)
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "q 1 1 1 rg\n" + "0 0 612 792 re f\n" * 10 + "Q",
+        "q 1 1 1 rg 0 0 612 792 re f 0 0 0 rg\n" + "0 0 612 792 re f\n" * 17 + "Q",
+    ],
+    ids=["excess-white-rects", "white-plus-excess-dark-rects"],
+)
+def test_recolor_pattern_fills_bounds_pixel_work(content, monkeypatch):
+    """Overlapping page-sized rects must fall back to None before reading page pixels."""
+    doc_backend, page_backend = _load_pdf_bytes(
+        ThreadedDoclingParseDocumentBackend, _build_synthetic_pdf(content)
+    )
+    try:
+        monkeypatch.setattr(
+            page_backend,
+            "get_page_image",
+            lambda **kwargs: pytest.fail("get_page_image must not be called"),
+        )
+        assert page_backend.get_shape_primitives() is None
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "module"),
+    [
+        (ThreadedDoclingParseDocumentBackend, docling_parse_backend_mod),
+        (PyPdfiumDocumentBackend, pypdfium2_backend_mod),
+    ],
+    ids=["threaded", "pypdfium2"],
+)
+@pytest.mark.parametrize("limit_name", ["MAX_SHAPE_PRIMITIVES", "MAX_SHAPE_VERTICES"])
+def test_shape_limits_return_none_on_fixture_pdf(
+    backend_cls, module, limit_name, monkeypatch
+):
+    """Lowering primitive or vertex caps returns None on a real fixture PDF."""
+    fixture = Path("./tests/data/pdf/fixtures/table_example_page_13.pdf")
+    doc_backend, page_backend = _load_first_page(backend_cls, fixture)
+    try:
+        primitives = page_backend.get_shape_primitives()
+        assert primitives is not None and len(primitives) > 0
+        monkeypatch.setattr(module, limit_name, 1)
+        assert page_backend.get_shape_primitives() is None
     finally:
         doc_backend.unload()

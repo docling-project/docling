@@ -866,7 +866,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                     return None
 
                 raw_bounds: tuple[float, float, float, float] | None = None
-                if len(subpaths) == 1:
+                if len(subpaths) == 1 and subpaths[0][2]:
                     if _PYPDFIUM2_MAJOR_VERSION >= 5:
                         raw_bounds = obj.get_bounds()
                     else:
