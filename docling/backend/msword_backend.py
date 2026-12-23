@@ -648,6 +648,14 @@ class _CodeText(str):
     """The text of an inline code run: a monospaced span in proportional text."""
 
 
+class _StyledCodeText(_CodeText):
+    """The text of a run in a code character style, such as "Verbatim Char".
+
+    The style tells that the run is code, so it is code also when all the text of
+    the paragraph is code (for example a heading or list item with only code).
+    """
+
+
 def _with_text(text: str, new_text: str) -> str:
     """Return ``new_text`` as the same kind of run text as ``text``."""
     return (
@@ -2998,7 +3006,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 )
             elif _is_shown(item):
                 run_text = _get_run_text(item)
-                if with_kinds and self._is_code_run(item):
+                if with_kinds and self._has_code_style(item):
+                    run_text = _StyledCodeText(run_text)
+                elif with_kinds and self._is_code_run(item):
                     run_text = _CodeText(run_text)
                 content.append((run_text, _get_format(item), None))
 
@@ -3007,14 +3017,34 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             for text, _format, _hyperlink in content
             if not isinstance(text, _CodeText | _FormulaText)
         ):
-            # All text is monospaced: it is code only next to proportional text.
-            # Word gives no other sign: a list item or heading that is only code
-            # looks the same as one set in a monospaced font.
+            # All text is monospaced: it is code only next to proportional text,
+            # or in a code character style. Only a monospaced font is no sign: a
+            # list item or heading in a monospaced font is not code.
             content = [
-                (str(text) if isinstance(text, _CodeText) else text, fmt, link)
+                (
+                    str(text)
+                    if isinstance(text, _CodeText)
+                    and not isinstance(text, _StyledCodeText)
+                    else text,
+                    fmt,
+                    link,
+                )
                 for text, fmt, link in content
             ]
         return content
+
+    # Character styles that mark inline code: Pandoc writes "Verbatim Char", and
+    # Word has the built-in "HTML Code" style.
+    _CODE_CHARACTER_STYLES: Final[frozenset[str]] = frozenset(
+        {"verbatim char", "html code", "source code", "inline code", "code char"}
+    )
+
+    def _has_code_style(self, run: Run) -> bool:
+        """Whether the run, or a style it is based on, is a code character style."""
+        return any(
+            (style.name or "").strip().lower() in self._CODE_CHARACTER_STYLES
+            for style in self._get_style_chain(run.style)
+        )
 
     def _is_code_run(self, run: Run) -> bool:
         """Whether the run is set in a monospaced font, by itself or by its style."""
@@ -3106,8 +3136,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 last_text, last_format, last_link = paragraph_elements[-1]
                 if last_link is None and not isinstance(last_text, _FormulaText):
                     if isinstance(text, _CodeText) and isinstance(last_text, _CodeText):
+                        kind = (
+                            _StyledCodeText
+                            if isinstance(text, _StyledCodeText)
+                            and isinstance(last_text, _StyledCodeText)
+                            else _CodeText
+                        )
                         paragraph_elements[-1] = (
-                            _CodeText(last_text + text),
+                            kind(last_text + text),
                             last_format,
                             None,
                         )

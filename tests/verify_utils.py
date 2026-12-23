@@ -595,6 +595,16 @@ def check_conversion_result_v2(
             f"Mismatch in Markdown prediction for {input_path}",
         )
 
+        if doc_flat is not None:
+            flat_md = _normalize_newlines(
+                doc_flat.export_to_markdown(compact_tables=True)
+            )
+            run_check(
+                "markdown after _flatten()",
+                lambda: verify_md(flat_md, doc_true_md, fuzzy=fuzzy),
+                f"Mismatch in Markdown of the flattened prediction for {input_path}",
+            )
+
     return failures
 
 

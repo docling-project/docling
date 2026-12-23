@@ -521,3 +521,39 @@ def test_latex_author_date():
     md = doc.export_to_markdown()
     assert "Jane Doe" in md
     assert "January 2025" in md
+
+
+def test_latex_heading_scan_reads_each_input_file_once(tmp_path, monkeypatch):
+    """A file that the document includes many times is scanned for headings once.
+
+    Each file of the chain includes the next one two times. The conversion keeps
+    every copy of the content; only the scan for the heading commands is once
+    for each file.
+    """
+    for index in range(1, 5):
+        include = (
+            f"\\input{{f{index + 1}}}\n\\input{{f{index + 1}}}\n" if index < 4 else ""
+        )
+        (tmp_path / f"f{index}.tex").write_text(f"Text {index}.\n\n{include}")
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\section{Top}\n"
+        "\\input{f1}\n\\input{f1}\n\\end{document}\n"
+    )
+    scans = []
+    scan = LatexDocumentBackend._find_heading_commands
+
+    def counting_scan(self, *args, **kwargs):
+        scans.append(args[0])
+        return scan(self, *args, **kwargs)
+
+    monkeypatch.setattr(LatexDocumentBackend, "_find_heading_commands", counting_scan)
+    in_doc = InputDocument(
+        path_or_stream=main_file, format=InputFormat.LATEX, backend=LatexDocumentBackend
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main_file).convert()
+
+    # The main document and the four files: one scan each.
+    assert len(scans) == 5
+    texts = [item.text for item in doc.texts if item.label == DocItemLabel.TEXT]
+    assert [texts.count(f"Text {index}.") for index in range(1, 5)] == [2, 4, 8, 16]

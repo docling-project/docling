@@ -779,7 +779,8 @@ def _docx_inline(paragraph, parts: list[Inline]) -> None:
         if isinstance(part, Run):
             _docx_run(paragraph, part)
         elif isinstance(part, Code):
-            paragraph.add_run(part.text).font.name = "Courier New"
+            # As Pandoc writes inline code: a run in the "Verbatim Char" style.
+            paragraph.add_run(part.text, style="Verbatim Char")
         elif isinstance(part, Math):
             _docx_math(paragraph, part.tex)
         elif isinstance(part, Link):
@@ -826,6 +827,8 @@ def to_docx(content: list[Block]) -> bytes:
     code_style = document.styles.add_style("Code", WD_STYLE_TYPE.PARAGRAPH)
     code_style.font.name = "Courier New"
     code_style.font.size = Pt(9)
+    verbatim = document.styles.add_style("Verbatim Char", WD_STYLE_TYPE.CHARACTER)
+    verbatim.font.name = "Courier New"
 
     bookmarks = 0
     for block in content:

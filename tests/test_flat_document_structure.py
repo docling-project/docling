@@ -54,6 +54,12 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
+from docling.datamodel.backend_options import (
+    BaseBackendOptions,
+    EbcdicBackendOptions,
+    XBRLBackendOptions,
+)
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import InputDocument, _DocumentConversionInput
 from docling.datamodel.pipeline_options import ConvertPipelineOptions
@@ -189,15 +195,21 @@ DATA = Path(__file__).parent / "data"
 _FORMAT_GUESSER = _DocumentConversionInput(path_or_stream_iterator=[])
 
 
-def _backend_convert(source: Path | DocumentStream) -> DoclingDocument:
+def _backend_convert(
+    source: Path | DocumentStream,
+    backend_options: BaseBackendOptions | None = None,
+) -> DoclingDocument:
     """Convert with the default backend of the format, without the pipeline.
 
     These tests check that the backend itself builds the flat structure. The
     pipeline does not flatten (see `BasePipeline._structure_document`).
+    `backend_options` replace the default options of the backend.
     """
     input_format = _FORMAT_GUESSER._guess_format(source)
     assert input_format is not None, f"no format for {source}"
     option = _get_default_option(input_format)
+    if backend_options is not None:
+        option = option.model_copy(update={"backend_options": backend_options})
     if isinstance(source, DocumentStream):
         source.stream.seek(0)
         stream = BytesIO(source.stream.read())
@@ -366,7 +378,8 @@ def test_flat_document_gives_its_reference_doclang(source: str, tmp_path: Path):
         reference.parent.mkdir(parents=True, exist_ok=True)
         reference.write_text(doclang, encoding="utf-8")
     assert doclang == reference.read_text(encoding="utf-8")
-    _assert_flat(doc)
+    # The flattened copy gives the reference DocLang too.
+    assert _body_doclang(flattened_copy(doc, doc.name)) == doclang
 
 
 @pytest.mark.parametrize("source", [source for source in FORMATS if source != "html"])
@@ -419,16 +432,32 @@ def test_backend_gap(source: str, feature: str):
     assert _tree(doc) == _tree(expected)
 
 
+# Files in the test data that are not a document for a declarative backend, and why.
+_NOT_DOCUMENTS = {
+    "json_dots": "the JSON output of the dots.ocr model, read by the VLM pipeline",
+    "json_paddleocr_vl": "the JSON output of PaddleOCR-VL, read by its pipeline",
+    "extraction": "an extraction template, not a document",
+}
+
+# Legacy Office files: the backend converts them with LibreOffice first.
+_LIBREOFFICE_SUFFIXES = {".doc", ".ppt", ".rtf", ".xls"}
+
+
+def _is_document(path: Path) -> bool:
+    relative = path.relative_to(DATA)
+    if relative.parts[0] in _NOT_DOCUMENTS:
+        return False
+    # The record layout of an EBCDIC file: an option of its conversion.
+    return not path.name.endswith(".layout.json")
+
+
 def _declarative_sources() -> list[Path]:
     """The test sources that a declarative backend converts by default."""
     sources = []
     for path in sorted(DATA.glob("*/**/*")):
-        if not path.is_file() or "groundtruth" in path.parts:
+        if not path.is_file() or "groundtruth" in path.parts or not _is_document(path):
             continue
-        try:
-            input_format = _FORMAT_GUESSER._guess_format(path)
-        except Exception:
-            continue
+        input_format = _FORMAT_GUESSER._guess_format(path)
         if input_format is not None and issubclass(
             _get_default_option(input_format).backend, DeclarativeDocumentBackend
         ):
@@ -436,20 +465,36 @@ def _declarative_sources() -> list[Path]:
     return sources
 
 
+def _source_options(path: Path) -> BaseBackendOptions | None:
+    """The options that a source needs, as in the dedicated test of its backend."""
+    if path.suffix == ".ebc":
+        return EbcdicBackendOptions(layout_file=path.with_suffix(".layout.json"))
+    if path.suffix == ".xml" and path.parent == DATA / "xbrl" / "sources":
+        # Each XBRL instance has its taxonomy in a directory `<prefix>-taxonomy`.
+        taxonomy = next(
+            directory
+            for directory in path.parent.glob("*-taxonomy")
+            if path.name.startswith(directory.name.removesuffix("-taxonomy"))
+        )
+        return XBRLBackendOptions(enable_local_fetch=True, taxonomy=taxonomy)
+    return None
+
+
 @pytest.mark.parametrize(
     "path", _declarative_sources(), ids=lambda path: str(path.relative_to(DATA))
 )
 def test_every_declarative_backend_builds_a_flat_document(path: Path):
-    """Each source in the test data gives a flat document, without the pipeline."""
+    """Each source in the test data gives a flat document, without the pipeline.
+
+    An error fails the test, with the path of the source. Only a missing optional
+    dependency is a skip.
+    """
+    if path.suffix in _LIBREOFFICE_SUFFIXES and get_libreoffice_cmd() is None:
+        pytest.skip("LibreOffice is not installed")
     try:
-        doc = _backend_convert(path)
+        doc = _backend_convert(path, _source_options(path))
     except ImportError as error:
-        pytest.skip(f"optional dependency: {error}")
-    except AssertionError:
-        raise
-    except Exception as error:
-        # Not a document on its own, e.g. the layout file of an EBCDIC source.
-        pytest.skip(f"not a document on its own: {type(error).__name__}")
+        pytest.skip(f"optional dependency is not installed: {error}")
     _assert_flat(doc)
 
 
@@ -603,17 +648,6 @@ HAND_WRITTEN: dict[str, tuple[list[Block], list[tuple]]] = {
 }
 
 
-# Documents that a format writes the same as other content, so that the backend
-# cannot know what the source meant.
-AMBIGUOUS = {
-    ("docx", "sole_code"): (
-        "Word has no inline code: code is text in a monospaced font. A heading or "
-        "list item that is only code is the same as one set in a monospaced font, "
-        "which is text (see `_iter_paragraph_content` in the DOCX backend)."
-    ),
-}
-
-
 @pytest.mark.parametrize("name", HAND_WRITTEN)
 @pytest.mark.parametrize("source", FORMATS)
 def test_backend_gives_the_hand_written_tree(source: str, name: str):
@@ -621,8 +655,6 @@ def test_backend_gives_the_hand_written_tree(source: str, name: str):
     limits = features(content) & FORMATS[source].missing
     if limits:
         pytest.skip(f"the format cannot express: {', '.join(sorted(limits))}")
-    if (source, name) in AMBIGUOUS:
-        pytest.skip(AMBIGUOUS[source, name])
     doc = _convert_content(source, content)
 
     assert _shapes(doc) == expected
@@ -744,3 +776,20 @@ def test_flatten_keeps_the_notes_of_a_heading():
         heading.self_ref,
         paragraph.self_ref,
     ]
+
+
+def test_hierarchy_keeps_body_content_out_of_a_furniture_title():
+    """The HTML `<title>` is furniture: it is not a section of the body content."""
+    options = ConvertPipelineOptions(hierarchical_document_structure=True)
+    converter = DocumentConverter(
+        format_options={InputFormat.HTML: HTMLFormatOption(pipeline_options=options)}
+    )
+    doc = converter.convert(DATA / "html" / "sources" / "hyperlink_05.html").document
+
+    title = doc.texts[0]
+    assert (title.label, title.content_layer) == (
+        DocItemLabel.TITLE,
+        ContentLayer.FURNITURE,
+    )
+    assert title.children == []
+    assert [picture.parent.cref for picture in doc.pictures] == ["#/body"] * 3

@@ -279,22 +279,34 @@ class LatexDocumentBackend(
             [ranks[name] for name in used] + [ranks["section"]]
         )
 
-    def _find_heading_commands(self, nodes: list) -> set[str]:
-        """Find the sectioning commands in the document and its ``\\input`` files."""
+    def _find_heading_commands(
+        self, nodes: list, scanned: set[str] | None = None
+    ) -> set[str]:
+        """Find the sectioning commands in the document and its ``\\input`` files.
+
+        Each file is scanned once (``scanned`` holds the files already done),
+        also when the document includes it many times: its commands are already
+        in the result. The scan stops when the conversion is cancelled.
+        """
+        if scanned is None:
+            scanned = set()
         used: set[str] = set()
         stack: list = list(nodes)
         while stack:
+            if self._expansion_budget.is_stopped():
+                break
             node = stack.pop()
             if isinstance(node, LatexMacroNode):
                 if node.macroname in HEADING_RANKS:
                     used.add(node.macroname)
                 elif node.macroname in ("input", "include"):
                     loaded = self._read_input(node)
-                    if loaded is not None:
+                    if loaded is not None and loaded[0] not in scanned:
                         resolved, sub_nodes = loaded
+                        scanned.add(resolved)
                         self._input_stack.add(resolved)
                         try:
-                            used |= self._find_heading_commands(sub_nodes)
+                            used |= self._find_heading_commands(sub_nodes, scanned)
                         finally:
                             self._input_stack.discard(resolved)
             elif isinstance(node, LatexGroupNode | LatexEnvironmentNode):

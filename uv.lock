@@ -2051,7 +2051,7 @@ requires-dist = [{ name = "docling-slim", extras = ["service-client"], editable 
 [[package]]
 name = "docling-core"
 version = "2.110.0"
-source = { git = "https://github.com/docling-project/docling-core?branch=fix%2Fflatten-keep-heading-notes#ad0155116077618e25b8da18f869c1ea16e7a056" }
+source = { git = "https://github.com/docling-project/docling-core?branch=fix%2Fflatten-keep-heading-notes#4ac7c864c4473994e8a25a1dccc9b6bb44b18ada" }
 dependencies = [
     { name = "defusedxml" },
     { name = "doclang" },
