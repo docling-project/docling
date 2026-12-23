@@ -3,10 +3,12 @@
 
 """OCR rect selection must not OCR programmatic text just because a vector shape crosses it."""
 
+import time
 from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.labels import DocItemLabel
@@ -19,6 +21,7 @@ from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBa
 from docling.backend.pdf_backend import (
     MAX_SHAPE_PRIMITIVES,
     PdfPageBackend,
+    PdfShapePrimitive,
     classify_subpath_points,
 )
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
@@ -1255,3 +1258,52 @@ def test_shape_limits_return_none_on_fixture_pdf(
         assert page_backend.get_shape_primitives() is None
     finally:
         doc_backend.unload()
+
+
+@pytest.mark.parametrize("tolerance", [0.0, 0.5])
+@pytest.mark.parametrize("seed", range(10))
+def test_connected_components_match_pairwise_overlaps(seed, tolerance):
+    rng = np.random.default_rng(seed)
+    corners = rng.integers(0, 60, (40, 2)).astype(float)
+    sizes = rng.integers(0, 12, (40, 2))
+    boxes = [
+        BoundingBox(l=x, t=y, r=x + w, b=y + h, coord_origin=CoordOrigin.TOPLEFT)
+        for (x, y), (w, h) in zip(corners.tolist(), sizes.tolist())
+    ]
+
+    groups = [{i} for i in range(len(boxes))]
+    for i, a in enumerate(boxes):
+        for j, b in enumerate(boxes[:i]):
+            if (
+                max(a.l, b.l) <= min(a.r, b.r) + tolerance
+                and max(a.t, b.t) <= min(a.b, b.b) + tolerance
+                and groups[i] is not groups[j]
+            ):
+                groups[i] |= groups[j]
+                for k in groups[j]:
+                    groups[k] = groups[i]
+    expected = sorted({tuple(sorted(group)) for group in groups})
+
+    components = BaseOcrModel._connected_components(boxes, tolerance=tolerance)
+    assert [tuple(members) for _, members in components] == expected
+    for bbox, members in components:
+        assert bbox == BoundingBox.enclosing_bbox([boxes[i] for i in members])
+
+
+def test_overlapping_shapes_are_not_compared_pair_by_pair():
+    """A pile of page-sized shapes must not cost one comparison per pair.
+
+    The limit is loose on purpose: this takes well under a second, against minutes when
+    the work grows with the number of overlapping pairs.
+    """
+    page_box = BoundingBox(l=0, t=0, r=612, b=792, coord_origin=CoordOrigin.TOPLEFT)
+    shape = PdfShapePrimitive(
+        bbox=page_box,
+        is_closed_axis_rect=True,
+        is_axis_line=False,
+        filled=True,
+        stroked=False,
+    )
+    started = time.process_time()
+    assert BaseOcrModel._filter_ocr_relevant_shapes([shape] * 25_000) == [page_box]
+    assert time.process_time() - started < 30

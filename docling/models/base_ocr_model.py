@@ -484,50 +484,51 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     def _connected_components(
         boxes: list[BoundingBox], tolerance: float = 0.0
     ) -> list[tuple[BoundingBox, list[int]]]:
-        """Group overlapping boxes (within `tolerance`) into connected components."""
+        """Group overlapping boxes (within `tolerance`) into connected components.
+
+        A box leaves the pool as soon as its component is known, so a pile of boxes that
+        all overlap is not compared pair by pair.
+        """
         if not boxes:
             return []
-        index = BoundingBoxSpatialIndex()
-        for i, bbox in enumerate(boxes):
-            index.insert(i, bbox)
+        coords = np.array([box.as_tuple() for box in boxes], dtype=float)
+        low = np.minimum(coords[:, :2], coords[:, 2:])
+        high = np.maximum(coords[:, :2], coords[:, 2:])
+
+        # Sort along the axis the boxes are spread over, so that each box is compared
+        # only with those that start before it ends.
+        axis = int(np.ptp(low[:, 1]) > np.ptp(low[:, 0]))
+        order = np.argsort(low[:, axis], kind="stable")
+        low, high = low[order], high[order]
+        starts, ends = low[:, axis], high[:, axis]
+        cross_starts, cross_ends = low[:, 1 - axis], high[:, 1 - axis]
+        limits = np.searchsorted(starts, ends + tolerance, side="right")
+
+        found: list[list[int]] = []
+        pool = np.arange(len(boxes))  # sorted; everything before `head` is assigned
+        head = 0
+        while head < len(pool):
+            members = [int(pool[head])]
+            head += 1
+            for i in members:  # grows while the component does
+                stop = head + int(np.searchsorted(pool[head:], limits[i]))
+                near = pool[head:stop]
+                hit = (
+                    (ends[near] >= starts[i] - tolerance)
+                    & (cross_starts[near] <= cross_ends[i] + tolerance)
+                    & (cross_ends[near] >= cross_starts[i] - tolerance)
+                )
+                if hit.any():
+                    members.extend(near[hit].tolist())
+                    rest = near[~hit]
+                    head = stop - len(rest)
+                    pool[head:stop] = rest
+            found.append(sorted(order[members].tolist()))
 
         components: list[tuple[BoundingBox, list[int]]] = []
-        visited: set[int] = set()
-        for start in range(len(boxes)):
-            if start in visited:
-                continue
-            visited.add(start)
-            stack = [start]
-            members: list[int] = []
-            left, top, right, bottom = (
-                boxes[start].l,
-                boxes[start].t,
-                boxes[start].r,
-                boxes[start].b,
-            )
-            while stack:
-                idx = stack.pop()
-                members.append(idx)
-                cur = boxes[idx]
-                left = min(left, cur.l)
-                top = min(top, cur.t)
-                right = max(right, cur.r)
-                bottom = max(bottom, cur.b)
-                query = (
-                    BoundingBox(
-                        l=cur.l - tolerance,
-                        t=cur.t - tolerance,
-                        r=cur.r + tolerance,
-                        b=cur.b + tolerance,
-                        coord_origin=cur.coord_origin,
-                    )
-                    if tolerance > 0
-                    else cur
-                )
-                for neighbor in index.intersection(query):
-                    if neighbor not in visited:
-                        visited.add(neighbor)
-                        stack.append(neighbor)
+        for ids in sorted(found):
+            left, top = coords[ids, :2].min(axis=0).tolist()
+            right, bottom = coords[ids, 2:].max(axis=0).tolist()
             components.append(
                 (
                     BoundingBox(
@@ -535,9 +536,9 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                         t=top,
                         r=right,
                         b=bottom,
-                        coord_origin=boxes[start].coord_origin,
+                        coord_origin=boxes[ids[0]].coord_origin,
                     ),
-                    members,
+                    ids,
                 )
             )
         return components
@@ -588,6 +589,9 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 continue
             if max(run.width, run.height) < longest - tol:
                 free.add(i)
+                continue
+            # Too long for any short bar, so do not look up all that crosses it.
+            if max(run.width, run.height) >= 4.0 * cls.MIN_RULE_LENGTH:
                 continue
             expanded = BoundingBox(
                 l=run.l - tol,
