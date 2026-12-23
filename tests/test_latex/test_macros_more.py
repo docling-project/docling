@@ -507,3 +507,23 @@ def test_latex_glossary_macros_use_newglossaryentry_fields(body: bytes, expected
 
     texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
     assert texts == [expected]
+
+
+def test_latex_citations_in_table_and_nested_text_are_not_raw_latex(tmp_path):
+    latex_path = tmp_path / "nested-citations.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\newcommand{\by}[1]{by \citet{#1}}\begin{document}"
+        rb"\textbf{As \cite{a} and \ref{fig:1} show}, \by{b}."
+        rb"\begin{tabular}{ll} GNMT \citep[see][12]{c} & \eqref{eq:1} \\ \end{tabular}"
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    texts = [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY]
+    assert texts == ["As [a] and [fig:1] show, by [b]."]
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "GNMT [see c, 12]",
+        "[eq:1]",
+    ]

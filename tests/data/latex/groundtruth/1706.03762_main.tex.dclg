@@ -333,7 +333,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     EN-FR
     <nl/>
     <fcel/>
-    ByteNet \citep{NalBytenet2017}
+    ByteNet [NalBytenet2017]
     <fcel/>
     23.75
     <ecel/>
@@ -342,7 +342,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    Deep-Att + PosUnk \citep{DBLP:journals/corr/ZhouCWLX16}
+    Deep-Att + PosUnk [DBLP:journals/corr/ZhouCWLX16]
     <ecel/>
     <fcel/>
     39.2
@@ -352,7 +352,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.0\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    GNMT + RL \citep{wu2016google}
+    GNMT + RL [wu2016google]
     <fcel/>
     24.6
     <fcel/>
@@ -364,7 +364,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.4\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    ConvS2S \citep{JonasFaceNet2017}
+    ConvS2S [JonasFaceNet2017]
     <fcel/>
     25.16
     <fcel/>
@@ -376,7 +376,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.5\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    MoE \citep{shazeer2017outrageously}
+    MoE [shazeer2017outrageously]
     <fcel/>
     26.03
     <fcel/>
@@ -388,7 +388,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.2\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    Deep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
+    Deep-Att + PosUnk Ensemble [DBLP:journals/corr/ZhouCWLX16]
     <ecel/>
     <fcel/>
     40.4
@@ -398,7 +398,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>8.0\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    GNMT + RL Ensemble \citep{wu2016google}
+    GNMT + RL Ensemble [wu2016google]
     <fcel/>
     26.30
     <fcel/>
@@ -410,7 +410,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.1\cdot10^{21}</formula></text>
     <nl/>
     <fcel/>
-    ConvS2S Ensemble \citep{JonasFaceNet2017}
+    ConvS2S Ensemble [JonasFaceNet2017]
     <fcel/>
     26.36
     <fcel/>
@@ -895,28 +895,28 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     WSJ 23 F1
     <nl/>
     <fcel/>
-    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
+    <![CDATA[Vinyals & Kaiser el al. (2014) [KVparse15]]]>
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     88.3
     <nl/>
     <fcel/>
-    Petrov et al. (2006) \cite{petrov-EtAl:2006:ACL}
+    Petrov et al. (2006) [petrov-EtAl:2006:ACL]
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     90.4
     <nl/>
     <fcel/>
-    Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
+    Zhu et al. (2013) [zhu-EtAl:2013:ACL]
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     90.4
     <nl/>
     <fcel/>
-    Dyer et al. (2016) \cite{dyer-rnng:16}
+    Dyer et al. (2016) [dyer-rnng:16]
     <fcel/>
     WSJ only, discriminative
     <fcel/>
@@ -930,28 +930,28 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     91.3
     <nl/>
     <fcel/>
-    Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
+    Zhu et al. (2013) [zhu-EtAl:2013:ACL]
     <fcel/>
     semi-supervised
     <fcel/>
     91.3
     <nl/>
     <fcel/>
-    <![CDATA[Huang & Harper (2009) \cite{huang-harper:2009:EMNLP}]]>
+    <![CDATA[Huang & Harper (2009) [huang-harper:2009:EMNLP]]]>
     <fcel/>
     semi-supervised
     <fcel/>
     91.3
     <nl/>
     <fcel/>
-    McClosky et al. (2006) \cite{mcclosky-etAl:2006:NAACL}
+    McClosky et al. (2006) [mcclosky-etAl:2006:NAACL]
     <fcel/>
     semi-supervised
     <fcel/>
     92.1
     <nl/>
     <fcel/>
-    <![CDATA[Vinyals & Kaiser el al. (2014) \cite{KVparse15}]]>
+    <![CDATA[Vinyals & Kaiser el al. (2014) [KVparse15]]]>
     <fcel/>
     semi-supervised
     <fcel/>
@@ -965,14 +965,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     92.7
     <nl/>
     <fcel/>
-    Luong et al. (2015) \cite{multiseq2seq}
+    Luong et al. (2015) [multiseq2seq]
     <fcel/>
     multi-task
     <fcel/>
     93.0
     <nl/>
     <fcel/>
-    Dyer et al. (2016) \cite{dyer-rnng:16}
+    Dyer et al. (2016) [dyer-rnng:16]
     <fcel/>
     generative
     <fcel/>
