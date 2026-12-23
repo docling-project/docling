@@ -17,7 +17,9 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    (layout models often mis-classify a heading as a list-item).
 2. **numbering** -- legal/outline numbering such as ``PART I -> 1. -> 1.1 -> (a) -> (i)``.
    The primary signal for headings without a bookmark match: on legal/regulatory documents
-   numbering is far more reliable than styling, which is often uniform.
+   numbering is far more reliable than styling, which is often uniform. The configured scheme
+   order is the default; the document's own nesting corrects it (``Section 1`` and
+   ``Section 2`` between ``A.`` and ``B.`` put the letters above the sections).
 3. **style** -- the heading's visual style, read from the parsed PDF cells, used only for
    headings that have neither a bookmark match nor recognizable numbering. Headings are ranked
    by font size first -- with near-equal sizes merged, since the size is measured from the cells
@@ -25,8 +27,9 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    slant and letter case, so that headings sharing a size are still separated (bold above
    regular, upright above italic, all-caps above mixed). When the document also has numbered
    headings, an unnumbered heading is placed on the numbering scale by comparing its style with
-   theirs: it takes the level of the numbered headings that share its style, or the upper of the
-   two levels whose styles it falls between.
+   theirs: it takes the level of the numbered headings that share its style, or a level of its
+   own between the two levels whose styles it falls between, but never a level that would break
+   a numbered run. Without bookmarks, the final level is the depth in the merged heading tree.
 
 Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
 levels -- it never adds, removes or reorders items. The core
@@ -35,11 +38,14 @@ can be reused outside the pipeline; the outline drives bookmark inference and th
 drive the style fallback.
 """
 
+import heapq
 import re
 import unicodedata
+from bisect import bisect_right
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from itertools import pairwise
 from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
@@ -66,7 +72,7 @@ _DEFAULT_LEXICON = KeywordLexicon()
 # (e.g. "I." may be Roman "1" or alpha "9"). Resolved in :func:`_resolve_ambiguous`.
 _ROMAN_SINGLES = set("IVXLCDMivxlcdm")
 
-_SECTION_SYMBOL = re.compile(r"^§+\s*\d")  # § 1 / §§ 1.2
+_SECTION_SYMBOL = re.compile(r"^§+\s*(\d+)")  # § 1 / §§ 1.2
 _SEP = r"(?:[)\]]|[:\-\u2013\u2014](?=\s|$))"
 # Dotted decimal outline (1.1, 1.1.1, ...), terminated by punctuation/space/end.
 _DOTTED = re.compile(r"^\(?\s*(\d+(?:\.\d+)+)(?:[.)\]\s]|[:\-\u2013\u2014](?=\s|$)|$)")
@@ -76,8 +82,12 @@ _ARABIC = re.compile(r"^\(?\s*(\d+)\s*(?:\.(?!\d)|" + _SEP + r")")
 _BARE_ARABIC = re.compile(r"^(\d+)\s+\S")
 # Single/multi letter marker, optionally parenthesized: (a) / A. / (iv) / IV. / A: / A -
 _LETTER = re.compile(r"^\(?\s*([A-Za-z]+)\s*(?:\.|" + _SEP + r")")
+# The numbers after a letter marker, as in appendix numbering (A.1, A.1.2).
+_LETTER_DOTTED = re.compile(r"^\(?\s*[A-Za-z]+\s*\.(\d+(?:\.\d+)*)")
+_LEADING_DIGITS = re.compile(r"\d+")
 # A longer digit run is not a section number, and int() refuses very long ones.
 _MAX_NUMBER_DIGITS = 9
+_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 
 @dataclass
@@ -169,10 +179,14 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
         m.ambiguous = False
 
 
+def _scheme(family: str) -> str:
+    """The scheme a marker family belongs to: dotted decimals are Arabic numbering."""
+    return "arabic" if family == "dotted" else family
+
+
 def _family_rank(family: str, order: list[str]) -> int:
-    key = "arabic" if family == "dotted" else family
     try:
-        return order.index(key)
+        return order.index(_scheme(family))
     except ValueError:
         return len(order)  # unknown scheme -> lowest priority
 
@@ -217,31 +231,213 @@ def _int_tuple(parts: list[str]) -> tuple[int, ...] | None:
     return tuple(int(part) for part in parts)
 
 
+def _roman_value(token: str) -> int:
+    values = [_ROMAN_VALUES[char] for char in token.lower()]
+    return sum(
+        -value if value < following else value
+        for value, following in zip(values, [*values[1:], 0])
+    )
+
+
+def _enumerator_value(token: str) -> int | None:
+    """Value of the enumerator after a keyword ("Part II" -> 2, "Annex B" -> 2)."""
+    digits = _LEADING_DIGITS.match(token)
+    if digits:
+        number = _int_tuple([digits.group()])
+        return None if number is None else number[0]
+    if len(token) == 1 and token.isalpha():
+        return _roman_value(token) if token in "IVXivx" else ord(token.lower()) - 96
+    if is_roman_numeral(token):
+        return _roman_value(token)
+    return None  # a number word
+
+
+def _marker_number(
+    text: str, marker: _Marker, lexicon: KeywordLexicon
+) -> tuple[int, ...] | None:
+    """The number of a resolved marker, parent numbers first ("3.2" -> (3, 2)), or None."""
+    s = text.strip()
+    if marker.family == "dotted":
+        dotted = _DOTTED.match(s)
+        return None if dotted is None else _int_tuple(dotted.group(1).split("."))
+    if marker.family == "arabic":
+        arabic = _ARABIC.match(s) or _BARE_ARABIC.match(s)
+        return None if arabic is None else _int_tuple([arabic.group(1)])
+    if marker.family in ("alpha_u", "alpha_l", "roman_u", "roman_l"):
+        letter = _LETTER.match(s)
+        if letter is None:
+            return None
+        # One letter, or a valid Roman numeral (see _classify_letter).
+        token = letter.group(1)
+        if marker.family.startswith("roman"):
+            head = _roman_value(token)
+        else:
+            head = ord(token[0].lower()) - 96
+        tail = _LETTER_DOTTED.match(s)
+        rest = _int_tuple(tail.group(1).split(".")) if tail else ()
+        return None if rest is None else (head, *rest)
+    section = _SECTION_SYMBOL.match(s)
+    if section:
+        return _int_tuple([section.group(1)])
+    keyword = lexicon.marker(s)
+    if keyword is None or keyword[1] is None:
+        return None
+    value = _enumerator_value(keyword[1])
+    return None if value is None else (value,)
+
+
+@dataclass(frozen=True)
+class _NumberLinks:
+    """What the numbering says about the reading order, per heading index.
+
+    ``ties`` maps a numbered heading to the earlier headings that its number continues: the
+    previous member of its run ("3.1" for "3.2") and its parent ("3" for "3.1"). ``firsts``
+    holds the numbered headings that start a run ("1.", "A.", "I.").
+    """
+
+    ties: dict[int, tuple[int, ...]] = field(default_factory=dict)
+    firsts: frozenset[int] = frozenset()
+
+
+@dataclass(frozen=True)
+class _Numbering:
+    levels: dict[int, int] = field(default_factory=dict)
+    links: _NumberLinks = field(default_factory=_NumberLinks)
+
+
+def _link_numbers(
+    numbered: list[int],
+    schemes: dict[int, str],
+    numbers: dict[int, tuple[int, ...] | None],
+) -> tuple[_NumberLinks, dict[str, list[tuple[int, int]]]]:
+    """Tie each numbered heading to the run and the parent that its number continues.
+
+    Also returns, per scheme, the ``(previous, next)`` heading pairs of the runs that continue
+    (n followed later by n + 1, with the same parent numbers).
+    """
+    ties: dict[int, tuple[int, ...]] = {}
+    firsts: set[int] = set()
+    continued: dict[str, list[tuple[int, int]]] = {}
+    last: dict[tuple[str, tuple[int, ...]], tuple[int, int]] = {}
+    # Per scheme, the numbers on the path to the latest heading ("3", then "3.1"), shortest
+    # first, so a "2." list entry read after "1.2" cannot become the parent of a later "2.1".
+    paths: dict[str, list[tuple[tuple[int, ...], int]]] = {}
+    for i in numbered:
+        number = numbers[i]
+        if number is None:
+            continue
+        scheme = schemes[i]
+        parent, ordinal = number[:-1], number[-1]
+        linked: list[int] = []
+        previous = last.get((scheme, parent))
+        if previous is not None and ordinal == previous[1] + 1:
+            linked.append(previous[0])
+            continued.setdefault(scheme, []).append((previous[0], i))
+        path = paths.setdefault(scheme, [])
+        while path and not (
+            len(path[-1][0]) < len(number) and number[: len(path[-1][0])] == path[-1][0]
+        ):
+            path.pop()
+        if parent and path and path[-1][0] == parent:
+            linked.append(path[-1][1])
+        path.append((number, i))
+        if linked:
+            ties[i] = tuple(linked)
+        if ordinal == 1:
+            firsts.add(i)
+        last[(scheme, parent)] = (i, ordinal)
+    return _NumberLinks(ties, frozenset(firsts)), continued
+
+
+def _containment(
+    numbered: list[int],
+    schemes: dict[int, str],
+    continued: dict[str, list[tuple[int, int]]],
+) -> Counter[tuple[str, str]]:
+    """Count, per scheme pair (outer, inner), the inner headings that sit inside an outer run.
+
+    ``Section 1`` and ``Section 2`` between ``A.`` and ``B.`` belong to ``A.``, so they count
+    twice for ("alpha_u", "article").
+    """
+    position = {i: k for k, i in enumerate(numbered)}
+    evidence: Counter[tuple[str, str]] = Counter()
+    for outer, pairs in continued.items():
+        delta = [0] * (len(numbered) + 1)
+        for previous, following in pairs:
+            delta[position[previous] + 1] += 1
+            delta[position[following]] -= 1
+        inside = 0
+        for k, i in enumerate(numbered):
+            inside += delta[k]
+            if inside and schemes[i] != outer:
+                evidence[(outer, schemes[i])] += 1
+    return evidence
+
+
+def _family_order(evidence: Counter[tuple[str, str]], order: list[str]) -> list[str]:
+    """The scheme order of this document: the configured order, corrected by containment.
+
+    When the headings of one scheme sit inside the runs of another more often than the other
+    way round, the outer scheme moves to just above the inner one. The strongest evidence is
+    applied first, and a move that would undo an earlier one is skipped.
+    """
+    order = list(order)
+    margins = {
+        pair: count - evidence[(pair[1], pair[0])] for pair, count in evidence.items()
+    }
+    applied: list[tuple[str, str]] = []
+    for (outer, inner), margin in sorted(margins.items(), key=lambda item: -item[1]):
+        if margin <= 0 or outer not in order or inner not in order:
+            continue
+        trial = order
+        if order.index(outer) > order.index(inner):
+            trial = [scheme for scheme in order if scheme != outer]
+            trial.insert(trial.index(inner), outer)
+        if all(trial.index(a) < trial.index(b) for a, b in applied):
+            order = trial
+            applied.append((outer, inner))
+    return order
+
+
+def _read_numbering(
+    headings: list[SectionHeaderItem],
+    options: HeadingHierarchyOptions,
+    lexicon: KeywordLexicon,
+) -> _Numbering:
+    """Levels of the numbered headings, and the links that their numbers make."""
+    markers = [_parse_marker(h.text, lexicon) for h in headings]
+    _resolve_ambiguous(markers)
+    _resolve_bare_arabic(headings, markers)
+    found = {i: m for i, m in enumerate(markers) if m is not None}
+    if not found:
+        return _Numbering()
+
+    numbered = list(found)
+    schemes = {i: _scheme(m.family) for i, m in found.items()}
+    numbers = {
+        i: _marker_number(headings[i].text, m, lexicon) for i, m in found.items()
+    }
+    links, continued = _link_numbers(numbered, schemes, numbers)
+    order = _family_order(
+        _containment(numbered, schemes, continued),
+        list(options.numbering_schemes or _DEFAULT_FAMILY_ORDER),
+    )
+    keys = {i: (_family_rank(m.family, order), m.depth) for i, m in found.items()}
+    # Compress the distinct (rank, depth) keys actually present into contiguous levels, so a
+    # document that starts at "1." is not forced to start at depth 2.
+    key_to_level = {
+        key: lvl for lvl, key in enumerate(sorted(set(keys.values())), start=1)
+    }
+    return _Numbering({i: key_to_level[key] for i, key in keys.items()}, links)
+
+
 def _infer_from_numbering(
     headings: list[SectionHeaderItem],
     options: HeadingHierarchyOptions,
     lexicon: KeywordLexicon,
 ) -> dict[int, int]:
     """Map heading index -> level from numbering markers (relative, compressed levels)."""
-    order = options.numbering_schemes or _DEFAULT_FAMILY_ORDER
-    markers = [_parse_marker(h.text, lexicon) for h in headings]
-    _resolve_ambiguous(markers)
-    _resolve_bare_arabic(headings, markers)
-
-    keys: dict[int, tuple[int, int]] = {}
-    for i, m in enumerate(markers):
-        if m is None:
-            continue
-        keys[i] = (_family_rank(m.family, order), m.depth)
-    if not keys:
-        return {}
-
-    # Compress the distinct (rank, depth) keys actually present into contiguous levels, so a
-    # document that starts at "1." is not forced to start at depth 2.
-    key_to_level = {
-        key: lvl for lvl, key in enumerate(sorted(set(keys.values())), start=1)
-    }
-    return {i: key_to_level[key] for i, key in keys.items()}
+    return _read_numbering(headings, options, lexicon).levels
 
 
 @dataclass(frozen=True)
@@ -382,34 +578,91 @@ def _infer_from_style(
 _MIN_ANCHOR_HEADINGS = 2
 
 
-def _anchored_level(rank: int, anchors: list[tuple[int, int]]) -> int | None:
-    """Numbering level for an unnumbered heading of the given style rank.
+def _part_styles(
+    numbering_levels: dict[int, int],
+    style_ranks: dict[int, int],
+    anchors: list[tuple[int, int]],
+    firsts: frozenset[int],
+) -> set[int]:
+    """Style ranks, more prominent than every numbering level, that start a new part.
 
-    ``anchors`` are ``(numbering level, style rank)`` pairs, top level first. Returns ``None``
-    when the heading is less prominent than every anchor.
+    A style counts when one of its headings restarts the top numbering level: a top-level
+    heading comes before it, and the next one after it starts a run ("A.", "B.", then "A."
+    again). A style also counts when it has two or more headings and each of them opens a
+    top-level numbered section ("General Provisions" before "1.", "Special Provisions" before
+    "3."). A single title above "1. Introduction" does not count, so it stays a peer.
     """
-    upper = anchors[0][0]
-    for level, anchor in anchors:
-        if anchor == rank:
-            return level
-        if anchor > rank:
-            return upper
-        upper = level
-    return None
+    if any(upper > lower for (_, upper), (_, lower) in pairwise(anchors)):
+        return set()  # the numbering and the style disagree, so neither tells the parts
+    top_level, top_rank = anchors[0]
+    tops = sorted(i for i, level in numbering_levels.items() if level == top_level)
+    following = dict(pairwise(sorted(numbering_levels.keys() | style_ranks.keys())))
+    parts: set[int] = set()
+    members: Counter[int] = Counter()
+    openers: Counter[int] = Counter()
+    for i, rank in style_ranks.items():
+        if i in numbering_levels or rank >= top_rank:
+            continue
+        members[rank] += 1
+        if numbering_levels.get(following.get(i, -1)) == top_level:
+            openers[rank] += 1
+        after = bisect_right(tops, i)
+        if 0 < after < len(tops) and tops[after] in firsts:
+            parts.add(rank)
+    return parts | {
+        rank for rank, count in members.items() if count >= 2 and openers[rank] == count
+    }
+
+
+def _continuity_bounds(
+    ties: dict[int, tuple[int, ...]],
+    numbering_levels: dict[int, int],
+    positions: list[int],
+) -> dict[int, int]:
+    """For each position, the deepest numbering level whose tie spans across it.
+
+    A heading at a position inside ``(tie, numbered heading)`` must not become the parent of
+    that numbered heading, so it must not sit above the level of that heading.
+    """
+    spans = sorted((min(linked), i, numbering_levels[i]) for i, linked in ties.items())
+    open_spans: list[tuple[int, int]] = []  # (-level, end)
+    bounds: dict[int, int] = {}
+    k = 0
+    for position in sorted(positions):
+        while k < len(spans) and spans[k][0] < position:
+            heapq.heappush(open_spans, (-spans[k][2], spans[k][1]))
+            k += 1
+        while open_spans and open_spans[0][1] <= position:
+            heapq.heappop(open_spans)
+        if open_spans:
+            bounds[position] = -open_spans[0][0]
+    return bounds
 
 
 def _align_style_to_numbering(
-    numbering_levels: dict[int, int], style_ranks: dict[int, int]
+    numbering_levels: dict[int, int],
+    style_ranks: dict[int, int],
+    links: _NumberLinks | None = None,
+    tree_levels: bool = True,
 ) -> dict[int, int]:
     """Place the unnumbered headings on the scale of the numbering levels.
 
     Each signal compresses its own keys into levels that start at 1, so style level 3 and
     numbering level 3 are not the same depth. Each numbering level is therefore anchored at the
     typical style rank of its headings. An unnumbered heading takes the level of the numbered
-    headings that share its style. A heading styled between two levels takes the upper one, so
-    it holds the numbered headings that follow it, and a heading more prominent than every
-    numbered heading takes the top level. Only headings less prominent than every level get new
-    levels, below the deepest one. The numbered headings keep their levels.
+    headings that share its style. A heading styled between two levels gets a level of its own
+    between them when the nearest heading before it at the upper level or above is numbered,
+    and the upper level otherwise. A heading more prominent than every numbered heading takes
+    the top level, or a level above it when its style starts new parts (see
+    :func:`_part_styles`). Headings less prominent than every level get levels below the
+    deepest one. Style never changes how the numbered headings rank against each other.
+
+    ``links`` keeps the numbering intact: an unnumbered heading that falls inside a numbered
+    run ("3.1", it, "3.2") or between a number and its parent ("3", it, "3.1") is placed no
+    higher than the level of that run. Part headings are the exception, because the numbering
+    of the sections can continue from one part to the next. With ``tree_levels``, the final
+    level of each heading is its depth in the merged heading tree, so a level of its own only
+    moves the headings below it, not the rest of the document.
     """
     ranks_by_level: dict[int, list[int]] = {}
     for i, level in numbering_levels.items():
@@ -423,24 +676,51 @@ def _align_style_to_numbering(
     anchors = sorted(
         (level, median_low(ranks)) for level, ranks in ranks_by_level.items()
     )
-
-    levels = dict(numbering_levels)
-    below: dict[int, int] = {}
-    for i, rank in style_ranks.items():
-        if i in levels:
-            continue
-        level = _anchored_level(rank, anchors)
-        if level is None:
-            below[i] = rank
-        else:
-            levels[i] = level
+    links = links or _NumberLinks()
+    unnumbered = [i for i in style_ranks if i not in numbering_levels]
+    parts = _part_styles(numbering_levels, style_ranks, anchors, links.firsts)
+    bounds = _continuity_bounds(links.ties, numbering_levels, unnumbered)
     deepest = max(numbering_levels.values())
-    below_levels = {
-        rank: level
-        for level, rank in enumerate(sorted(set(below.values())), start=deepest + 1)
-    }
-    levels.update({i: below_levels[rank] for i, rank in below.items()})
-    return levels
+
+    keys: dict[int, tuple[int, int, int]] = {}
+    depths: dict[int, int] = {}
+    # The open headings of the merged tree, outermost first; their keys strictly increase.
+    path: list[tuple[int, int, int]] = []
+    numbered_path: list[bool] = []
+    for i in sorted(numbering_levels.keys() | style_ranks.keys()):
+        if i in numbering_levels:
+            key = (numbering_levels[i], 0, 0)
+        else:
+            rank = style_ranks[i]
+            key = (deepest, 1, rank)
+            upper: int | None = None
+            for level, anchor in anchors:
+                if anchor == rank:
+                    key = (level, 0, 0)
+                    break
+                if anchor > rank:
+                    if upper is None:
+                        key = (level, -1, rank) if rank in parts else (level, 0, 0)
+                    else:
+                        host = bisect_right(path, (upper, 0, 0)) - 1
+                        in_numbered = host >= 0 and numbered_path[host]
+                        key = (level, -1, rank) if in_numbered else (upper, 0, 0)
+                    break
+                upper = level
+            if rank not in parts:
+                key = max(key, (bounds.get(i, 0), 0, 0))
+        while path and path[-1] >= key:
+            path.pop()
+            numbered_path.pop()
+        keys[i] = key
+        depths[i] = len(path) + 1
+        path.append(key)
+        numbered_path.append(i in numbering_levels)
+
+    if tree_levels:
+        return depths
+    ranked = {key: lvl for lvl, key in enumerate(sorted(set(keys.values())), start=1)}
+    return {i: ranked[key] for i, key in keys.items()}
 
 
 # --------------------------------------------------------------------------------- bookmarks
@@ -688,16 +968,18 @@ class HeadingHierarchyModel:
             level = bookmark_levels.get(id(heading))
             if level is not None:
                 levels[i] = level
-        numbering_levels: dict[int, int] = {}
+        numbering = _Numbering()
         if self.options.use_numbering:
-            numbering_levels = _infer_from_numbering(
-                headings, self.options, self._lexicon
-            )
+            numbering = _read_numbering(headings, self.options, self._lexicon)
         style_ranks: dict[int, int] = {}
         if self.options.use_style and parsed_pages:
             style_ranks = _infer_from_style(headings, parsed_pages, self.options)
+        # Bookmark levels follow the outline, not the merged tree, so depths would not match them.
         for i, level in _align_style_to_numbering(
-            numbering_levels, style_ranks
+            numbering.levels,
+            style_ranks,
+            numbering.links,
+            tree_levels=not bookmark_levels,
         ).items():
             levels.setdefault(i, level)  # do not override a bookmark-derived level
 
