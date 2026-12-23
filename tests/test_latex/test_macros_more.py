@@ -282,7 +282,19 @@ def test_latex_reference_variants_in_table_and_nested_text(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("macro", ["citealt"])
+@pytest.mark.parametrize(
+    "macro",
+    [
+        "citealt",
+        "citealp",
+        "Citet",
+        "parencite",
+        "textcite",
+        "autocite",
+        "footcite",
+        "fullcite",
+    ],
+)
 def test_latex_citations_keep_key_and_notes(tmp_path, macro):
     """The notes stay outside the key in body text, headings and table cells."""
     cite = "\\" + macro
