@@ -388,7 +388,7 @@
     \mathbf{h}_{t}^{\prime} & = \mathbf{u}_{t} + \sum_{i=1}^{N_{s}} {\operatorname{FFN}^{(s)}_{i}\left( \mathbf{u}_{t} \right)} + \sum_{i=1}^{N_r} {g_{i,t} \operatorname{FFN}^{(r)}_{i}\left( \mathbf{u}_{t} \right)}, \\
     g_{i,t} & = \frac{g^{\prime}_{i,t}}{\sum_{j=1}^{N_r} g^{\prime}_{j,t}}, \\
     g^{\prime}_{i,t} & = \begin{cases} 
-    s_{i,t}, & s_{i,t} \in \operatorname{Topk} (\{ s_{j, t} | 1 \leq j \leq N_r \}, K_{r}), \\
+    s_{i,t}, & s_{i,t} \in \operatorname{Topk} (\{ s_{j, t} | 1 \leqslant j \leqslant N_r \}, K_{r}), \\
     0, & \text{otherwise}, 
     \end{cases} \\
     s_{i,t} & = \operatorname{Sigmoid} \left( {\mathbf{u}_{t}}^{T} \mathbf{e}_{i} \right),
@@ -398,7 +398,7 @@
   <text>For MoE models, an unbalanced expert load will lead to routing collapse [moe] and diminish computational efficiency in scenarios with expert parallelism. Conventional solutions usually rely on the auxiliary loss [switch,gshard] to avoid unbalanced load. However, too large an auxiliary loss will impair the model performance [noaux_tc]. To achieve a better trade-off between load balance and model performance, we pioneer an auxiliary-loss-free load balancing strategy [noaux_tc] to ensure load balance. To be specific, we introduce a bias term <formula>b_i</formula> for each expert and add it to the corresponding affinity scores <formula>s_{i,t}</formula> to determine the top-K routing:</text>
   <formula><content><![CDATA[\begin{align}
     g^{\prime}_{i,t} & = \begin{cases} 
-    s_{i,t}, & s_{i,t} + b_i \in \operatorname{Topk} (\{ s_{j, t} + b_j | 1 \leq j \leq N_r \}, K_{r}), \\
+    s_{i,t}, & s_{i,t} + b_i \in \operatorname{Topk} (\{ s_{j, t} + b_j | 1 \leqslant j \leqslant N_r \}, K_{r}), \\
     0, & \text{otherwise}.
     \end{cases}
 \end{align}]]></content></formula>
@@ -408,7 +408,7 @@
   <formula><content><![CDATA[\begin{align}
     \mathcal{L}_{\mathrm{Bal}} & = \alpha \sum_{i=1}^{N_r}{f_i P_i}, \\
     % f_i = \frac{N_r}{K_r T} \sum_{t=1}^{T} \mathds{1}( \text{Expert $i$ } & \text{belongs to the Top-$K_r$ set for Token $t$} ), \\
-    f_i = \frac{N_r}{K_r T} \sum_{t=1}^{T} \mathds{1} & \left( s_{i,t} \in \operatorname{Topk} ( \{ s_{j, t} | 1 \leq j \leq N_r \}, K_{r} ) \right), \\
+    f_i = \frac{N_r}{K_r T} \sum_{t=1}^{T} \mathds{1} & \left( s_{i,t} \in \operatorname{Topk} ( \{ s_{j, t} | 1 \leqslant j \leqslant N_r \}, K_{r} ) \right), \\
     s^{\prime}_{i,t} & = \frac{s_{i,t}}{\sum_{j=1}^{N_r} s_{j,t}}, \\
     P_i & = \frac{1}{T} \sum_{t=1}^{T}{s^{\prime}_{i,t}},
 \end{align}]]></content></formula>
@@ -1575,14 +1575,14 @@
   <formula><content><![CDATA[\begin{equation}
 \begin{split}
     \mathcal{J}_{GRPO}(\theta) &= \mathbb{E}{[q \sim P(Q), \{o_i\}_{i=1}^G \sim \pi_{\theta_{old}}(O|q)]}  \\
-    & \frac{1}{G}\sum_{i=1}^G \left( \min \left( \frac{\pi_\theta(o_i |q)}{\pi_{\theta_{old}}(o_i |q)} A_i, \text{clip} \left( \frac{\pi_\theta(o_i |q)}{\pi_{\theta_{old}}(o_i |q)}, 1 - \epsilon, 1 + \epsilon \right)  A_i \right) - \beta \mathbb{D}_{KL}\left(\pi_{\theta} || \pi_{ref}\right)\right) ,
+    & \frac{1}{G}\sum_{i=1}^G \left( \min \left( \frac{\pi_\theta(o_i |q)}{\pi_{\theta_{old}}(o_i |q)} A_i, \text{clip} \left( \frac{\pi_\theta(o_i |q)}{\pi_{\theta_{old}}(o_i |q)}, 1 - \varepsilon, 1 + \varepsilon \right)  A_i \right) - \beta \mathbb{D}_{KL}\left(\pi_{\theta} || \pi_{ref}\right)\right) ,
 \end{split}
 
 \end{equation}]]></content></formula>
   <formula><content>\begin{equation}
     \mathbb{D}_{KL}\left(\pi_{\theta} || \pi_{ref}\right) = \frac{\pi_{ref}(o_i|q)}{\pi_{\theta}(o_i|q)}- \log\frac{\pi_{ref}(o_i|q)}{\pi_{\theta}(o_i|q)} - 1,
 \end{equation}</content></formula>
-  <text>where <formula>\epsilon</formula> and <formula>\beta</formula> are hyper-parameters; <formula>\pi_{ref}</formula> is the reference model; and <formula>A_i</formula> is the advantage, derived from the rewards <formula>\{r_1, r_2, \ldots, r_G\}</formula> corresponding to the outputs within each group:</text>
+  <text>where <formula>\varepsilon</formula> and <formula>\beta</formula> are hyper-parameters; <formula>\pi_{ref}</formula> is the reference model; and <formula>A_i</formula> is the advantage, derived from the rewards <formula>\{r_1, r_2, \ldots, r_G\}</formula> corresponding to the outputs within each group:</text>
   <formula><content>\begin{equation}
     A_i = \frac{r_i - {\operatorname{mean}(\{r_1, r_2, \cdots, r_G\})}}{{\operatorname{std}(\{r_1, r_2, \cdots, r_G\})}}.
 \end{equation}</content></formula>
