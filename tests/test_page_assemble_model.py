@@ -27,6 +27,24 @@ def model() -> PageAssembleModel:
     return PageAssembleModel(options=PageAssembleOptions())
 
 
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (["地域脱炭", "素に取り組む"], "地域脱炭素に取り組む"),
+        (["这是一个", "测试。", "下一句"], "这是一个测试。下一句"),
+        (["あい", "うえお"], "あいうえお"),
+        (["한국어", "문장"], "한국어 문장"),
+        (["⚫", "項目"], "⚫ 項目"),
+        (["版本", "PDF", "文档"], "版本 PDF 文档"),
+        (["文字", "", "続き"], "文字  続き"),
+    ],
+)
+def test_sanitize_text_east_asian_line_breaks(
+    model: PageAssembleModel, lines: list[str], expected: str
+) -> None:
+    assert model.sanitize_text(lines) == expected
+
+
 class TestSanitizeTextLigatures:
     """Tests for Unicode ligature expansion in sanitize_text()."""
 

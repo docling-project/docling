@@ -3,6 +3,7 @@
 
 import logging
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Dict, List, Optional, Union
@@ -39,6 +40,15 @@ from docling.utils.text_normalization import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+def _is_wide_text(char: str) -> bool:
+    """Exclude Hangul, which uses word spaces, and symbols such as bullets."""
+    return (
+        unicodedata.east_asian_width(char) in {"W", "F"}
+        and unicodedata.category(char)[0] in {"L", "N", "P"}
+        and not unicodedata.name(char, "").startswith("HANGUL")
+    )
 
 
 class PageAssembleOptions(BaseModel):
@@ -99,7 +109,9 @@ class PageAssembleModel(BasePageModel):
     def sanitize_text(self, lines: List[str]) -> str:
         """Join the text lines of a cluster into a single normalized string.
 
-        Lines are joined with a space, except across a hyphen that splits a
+        Wrapped Chinese and Japanese text joins without a space when both
+        boundary characters are wide text. Other lines are joined with a
+        space, except across a hyphen that splits a
         word over the line break ("algo-" / "rithms"), which is dropped so
         that the two halves close up. A hyphen only splits a word when it is
         attached to the word it splits; one that follows whitespace is a
@@ -154,6 +166,13 @@ class PageAssembleModel(BasePageModel):
                     lines[ix] = prev_line[:-1]
                 elif not hyphen_attached_to_word:
                     lines[ix] += " "
+            elif (
+                prev_line
+                and line
+                and _is_wide_text(prev_line[-1])
+                and _is_wide_text(line[0])
+            ):
+                continue
             else:
                 lines[ix] += " "
 
