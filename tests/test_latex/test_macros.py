@@ -1371,6 +1371,34 @@ def test_latex_timeout_stops_the_parse_thread(monkeypatch):
     assert not any(thread.is_alive() for thread in new_threads)
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [
+        rb"\let\oldsection\section",
+        rb"\let\bld=\textbf",
+        rb"\let \oldcite = \cite",
+        rb"\let\oldcite\cite\renewcommand{\cite}[1]{\oldcite{#1}}",
+        rb"\let\proof\relax",
+        rb"\let\bgroup={",
+    ],
+)
+def test_latex_let_does_not_take_the_next_command(definition: bytes):
+    """\\let reads two names, so the document after it stays as it is."""
+    source = (
+        rb"\documentclass{article}\title{Title}\pagestyle{plain}" + b"\n"
+        rb"%s\begin{document}\maketitle" + b"\n"
+        rb"\section{Intro}Text with \textbf{bold}.\end{document}"
+    )
+    exports = []
+    for preamble in (definition + b"\n", b""):
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source % preamble))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert "plain" not in exports[1]
+    assert exports[0] == exports[1]
+
+
 def test_latex_alias_of_macro_with_argument():
     """An alias of a macro reads its argument like the macro itself."""
     body = (
