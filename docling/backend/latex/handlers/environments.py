@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
@@ -97,6 +98,7 @@ class EnvironmentHandlerMixin:
         ) -> None: ...
         def _clean_math(self, latex_str: str, env_name: str) -> str: ...
         def _parse_table(self, node: Any) -> Any: ...
+        def _table_sections(self, node: Any) -> list[list[Any]]: ...
         def _add_rich_table_cells(self, parsed: Any, doc: Any, table: Any) -> None: ...
         def _extract_verbatim_content(self, latex_str: str, env_name: str) -> str: ...
         def _code_environment_language(
@@ -186,7 +188,7 @@ class EnvironmentHandlerMixin:
                 self._add_rich_table_cells(parsed_table, doc, table)
                 if node.envname == "longtable":
                     caption_start = len(doc.texts)
-                    for child in node.nodelist or []:
+                    for child in chain.from_iterable(self._table_sections(node)):
                         if (
                             isinstance(child, LatexMacroNode)
                             and child.macroname == "caption"

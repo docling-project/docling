@@ -358,6 +358,11 @@ TABLE_MACROS_RULE = frozenset(
     ["hline", "cline", "toprule", "midrule", "bottomrule", "cmidrule", "specialrule"]
 )
 
+# Each marker ends the rows of a longtable head or foot.
+LONGTABLE_SECTION_MARKERS = frozenset(
+    ["endfirsthead", "endhead", "endfoot", "endlastfoot"]
+)
+
 TABLE_MACROS_IGNORE = frozenset(
     [
         "rule",

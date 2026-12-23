@@ -15,6 +15,7 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.latex.constants import (
+    LONGTABLE_SECTION_MARKERS,
     MACROS_ESCAPED,
     TABLE_MACROS_IGNORE,
     TABLE_MACROS_RULE,
@@ -59,6 +60,35 @@ class TableHelperMixin:
         def _process_nodes(
             self, nodes: Any, doc: DoclingDocument, parent: Any
         ) -> None: ...
+
+    @staticmethod
+    def _table_sections(node: LatexEnvironmentNode) -> list[list[Any]]:
+        """Return the head, body and foot of a table, as printed on one page.
+
+        A ``longtable`` starts with the rows to repeat at its page breaks. Each
+        group of rows ends with a marker: ``\\endfirsthead`` and ``\\endlastfoot``
+        for the first and the last page, ``\\endhead`` and ``\\endfoot`` for the
+        other pages, or for all pages without the first two. On one page, only
+        one head and one foot remain, and the foot is after the body.
+        """
+        nodes = list(node.nodelist or [])
+        if node.envname != "longtable":
+            return [nodes]
+
+        sections: dict[str, list[Any]] = {}
+        current: list[Any] = []
+        for n in nodes:
+            if (
+                isinstance(n, LatexMacroNode)
+                and n.macroname in LONGTABLE_SECTION_MARKERS
+            ):
+                sections[n.macroname] = current
+                current = []
+            else:
+                current.append(n)
+        head = sections.get("endfirsthead", sections.get("endhead", []))
+        foot = sections.get("endlastfoot", sections.get("endfoot", []))
+        return [head, current, foot]
 
     @staticmethod
     def _extract_arg_nodes(arg_node: Any) -> list[Any]:
@@ -236,41 +266,47 @@ class TableHelperMixin:
         if node.nodelist is None:
             return None
 
-        for n in node.nodelist:
-            if isinstance(n, LatexMacroNode):
-                self._process_table_macro_node(
-                    n,
-                    current_cell_nodes,
-                    finish_cell,
-                    finish_row,
-                    set_span,
-                )
-            elif isinstance(n, LatexCharsNode):
-                text = n.chars
-                if "&" in text:
-                    parts = text.split("&")
-                    for i, part in enumerate(parts):
-                        if part:
-                            current_cell_nodes.append(LatexCharsNode(chars=part))
-                        if i < len(parts) - 1:
-                            finish_cell()
+        for section in self._table_sections(node):
+            for n in section:
+                if isinstance(n, LatexMacroNode):
+                    self._process_table_macro_node(
+                        n,
+                        current_cell_nodes,
+                        finish_cell,
+                        finish_row,
+                        set_span,
+                    )
+                elif isinstance(n, LatexCharsNode):
+                    text = n.chars
+                    if "&" in text:
+                        parts = text.split("&")
+                        for i, part in enumerate(parts):
+                            if part:
+                                current_cell_nodes.append(LatexCharsNode(chars=part))
+                            if i < len(parts) - 1:
+                                finish_cell()
+                    else:
+                        current_cell_nodes.append(n)
                 else:
-                    current_cell_nodes.append(n)
-            else:
-                if isinstance(n, LatexSpecialsNode) and n.specials_chars == "&":
-                    finish_cell()
-                else:
-                    current_cell_nodes.append(n)
+                    if isinstance(n, LatexSpecialsNode) and n.specials_chars == "&":
+                        finish_cell()
+                    else:
+                        current_cell_nodes.append(n)
 
-        # A \\ after the last row (often followed by \hline or \bottomrule)
-        # does not start another row: only whitespace or comments follow it,
-        # so there is no row to finish.
-        if current_row or not all(
-            isinstance(n, LatexCommentNode)
-            or (isinstance(n, LatexCharsNode) and not n.chars.strip())
-            for n in current_cell_nodes
-        ):
-            finish_row()
+            # A \\ after the last row (often followed by \hline or \bottomrule)
+            # does not start another row: only whitespace or comments follow it,
+            # so there is no row to finish. The span of an empty cell must not
+            # reach the next section.
+            if (
+                current_row
+                or has_span_macro
+                or not all(
+                    isinstance(n, LatexCommentNode)
+                    or (isinstance(n, LatexCharsNode) and not n.chars.strip())
+                    for n in current_cell_nodes
+                )
+            ):
+                finish_row()
 
         if not rows:
             return None
