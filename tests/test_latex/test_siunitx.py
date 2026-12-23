@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import time
 from io import BytesIO
 
 import pytest
 from docling_core.types.doc import ContentLayer, DoclingDocument
 
+from docling.backend.latex.utils.siunitx import declared_units
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -47,6 +49,7 @@ def _body_text(body: str, preamble: str = "") -> str:
         (r"\SIlist{1;2}{\metre}", "1 m and 2 m"),
         (r"\SI{5}{\milli\barn}", "5 mb"),
         (r"\SI{5}{\um}", "5 µm"),
+        (r"\qty{2}{V_{pp}}", "2 V_pp"),
         (r"\si{\kilo\gram\metre\per\second\squared}", "kg m/s^2"),
         (r"\unit{\per\cubic\centi\metre}", "/cm^3"),
         (r"\unit{\metre\tothe{4}}", "m^4"),
@@ -119,3 +122,10 @@ def test_siunitx_names_used_by_other_packages_lose_no_text(
     preamble: str, body: str, expected: str
 ):
     assert _body_text(body, preamble) == expected
+
+
+def test_unit_declaration_search_is_fast_on_long_whitespace():
+    source = "\\DeclareSIUnit" + " " * 50_000 + "x"
+    start = time.perf_counter()
+    assert declared_units(source) == {}
+    assert time.perf_counter() - start < 1

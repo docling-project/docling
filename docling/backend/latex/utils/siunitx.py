@@ -127,7 +127,7 @@ _UNIT_TOKEN = re.compile(r"\\[A-Za-z]+|/|\^?[^\\\s~,{}^/]+")
 # \DeclareSIUnit\molar{M} or \DeclareSIUnit[options]{\molar}{M}, where the
 # definition can have one level of nested braces.
 _UNIT_DECLARATION = re.compile(
-    r"\\DeclareSIUnit\s*(?:\[[^\]]*\])?\s*\{?\s*\\([A-Za-z]+)\s*\}?\s*"
+    r"\\DeclareSIUnit(?:\s*\[[^\[\]]*\])?\s*(?:\{\s*)?\\([A-Za-z]+)\s*(?:\}\s*)?"
     r"\{((?:[^{}]|\{[^{}]*\})*)\}"
 )
 
@@ -160,7 +160,7 @@ def unit_to_text(source: str, units: dict[str, str]) -> str:
     text = ""
     next_separator = ""
     next_power = ""
-    for token in _UNIT_TOKEN.findall(source.replace("^{", "^")):
+    for token in _UNIT_TOKEN.findall(source.replace("^{", "^").replace("_{", "_")):
         name = token.removeprefix("\\")
         is_macro = name != token
         if is_macro and name in _FORMATTING:
