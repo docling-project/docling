@@ -546,9 +546,9 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     def _glyphs_on_rules(cls, pieces: list[BoundingBox]) -> list[BoundingBox]:
         """Thin-stroked glyphs among connected border pieces that include a long rule.
 
-        A glyph is at least two joined short strokes with an end in mid-air. The short
-        borders of a table end on other borders, and a lone tick (a comb field, an axis)
-        has no second stroke.
+        Look for joined short strokes with a free end, or stems joined by a
+        crossbar. Table cell borders end on other borders. Comb ticks meet
+        their baseline only at their ends.
         """
         tol = cls.BORDER_CONNECT_TOLERANCE
         # Join collinear pieces first: a border is often drawn cell by cell.
@@ -563,17 +563,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         for i, run in enumerate(runs):
             index.insert(i, run)
 
-        # Corner dots are too short to be strokes.
-        stroke_ids = [
-            i
-            for i, run in enumerate(runs)
-            if cls.MAX_BORDER_THICKNESS
-            < max(run.width, run.height)
-            < cls.MIN_RULE_LENGTH
-        ]
-
-        def has_free_end(run_id: int) -> bool:
-            run = runs[run_id]
+        def ends_of(run: BoundingBox) -> Iterable[BoundingBox]:
             reach = cls.MAX_BORDER_THICKNESS
             left, top, right, bottom = run.l, run.t, run.r, run.b
             if run.width >= run.height:
@@ -586,22 +576,59 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                     (left - tol, top - tol, right + tol, top + reach),
                     (left - tol, bottom - reach, right + tol, bottom + tol),
                 ]
-            return any(
-                all(
-                    other == run_id
-                    for other in index.intersection(
-                        BoundingBox.from_tuple(end, origin=run.coord_origin)
-                    )
-                )
-                for end in ends
-            )
+            for end in ends:
+                yield BoundingBox.from_tuple(end, origin=run.coord_origin)
 
+        # A stem in large type can exceed MIN_RULE_LENGTH. Keep the longest
+        # runs as rules, even when an open table leaves their ends exposed.
+        longest = max(max(run.width, run.height) for run in runs)
+        strokes = [
+            i
+            for i, run in enumerate(runs)
+            if cls.MAX_BORDER_THICKNESS < max(run.width, run.height) < longest - tol
+        ]
+        free = {
+            i
+            for i in strokes
+            if any(
+                all(j == i for j in index.intersection(end)) for end in ends_of(runs[i])
+            )
+        }
+        if not free:
+            return []
+
+        def stem_at(bar: BoundingBox, end: BoundingBox) -> int | None:
+            # A stem extends past the crossbar, unlike a tick on a baseline.
+            for j in index.intersection(end):
+                if j not in free:
+                    continue
+                stem = runs[j]
+                if bar.width >= bar.height:
+                    if stem.t < bar.t - tol and stem.b > bar.b + tol:
+                        return j
+                elif stem.l < bar.l - tol and stem.r > bar.r + tol:
+                    return j
+            return None
+
+        stroke_ids: set[int] = set()
+        for i in strokes:
+            bar = runs[i]
+            if max(bar.width, bar.height) < cls.MIN_RULE_LENGTH:
+                stroke_ids.add(i)
+            first, last = ends_of(bar)
+            a = stem_at(bar, first)
+            if a is not None:
+                b = stem_at(bar, last)
+                if b is not None and a != b:
+                    stroke_ids.update((i, a, b))
+
+        candidates = sorted(stroke_ids)
         return [
             glyph
             for glyph, members in cls._connected_components(
-                [runs[i] for i in stroke_ids], tolerance=tol
+                [runs[i] for i in candidates], tolerance=tol
             )
-            if len(members) > 1 and any(has_free_end(stroke_ids[m]) for m in members)
+            if len(members) > 1 and any(candidates[m] in free for m in members)
         ]
 
     @classmethod

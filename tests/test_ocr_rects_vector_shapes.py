@@ -347,6 +347,20 @@ BT /F1 9 Tf 55 416 Td (Item) Tj ET
 q 1 1 1 rg 40 300 300 60 re f Q
 q 0 0 0 RG 0.5 w 50 330 m 330 330 l S Q
 BT /F1 10 Tf 50 340 Td (Text on a white panel) Tj ET
+
+% The stems of this H exceed the 36pt rule threshold.
+q 0 0 0 RG 0.8 w
+  60 220.5 m 60 260 l S 76 220.5 m 76 260 l S 60 240 m 76 240 l S
+  40 220 m 140 220 l S
+Q
+BT /F1 10 Tf 150 224 Td (Beside a tall glyph) Tj ET
+
+% Same stems without the crossbar: comb-field ticks.
+q 0 0 0 RG 0.8 w
+  60 140.5 m 60 180 l S 76 140.5 m 76 180 l S
+  40 140 m 140 140 l S
+Q
+BT /F1 10 Tf 150 144 Td (Tall comb field) Tj ET
 """,
     extra_objects=(
         b"6 0 obj\n<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
@@ -800,6 +814,8 @@ def test_path_that_doubles_back_is_not_a_rectangle(points, closed, expected):
         (300, 316, False),
         (362, 396, False),
         (428, 496, False),
+        (527, 576, True),
+        (607, 656, False),
     ],
     ids=[
         "glyph-on-rule",
@@ -808,6 +824,8 @@ def test_path_that_doubles_back_is_not_a_rectangle(points, closed, expected):
         "comb-field",
         "cell-by-cell-table",
         "white-panel",
+        "tall-glyph-on-rule",
+        "tall-comb-field",
     ],
 )
 def test_look_alikes_are_told_apart(
