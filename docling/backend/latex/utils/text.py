@@ -34,7 +34,11 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
-from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, unit_to_text
+from docling.backend.latex.utils.siunitx import (
+    SIUNITX_LIST_MACROS,
+    SIUNITX_MACROS,
+    unit_to_text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -92,6 +96,7 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _declared_units: dict[str, str]
         _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
@@ -317,6 +322,7 @@ class TextHelperMixin:
 
         ``\\SI{5}{\\milli\\gram}`` gives ``5 mg`` and
         ``\\SIrange{1}{2}{\\metre}`` gives ``1 m to 2 m``.
+        ``\\SIlist{1;2;3}{\\metre}`` gives ``1 m, 2 m and 3 m``.
         """
         if not node.nodeargd or not node.nodeargd.argnlist:
             return ""
@@ -337,11 +343,16 @@ class TextHelperMixin:
         if "$" in unit_source:
             unit = self._nodes_to_text([unit_arg])
         else:
-            unit = unit_to_text(self._expand_macros(unit_source))
+            unit = unit_to_text(self._expand_macros(unit_source), self._declared_units)
 
         if not numbers:
             return unit
-        quantities = [f"{number} {unit}".strip() for number in numbers]
+        is_list = node.macroname in SIUNITX_LIST_MACROS
+        if is_list:
+            numbers = numbers[0].split(";")
+        quantities = [f"{number.strip()} {unit}".strip() for number in numbers]
+        if is_list and len(quantities) > 1:
+            return ", ".join(quantities[:-1]) + " and " + quantities[-1]
         return " to ".join(quantities)
 
     def _accent_custom_macro_arg(self, name: str, arg) -> str:
