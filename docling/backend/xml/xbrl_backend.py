@@ -438,6 +438,8 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
         """
         assert self.model_xbrl is not None
         _log.debug("Building presentation linkbase hierarchy...")
+        # A concept visited as an ancestor may still have facts of its own.
+        linked_concepts: set[str] = set()
         visited_concepts: set[str] = set()
         pre_links = self.model_xbrl.relationshipSet(
             "http://www.xbrl.org/2003/arcrole/parent-child"
@@ -449,11 +451,11 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 or not fact.concept.isNumeric
                 or not fact.localName
                 or not fact.value
-                or fact_qname in visited_concepts
+                or fact_qname in linked_concepts
             ):
                 continue
 
-            visited_concepts.add(fact_qname)
+            linked_concepts.add(fact_qname)
             if fact_qname in self._fact_cell_ids:
                 concept_cell_id = self._get_hierarchy_cell(fact.concept)
                 for fact_cell_id in self._fact_cell_ids[fact_qname]:
@@ -464,6 +466,9 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                             fact_cell_id,
                         )
 
+            if fact_qname in visited_concepts:
+                continue
+            visited_concepts.add(fact_qname)
             current_concept = fact.concept
             while True:
                 parent = pre_links.toModelObject(current_concept)
