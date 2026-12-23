@@ -84,6 +84,72 @@ def _sep_dialect(delimiter: str) -> type[csv.Dialect]:
     )
 
 
+def _scan_quoted_fields(
+    text: str, in_quotes: bool = False, quotechar: str = '"'
+) -> tuple[bool, bool]:
+    """Scan ``text`` and return whether it ends inside a quoted field.
+
+    The second value says whether ``text`` ends on the first quote of a doubled
+    quote, which the next character decides: another quote continues the field,
+    anything else closes it.
+
+    Quotes follow the csv rules: a field is quoted when it starts with the
+    quote character, and a doubled quote inside it is a literal quote. Scanning
+    starts inside a quoted field when ``in_quotes`` is true.
+    """
+    at_field_start = not in_quotes
+    pending_quote = False
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if pending_quote:
+            pending_quote = False
+            if c == quotechar:
+                i += 1
+                continue
+            in_quotes = False
+        if in_quotes:
+            if c == quotechar:
+                if i + 1 < len(text):
+                    if text[i + 1] == quotechar:
+                        i += 2
+                        continue
+                    in_quotes = False
+                else:
+                    pending_quote = True
+        elif at_field_start and c == quotechar:
+            in_quotes = True
+            at_field_start = False
+        else:
+            at_field_start = c in _DELIMITERS or c in "\r\n"
+        i += 1
+    return in_quotes, pending_quote
+
+
+def _read_past_quoted_field(content: StringIO, pending_quote: bool) -> str:
+    """Read from ``content`` until the open quoted field closes, or to the end.
+
+    ``pending_quote`` is true when the text read so far ends on a quote that may
+    close the field or be the first half of a doubled quote.
+    """
+    chunks: list[str] = []
+    while True:
+        chunk = content.read(_SNIFF_SAMPLE_SIZE)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        if pending_quote:
+            # A doubled quote keeps the field open; anything else closes it.
+            pending_quote = False
+            if chunk[0] != '"':
+                break
+            chunk = chunk[1:]
+        in_quotes, pending_quote = _scan_quoted_fields(chunk, in_quotes=True)
+        if not in_quotes:
+            break
+    return "".join(chunks)
+
+
 def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialect]:
     """Detect the dialect from the first line, falling back to a larger sample.
 
@@ -252,7 +318,14 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
 
         def read_sample() -> str:
             self.content.seek(sample_start)
-            return self.content.read(_SNIFF_SAMPLE_SIZE)
+            sample = self.content.read(_SNIFF_SAMPLE_SIZE)
+            in_quotes, pending_quote = _scan_quoted_fields(sample)
+            if in_quotes:
+                # The sample stops inside a quoted field that spans lines, so it
+                # holds no complete record and the sniffer cannot find the
+                # delimiter. Keep reading until that field closes.
+                sample += _read_past_quoted_field(self.content, pending_quote)
+            return sample
 
         try:
             dialect: type[csv.Dialect]
