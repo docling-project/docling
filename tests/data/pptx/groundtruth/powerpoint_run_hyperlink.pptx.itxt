@@ -1,0 +1,49 @@
+item-0 at level 0: unspecified: group _root_
+  item-1 at level 1: chapter: group slide-0
+    item-2 at level 2: title: Run-level links
+    item-3 at level 2: inline: group group
+      item-4 at level 3: text: Bold
+      item-5 at level 3: text:  plain 
+      item-6 at level 3: text: link
+  item-7 at level 1: chapter: group slide-1
+    item-8 at level 2: title: Mixed title links
+    item-9 at level 2: text: coalesced
+  item-10 at level 1: chapter: group slide-2
+    item-11 at level 2: title: Whitespace and line breaks
+    item-12 at level 2: inline: group group
+      item-13 at level 3: text: Intro 
+      item-14 at level 3: text: docs
+      item-15 at level 3: text:  
+      item-16 at level 3: text: bold
+      item-17 at level 3: text:  tail
+    item-18 at level 2: inline: group group
+      item-19 at level 3: text: Line one
+      item-20 at level 3: text:  
+      item-21 at level 3: text: Line two
+  item-22 at level 1: chapter: group slide-3
+    item-23 at level 2: title: Bullets with runs
+    item-24 at level 2: list: group list
+      item-25 at level 3: list_item: 
+        item-26 at level 4: inline: group group
+          item-27 at level 5: text: Import 
+          item-28 at level 5: text: many
+          item-29 at level 5: text:  formats
+      item-30 at level 3: list_item: 
+        item-31 at level 4: inline: group group
+          item-32 at level 5: text: Read 
+          item-33 at level 5: text: the docs
+      item-34 at level 3: list_item: 
+        item-35 at level 4: inline: group group
+          item-36 at level 5: text: Fixed 
+          item-37 at level 5: text: appendix
+  item-38 at level 1: chapter: group slide-4
+    item-39 at level 2: title: Targets that are not kept
+    item-40 at level 2: text: See slide 1
+    item-41 at level 2: text: Paragraph mark link
+    item-42 at level 2: inline: group group
+      item-43 at level 3: text: Energy is 
+      item-44 at level 3: formula: E=mc^2
+      item-45 at level 3: text:  in this model.
+  item-46 at level 1: chapter: group slide-5
+    item-47 at level 2: text: Shape-linked paragraph
+    item-48 at level 2: text: Own link

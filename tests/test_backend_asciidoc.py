@@ -235,6 +235,25 @@ def test_table_rows_over_several_lines_count_duplicated_cells() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        (b"1000000000+|wide", [("wide", 1, 0, 1, 2), ("x", 2, 0, 1, 1)]),
+        (b".1000000000+|tall", [("tall", 1, 0, 2, 1), ("x", 1, 1, 1, 1)]),
+        (b"1000000000*|copy", [("copy", 1, 0, 1, 1), ("copy", 1, 1, 1, 1)]),
+    ],
+)
+def test_huge_spans_and_copy_factors_stay_within_the_table(
+    cell: bytes, expected: list[tuple[str, int, int, int, int]]
+) -> None:
+    # The spans are cut at the edges of the table, and a "*" factor makes at
+    # most one copy for each column, instead of one grid cell or one copy for
+    # each declared column, row or copy.
+    num_cols, cells = _table_grid(b"|===\n|A |B\n" + cell + b"\n|x |y\n|===\n")
+    assert num_cols == 2
+    assert cells[2:4] == expected
+
+
 def test_blank_line_inside_table_does_not_split_it() -> None:
     # Inside |=== ... |=== a blank line only separates rows: Asciidoctor's own
     # examples put one after the header row. It used to end the table, so the
@@ -280,6 +299,44 @@ def test_wrapped_cell_text_stays_in_its_cell() -> None:
     assert [item.text for item in doc.texts] == ["After."]
 
 
+def test_wrapped_line_with_a_pipe_opens_the_next_cell() -> None:
+    # A wrapped line continues the cell above only up to its first "|", which
+    # opens the next cell, also when the line is indented. The whole line used
+    # to go into the cell above, so every later cell moved one column left.
+    src = (
+        b"|===\n|Name |Description |Default\n"
+        b"|timeout |How long to wait\nbefore giving up |30s\n"
+        b"|retries |Number of retries\n  |3\n|===\n"
+    )
+    doc = _convert_adoc(src)
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    assert (table.data.num_rows, table.data.num_cols) == (3, 3)
+    assert [cell.text for cell in table.data.table_cells] == [
+        "Name",
+        "Description",
+        "Default",
+        "timeout",
+        "How long to wait before giving up",
+        "30s",
+        "retries",
+        "Number of retries",
+        "3",
+    ]
+
+
+def test_stray_line_before_the_first_row_stays_out_of_the_table() -> None:
+    # A line without "|" right after "|===" is not a wrapped continuation:
+    # there is no cell above to extend, so _continue_table returns False and
+    # the empty table ends. Only the following row forms the table.
+    src = b"|===\nStray text\n|a |b\n|===\n"
+    doc = _convert_adoc(src)
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    assert (table.data.num_rows, table.data.num_cols) == (1, 2)
+    assert [cell.text for cell in table.data.table_cells] == ["a", "b"]
+
+
 def test_escaped_pipe_stays_inside_its_cell() -> None:
     # A backslash-escaped pipe is cell content: Asciidoctor partitions cells on
     # unescaped pipes only and drops the backslash from the output. Splitting on
@@ -314,6 +371,62 @@ def test_source_listing_block_becomes_code_item() -> None:
     assert code_items[0].text == "x = 1\ny = 2"
     assert code_items[0].code_language == CodeLanguageLabel.PYTHON
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
+    # A listing block opens on four or more hyphens and a literal block on four
+    # or more dots, so a valid marker is not always exactly four characters
+    # long. Only "----" and "...." opened a block, so a longer marker stayed in
+    # the body as a paragraph and its code became prose.
+    src = b"[source,python]\n-----\nx = 1\n-----\n\n.....\nraw\n.....\n"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="long-delimiter.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1", "raw"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    # no marker or attribute text may leak into the body
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
+    # A title underlined by hyphens (within one character of its length) is a
+    # level-1 section in Asciidoctor, not a listing delimiter. Read as a
+    # listing, the underline turned the rest of the document into code. An
+    # underline two characters off, a title inside a delimited block, and a
+    # title on the second line of a paragraph stay as Asciidoctor reads them.
+    src = (
+        b"[[install]]\nInstall\n-------\n\nRun the installer.\n\n"
+        b"Usage\n-----\nCall the tool.\n\n"
+        b"Note\n------\nraw\n------\n\n"
+        b"====\nInside\n------\nx\n------\n====\n\n"
+        b"Para line\nTitle\n-----\ny\n-----\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="setext.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Install"),
+        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.SECTION_HEADER, "Usage"),
+        (DocItemLabel.PARAGRAPH, "Call the tool."),
+        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.CODE, "raw"),
+        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.CODE, "x"),
+        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.CODE, "y"),
+    ]
 
 
 def test_listing_block_without_language_stays_code() -> None:
@@ -514,6 +627,86 @@ def test_nested_bullet_list_keeps_items_nested_and_in_order() -> None:
         "    - banana bread\n"
         "- cherry"
     )
+
+
+def test_wrapped_line_stays_in_its_list_item() -> None:
+    # A line right below a list item is more of the text of that item. It used
+    # to close the list: the items after it started a new list, numbered from 1
+    # again, and the line became a paragraph under the next item.
+    source = b""". Download the archive
+for your platform
+.. Unpack it
+   into an empty folder
+. Run the installer +
+as an administrator
+// A comment does not end the text of the item.
+and wait
+
+Done.
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == [
+        "Download the archive for your platform",
+        "Unpack it into an empty folder",
+        "Run the installer\nas an administrator and wait",
+    ]
+    download, unpack, run = list_items
+    assert unpack.parent.resolve(doc).parent == download.get_ref()
+    assert run.parent == download.parent
+    body_texts = [
+        item.text for item in doc.texts if item.content_layer == ContentLayer.BODY
+    ]
+    assert body_texts[3:] == ["Done."]
+
+
+def test_wrapped_text_of_a_list_item_ends_at_a_blank_line_or_a_block() -> None:
+    source = b"""* apple
+
+Not in the list.
+
+* banana
++
+----
+code
+----
+* cherry
+== Section
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == ["apple", "banana", "cherry"]
+    paragraph = next(item for item in doc.texts if item.text == "Not in the list.")
+    assert paragraph.parent == doc.body.get_ref()
+    code = next(item for item in doc.texts if isinstance(item, CodeItem))
+    assert code.parent == list_items[1].get_ref()
+    assert [item.text for item in doc.texts if item.label == "section_header"] == [
+        "Section"
+    ]
+
+
+@pytest.mark.parametrize("delimiter", ["====", "****", "____", "--", "++++"])
+def test_delimited_block_ends_the_text_of_a_list_item(delimiter: str) -> None:
+    # The opening delimiter of a block is not passed on as a line, so the text
+    # of the block was read as more of the item text, and so was the text of
+    # a paragraph right above a block.
+    source = f"""* apple
+{delimiter}
+Block text
+{delimiter}
+
+A paragraph
+{delimiter}
+More block text
+{delimiter}
+""".encode()
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == ["apple"]
+    assert "Block text" not in list_items[0].text
+    body_texts = [item.text for item in doc.texts if not isinstance(item, ListItem)]
+    assert "A paragraph" in body_texts
+    assert "A paragraph More block text" not in body_texts
 
 
 def test_text_after_a_nested_list_is_not_part_of_the_list() -> None:
@@ -983,6 +1176,18 @@ Not linked: word:https://example.com.
     assert "[Example site](https://example.com/)" in md
     assert "example.com[" not in md
     assert "link:" not in md
+
+
+def test_malformed_link_target_keeps_text_without_hyperlink() -> None:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(b"https://api.example.com:{port}/v1[API]\n"),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="links.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    assert [(item.text, item.hyperlink) for item in doc.texts] == [("API", None)]
 
 
 @pytest.mark.parametrize(

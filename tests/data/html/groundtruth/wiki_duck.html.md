@@ -396,7 +396,8 @@ The 1992 Disney film [*The Mighty Ducks*](/wiki/The_Mighty_Ducks_%28film%29), st
 ## See also
 
 - [Birds portal](/wiki/Portal:Birds)
-<!-- image -->
+
+  <!-- image -->
 
 - [Domestic duck](/wiki/Domestic_duck)
 - [Duck as food](/wiki/Duck_as_food)
@@ -462,7 +463,7 @@ The 1992 Disney film [*The Mighty Ducks*](/wiki/The_Mighty_Ducks_%28film%29), st
 51. [**^**](#cite_ref-51) ["Föglö"](http://digi.narc.fi/digi/view.ka?kuid=1738595) (in Swedish). Retrieved September 9, 2021.
 52. [**^**](#cite_ref-52) Young, Emma. ["World's funniest joke revealed"](https://www.newscientist.com/article/dn2876-worlds-funniest-joke-revealed/). *New Scientist*. Retrieved 7 January 2019.
 53. [**^**](#cite_ref-53) ["Howard the Duck (character)"](http://www.comics.org/character/name/Howard%20the%20Duck/sort/chrono/). [*Grand Comics Database*](/wiki/Grand_Comics_Database).
-54. [**^**](#cite_ref-54) [Sanderson, Peter](/wiki/Peter_Sanderson); Gilbert, Laura (2008). "1970s". *Marvel Chronicle A Year by Year History*. London, United Kingdom: [Dorling Kindersley](/wiki/Dorling_Kindersley). p. 161. [ISBN](/wiki/ISBN_%28identifier%29) [978-0756641238](/wiki/Special:BookSources/978-0756641238). December saw the debut of the cigar-smoking Howard the Duck. In this story by writer Steve Gerber and artist Val Mayerik, various beings from different realities had begun turning up in the Man-Thing's Florida swamp, including this bad-tempered talking duck.
+54. [**^**](#cite_ref-54) [Sanderson, Peter](/wiki/Peter_Sanderson); Gilbert, Laura (2008). "1970s". *Marvel Chronicle A Year by Year History*. London, United Kingdom: [Dorling Kindersley](/wiki/Dorling_Kindersley). p. 161. [ISBN](/wiki/ISBN_%28identifier%29) [978-0756641238](/wiki/Special:BookSources/978-0756641238). "December saw the debut of the cigar-smoking Howard the Duck. In this story by writer Steve Gerber and artist Val Mayerik, various beings from different realities had begun turning up in the Man-Thing's Florida swamp, including this bad-tempered talking duck."
 55. [**^**](#cite_ref-55) ["The Duck"](https://goducks.com/sports/2003/8/28/153778.aspx). *University of Oregon Athletics*. Retrieved 2022-01-20.
 
 ### Sources
@@ -493,17 +494,28 @@ The 1992 Disney film [*The Mighty Ducks*](/wiki/The_Mighty_Ducks_%28film%29), st
 **Duck** at Wikipedia's [sister projects](/wiki/Wikipedia:Wikimedia_sister_projects)
 
 - [Definitions](https://en.wiktionary.org/wiki/duck) from Wiktionary
-<!-- image -->
+
+  <!-- image -->
+
 - [Media](https://commons.wikimedia.org/wiki/Anatidae) from Commons
-<!-- image -->
+
+  <!-- image -->
+
 - [Quotations](https://en.wikiquote.org/wiki/Birds) from Wikiquote
-<!-- image -->
+
+  <!-- image -->
+
 - [Recipes](https://en.wikibooks.org/wiki/Cookbook:Duck) from Wikibooks
-<!-- image -->
+
+  <!-- image -->
+
 - [Taxa](https://species.wikimedia.org/wiki/Anatidae) from Wikispecies
-<!-- image -->
+
+  <!-- image -->
+
 - [Data](https://www.wikidata.org/wiki/Q3736439) from Wikidata
-<!-- image -->
+
+  <!-- image -->
 
 - [list of books](https://web.archive.org/web/20060613210555/http://seaducks.org/subjects/MIGRATION%20AND%20FLIGHT.htm) (useful looking abstracts)
 - [Ducks on postage stamps](http://www.stampsbook.org/subject/Duck.html) [Archived](https://web.archive.org/web/20130513022903/http://www.stampsbook.org/subject/Duck.html) 2013-05-13 at the [Wayback Machine](/wiki/Wayback_Machine)
