@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -655,7 +655,7 @@ def test_debug_macro_extraction():
     from io import BytesIO
 
     from docling.backend.latex_backend import LatexDocumentBackend
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling.datamodel.document import InputDocument
 
     latex_content = b"""\\documentclass{article}
@@ -1369,3 +1369,49 @@ def test_latex_timeout_stops_the_parse_thread(monkeypatch):
     for thread in new_threads:
         thread.join(timeout=3)
     assert not any(thread.is_alive() for thread in new_threads)
+
+
+def test_latex_alias_of_macro_with_argument():
+    """An alias of a macro reads its argument like the macro itself."""
+    body = (
+        rb"\sect{Intro}" + b"\n"
+        rb"Bold \tbf{one}, chained \chain{two}, math $\bb{R}$." + b"\n\n"
+        rb"\begin{tabular}{ll}A & \tbf{88.0} \\ B & 1 \\ \end{tabular}"
+    )
+    aliases = (
+        rb"\newcommand{\tbf}{\textbf}\newcommand{\chain}{\tbf}"
+        rb"\newcommand{\bb}{\mathbb}\def\sect{\section}"
+    )
+    plain = (
+        body.replace(rb"\tbf", rb"\textbf")
+        .replace(rb"\chain", rb"\textbf")
+        .replace(rb"\bb", rb"\mathbb")
+        .replace(rb"\sect{", rb"\section{")
+    )
+
+    exports = []
+    for preamble, content in ((aliases, body), (b"", plain)):
+        source = (
+            rb"\documentclass{article}" + preamble + b"\n"
+            rb"\begin{document}" + b"\n" + content + b"\n" + rb"\end{document}"
+        )
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert exports[0] == exports[1]
+
+
+def test_latex_alias_in_verbatim_is_kept():
+    """Source code that shows an alias is not changed."""
+    source = (
+        rb"\documentclass{article}\newcommand{\tbf}{\textbf}\begin{document}"
+        rb"Write \verb|\tbf{a}| for \tbf{b}." + b"\n"
+        rb"\begin{verbatim}" + b"\n" + rb"\tbf{code}" + b"\n" + rb"\end{verbatim}"
+        rb"\end{document}"
+    )
+    stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+    text = DocumentConverter().convert(stream).document.export_to_markdown()
+
+    assert r"\tbf{a}" in text and r"\tbf{code}" in text
+    assert "for b." in text

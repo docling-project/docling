@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -196,3 +197,26 @@ def _build_context_db() -> Any:
 
 
 LATEX_CONTEXT_DB: Any = _build_context_db()
+
+# Source code in the document. Its macros are text, so they are not expanded.
+VERBATIM_PATTERN = (
+    r"\\begin\{(verbatim\*?|lstlisting|minted)\}.*?\\end\{\1\}"
+    r"|\\verb\*?([^A-Za-z*\s])[^\n]*?\2"
+)
+
+
+def alias_target(
+    body: str, custom_macros: dict[str, str], aliases: dict[str, str]
+) -> str | None:
+    """Return the macro that a definition renames, if it takes an argument.
+
+    The parser reads the argument of ``\\textbf`` only behind the macro itself, so
+    an alias such as ``\\newcommand{\\tbf}{\\textbf}`` is replaced before parsing.
+    """
+    if not re.fullmatch(r"\\[A-Za-z@]+", body):
+        return None
+    name = body[1:]
+    if name in custom_macros:
+        return aliases.get(name)
+    spec = LATEX_CONTEXT_DB.get_macro_spec(name)
+    return body if spec and "{" in spec.args_parser.argspec else None
