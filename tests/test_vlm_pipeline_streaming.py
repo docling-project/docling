@@ -245,6 +245,7 @@ def _run_pipeline(
         status=ConversionStatus.STARTED,
         timings={},
         _progress=progress or ProgressReporter(),
+        _conversion_deadline=None,
     )
     pipeline._build_document(conv_res)
     return conv_res, tracker, backend

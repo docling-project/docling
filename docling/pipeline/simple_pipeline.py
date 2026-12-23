@@ -29,6 +29,7 @@ from docling.datamodel.base_models import (
     ConversionStatus,
     DoclingComponentType,
     ErrorItem,
+    FailureCategory,
     InputFormat,
 )
 from docling.datamodel.document import ConversionResult, InputDocument
@@ -97,6 +98,9 @@ class SimplePipeline(ConvertPipeline):
         # a DoclingDocument straight.
         with TimeRecorder(conv_res, "doc_build", scope=ProfilingScope.DOCUMENT):
             conv_res.document = backend.convert()
+
+        if self._check_timeout(conv_res, "document parsing"):
+            return conv_res
 
         options = self.pipeline_options
         if options.keep_media or options.do_media_conversion:
@@ -292,10 +296,16 @@ class SimplePipeline(ConvertPipeline):
         )
 
     def _determine_status(self, conv_res: ConversionResult) -> ConversionStatus:
-        # This is called only if the previous steps didn't raise.
-        # Since we don't have anything else to evaluate, we can
-        # safely return SUCCESS.
-        return ConversionStatus.SUCCESS
+        if conv_res.status in {
+            ConversionStatus.PENDING,
+            ConversionStatus.STARTED,
+        }:
+            if any(
+                error.category == FailureCategory.TIMEOUT for error in conv_res.errors
+            ):
+                return ConversionStatus.PARTIAL_SUCCESS
+            return ConversionStatus.SUCCESS
+        return conv_res.status
 
     @classmethod
     def get_default_options(cls) -> ConvertPipelineOptions:
