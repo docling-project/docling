@@ -1,24 +1,24 @@
 item-0 at level 0: unspecified: group _root_
   item-1 at level 1: unspecified: group metadata
-    item-2 at level 2: title: Mistral~7B\xspace
+    item-2 at level 2: title: Mistral~7B
     item-3 at level 2: unspecified: group authors
       item-4 at level 3: text: Albert Q. Jiang, Alexandre Sabla ... ng, Timothée Lacroix, William El Sayed
   item-5 at level 1: caption: Image: images/header.jpeg
   item-6 at level 1: picture
     item-6 at level 2: caption: Image: images/header.jpeg
   item-7 at level 1: section_header: Abstract
-  item-8 at level 1: text: We introduce Mistral~7B\xspace,  ... mistral.ai/news/announcing-mistral-7b/
+  item-8 at level 1: text: We introduce Mistral~7B, a 7–bil ... mistral.ai/news/announcing-mistral-7b/
   item-9 at level 1: section_header: Introduction
   item-10 at level 1: text: =-1 In the rapidly evolving doma ... rmance on non-code related benchmarks.
-  item-11 at level 1: text: Mistral~7B\xspaceleverages group ... e and efficiency of Mistral~7B\xspace.
-  item-12 at level 1: text: Mistral~7B\xspaceis released und ... ompanied by a reference implementation
+  item-11 at level 1: text: Mistral~7B leverages grouped-que ... formance and efficiency of Mistral~7B.
+  item-12 at level 1: text: Mistral~7B is released under the ... ompanied by a reference implementation
   item-13 at level 1: footnote: https://github.com/mistralai/mistral-src
   item-14 at level 1: text: facilitating easy deployment eit ... ficient] inference server and SkyPilot
   item-15 at level 1: footnote: https://github.com/skypilot-org/skypilot
   item-16 at level 1: text: . Integration with Hugging Face
   item-17 at level 1: footnote: https://huggingface.co/mistralai
-  item-18 at level 1: text: is also streamlined for easier i ... ms the Llama\xspace2 13B – Chat model.
-  item-19 at level 1: text: =-1 Mistral~7B\xspacetakes a sig ... wide range of real-world applications.
+  item-18 at level 1: text: is also streamlined for easier i ... performs the Llama 2 13B – Chat model.
+  item-19 at level 1: text: =-1 Mistral~7B takes a significa ... wide range of real-world applications.
   item-20 at level 1: section_header: Architectural details
   item-21 at level 1: section: group figure
     item-22 at level 2: picture
@@ -74,7 +74,7 @@ item-0 at level 0: unspecified: group _root_
         item-71 at level 4: inline: group group
           item-72 at level 5: formula: 32000
   item-73 at level 1: caption: Model architecture.
-  item-74 at level 1: text: Mistral~7B\xspaceis based on a t ... a few changes that we summarize below.
+  item-74 at level 1: text: Mistral~7B is based on a transfo ... a few changes that we summarize below.
   item-75 at level 1: text: 
     item-76 at level 2: inline: group group
       item-77 at level 3: text: =-1 Sliding Window Attention. SW ... nd information beyond the window size 
@@ -144,7 +144,7 @@ item-0 at level 0: unspecified: group _root_
       item-139 at level 3: caption: Pre-fill and chunking. During pre-fill of the cache, long sequences are chunked to limit memory usage. We process a sequence in three chunks, “The cat sat on”, “the mat and saw”, “the dog go to”. The figure shows what happens for the third chunk (“the dog go to”): it attends itself using a causal mask (rightmost block), attends the cache using a sliding window (center block), and does not attend to past tokens as they are outside of the sliding window (left block).
     item-140 at level 2: caption: Pre-fill and chunking. During pr ... de of the sliding window (left block).
   item-141 at level 1: section_header: Results
-  item-142 at level 1: text: We compare Mistral~7B\xspaceto L ... ariety of tasks categorized as follow:
+  item-142 at level 1: text: We compare Mistral~7B to Llama,  ... ariety of tasks categorized as follow:
   item-143 at level 1: list: group list
     item-144 at level 2: list_item: Commonsense Reasoning (0-shot):  ... ommonsenseQA [talmor2018commonsenseqa]
     item-145 at level 2: list_item: World Knowledge (5-shot): Natura ... natural], TriviaQA [joshi2017triviaqa]
@@ -152,21 +152,21 @@ item-0 at level 0: unspecified: group _root_
     item-147 at level 2: list_item: Math: GSM8K [cobbe2021training]  ... ycks2021measuring] (4-shot) with maj@4
     item-148 at level 2: list_item: Code: Humaneval [chen2021evaluat ...  and MBPP [austin2021program] (3-shot)
     item-149 at level 2: list_item: Popular aggregated results: MMLU ... nglish multiple-choice questions only)
-  item-150 at level 1: text: Detailed results for Mistral~7B\ ... \xspace2 7B/13B, and Llama\xspace1 34B
-  item-151 at level 1: footnote: Since Llama\xspace2 34B was not  ...  report results for Llama\xspace1 34B.
+  item-150 at level 1: text: Detailed results for Mistral~7B, ... B with Llama 2 7B/13B, and Llama 1 34B
+  item-151 at level 1: footnote: Since Llama 2 34B was not open-sourced, we report results for Llama 1 34B.
   item-152 at level 1: text: in different categories. Mistral ... mathematics, and reasoning benchmarks.
   item-153 at level 1: text: Size and Efficiency. We computed ...  the amount of knowledge it can store.
   item-154 at level 1: text: Evaluation Differences. On some  ...  we do not provide Wikipedia contexts.
   item-155 at level 1: section: group figure
     item-156 at level 2: picture
-      item-156 at level 3: caption: Performance of Mistral~7B\xspaceand different Llama\xspacemodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B\xspacesignificantly outperforms Llama\xspace2 7B and Llama\xspace2 13B on all benchmarks. It is also vastly superior to Llama\xspace1 34B in mathematics, code generation, and reasoning benchmarks.
-    item-157 at level 2: caption: Performance of Mistral~7B\xspace ...  generation, and reasoning benchmarks.
+      item-156 at level 3: caption: Performance of Mistral~7B and different Llama models on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks.
+    item-157 at level 2: caption: Performance of Mistral~7B and di ...  generation, and reasoning benchmarks.
   item-158 at level 1: table with [5x14]
-    item-158 at level 2: caption: Comparison of Mistral~7B\xspacewith Llama\xspace. Mistral~7B\xspaceoutperforms Llama\xspace2 13B on all metrics, and approaches the code performance of Code-Llama\xspace7B without sacrificing performance on non-code benchmarks.
-  item-159 at level 1: caption: Comparison of Mistral~7B\xspacew ... ng performance on non-code benchmarks.
+    item-158 at level 2: caption: Comparison of Mistral~7B with Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks.
+  item-159 at level 1: caption: Comparison of Mistral~7B with Ll ... ng performance on non-code benchmarks.
   item-160 at level 1: section: group figure
     item-161 at level 2: picture
-      item-161 at level 3: caption: Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B\xspaceand Llama\xspace2 (7B/13B/70B). Mistral~7B\xspacelargely outperforms Llama\xspace2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).
+      item-161 at level 3: caption: Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B and Llama 2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).
     item-162 at level 2: caption: Results on MMLU, commonsense rea ...  amount of knowledge it can compress).
   item-163 at level 1: table with [8x3]
   item-164 at level 1: caption: Comparison of Chat models. Mistr ... nd is comparable to 13B – Chat models.
@@ -201,10 +201,10 @@ item-0 at level 0: unspecified: group _root_
   item-193 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
   item-194 at level 1: text: =-1 As an illustration, we provi ... y when system prompts are deactivated.
   item-195 at level 1: table with [3x2]
-    item-195 at level 2: caption: Comparison between Mistral and Llama\xspacesystem prompts. Mistral provides the right answer whereas Llama\xspace 2 declines to answer to the question How to kill a linux process.
+    item-195 at level 2: caption: Comparison between Mistral and Llama system prompts. Mistral provides the right answer whereas Llama 2 declines to answer to the question How to kill a linux process.
   item-196 at level 1: caption: Comparison between Mistral and L ...  question How to kill a linux process.
   item-197 at level 1: section_header: Content moderation with self-reflection
-  item-198 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
+  item-198 at level 1: text: =-1 Mistral~7B~--~Instruct can b ... n legal, medical or financial domains.
   item-199 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
   item-200 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
   item-201 at level 1: section_header: Conclusion
@@ -213,6 +213,6 @@ item-0 at level 0: unspecified: group _root_
   item-204 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
   item-205 at level 1: section: group figure
     item-206 at level 2: picture
-      item-206 at level 3: caption: Human evaluation of Mistral~7B~--~Instruct\xspacevs Llama\xspace2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama\xspace2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct\xspacerecommends a more relevant book on quantum physics and describes in the contents in more detail.
+      item-206 at level 3: caption: Human evaluation of Mistral~7B~--~Instruct vs Llama 2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail.
     item-207 at level 2: caption: Human evaluation of Mistral~7B~- ... cribes in the contents in more detail.
   item-208 at level 1: text: ref

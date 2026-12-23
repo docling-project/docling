@@ -25,6 +25,33 @@ GENERATE = GEN_TEST_DATA
 LATEX_DATA_DIR = Path("./tests/data/latex/sources/")
 
 
+def test_xspace_in_custom_macros() -> None:
+    source = rb"""
+    \documentclass{article}
+    \usepackage{xspace}
+    \newcommand{\method}{MyNet\xspace}
+    \def\model{OurModel\xspace}
+    \begin{document}
+    \section{\method results}
+    \method is good. We use \method, and \model works.
+    \model{}s and \method!
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(source),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="xspace.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(source)).convert()
+
+    assert any(item.text == "MyNet results" for item in doc.texts)
+    markdown = doc.export_to_markdown()
+    assert "MyNet is good. We use MyNet, and OurModel works." in markdown
+    assert "OurModels and MyNet!" in markdown
+    assert r"\xspace" not in markdown
+
+
 def test_latex_unknown_macro_fallback():
     latex_content = b"""
     \\documentclass{article}

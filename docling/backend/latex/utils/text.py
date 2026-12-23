@@ -75,6 +75,26 @@ _LISTINGS_DIALECT_LANGUAGES = {
 }
 
 
+def resolve_trailing_xspace(
+    definition: str, node: LatexMacroNode, siblings: list, next_index: int
+) -> str:
+    r"""Restore spacing after a control word that ends its expansion with \xspace."""
+    if not definition.endswith(r"\xspace") or definition.endswith(r"\\xspace"):
+        return definition
+
+    text = definition.removesuffix(r"\xspace")
+    if next_index >= len(siblings):
+        return text
+
+    following = siblings[next_index]
+    if isinstance(following, LatexCharsNode):
+        if following.chars and following.chars[0] not in ".,:;!?/'-)]":
+            return text + " "
+    elif isinstance(following, LatexMacroNode) and node.macro_post_space:
+        return text + " "
+    return text
+
+
 def iter_child_nodelists(node: Any) -> Iterator[list]:
     """Yield the node lists of ``node`` and of its group arguments."""
     if isinstance(node, (LatexGroupNode, LatexEnvironmentNode, LatexMathNode)):

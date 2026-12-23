@@ -39,7 +39,10 @@ from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
-from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.backend.latex.utils.text import (
+    iter_child_nodelists,
+    resolve_trailing_xspace,
+)
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
 
@@ -1464,6 +1467,10 @@ class MacroHandlerMixin:
             definition = self._custom_macros[node.macroname]
             if not budget.spend(len(definition)):
                 return node.latex_verbatim(), 0
+            if "xspace" not in self._custom_macros:
+                definition = resolve_trailing_xspace(
+                    definition, node, siblings, next_index
+                )
             return definition, 0
 
         expansion = self._render_custom_macro_expansion(
