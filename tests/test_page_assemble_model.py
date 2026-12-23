@@ -7,15 +7,16 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from docling_core.types.doc import BoundingBox, Size
+from docling_core.types.doc import BoundingBox, DocItemLabel, Size
 from docling_core.types.doc.page import (
     BoundingRectangle,
     PdfHyperlink,
     SegmentedPdfPage,
+    TextCell,
 )
 from pydantic import AnyUrl
 
-from docling.datamodel.base_models import Page
+from docling.datamodel.base_models import Cluster, LayoutPrediction, Page
 from docling.models.stages.page_assemble.page_assemble_model import (
     PageAssembleModel,
     PageAssembleOptions,
@@ -33,6 +34,9 @@ def model() -> PageAssembleModel:
         (["地域脱炭", "素に取り組む"], "地域脱炭素に取り組む"),
         (["这是一个", "测试。", "下一句"], "这是一个测试。下一句"),
         (["あい", "うえお"], "あいうえお"),
+        (["ＨＥＬＬＯ", "ＷＯＲＬＤ"], "ＨＥＬＬＯ ＷＯＲＬＤ"),  # noqa: RUF001
+        (["１２", "３４"], "１２ ３４"),  # noqa: RUF001
+        (["你好，", "世界！"], "你好，世界！"),  # noqa: RUF001
         (["한국어", "문장"], "한국어 문장"),
         (["⚫", "項目"], "⚫ 項目"),
         (["版本", "PDF", "文档"], "版本 PDF 文档"),
@@ -43,6 +47,38 @@ def test_sanitize_text_east_asian_line_breaks(
     model: PageAssembleModel, lines: list[str], expected: str
 ) -> None:
     assert model.sanitize_text(lines) == expected
+
+
+def test_page_assembly_preserves_same_row_names_across_wrapped_text(
+    model: PageAssembleModel,
+) -> None:
+    cells = []
+    for i, (text, x, y) in enumerate(
+        [("山田", 10, 10), (" ", 35, 10), ("太郎", 50, 11), ("です", 10, 25)]
+    ):
+        box = BoundingBox(l=x, t=y, r=x + 20, b=y + 10)
+        cells.append(
+            TextCell(
+                index=i,
+                text=text,
+                orig=text,
+                from_ocr=False,
+                rect=BoundingRectangle.from_bounding_box(box),
+            )
+        )
+    page = Page(page_no=0)
+    page._backend = MagicMock()
+    cluster = Cluster(
+        id=0,
+        label=DocItemLabel.TEXT,
+        cells=cells,
+        bbox=BoundingBox(l=10, t=10, r=70, b=35),
+    )
+    page.predictions.layout = LayoutPrediction(clusters=[cluster])
+
+    assembled = next(iter(model(MagicMock(), [page]))).assembled
+    assert assembled is not None
+    assert assembled.body[0].text == "山田 太郎です"
 
 
 class TestSanitizeTextLigatures:
