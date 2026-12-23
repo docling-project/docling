@@ -1407,3 +1407,17 @@ def test_latex_macros_from_input_files(tmp_path):
         "RAG-Token-BM25",
         "29.7",
     ]
+
+
+def test_latex_input_file_redefines_builtin_macro(tmp_path):
+    """A built-in macro that an \\input file redefines takes no argument."""
+    (tmp_path / "macros.tex").write_text("\\newcommand{\\c}{CLIP}\n\\def\\v{ViT}\n")
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{article}\n\\input{macros}\n\\begin{document}\n"
+        "The \\c{} model has a \\v $x$ encoder.\n\\end{document}\n"
+    )
+
+    doc = DocumentConverter().convert(main_file).document
+
+    assert doc.export_to_markdown() == "The CLIP model has a ViT$x$ encoder."

@@ -151,14 +151,20 @@ class LatexDocumentBackend(
         else:
             self.latex_preamble = ""
 
-        walker = LatexWalker(
-            preprocessed_text,
-            tolerant_parsing=True,
-            latex_context=self._parser_context(),
-        )
+        def parse() -> list:
+            walker = LatexWalker(
+                preprocessed_text,
+                tolerant_parsing=True,
+                latex_context=self._parser_context(),
+            )
+            nodes, _pos, _len = walker.get_latex_nodes()
+            return nodes
 
         try:
-            nodes, _pos, _len = walker.get_latex_nodes()
+            nodes = parse()
+            self._extract_custom_macros(nodes)
+            if self._load_input_macros(nodes):
+                nodes = parse()
         except Exception as e:
             _log.warning(f"LaTeX parsing failed: {e}. Using fallback text extraction.")
             doc.add_text(label=DocItemLabel.TEXT, text=self.latex_text)
@@ -171,8 +177,6 @@ class LatexDocumentBackend(
         self._tikz_futures = []  # type: ignore
 
         try:
-            self._extract_custom_macros(nodes)
-            self._load_input_macros(nodes)
             self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
@@ -265,11 +269,15 @@ class LatexDocumentBackend(
             )
         return context
 
-    def _load_input_macros(self, nodes: list) -> None:
+    def _load_input_macros(self, nodes: list) -> bool:
         """Register the macros that ``\\input`` and ``\\include`` files define.
 
         A definition in the main file wins, because a document redefines a shared
         macro after it reads the file.
+
+        Returns True when a file redefines a built-in macro that takes arguments,
+        such as ``\\c``, as one that takes none. The main file was then parsed with
+        the wrong arguments.
         """
         macros = dict(self._custom_macros)
         num_args = dict(self._custom_macro_num_args)
@@ -280,6 +288,15 @@ class LatexDocumentBackend(
         self._custom_macros.update(macros)
         self._custom_macro_num_args.update(num_args)
         self._custom_macro_opt_defaults.update(opt_defaults)
+        for name in self._custom_macros.keys() - macros.keys():
+            builtin = LATEX_CONTEXT_DB.get_macro_spec(name)
+            if (
+                builtin is not None
+                and builtin.args_parser.argspec
+                and self._custom_macro_num_args[name] == 0
+            ):
+                return True
+        return False
 
     def _visit_inputs(self, nodes: list, seen: set[str], depth: int = 0) -> None:
         """Read each input file one time, in document order."""
