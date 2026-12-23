@@ -103,6 +103,7 @@ class TextHelperMixin:
             text_label: Any = ...,
         ) -> None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
+        def _citation_text(self, node: Any) -> str: ...
         def _href_link_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
         def _expand_custom_macro_invocation(
@@ -598,8 +599,7 @@ class TextHelperMixin:
                     return (self._nodes_to_text(text_arg.nodelist), consumed)
             return ("", consumed)
         if node.macroname in MACROS_CITATION_VARIANTS:
-            label = self._extract_macro_arg(node)
-            return (f"[{label}]" if label else "", consumed)
+            return (self._citation_text(node), consumed)
         if node.macroname in MACROS_CITATION:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
