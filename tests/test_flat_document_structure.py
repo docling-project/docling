@@ -15,6 +15,10 @@ one content model:
 
 Each gap has a small test that is an expected failure (strict): when a backend is
 fixed, the test passes, and the gap must be removed from `Format.gaps`.
+
+The comparison with HTML cannot find an error that the HTML backend has too. Thus
+the small documents in `HAND_WRITTEN` have an expected tree that is written by
+hand, and each format must give it.
 """
 
 from __future__ import annotations
@@ -29,8 +33,10 @@ from docling_core.transforms.serializer.doclang import (
     DocLangParams,
 )
 from docling_core.types.doc import (
+    CodeItem,
     DocItemLabel,
     DoclingDocument,
+    FormulaItem,
     GroupItem,
     GroupLabel,
     ListGroup,
@@ -63,9 +69,18 @@ from .generate_flat_document import (
     CONTENT,
     FEATURE_SAMPLES,
     FORMATS,
+    URL,
     Block,
+    Code,
+    Heading,
+    Item,
+    Link,
+    List,
+    Math,
+    Para,
     degrade,
     features,
+    r,
 )
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import flattened_copy
@@ -438,6 +453,182 @@ def test_every_declarative_backend_builds_a_flat_document(path: Path):
     _assert_flat(doc)
 
 
+# --- Small documents with a tree written by hand ---------------------------------
+#
+# The comparison with HTML cannot find an error that the HTML backend has too.
+# These documents have an expected tree that does not come from a backend.
+
+
+def _shape(doc: DoclingDocument, node: NodeItem) -> tuple:
+    """The kind, text, styles, link target and children of a node."""
+    children = tuple(_shape(doc, ref.resolve(doc)) for ref in node.children)
+    if isinstance(node, InlineGroup):
+        return ("inline", children)
+    if isinstance(node, ListGroup):
+        return ("list", children)
+    if isinstance(node, GroupItem):
+        return ("group", children)
+    if isinstance(node, TitleItem):
+        kind = "title"
+    elif isinstance(node, SectionHeaderItem):
+        kind = f"heading {node.level}"
+    elif isinstance(node, ListItem):
+        kind = "item"
+    elif isinstance(node, CodeItem):
+        kind = "code"
+    elif isinstance(node, FormulaItem):
+        kind = "formula"
+    else:
+        kind = str(node.label)
+    formatting = getattr(node, "formatting", None) or Formatting()
+    styles = "".join(
+        name
+        for name, on in (
+            ("b", formatting.bold),
+            ("i", formatting.italic),
+            ("u", formatting.underline),
+            ("s", formatting.strikethrough),
+        )
+        if on
+    )
+    if formatting.script != "baseline":
+        styles += str(formatting.script)
+    link = getattr(node, "hyperlink", None)
+    return (kind, node.text, styles, str(link) if link else None, children)
+
+
+def _shapes(doc: DoclingDocument) -> list[tuple]:
+    children = (ref.resolve(doc) for ref in doc.body.children)
+    return [
+        _shape(doc, child)
+        for child in children
+        if child.content_layer == ContentLayer.BODY
+    ]
+
+
+def _n(kind: str, text: str = "", styles: str = "", link: str | None = None, *kids):
+    return (kind, text, styles, link, tuple(kids))
+
+
+def _inline(*runs) -> tuple:
+    return ("inline", tuple(runs))
+
+
+# Each document: (content, the expected tree). One run with formatting or a link is
+# one item with its formatting and link. A heading or list item with a formula or
+# code holds it in a leading InlineGroup (see AGENTS.md).
+HAND_WRITTEN: dict[str, tuple[list[Block], list[tuple]]] = {
+    "single_runs": (
+        [
+            Heading(0, [r("Title")]),
+            Heading(1, [r("Heading", "i")]),
+            Heading(2, [Link("Site", URL)]),
+            Para([r("Hello", "b")]),
+            Para([Link("Site", URL)]),
+            List(False, [Item([r("Test", "i")]), Item([Link("Site", URL)])]),
+        ],
+        [
+            _n("title", "Title"),
+            _n("heading 1", "Heading", "i"),
+            _n("heading 2", "Site", "", URL),
+            _n("text", "Hello", "b"),
+            _n("text", "Site", "", URL),
+            (
+                "list",
+                (_n("item", "Test", "i"), _n("item", "Site", "", URL)),
+            ),
+        ],
+    ),
+    "sole_formula": (
+        [
+            Heading(0, [r("Title")]),
+            # MediaWiki drops a heading with an empty section: it has a paragraph.
+            Heading(1, [Math("x")]),
+            Para([r("One.")]),
+            List(False, [Item([Math("y")])]),
+        ],
+        [
+            _n("title", "Title"),
+            _n("heading 1", "", "", None, _inline(_n("formula", "x"))),
+            _n("text", "One."),
+            ("list", (_n("item", "", "", None, _inline(_n("formula", "y"))),)),
+        ],
+    ),
+    "sole_code": (
+        [
+            Heading(0, [r("Title")]),
+            Heading(1, [Code("foo")]),
+            Para([r("Two.")]),
+            List(False, [Item([Code("bar")])]),
+        ],
+        [
+            _n("title", "Title"),
+            _n("heading 1", "", "", None, _inline(_n("code", "foo"))),
+            _n("text", "Two."),
+            ("list", (_n("item", "", "", None, _inline(_n("code", "bar"))),)),
+        ],
+    ),
+    "single_run_title": (
+        [Heading(0, [r("Title", "i")]), Para([r("Body.")])],
+        [_n("title", "Title", "i"), _n("text", "Body.")],
+    ),
+    "rich_title": (
+        [Heading(0, [r("The "), r("Title", "b"), r(" end")]), Para([r("Body.")])],
+        [
+            _n(
+                "title",
+                "",
+                "",
+                None,
+                _inline(
+                    _n("text", "The "), _n("text", "Title", "b"), _n("text", " end")
+                ),
+            ),
+            _n("text", "Body."),
+        ],
+    ),
+    "title_starts_with_markup": (
+        [Heading(0, [r("Title", "b"), r(" end")]), Para([r("Body.")])],
+        [
+            _n(
+                "title",
+                "",
+                "",
+                None,
+                _inline(_n("text", "Title", "b"), _n("text", " end")),
+            ),
+            _n("text", "Body."),
+        ],
+    ),
+}
+
+
+# Documents that a format writes the same as other content, so that the backend
+# cannot know what the source meant.
+AMBIGUOUS = {
+    ("docx", "sole_code"): (
+        "Word has no inline code: code is text in a monospaced font. A heading or "
+        "list item that is only code is the same as one set in a monospaced font, "
+        "which is text (see `_iter_paragraph_content` in the DOCX backend)."
+    ),
+}
+
+
+@pytest.mark.parametrize("name", HAND_WRITTEN)
+@pytest.mark.parametrize("source", FORMATS)
+def test_backend_gives_the_hand_written_tree(source: str, name: str):
+    content, expected = HAND_WRITTEN[name]
+    limits = features(content) & FORMATS[source].missing
+    if limits:
+        pytest.skip(f"the format cannot express: {', '.join(sorted(limits))}")
+    if (source, name) in AMBIGUOUS:
+        pytest.skip(AMBIGUOUS[source, name])
+    doc = _convert_content(source, content)
+
+    assert _shapes(doc) == expected
+    _assert_flat(doc)
+
+
 @pytest.mark.parametrize("hierarchical", [False, True])
 def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
     """`hierarchical_document_structure` gives a tree of sections; else it is flat."""
@@ -447,16 +638,67 @@ def test_pipeline_option_selects_the_document_structure(hierarchical: bool):
     )
     doc = converter.convert(FORMATS["html"].source("flat_basic")).document
 
-    expected = _convert("html")
-    if hierarchical:
-        expected._hierarchize()
-    assert doc.export_to_dict() == expected.export_to_dict()
-    top = [ref.resolve(doc).label for ref in doc.body.children]
-    if hierarchical:
-        # The content is under the title.
-        assert top == [DocItemLabel.TITLE]
-    else:
+    # The option changes the tree, not the content.
+    assert _doclang(doc) == EXPECTED_DOCLANG
+    top = [ref.resolve(doc) for ref in doc.body.children]
+    if not hierarchical:
         assert _structure(doc) == EXPECTED
+        return
+    # The content is under the title, and each section under its heading.
+    assert [item.label for item in top] == [DocItemLabel.TITLE]
+    title = top[0]
+    kinds = [_shape(doc, ref.resolve(doc))[0] for ref in title.children]
+    assert kinds == ["heading 1"]
+    heading = title.children[0].resolve(doc)
+    under_heading = [ref.resolve(doc) for ref in heading.children]
+    # The leading group is the heading text; then the paragraphs and the list.
+    assert isinstance(under_heading[0], InlineGroup)
+    assert [_shape(doc, item)[0] for item in under_heading[1:]] == [
+        "text",
+        "text",
+        "list",
+        "heading 2",
+    ]
+    # A rich paragraph has an owner, so it is not part of the heading text.
+    rich = under_heading[2]
+    assert rich.text == ""
+    assert [type(ref.resolve(doc)) for ref in rich.children] == [InlineGroup]
+    sub = under_heading[4]
+    assert [_shape(doc, ref.resolve(doc))[0] for ref in sub.children] == ["text"]
+
+
+def test_hierarchy_keeps_a_rich_paragraph_out_of_the_heading():
+    """With the option, a paragraph after a heading is still a paragraph in DocLang."""
+    source = DocumentStream(
+        name="sample.html",
+        stream=BytesIO(b"<h2>Head</h2><p>Hello <b>world</b>.</p>"),
+    )
+    bodies = {}
+    for hierarchical in (False, True):
+        options = ConvertPipelineOptions(hierarchical_document_structure=hierarchical)
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.HTML: HTMLFormatOption(pipeline_options=options)
+            }
+        )
+        source.stream.seek(0)
+        doc = converter.convert(source).document
+        bodies[hierarchical] = _doclang(doc)
+        heading = next(
+            item
+            for item, _ in doc.iterate_items()
+            if isinstance(item, SectionHeaderItem)
+        )
+        assert heading.text == "Head"
+        assert not any(
+            isinstance(ref.resolve(doc), InlineGroup) for ref in heading.children
+        )
+
+    expected = (
+        '<doclang><heading level="2">Head</heading>'
+        "<text>Hello <bold>world</bold>.</text></doclang>"
+    )
+    assert bodies == {False: expected, True: expected}
 
 
 def test_pipeline_does_not_flatten(monkeypatch: pytest.MonkeyPatch):

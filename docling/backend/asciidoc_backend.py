@@ -418,9 +418,12 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 item = self._parse_title(line)
                 level = item["level"]
 
-                runs = self._mixed_runs(item["text"])
+                text, formatting, hyperlink, runs = self._owner_content(item["text"])
                 title = doc.add_text(
-                    text="" if runs else item["text"], label=DocItemLabel.TITLE
+                    text=text,
+                    label=DocItemLabel.TITLE,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
                 )
                 self._add_inline_runs(doc=doc, parent=title, runs=runs)
                 # The structure is flat: the content after the title is in the
@@ -445,11 +448,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     (parents[k] for k in range(level - 1, -1, -1) if parents[k]),
                     None,
                 )
-                runs = self._mixed_runs(item["text"])
+                text, formatting, hyperlink, runs = self._owner_content(item["text"])
                 heading = doc.add_heading(
-                    text="" if runs else item["text"],
+                    text=text,
                     level=item["level"],
                     parent=ancestor,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
                 )
                 self._add_inline_runs(doc=doc, parent=heading, runs=runs)
                 # The structure is flat: the content of the section follows the
@@ -519,12 +524,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 )
 
                 list_parent = self._get_current_parent(parents)
-                runs = self._mixed_runs(item["text"])
+                text, formatting, hyperlink, runs = self._owner_content(item["text"])
                 last_list_item = doc.add_list_item(
-                    "" if runs else item["text"],
+                    text,
                     enumerated=item["numbered"],
                     marker=self._list_item_marker(item, list_parent, next_list_numbers),
                     parent=list_parent,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
                 )
                 self._add_inline_runs(doc=doc, parent=last_list_item, runs=runs)
                 list_continuation = False
@@ -1136,25 +1143,63 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         text = AsciiDocBackend._join_lines(text_data)
         runs = AsciiDocBackend._parse_inline(text, bold=bold)
         if not any(run.is_rich(bold) for run in runs):
+            # The text without markup, for example without a role span of a color.
             doc.add_text(
-                text="".join(run.text for run in runs) if bold else text,
+                text="".join(run.text for run in runs),
                 label=DocItemLabel.TEXT,
                 parent=parent,
                 formatting=Formatting(bold=True) if bold else None,
             )
             return []
-        # Mixed formatting and links need one item per run, kept together in an
-        # inline group like the Markdown backend does.
-        AsciiDocBackend._add_inline_runs(doc=doc, parent=parent, runs=runs)
+        # One run is one item, with its formatting and link. Mixed formatting and
+        # links need one item per run, kept together in an inline group.
+        shown = [run for run in AsciiDocBackend._merge_runs(runs) if run.text.strip()]
+        AsciiDocBackend._add_inline_runs(
+            doc=doc,
+            parent=parent,
+            runs=shown if len(shown) == 1 else runs,
+            group_runs=len(shown) != 1,
+        )
         return []
 
     @staticmethod
-    def _mixed_runs(text: str) -> list[_InlineRun] | None:
-        """The runs of a line with formatting, links or code, else None."""
-        runs = AsciiDocBackend._parse_inline(text)
-        if any(run.is_rich() for run in runs):
-            return runs
-        return None
+    def _merge_runs(runs: list[_InlineRun]) -> list[_InlineRun]:
+        """Join adjacent text runs with the same style; drop empty runs."""
+        merged: list[_InlineRun] = []
+        for run in runs:
+            if not run.text:
+                continue
+            if (
+                merged
+                and not (run.code or run.formula or merged[-1].code)
+                and not merged[-1].formula
+                and replace(merged[-1], text="") == replace(run, text="")
+            ):
+                merged[-1] = replace(merged[-1], text=merged[-1].text + run.text)
+            else:
+                merged.append(run)
+        return merged
+
+    @staticmethod
+    def _owner_content(
+        text: str,
+    ) -> tuple[str, Formatting | None, AnyUrl | Path | None, list[_InlineRun] | None]:
+        """What a title, heading or list item holds: its text, formatting and link.
+
+        Plain text is the text without markup, for example without a role span of
+        a color. One run with formatting or a link is the text, with the
+        formatting and link on the item. Other content goes in a leading
+        InlineGroup (the runs): then the text is "" (see AGENTS.md).
+        """
+        runs = AsciiDocBackend._merge_runs(AsciiDocBackend._parse_inline(text))
+        if not any(run.is_rich() for run in runs):
+            return "".join(run.text for run in runs).strip(), None, None, None
+        shown = [run for run in runs if run.text.strip() or run.is_rich()]
+        if len(shown) == 1 and not (shown[0].code or shown[0].formula):
+            run = shown[0]
+            hyperlink = parse_hyperlink(run.hyperlink) if run.hyperlink else None
+            return run.text.strip(), run.formatting(), hyperlink, None
+        return "", None, None, runs
 
     @staticmethod
     def _add_inline_runs(

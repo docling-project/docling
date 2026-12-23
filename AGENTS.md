@@ -134,6 +134,14 @@ and pipeline. The pipeline does not flatten, so the tests are the only check.
   same tree and the same DocLang as the HTML backend for the same content,
   and compares the DocLang with
   `tests/data/<format>/groundtruth/flat_document.dclg`.
+- The comparison with HTML cannot find an error that the HTML backend has
+  too. Thus `HAND_WRITTEN` in `tests/test_flat_document_structure.py` has
+  small documents with an expected tree that is written by hand, not taken
+  from a backend: for example a heading with one italic run, or a list item
+  with only a formula. Each format must give that tree. If you find an error
+  that more than one backend has, add a document there. `AMBIGUOUS` lists
+  the documents that a format writes the same as other content, with the
+  reason (for example code alone in a DOCX heading).
 - Each gap has a strict expected-failure test (`test_backend_gap`). If you fix
   a gap, remove it from `gaps`, run the generator, and regenerate the
   reference data. Do not add a gap to make a test pass: add a gap only for

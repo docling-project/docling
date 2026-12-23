@@ -3317,11 +3317,15 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             .normalize_whitespace()
             .simplify_text_elements()
         )
+        # A sole code or formula run also goes in the group: the heading keeps its
+        # type (see AGENTS.md).
         rich = any(
             run.formatting != runs[0].formatting
             or run.hyperlink != runs[0].hyperlink
             or run.code != runs[0].code
             or run.formula != runs[0].formula
+            or run.code
+            or run.formula
             for run in runs
         )
         heading: TitleItem | SectionHeaderItem
@@ -3473,8 +3477,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if not item_text:
             return None
 
-        if len(min_parts) > 1 or min_parts[0].formula:
-            # Complex content - create list item with inline group
+        if len(min_parts) > 1 or min_parts[0].formula or min_parts[0].code:
+            # Complex content - create list item with inline group. A sole formula
+            # or code run is in the group too, so that it keeps its type.
             item_prov = self._make_text_prov(text=item_text, tag=tag)
             list_item = doc.add_list_item(
                 text="",
@@ -3487,7 +3492,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.parents[self.level + 1] = list_item
             self.level += 1
 
-            with self._use_inline_group(min_parts, doc):
+            with self._use_inline_group(min_parts, doc, force=True):
                 compacted_parts = self._compact_adjacent_single_char_parts(min_parts)
                 # Already normalized as one block above -- no per-run strip. A <br> is not
                 # whitespace there, so it can still sit at an edge of the item: trim it.

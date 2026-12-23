@@ -23,7 +23,10 @@ except ImportError:
 
 @dataclass(frozen=True)
 class InlineFormula:
+    """An inline formula, with the target of a link around it, if any."""
+
     text: str
+    hyperlink: str | None = None
 
 
 @dataclass(frozen=True)

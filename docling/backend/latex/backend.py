@@ -416,10 +416,22 @@ class LatexDocumentBackend(
         text_buffer: list[InlinePart] = []
 
         def flush_text_buffer():
-            if text_buffer:
+            if not text_buffer:
+                return
+            try:
                 self._add_inline_parts(
                     doc, parent, text_buffer, formatting, text_label, heading_level
                 )
+            except Exception as error:
+                # Keep the text: an error here must not end the conversion of the
+                # rest of the document.
+                _log.warning(f"Failed to add the inline content, kept as text: {error}")
+                text = "".join(
+                    part if isinstance(part, str) else part.text for part in text_buffer
+                ).strip()
+                if text:
+                    doc.add_text(parent=parent, label=DocItemLabel.TEXT, text=text)
+            finally:
                 text_buffer.clear()
 
         idx = 0

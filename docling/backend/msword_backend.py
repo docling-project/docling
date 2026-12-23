@@ -3008,6 +3008,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if not isinstance(text, _CodeText | _FormulaText)
         ):
             # All text is monospaced: it is code only next to proportional text.
+            # Word gives no other sign: a list item or heading that is only code
+            # looks the same as one set in a monospaced font.
             content = [
                 (str(text) if isinstance(text, _CodeText) else text, fmt, link)
                 for text, fmt, link in content
@@ -3716,11 +3718,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             rich = self._needs_runs(paragraph_elements) and (
                 not equations or self._has_all_formulas(paragraph_elements, equations)
             )
+            formatting, hyperlink = (
+                (None, None)
+                if rich
+                else self._uniform_style(paragraph, paragraph_elements)
+            )
             te = doc.add_text(
                 parent=None,
                 label=DocItemLabel.TITLE,
                 text="" if rich else text,
                 content_layer=self.content_layer,
+                formatting=formatting,
+                hyperlink=hyperlink,
             )
             # The structure is flat: the content that follows the title is in the
             # body, not under the title (see AGENTS.md). The body fills the slot
@@ -3745,6 +3754,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 ilevel,
                 equations,
                 elements=paragraph_elements,
+                paragraph=paragraph,
             )
             elem_ref.extend(h1)
 
@@ -3920,6 +3930,41 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         runs = [(type(text), f, h) for text, f, h in elements if text.strip()]
         return any(run != runs[0] for run in runs)
 
+    def _uniform_style(
+        self, paragraph: Paragraph, elements: list
+    ) -> tuple[Formatting | None, AnyUrl | Path | None]:
+        """The formatting and hyperlink that all text runs share, if they share one.
+
+        A title or heading with one formatting and one link holds them itself, as
+        it holds its text. The formatting of the paragraph style, for example the
+        bold of a heading style, is how the heading looks: it is left out.
+        """
+        runs = [(f, h) for text, f, h in elements if text.strip()]
+        if not runs or any(run != runs[0] for run in runs):
+            return None, None
+        formatting, hyperlink = runs[0]
+        if formatting is not None:
+            style = (
+                self._get_format_from_run(
+                    Run(docx_parse_xml(f'<w:r xmlns:w="{_W_NS}"/>'), paragraph),
+                    paragraph,
+                    self._get_style_chain(paragraph.style),
+                )
+                or Formatting()
+            )
+            formatting = Formatting(
+                bold=formatting.bold and not style.bold,
+                italic=formatting.italic and not style.italic,
+                underline=formatting.underline and not style.underline,
+                strikethrough=formatting.strikethrough and not style.strikethrough,
+                script=formatting.script
+                if formatting.script != style.script
+                else Script.BASELINE,
+            )
+            if formatting == Formatting():
+                formatting = None
+        return formatting, hyperlink
+
     @staticmethod
     def _has_all_formulas(elements: list, equations: list[str]) -> bool:
         """Whether the runs hold every equation that the paragraph text has."""
@@ -4006,6 +4051,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         ilevel: int | None = None,
         equations: list[str] | None = None,
         elements: list | None = None,
+        paragraph: Paragraph | None = None,
     ) -> list[RefItem]:
         elem_ref: list[RefItem] = []
         own_text = text
@@ -4107,11 +4153,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if equations and not self._has_all_formulas(elements or [], equations):
             elements = None
         rich = self._needs_runs(elements or [])
+        formatting, hyperlink = (
+            (None, None)
+            if equations or rich or elements is None or paragraph is None
+            else self._uniform_style(paragraph, elements)
+        )
         hd = doc.add_heading(
             parent=self.parents[parent_level],
             text="" if equations or rich else text,
             level=add_level,
             content_layer=self.content_layer,
+            formatting=formatting,
+            hyperlink=hyperlink,
         )
         # The structure is flat: the content of the section follows the heading in
         # the same container, not under the heading (see AGENTS.md).

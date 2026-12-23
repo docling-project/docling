@@ -1801,6 +1801,7 @@ def test_handle_text_elements_heading_defaults_to_non_numbered_when_style_missin
         ilevel=None,
         equations=None,
         elements=None,
+        paragraph=None,
     ):
         captured["heading"] = (level, text, is_numbered_style)
         return []

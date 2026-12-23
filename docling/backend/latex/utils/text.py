@@ -6,7 +6,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
-from urllib.parse import urlparse
 
 from docling_core.types.doc.document import (
     DocItemLabel,
@@ -17,7 +16,7 @@ from docling_core.types.doc.document import (
     NodeItem,
     Script,
 )
-from pydantic import AnyUrl, ValidationError
+from pydantic import AnyUrl
 
 from docling.backend.latex.constants import (
     MACROS_ACCENTS,
@@ -42,6 +41,7 @@ from docling.backend.latex.constants import (
 from docling.backend.latex.handlers.math import InlineFormula, InlinePart, InlineRun
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
+from docling.backend.utils.hyperlink import parse_hyperlink
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -70,14 +70,13 @@ _ITEM_TEXT_LABELS = frozenset(
 )
 
 
-def _as_hyperlink(target: str) -> AnyUrl | Path:
-    """A link target as the other backends keep it: a URL, or a path such as ``#label``."""
-    if urlparse(target).scheme:
-        try:
-            return AnyUrl(target)
-        except ValidationError:
-            pass
-    return Path(target)
+def _link_target(target: str | None) -> AnyUrl | Path | None:
+    """A link target as the other backends keep it: a URL, or a path such as ``#label``.
+
+    A target that is not a valid URL, such as ``https://[bad``, gives ``None``: the
+    text of the link stays, without the target.
+    """
+    return parse_hyperlink(target) if target else None
 
 
 def _merge_formatting(
@@ -280,7 +279,11 @@ class TextHelperMixin:
         return line
 
     def _add_formula(
-        self, doc: DoclingDocument, parent: NodeItem | None, text: str
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+        text: str,
+        hyperlink: AnyUrl | Path | None = None,
     ) -> None:
         """Add a display formula under ``parent``.
 
@@ -297,7 +300,9 @@ class TextHelperMixin:
                 line = self._start_item_line(doc, parent)
             if line is not None:
                 parent = line
-        doc.add_text(parent=parent, label=DocItemLabel.FORMULA, text=text)
+        doc.add_text(
+            parent=parent, label=DocItemLabel.FORMULA, text=text, hyperlink=hyperlink
+        )
 
     @staticmethod
     def _is_empty_list_item(doc: DoclingDocument, item: ListItem) -> bool:
@@ -594,7 +599,7 @@ class TextHelperMixin:
 
         def wrap(part: InlinePart) -> InlinePart:
             if isinstance(part, InlineFormula):
-                return part
+                return InlineFormula(part.text, part.hyperlink or hyperlink)
             if isinstance(part, InlineRun):
                 return InlineRun(
                     part.text,
@@ -663,7 +668,9 @@ class TextHelperMixin:
             # Taken verbatim: characters such as _ and # are not markup in a URL.
             url = args[-1].latex_verbatim().strip("{} ") if args and args[-1] else ""
             if url:
-                text_buffer.append(InlineRun(url, hyperlink=url))
+                # A URL that is not valid stays as text, without a target.
+                valid = _link_target(url) is not None
+                text_buffer.append(InlineRun(url, hyperlink=url) if valid else url)
             return
         target = ""
         if node.macroname == "href" and len(args) >= 2 and args[-2] is not None:
@@ -671,6 +678,9 @@ class TextHelperMixin:
         elif node.macroname == "hyperref" and args and args[0] is not None:
             label = args[0].latex_verbatim().strip("[]{} ")
             target = f"#{label}" if label else ""
+        if target and _link_target(target) is None:
+            # Not a valid URL, such as "https://[bad": keep the text of the link.
+            target = ""
         self._append_runs(
             self._last_argument_nodes(node),
             doc,
@@ -766,16 +776,19 @@ class TextHelperMixin:
                 doc.add_formula(
                     parent=group,
                     text=collapse_source_layout_whitespace(run.text).strip(),
+                    hyperlink=_link_target(run.hyperlink),
                 )
             elif run.text and run.code:
-                doc.add_code(parent=group, text=run.text)
+                doc.add_code(
+                    parent=group, text=run.text, hyperlink=_link_target(run.hyperlink)
+                )
             elif run.text:
                 doc.add_text(
                     parent=group,
                     label=DocItemLabel.TEXT,
                     text=run.text,
                     formatting=run.formatting,
-                    hyperlink=_as_hyperlink(run.hyperlink) if run.hyperlink else None,
+                    hyperlink=_link_target(run.hyperlink),
                 )
 
     def _add_one_run(
@@ -793,11 +806,14 @@ class TextHelperMixin:
         """
         if isinstance(run, InlineFormula):
             self._add_formula(
-                doc, parent, collapse_source_layout_whitespace(run.text).strip()
+                doc,
+                parent,
+                collapse_source_layout_whitespace(run.text).strip(),
+                _link_target(run.hyperlink),
             )
             return
         run_formatting = _merge_formatting(formatting, run.formatting)
-        hyperlink = _as_hyperlink(run.hyperlink) if run.hyperlink else None
+        hyperlink = _link_target(run.hyperlink)
         if heading_level is not None:
             doc.add_heading(
                 parent=parent,

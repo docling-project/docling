@@ -1219,8 +1219,9 @@ def test_link_labels_and_attributes(source: str, expected_text: str) -> None:
     assert len(links) == 1
     assert links[0].text == expected_text
     assert str(links[0].hyperlink) == "https://example.com/"
+    # A paragraph that is one link is one item, without an InlineGroup.
     assert links[0].parent is not None
-    assert links[0].parent.resolve(doc).label == GroupLabel.INLINE
+    assert links[0].parent.cref == "#/body"
     assert "window=_blank" not in doc.export_to_markdown()
 
 
@@ -1254,8 +1255,9 @@ def test_inline_code_link_keeps_code_item_and_hyperlink() -> None:
     assert isinstance(links[0], CodeItem)
     assert links[0].text == "API"
     assert str(links[0].hyperlink) == "https://example.com/"
+    # A paragraph that is one link is one item, without an InlineGroup.
     assert links[0].parent is not None
-    assert links[0].parent.resolve(doc).label == GroupLabel.INLINE
+    assert links[0].parent.cref == "#/body"
     assert "[`API`](https://example.com/)" in doc.export_to_markdown()
 
 
@@ -1701,3 +1703,36 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"== [.red]#Heading#\n\n* [.red]#Hello#\n\n[.red]#Para#\n",
+        b"== [.red]##Heading##\n\n* [.red]##Hello##\n\n[.red]##Para##\n",
+    ],
+)
+def test_role_without_formatting_keeps_only_its_text(source: bytes) -> None:
+    """A role span of a color has no formatting: the text stays, the markup goes."""
+    doc = _convert_adoc(source)
+
+    assert [(item.label, item.text, item.formatting) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Heading", None),
+        (DocItemLabel.LIST_ITEM, "Hello", None),
+        (DocItemLabel.TEXT, "Para", None),
+    ]
+    assert "[.red]" not in doc.export_to_markdown()
+    assert "[.red]" not in doc.export_to_doclang()
+
+
+def test_role_without_formatting_next_to_a_style() -> None:
+    """Next to a supported style, the role span is a plain run without markup."""
+    doc = _convert_adoc(b"== [.red]#Red# and _it_\n")
+
+    heading = doc.texts[0]
+    assert heading.text == ""
+    group = heading.children[0].resolve(doc)
+    assert [
+        (run.text, run.formatting.italic if run.formatting else False)
+        for run in (ref.resolve(doc) for ref in group.children)
+    ] == [("Red and ", False), ("it", True)]

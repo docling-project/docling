@@ -2170,3 +2170,73 @@ def test_jats_nested_table_is_skipped_and_keeps_no_table_item():
     )
 
     assert doc.tables == []
+
+
+def _title_runs(doc: DoclingDocument) -> list[tuple[str, bool]]:
+    title = doc.texts[0]
+    assert title.label == DocItemLabel.TITLE
+    assert title.text == ""
+    group = title.children[0].resolve(doc)
+    assert group.label == GroupLabel.INLINE
+    return [
+        (run.text, bool(run.formatting and run.formatting.bold))
+        for run in (ref.resolve(doc) for ref in group.children)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("title_group", "runs"),
+    [
+        (
+            "<article-title>The <bold>Title</bold> end</article-title>",
+            [("The ", False), ("Title", True), (" end", False)],
+        ),
+        (
+            "<article-title><bold>Title</bold> end</article-title>",
+            [("Title", True), (" end", False)],
+        ),
+        (
+            "<article-title>The <bold>Title</bold></article-title>"
+            "<subtitle>A subtitle</subtitle>",
+            [("The ", False), ("Title", True), (" A subtitle", False)],
+        ),
+    ],
+)
+def test_article_title_keeps_its_markup_and_text(title_group: str, runs: list):
+    """The article title holds all its text; bold runs are in a leading group."""
+    doc = convert_jats_article_meta(f"<title-group>{title_group}</title-group>")
+    assert _title_runs(doc) == runs
+
+
+def test_article_title_with_one_style_is_the_title_item():
+    doc = convert_jats_article_meta(
+        "<title-group><article-title><italic>Title</italic></article-title>"
+        "</title-group>"
+    )
+    title = doc.texts[0]
+    assert (title.label, title.text) == (DocItemLabel.TITLE, "Title")
+    assert title.formatting is not None and title.formatting.italic
+    assert title.children == []
+
+
+def test_untitled_section_keeps_its_level():
+    """Every `<sec>` is a level; only a section with a title has a heading."""
+    doc = convert_jats_body(
+        "<sec><title>A</title><sec><sec><title>B</title><p>x</p></sec></sec></sec>"
+        "<sec><title>C</title><p>y</p></sec>"
+    )
+    headings = [
+        (item.text, item.level)
+        for item in doc.texts
+        if isinstance(item, SectionHeaderItem)
+    ]
+    assert headings == [("A", 1), ("B", 3), ("C", 1)]
+    # No group stands for the untitled section: the structure is flat.
+    assert [ref.resolve(doc).label for ref in doc.body.children] == [
+        DocItemLabel.TITLE,
+        DocItemLabel.SECTION_HEADER,
+        DocItemLabel.SECTION_HEADER,
+        DocItemLabel.TEXT,
+        DocItemLabel.SECTION_HEADER,
+        DocItemLabel.TEXT,
+    ]

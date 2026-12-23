@@ -53,7 +53,6 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
 from docling.utils.code_language import detect_code_language
-from docling.utils.markdown_math import _MATH
 from docling.utils.text_decoding import decode_text
 
 _MARKO_AVAILABLE: bool = False
@@ -61,68 +60,16 @@ _MARKO_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     import marko
     import marko.element
-    import marko.ext.gfm as _gfm
     import marko.inline
     from marko import Markdown
     from marko.ext.gfm import elements as _gfm_el
-    from marko.helpers import MarkoExtension
 
-    class _GfmParagraph(_gfm_el.Paragraph):
-        @classmethod
-        def break_paragraph(
-            cls, source: marko.source.Source, lazy: bool = False
-        ) -> bool:
-            if super().break_paragraph(source, lazy):
-                return True
-            if "Table" in source.parser.block_elements:
-                # Paragraph.parse consumes the line through source.match, so the
-                # probe must restore it or a lazy continuation line never advances.
-                prev_match = source.match
-                matched = source.parser.block_elements["Table"].match(source)
-                source.match = prev_match
-                if matched:
-                    source.reset()
-                    return True
-            return False
-
-    class _GfmStrikethrough(marko.inline.InlineElement):
-        """GFM double-tilde strikethrough element matching ``~~text~~``."""
-
-        pattern = re.compile(r"(?<!~)~~([^~]+)~~(?!~)")
-        priority = 5
-        parse_children = True
-        parse_group = 1
-
-    class _Math(marko.inline.InlineElement):
-        """A formula: `$...$`, `$$...$$`, `\\(...\\)` or `\\[...\\]`.
-
-        A dollar before a digit is an amount, not a formula (see
-        `docling.utils.markdown_math`). Code spans have a higher priority, so a
-        dollar in code stays code.
-        """
-
-        pattern = _MATH
-        priority = 6
-        parse_children = False
-        parse_group = 0
-
-        def __init__(self, match: re.Match[str]) -> None:
-            super().__init__(match)
-            self.tex = next(
-                (group for group in match.groups() if group is not None), ""
-            ).strip()
-
-    _GFM_EXTENSION = MarkoExtension(
-        elements=[
-            _GfmParagraph,
-            _GfmStrikethrough,
-            _Math,
-            _gfm_el.Url,
-            _gfm_el.Table,
-            _gfm_el.TableRow,
-            _gfm_el.TableCell,
-        ],
-        renderer_mixins=_gfm.GFM.renderer_mixins,
+    from docling.backend.utils.markdown_inline import (
+        _GFM_EXTENSION,
+        _GfmStrikethrough,
+        _is_inline_html_break,
+        _Math,
+        _needs_inline_group,
     )
 
     _MARKO_AVAILABLE = True
@@ -163,43 +110,6 @@ _CreationPayload = Annotated[
     _HeadingCreationPayload | _ListItemCreationPayload,
     Field(discriminator="kind"),
 ]
-
-
-def _is_inline_html_break(element: marko.element.Element) -> bool:
-    """Recognize an opening HTML br tag already parsed and validated by Marko."""
-    return (
-        isinstance(element, marko.inline.InlineHTML)
-        and re.match(r"<br(?=[\s/>])", element.children, re.IGNORECASE) is not None
-    )
-
-
-def _only_plain_line_breaks(children: list) -> bool:
-    """Return True when children consist solely of RawText/Literal runs separated
-    by LineBreak nodes or inline HTML br tags, with at least one break present.
-
-    Such content is fully handled by the pending-line-break merge paths and does
-    not need an inline_group wrapper.
-
-    Args:
-        children: Inline child nodes of a marko Paragraph, Heading, or ListItem
-            paragraph to inspect.
-
-    Returns:
-        True if all children are plain-text runs joined only by line breaks,
-        False otherwise.
-    """
-    if not _MARKO_AVAILABLE:
-        return False
-    has_break = any(
-        isinstance(c, marko.inline.LineBreak) or _is_inline_html_break(c)
-        for c in children
-    )
-    return has_break and all(
-        isinstance(c, (marko.inline.RawText, marko.inline.Literal))
-        or isinstance(c, marko.inline.LineBreak)
-        or _is_inline_html_break(c)
-        for c in children
-    )
 
 
 # As in Pandoc, an opening `---` followed by a blank line is a thematic break,
@@ -921,8 +831,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 element.children[0].children,  # type: ignore
             )
 
-            if len(element.children) > 1 and not _only_plain_line_breaks(
-                element.children
+            if _needs_inline_group(
+                element.children, owner=True
             ):  # inline group will be created further down
                 parent_item = self._create_heading_item(
                     doc=doc,
@@ -976,8 +886,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             # Skip the inline_group path for items whose children are plain text
             # runs separated by line breaks; the pending-line-break merge paths
             # will produce a single list_item with the correct joined text.
-            if len(non_list_children) > 1 and not _only_plain_line_breaks(
-                non_list_children
+            if _needs_inline_group(
+                non_list_children, owner=True
             ):  # inline group will be created further down
                 parent_ref: str | None = parent_item.self_ref if parent_item else None
                 parent_item = self._create_list_item(
@@ -1291,10 +1201,15 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 _log.debug("Some other element: %s", type(element).__name__)
 
         element_children = getattr(element, "children", [])
-        if (
-            isinstance(element, marko.block.Paragraph | marko.block.Heading)
-            and len(element_children) > 1
-            and not _only_plain_line_breaks(element_children)
+        headings = marko.block.Heading | marko.block.SetextHeading
+        if isinstance(element, marko.block.Paragraph | headings) and (
+            _needs_inline_group(
+                element_children,
+                # A paragraph holds a sole formula or code as itself, but in a
+                # list item it is the text of the item.
+                owner=isinstance(element, headings)
+                or isinstance(parent_item, ListItem),
+            )
         ):
             parent_item = doc.add_inline_group(parent=parent_item)
 

@@ -181,7 +181,8 @@ class Table(TypedDict):
 
 
 class XMLComponents(TypedDict):
-    title: str
+    # The runs of the title: its formatting, links, code and formulas.
+    title: list[InlineSegment]
     authors: list[Author]
     abstract: list[Abstract]
     # Author footnotes, copyright, license and funding nodes, walked at emit time.
@@ -533,7 +534,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         return authors
 
-    def _parse_title(self) -> str:
+    def _parse_title(self) -> list[InlineSegment]:
+        """The runs of the title, with its formatting, links, code and formulas.
+
+        The titles and subtitles of a title group are separated by a space, and
+        the title groups by " - ".
+        """
         meta_names: list[str] = [
             "article-meta",
             "collection-meta",
@@ -541,20 +547,19 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             "book-part-meta",
         ]
         title_names: list[str] = ["article-title", "subtitle", "title", "label"]
-        titles: list[str] = [
-            " ".join(
-                JatsDocumentBackend._normalize_whitespace(elem.text)
-                for elem in list(title_node)
-                if elem.tag in title_names
-            ).strip()
-            for title_node in self.tree.xpath(
-                "|".join([f".//{item}/title-group" for item in meta_names])
+        segments: list[InlineSegment] = []
+        for title_node in self.tree.xpath(
+            "|".join([f".//{item}/title-group" for item in meta_names])
+        ):
+            group = JatsDocumentBackend._heading_segments(
+                [elem for elem in title_node if elem.tag in title_names]
             )
-        ]
-
-        text = " - ".join(titles)
-
-        return text
+            if not group:
+                continue
+            if segments:
+                JatsDocumentBackend._append_run(segments, " - ", None)
+            JatsDocumentBackend._extend_segments(segments, group)
+        return segments
 
     def _parse_statements(self) -> list[etree._Element]:
         """Return author footnotes and article statements in source order."""
@@ -1655,12 +1660,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return
 
     def _add_title(self, doc: DoclingDocument, xml_components: XMLComponents) -> None:
-        self.root = doc.add_text(
-            parent=None,
-            text=xml_components["title"],
-            label=DocItemLabel.TITLE,
+        segments = xml_components["title"]
+        if not segments:
+            self.root = doc.add_title(text="", parent=None)
+            return
+        self.root = JatsDocumentBackend._add_rich_item(
+            doc, segments, lambda **kwargs: doc.add_title(parent=None, **kwargs)
         )
-        return
 
     def _add_footnote_group(
         self,
@@ -1792,9 +1798,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 elif child.tag == "ack":
                     text = DEFAULT_HEADER_ACKNOWLEDGMENTS
                     segments = [InlineSegment(label=DocItemLabel.TEXT, text=text)]
+                # Every section is a level, also one without a title: its
+                # subsections keep the depth of the source (see AGENTS.md).
+                self.hlevel += 1
+                level = self.hlevel
                 if text:
-                    self.hlevel += 1
-                    level = self.hlevel
                     JatsDocumentBackend._add_rich_item(
                         doc,
                         segments,
@@ -1915,8 +1923,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     JatsDocumentBackend._extend_segments(
                         inline_segments, child_segments
                     )
-                if child.tag in ("sec", "ack") and text:
-                    self.hlevel -= 1
+            if child.tag in ("sec", "ack"):
+                self.hlevel -= 1
 
             # pick up the tail text
             if child.tail:
