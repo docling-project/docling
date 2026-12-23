@@ -241,20 +241,8 @@ def test_latex_heading_levels():
     \\subsubsection{Subsubsection One}
     \\end{document}
     """
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(latex_content),
-        format=InputFormat.LATEX,
-        backend=LatexDocumentBackend,
-        filename="test.tex",
-    )
-    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
-
-    headers = [
-        (t.text, t.level) for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER
-    ]
     # The highest sectioning command in the document has level 1.
-    assert headers == [
+    assert _heading_levels(latex_content) == [
         ("Part One", 1),
         ("Chapter One", 2),
         ("Section One", 3),
