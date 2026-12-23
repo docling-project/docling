@@ -14,6 +14,10 @@ _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _PARAM_VALUE = re.compile(r'[^";:,]*')
 _CARET = re.compile(r"\^([n^'])")
 _CARET_CHARS = {"n": "\n", "^": "^", "'": '"'}
+# Longest quoted-printable value, in characters, that soft line breaks may join
+# into. Longer values keep their start and the rest is dropped, while the
+# continuation lines are still consumed so that they are not read as properties.
+_MAX_QUOTED_PRINTABLE_LENGTH = 1_000_000
 
 # Properties whose value type is TEXT, so backslash escapes apply.
 _TEXT_PROPERTIES = frozenset(
@@ -233,9 +237,26 @@ def parse_components(text: str) -> list[Component]:
             continue
         name, params, raw_value = parsed
         if _is_quoted_printable(params):
-            while raw_value.rstrip(" \t").endswith("=") and i < len(lines):
-                raw_value = f"{raw_value}\n{lines[i]}"
+            # Collect the soft-broken pieces and join them once, so that many
+            # continuation lines take time linear in the input size.
+            pieces = [raw_value]
+            joined_length = len(raw_value)
+            while pieces[-1].rstrip(" \t").endswith("=") and i < len(lines):
+                piece = lines[i]
                 i += 1
+                room = _MAX_QUOTED_PRINTABLE_LENGTH - joined_length - 1
+                if room > 0:
+                    pieces.append(piece[:room])
+                joined_length += len(piece) + 1
+                if room < len(piece):
+                    # Over the limit: keep consuming continuation lines without
+                    # keeping them, following the soft breaks of the original lines.
+                    while piece.rstrip(" \t").endswith("=") and i < len(lines):
+                        piece = lines[i]
+                        i += 1
+                    break
+            if len(pieces) > 1:
+                raw_value = "\n".join(pieces)
             raw_value = _decode_quoted_printable(raw_value, params.get("CHARSET"))
         prop = _build_property(name, params, raw_value)
         if prop.name in ("BEGIN", "END"):

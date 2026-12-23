@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 import mimetypes
+import time
 from io import BytesIO
 from pathlib import Path
 
 import pytest
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 
+from docling.backend.calendar import parser as calendar_parser
 from docling.backend.calendar.values import (
     describe_rrule,
     format_duration,
@@ -447,3 +449,66 @@ def test_vcalendar_1_bare_quoted_printable_charset_and_multibyte_continuation(
     assert "Location: München" in texts
     assert "First\nTime: 10:00" in texts
     assert "Second paragraph" in texts
+
+
+def _quoted_printable_calendar(*lines: str) -> bytes:
+    body = [
+        "BEGIN:VCALENDAR",
+        "VERSION:1.0",
+        "BEGIN:VEVENT",
+        "DTSTART:20261222T090000Z",
+        *lines,
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+    ]
+    return "\r\n".join(body).encode("utf-8")
+
+
+def test_quoted_printable_many_soft_line_breaks_stay_linear(converter):
+    """Many `=` continuation lines are joined in linear time and keep their content."""
+    continuations = 490_000
+    raw = _quoted_printable_calendar(
+        "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:start=",
+        *(["="] * continuations),
+        "end",
+        "SUMMARY:after",
+    )
+
+    started = time.perf_counter()
+    result = _convert(converter, raw)
+    elapsed = time.perf_counter() - started
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    description = next(text for text in texts if "start" in text)
+    assert description.endswith("end")
+    assert "after" in texts
+    # Rebuilding the value on every continuation line is quadratic and takes
+    # minutes for this input; joining once takes well under this bound.
+    assert elapsed < 5
+
+
+def test_quoted_printable_joined_value_is_limited(converter, monkeypatch):
+    """A joined quoted-printable value stops at the limit; later lines still parse."""
+    monkeypatch.setattr(calendar_parser, "_MAX_QUOTED_PRINTABLE_LENGTH", 20)
+    raw = _quoted_printable_calendar(
+        "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:abc=",
+        "defgh=",
+        "SUMMARY:swallowed=",
+        "ijklmnop",
+        "LOCATION:Room 1",
+        "SUMMARY:after",
+    )
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    description = next(text for text in texts if "abc" in text)
+    # "abc" + "\n" + "defgh" + "\n" + "SUMMARY:" is 20 characters.
+    assert "defgh" in description
+    assert "ijklmnop" not in description
+    assert "swallowed" not in texts
+    assert any("Room 1" in text for text in texts)
+    assert "after" in texts
