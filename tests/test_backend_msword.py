@@ -2214,6 +2214,56 @@ def _plain_texts(doc: DoclingDocument) -> set[str]:
     }
 
 
+@pytest.mark.parametrize("paragraph_style", ["Normal", "List Bullet"])
+@pytest.mark.parametrize("bold_first", [False, True])
+def test_adjacent_code_preserves_formatting(tmp_path, paragraph_style, bold_first):
+    word = Document()
+    style = word.styles.add_style("Verbatim Char", WD_STYLE_TYPE.CHARACTER)
+    style.font.name = "Courier New"
+    paragraph = word.add_paragraph(style=paragraph_style)
+    paragraph.add_run("left", style=style).bold = bold_first
+    paragraph.add_run("right", style=style).bold = not bold_first
+    doc = _convert_built(word, tmp_path)
+    runs = [t for t in doc.texts if isinstance(t, CodeItem)]
+    assert [(t.text, bool(t.formatting and t.formatting.bold)) for t in runs] == [
+        ("left", bold_first),
+        ("right", not bold_first),
+    ]
+    assert runs[0].parent == runs[1].parent
+    assert runs[0].parent is not None
+    assert isinstance(runs[0].parent.resolve(doc), InlineGroup)
+    bold = "left" if bold_first else "right"
+    assert f"<code><bold>{bold}</bold></code>" in doc.export_to_doclang()
+
+
+@pytest.mark.parametrize("paragraph_style", ["Normal", "Heading 1", "List Bullet"])
+@pytest.mark.parametrize("text, font", [("linked", None), ("print(42)", "Courier New")])
+def test_hyperlink_keeps_code_style(tmp_path, paragraph_style, text, font):
+    word = Document()
+    style = word.styles.add_style("HTML Code", WD_STYLE_TYPE.CHARACTER)
+    paragraph = word.add_paragraph(style=paragraph_style)
+    run = paragraph.add_run(text, style=style)
+    if font:
+        run.font.name = font
+    link = OxmlElement("w:hyperlink")
+    url = "https://example.com/"
+    link.set(qn("r:id"), paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    link.append(run._r)
+    paragraph._p.append(link)
+    doc = _convert_built(word, tmp_path)
+    code = doc.texts[-1]
+    assert isinstance(code, CodeItem)
+    assert (code.text, str(code.hyperlink)) == (text, url)
+    assert code.parent is not None
+    group = code.parent.resolve(doc)
+    assert isinstance(group, InlineGroup)
+    assert group.parent is not None
+    assert group.parent.resolve(doc) is (
+        doc.body if paragraph_style == "Normal" else doc.texts[0]
+    )
+    assert f'<href uri="{url}"/>' in doc.export_to_doclang()
+
+
 def test_docx_code_blocks():
     """Integration check against the committed fixture: style-name detection,
     monospaced-font detection, consecutive-paragraph merging, and false-positive

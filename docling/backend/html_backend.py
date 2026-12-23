@@ -2669,7 +2669,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 force_inline_group = (
                     len(annotated_text_list) == 1
                     and bool(annotated_text_list[0].code)
-                    and element.name not in {"p", "pre"}
+                    and element.name != "pre"
                 )
                 with self._use_inline_group(
                     annotated_text_list, doc, force=force_inline_group
@@ -4083,7 +4083,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             for part in annotated_texts.split_by_newline():
                 part = part.normalize_whitespace()
                 compacted_part = self._compact_adjacent_single_char_parts(part)
-                with self._use_inline_group(part, doc) as inline_ref:
+                # A bare CodeItem would serialize as a code block.
+                with self._use_inline_group(
+                    part, doc, force=len(part) == 1 and bool(part[0].code)
+                ) as inline_ref:
                     for annotated_text, source_tag_ids in compacted_part:
                         # See above: a surviving whitespace-only run is a significant boundary.
                         if annotated_text.text:

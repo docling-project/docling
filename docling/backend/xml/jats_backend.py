@@ -23,7 +23,6 @@ Security Note:
 from __future__ import annotations
 
 import logging
-import traceback
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -86,6 +85,7 @@ _log = logging.getLogger(__name__)
 
 JATS_DTD_URL: Final[list[str]] = ["JATS-journalpublishing", "JATS-archive"]
 DEFAULT_HEADER_ACKNOWLEDGMENTS: Final[str] = "Acknowledgments"
+_MAX_HEADING_LEVEL: Final = 100  # SectionHeaderItem.level
 DEFAULT_HEADER_ABSTRACT: Final[str] = "Abstract"
 DEFAULT_HEADER_FOOTNOTES: Final[str] = "Footnotes"
 DEFAULT_HEADER_REFERENCES: Final[str] = "References"
@@ -143,18 +143,12 @@ class InlineSegment:
 
 
 class AbstractSection(TypedDict):
-    """A single titled section inside a structured abstract."""
+    """An abstract or one of its sections, including an untitled section."""
 
-    title: str
+    title: list[InlineSegment]
     # Raw <p> nodes are walked at emit time to preserve inline styling.
     paragraphs: list[etree._Element]
     sections: list[AbstractSection]
-
-
-class Abstract(TypedDict):
-    label: str
-    paragraphs: list[etree._Element]
-    sections: list[AbstractSection]  # structured sub-sections (<sec> children)
 
 
 class Author(TypedDict):
@@ -184,7 +178,7 @@ class XMLComponents(TypedDict):
     # The runs of the title: its formatting, links, code and formulas.
     title: list[InlineSegment]
     authors: list[Author]
-    abstract: list[Abstract]
+    abstract: list[AbstractSection]
     # Author footnotes, copyright, license and funding nodes, walked at emit time.
     statements: list[etree._Element]
 
@@ -292,47 +286,42 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     @override
     def convert(self) -> DoclingDocument:
-        try:
-            # Create empty document
-            origin = DocumentOrigin(
-                filename=self.file.name or "file",
-                mimetype="application/xml",
-                binary_hash=self.document_hash,
-            )
-            doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
-            self.hlevel = 0
+        # Create empty document
+        origin = DocumentOrigin(
+            filename=self.file.name or "file",
+            mimetype="application/xml",
+            binary_hash=self.document_hash,
+        )
+        doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
+        self.hlevel = 0
 
-            # Get metadata XML components
-            xml_components: XMLComponents = self._parse_metadata()
+        # Get metadata XML components
+        xml_components: XMLComponents = self._parse_metadata()
 
-            # Add metadata to the document
-            self._add_metadata(doc, xml_components)
+        # Add metadata to the document
+        self._add_metadata(doc, xml_components)
 
-            # walk over the XML body
-            body = self.tree.xpath(f"//body[{_NOT_IN_SUB_ARTICLE}]")
-            # The structure is flat: the content is in the body, after the title,
-            # not under the title (see AGENTS.md).
-            if self.root and len(body) > 0:
-                self._walk_linear(doc, doc.body, body[0])
+        # walk over the XML body
+        body = self.tree.xpath(f"//body[{_NOT_IN_SUB_ARTICLE}]")
+        # The structure is flat: the content is in the body, after the title,
+        # not under the title (see AGENTS.md).
+        if self.root and len(body) > 0:
+            self._walk_linear(doc, doc.body, body[0])
 
-            # walk over the XML back matter
-            back = self.tree.xpath(f"//back[{_NOT_IN_SUB_ARTICLE}]")
-            if self.root and len(back) > 0:
-                self._walk_linear(doc, doc.body, back[0])
+        # walk over the XML back matter
+        back = self.tree.xpath(f"//back[{_NOT_IN_SUB_ARTICLE}]")
+        if self.root and len(back) > 0:
+            self._walk_linear(doc, doc.body, back[0])
 
-            # walk over the sub-articles
-            sub_articles = self.tree.xpath(
-                " | ".join(
-                    f"//{tag}[{_NOT_IN_SUB_ARTICLE}]" for tag in _SUB_ARTICLE_TAGS
-                )
-            )
-            if self.root:
-                for sub_article in sub_articles:
-                    self._add_sub_article(doc, doc.body, sub_article)
-            # add author footnotes and article statements as furniture
-            self._add_statements(doc, xml_components)
-        except Exception:
-            _log.error(traceback.format_exc())
+        # walk over the sub-articles
+        sub_articles = self.tree.xpath(
+            " | ".join(f"//{tag}[{_NOT_IN_SUB_ARTICLE}]" for tag in _SUB_ARTICLE_TAGS)
+        )
+        if self.root:
+            for sub_article in sub_articles:
+                self._add_sub_article(doc, doc.body, sub_article)
+        # add author footnotes and article statements as furniture
+        self._add_statements(doc, xml_components)
 
         return doc
 
@@ -377,10 +366,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     @staticmethod
     def _parse_abstract_section(section_node: etree._Element) -> AbstractSection:
         """Parse an abstract section while retaining its paragraph nodes."""
-        title_nodes = section_node.xpath("title|label")
-        title = " ".join(
-            filter(None, map(JatsDocumentBackend._get_node_text, title_nodes))
-        )
+        title = JatsDocumentBackend._heading_segments(section_node.xpath("title|label"))
+        if section_node.tag == "abstract" and not title:
+            title = [
+                InlineSegment(label=DocItemLabel.TEXT, text=DEFAULT_HEADER_ABSTRACT)
+            ]
 
         paragraphs: list[etree._Element] = [
             child_node
@@ -471,19 +461,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         return meta
 
-    def _parse_abstract(self) -> list[Abstract]:
-        abs_list: list[Abstract] = []
-
-        for abs_node in self.tree.xpath(".//abstract"):
-            section = self._parse_abstract_section(abs_node)
-            abstract = Abstract(
-                label=section["title"],
-                paragraphs=section["paragraphs"],
-                sections=section["sections"],
-            )
-            abs_list.append(abstract)
-
-        return abs_list
+    def _parse_abstract(self) -> list[AbstractSection]:
+        return [
+            self._parse_abstract_section(node)
+            for node in self.tree.xpath(".//abstract")
+        ]
 
     def _parse_authors(self) -> list[Author]:
         # Get mapping between affiliation ids and names
@@ -588,43 +570,36 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         self, doc: DoclingDocument, xml_components: XMLComponents
     ) -> None:
         for abstract in xml_components["abstract"]:
-            sections = abstract["sections"]
-            paragraphs = abstract["paragraphs"]
-            title = abstract["label"] or DEFAULT_HEADER_ABSTRACT
-
-            # Skip empty abstracts.
-            if not paragraphs and not sections:
-                continue
-
-            # The structure is flat: the headings and paragraphs of the abstract
-            # are siblings in the body (see AGENTS.md).
-            doc.add_heading(parent=doc.body, text=title, level=self.hlevel + 1)
-
-            self._add_abstract_content(doc, abstract, self.hlevel + 2)
+            if abstract["paragraphs"] or abstract["sections"]:
+                self._add_abstract_content(doc, abstract, self.hlevel + 1)
 
     def _add_abstract_content(
-        self,
-        doc: DoclingDocument,
-        content: Abstract | AbstractSection,
-        level: int,
+        self, doc: DoclingDocument, content: AbstractSection, level: int
     ) -> None:
-        """Add the paragraphs and the nested sections of an abstract.
+        """Emit sibling blocks and count each section, including untitled ones."""
+        if content["title"]:
+            self._add_section_heading(doc, doc.body, content["title"], level)
 
-        The structure is flat: a section heading and its content are siblings in
-        the body, and the heading level gives the depth (see AGENTS.md).
-        """
         for paragraph in content["paragraphs"]:
             self._walk_linear(doc, doc.body, paragraph)
-
         for section in content["sections"]:
-            if section["title"]:
-                # SectionHeaderItem allows levels 1 through 100.
-                doc.add_heading(
-                    parent=doc.body, text=section["title"], level=min(level, 100)
-                )
-                self._add_abstract_content(doc, section, level + 1)
-            else:
-                self._add_abstract_content(doc, section, level)
+            self._add_abstract_content(doc, section, level + 1)
+
+    @staticmethod
+    def _add_section_heading(
+        doc: DoclingDocument,
+        parent: NodeItem,
+        segments: list[InlineSegment],
+        level: int,
+    ) -> None:
+        # Keep the actual traversal depth so subsequent siblings recover their level.
+        JatsDocumentBackend._add_rich_item(
+            doc,
+            segments,
+            lambda **kwargs: doc.add_heading(
+                parent=parent, level=min(level, _MAX_HEADING_LEVEL), **kwargs
+            ),
+        )
 
     def _add_statements(
         self, doc: DoclingDocument, xml_components: XMLComponents
@@ -1157,7 +1132,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             return
         container = (
             doc.add_inline_group(parent=parent, content_layer=content_layer)
-            if len(segments) > 1 or always_group
+            if len(segments) > 1
+            or always_group
+            or segments[0].label == DocItemLabel.CODE
             else parent
         )
         for segment in segments:
@@ -1600,14 +1577,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             footnote = doc.add_text(
                 label=DocItemLabel.FOOTNOTE, text="", parent=table_item
             )
-            # _emit_inline groups multiple runs; a single run needs the same
-            # inline scope, especially when it is a formula.
-            container = (
-                doc.add_inline_group(parent=footnote)
-                if len(segments) == 1
-                else footnote
-            )
-            JatsDocumentBackend._emit_inline(doc, container, segments)
+            JatsDocumentBackend._emit_inline(doc, footnote, segments, always_group=True)
             table_item.footnotes.append(footnote.get_ref())
 
     def _add_tables(
@@ -1691,7 +1661,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if title
             else DEFAULT_HEADER_FOOTNOTES
         )
-        hlevel: int = self.hlevel + 1
+        hlevel = min(self.hlevel + 1, _MAX_HEADING_LEVEL)
         doc.add_heading(text=title_text, parent=parent, level=hlevel)
         footnote_group = doc.add_group(
             label=GroupLabel.LIST,
@@ -1729,7 +1699,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         )
         if text:
             self.hlevel += 1
-            doc.add_heading(text=text, parent=parent, level=self.hlevel)
+            doc.add_heading(
+                text=text, parent=parent, level=min(self.hlevel, _MAX_HEADING_LEVEL)
+            )
         # The structure is flat: the content follows the heading in the same
         # container, not under the heading (see AGENTS.md).
         for child in node.iterchildren("body", "back"):
@@ -1801,15 +1773,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 # Every section is a level, also one without a title: its
                 # subsections keep the depth of the source (see AGENTS.md).
                 self.hlevel += 1
-                level = self.hlevel
                 if text:
-                    JatsDocumentBackend._add_rich_item(
-                        doc,
-                        segments,
-                        lambda **kwargs: doc.add_heading(
-                            parent=parent, level=level, **kwargs
-                        ),
-                    )
+                    self._add_section_heading(doc, parent, segments, self.hlevel)
             elif child.tag == "list":
                 new_parent = doc.add_group(
                     label=GroupLabel.LIST, name="list", parent=parent

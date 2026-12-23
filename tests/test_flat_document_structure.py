@@ -78,6 +78,7 @@ from .generate_flat_document import (
     URL,
     Block,
     Code,
+    CodeBlock,
     Heading,
     Item,
     Link,
@@ -99,7 +100,7 @@ def _run(text: str, *, bold: bool = False, italic: bool = False, link: bool = Fa
 
 
 # The flat structure: headings, paragraphs and lists are siblings. A heading holds
-# only its own text; formatted text is in a leading InlineGroup and its text is "".
+# only its own text. A leading InlineGroup holds the runs of a mixed heading.
 EXPECTED = [
     ("title", "Title", []),
     (
@@ -494,6 +495,15 @@ def test_every_declarative_backend_builds_a_flat_document(path: Path):
     try:
         doc = _backend_convert(path, _source_options(path))
     except ImportError as error:
+        # Backends chain their installation hint from the missing package.
+        # A broken import or missing submodule in an installed package must fail.
+        missing = error.__cause__
+        if (
+            not isinstance(missing, ModuleNotFoundError)
+            or not missing.name
+            or "." in missing.name
+        ):
+            raise
         pytest.skip(f"optional dependency is not installed: {error}")
     _assert_flat(doc)
 
@@ -599,6 +609,25 @@ HAND_WRITTEN: dict[str, tuple[list[Block], list[tuple]]] = {
             ("list", (_n("item", "", "", None, _inline(_n("formula", "y"))),)),
         ],
     ),
+    "formula_title": (
+        [Heading(0, [Math("x")]), Para([r("End.")])],
+        [
+            _n("title", "", "", None, _inline(_n("formula", "x"))),
+            _n("text", "End."),
+        ],
+    ),
+    "code_span_then_block": (
+        [
+            Heading(0, [r("Title")]),
+            Para([Code("foo")]),
+            CodeBlock("python", "print(1)"),
+        ],
+        [
+            _n("title", "Title"),
+            _inline(_n("code", "foo")),
+            _n("code", "print(1)"),
+        ],
+    ),
     "sole_code": (
         [
             Heading(0, [r("Title")]),
@@ -658,7 +687,15 @@ def test_backend_gives_the_hand_written_tree(source: str, name: str):
     doc = _convert_content(source, content)
 
     assert _shapes(doc) == expected
-    _assert_flat(doc)
+    flat = flattened_copy(doc, doc.name)
+    if name == "code_span_then_block":
+        for result in (doc, flat):
+            assert "<text><code>foo</code></text><code>" in _doclang(result)
+            assert "\n\n`foo`\n\n```" in result.export_to_markdown()
+    elif name == "formula_title":
+        for result in (doc, flat):
+            assert "<heading><formula>x</formula></heading>" in _doclang(result)
+            assert result.export_to_markdown().startswith("# $x$\n")
 
 
 @pytest.mark.parametrize("hierarchical", [False, True])

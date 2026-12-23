@@ -2619,6 +2619,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if total_chars == 0 or mono_chars / total_chars < self._MONOSPACE_CHAR_RATIO:
             return False
 
+        # A character style marks inline code even if the run also sets its font.
+        if any(
+            isinstance(text, _StyledCodeText)
+            for text, _, _ in self._get_paragraph_content(paragraph)
+        ):
+            return False
+
         return not self._is_in_table_cell(paragraph)
 
     def _get_label_and_level(self, paragraph: Paragraph) -> tuple[str, int | None]:
@@ -2922,7 +2929,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 ``_FormulaText`` run, and to return monospaced runs as ``_CodeText``.
 
         Returns:
-            One ``(text, formatting, hyperlink)`` tuple per run or hyperlink.
+            One ``(text, formatting, hyperlink)`` tuple per visible run.
         """
         content: list[tuple[str, Formatting | None, AnyUrl | Path | None]] = []
         # A fully hidden paragraph keeps its text; it goes to the invisible layer.
@@ -2994,23 +3001,20 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     for r_el in _get_children_recursive(child)
                     if r_el.tag == f"{_W_NS_CLARK}r"
                 ]
-                runs = [run for run in all_runs if _is_shown(run)]
-                if all_runs and not runs:
-                    continue  # a fully hidden link
-                content.append(
-                    (
-                        "".join(_get_run_text(run) for run in runs),
-                        _get_format(runs[0]) if runs else None,
-                        self._get_hyperlink_target(item) if with_format else None,
-                    )
-                )
-            elif _is_shown(item):
-                run_text = _get_run_text(item)
-                if with_kinds and self._has_code_style(item):
+                hyperlink = self._get_hyperlink_target(item) if with_format else None
+            else:
+                all_runs = [item]
+                hyperlink = None
+
+            for run in all_runs:
+                if not _is_shown(run):
+                    continue
+                run_text = _get_run_text(run)
+                if with_kinds and self._has_code_style(run):
                     run_text = _StyledCodeText(run_text)
-                elif with_kinds and self._is_code_run(item):
+                elif with_kinds and self._is_code_run(run):
                     run_text = _CodeText(run_text)
-                content.append((run_text, _get_format(item), None))
+                content.append((run_text, _get_format(run), hyperlink))
 
         if with_kinds and not any(
             text.strip()
@@ -3130,12 +3134,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # `DoclingDocument.add_inline_group`). A whitespace-only run joins the run before
         # it when that run continues after it with the same format, as Word often splits
         # one run in many; else it stays a run of its own. A link, an equation and a code
-        # span are each a run of their own; adjacent code runs join.
+        # span keep their type. Only join code with the same formatting and link.
         for index, (text, format, hyperlink) in enumerate(content):
-            if paragraph_elements and hyperlink is None:
+            if paragraph_elements:
                 last_text, last_format, last_link = paragraph_elements[-1]
-                if last_link is None and not isinstance(last_text, _FormulaText):
-                    if isinstance(text, _CodeText) and isinstance(last_text, _CodeText):
+                if last_link == hyperlink and not isinstance(last_text, _FormulaText):
+                    if (
+                        isinstance(text, _CodeText)
+                        and isinstance(last_text, _CodeText)
+                        and format == last_format
+                    ):
                         kind = (
                             _StyledCodeText
                             if isinstance(text, _StyledCodeText)
@@ -3145,7 +3153,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         paragraph_elements[-1] = (
                             kind(last_text + text),
                             last_format,
-                            None,
+                            hyperlink,
                         )
                         continue
                     plain = not isinstance(text, _CodeText | _FormulaText)
@@ -3157,7 +3165,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                             or (not text.strip() and next_format(index) == last_format)
                         )
                     ):
-                        paragraph_elements[-1] = (last_text + text, last_format, None)
+                        paragraph_elements[-1] = (
+                            last_text + text,
+                            last_format,
+                            hyperlink,
+                        )
                         continue
             paragraph_elements.append((text, format, hyperlink))
 
@@ -3614,6 +3626,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         return (
             doc.add_inline_group(parent=prev_parent, content_layer=self.content_layer)
             if len(paragraph_elements) > 1
+            or (
+                len(paragraph_elements) == 1
+                and isinstance(paragraph_elements[0][0], _CodeText)
+            )
             else prev_parent
         )
 

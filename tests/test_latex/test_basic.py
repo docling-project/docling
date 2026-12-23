@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 from docling_core.transforms.serializer.latex import LaTeXParams
-from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
+from docling_core.types.doc import (
+    ContentLayer,
+    DocItemLabel,
+    GroupLabel,
+    SectionHeaderItem,
+)
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
@@ -521,6 +526,28 @@ def test_latex_author_date():
     md = doc.export_to_markdown()
     assert "Jane Doe" in md
     assert "January 2025" in md
+
+
+@pytest.mark.parametrize(
+    "includes", [r"\input{f10}\input{f1}", r"\input{f1}\input{f10}"]
+)
+def test_heading_scan_uses_the_shortest_include_path(tmp_path: Path, includes: str):
+    # Only the direct path to f10 has enough depth left to include the chapter.
+    for i in range(1, 10):
+        (tmp_path / f"f{i}.tex").write_text(rf"\input{{f{i + 1}}}", encoding="utf-8")
+    (tmp_path / "f10.tex").write_text(r"\input{chapter}", encoding="utf-8")
+    (tmp_path / "chapter.tex").write_text(r"\chapter{Top}", encoding="utf-8")
+    main = tmp_path / "main.tex"
+    main.write_text(
+        "\\documentclass{book}\n\\begin{document}"
+        + includes
+        + r"\section{Child}Body.\end{document}",
+        encoding="utf-8",
+    )
+    doc = DocumentConverter().convert(main).document
+    assert [
+        (h.text, h.level) for h in doc.texts if isinstance(h, SectionHeaderItem)
+    ] == [("Top", 1), ("Child", 2)]
 
 
 def test_latex_heading_scan_reads_each_input_file_once(tmp_path, monkeypatch):

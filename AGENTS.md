@@ -80,11 +80,12 @@ change to a backend.
 - An `InlineGroup` that is a child of a text item is inline content of that
   item. Every `InlineGroup` child counts, not only the first. Thus, do not use
   an `InlineGroup` child for content that follows the item.
-- A paragraph with only plain text is one `TextItem`. A paragraph with
-  formatting or links is an `InlineGroup` at the position of the paragraph.
-- A title, section header, or list item with plain text keeps it in `text`. If
-  it has formatting or links, its `text` is `""`, and a leading `InlineGroup`
-  child holds the runs. Do not remove formatting to get plain text.
+- A paragraph with one text run is one `TextItem`, with its formatting and
+  link. A paragraph with multiple runs is an `InlineGroup`. Keep a sole
+  inline code span in an `InlineGroup` so it stays distinct from a code block.
+- A title, section header, or list item with one text run keeps its `text`,
+  `formatting` and `hyperlink`. For multiple runs, a formula or a code span,
+  set `text` to `""` and put the runs in a leading `InlineGroup` child.
 - Build this structure in the parser. Do not build a nested structure and then
   call `DoclingDocument._flatten()` in the backend.
 - In a flat document, `SectionHeaderItem.level` is the only record of the
@@ -96,9 +97,6 @@ change to a backend.
   structure. With the pipeline option `hierarchical_document_structure=True`,
   the pipeline calls `_hierarchize()`: the content of a section is then under
   its heading. Do not add a backend option for this.
-- An `InlineGroup` holds the runs only when there are two or more, or when a
-  heading or list item holds a formula or code. One run with formatting or a
-  link is one item with its `formatting` and `hyperlink`.
 
 ### Tests for the flat structure
 

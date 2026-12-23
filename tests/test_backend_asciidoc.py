@@ -1255,9 +1255,9 @@ def test_inline_code_link_keeps_code_item_and_hyperlink() -> None:
     assert isinstance(links[0], CodeItem)
     assert links[0].text == "API"
     assert str(links[0].hyperlink) == "https://example.com/"
-    # A paragraph that is one link is one item, without an InlineGroup.
+    # Keep the linked code span inline even when it fills the paragraph.
     assert links[0].parent is not None
-    assert links[0].parent.cref == "#/body"
+    assert links[0].parent.resolve(doc).label == GroupLabel.INLINE
     assert "[`API`](https://example.com/)" in doc.export_to_markdown()
 
 

@@ -1151,14 +1151,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 formatting=Formatting(bold=True) if bold else None,
             )
             return []
-        # One run is one item, with its formatting and link. Mixed formatting and
-        # links need one item per run, kept together in an inline group.
+        # A code span needs inline scope even when it fills the paragraph.
         shown = [run for run in AsciiDocBackend._merge_runs(runs) if run.text.strip()]
         AsciiDocBackend._add_inline_runs(
             doc=doc,
             parent=parent,
             runs=shown if len(shown) == 1 else runs,
-            group_runs=len(shown) != 1,
+            group_runs=len(shown) != 1 or shown[0].code,
         )
         return []
 

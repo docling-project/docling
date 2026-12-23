@@ -280,16 +280,15 @@ class LatexDocumentBackend(
         )
 
     def _find_heading_commands(
-        self, nodes: list, scanned: set[str] | None = None
+        self, nodes: list, scanned: dict[str, int] | None = None
     ) -> set[str]:
         """Find the sectioning commands in the document and its ``\\input`` files.
 
-        Each file is scanned once (``scanned`` holds the files already done),
-        also when the document includes it many times: its commands are already
-        in the result. The scan stops when the conversion is cancelled.
+        Remember the shallowest visit to each file. A shorter path can reach
+        children that the include depth limit blocked on the previous visit.
         """
         if scanned is None:
-            scanned = set()
+            scanned = {}
         used: set[str] = set()
         stack: list = list(nodes)
         while stack:
@@ -301,9 +300,12 @@ class LatexDocumentBackend(
                     used.add(node.macroname)
                 elif node.macroname in ("input", "include"):
                     loaded = self._read_input(node)
-                    if loaded is not None and loaded[0] not in scanned:
+                    if loaded is not None:
                         resolved, sub_nodes = loaded
-                        scanned.add(resolved)
+                        depth = len(self._input_stack) + 1
+                        if resolved in scanned and scanned[resolved] <= depth:
+                            continue
+                        scanned[resolved] = depth
                         self._input_stack.add(resolved)
                         try:
                             used |= self._find_heading_commands(sub_nodes, scanned)

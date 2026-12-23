@@ -54,27 +54,58 @@ same flat structure for the same content.
 highest section of the source is level 1. A level that the source skips stays skipped (for example `<h2>` and then
 `<h4>` give levels 1 and 3). A section ends at the next heading with the same or a lower level.
 
-To find the content of a section, read the items after its heading:
+To read a complete section in a flat document, start with its heading and follow the sibling blocks in the same
+content layer. Include subsections. Stop at a new title or the next heading of equal or lower level.
+The heading's own runs are children of the heading and stay out of the section content.
 
 ```python
-from docling.document_converter import DocumentConverter
-from docling_core.types.doc import DocItem, SectionHeaderItem
+from collections.abc import Iterator
 
-doc = DocumentConverter().convert("https://arxiv.org/pdf/2206.01062").document
+from docling_core.types.doc import DoclingDocument, NodeItem, SectionHeaderItem, TitleItem
 
-# The items of each section, in reading order: (heading, level, items).
-sections: list[tuple[SectionHeaderItem, int, list[DocItem]]] = []
-for item, _depth in doc.iterate_items():
-    if isinstance(item, SectionHeaderItem):
-        sections.append((item, item.level, []))
-    elif sections:
-        sections[-1][2].append(item)
+
+def section_blocks(doc: DoclingDocument, heading: SectionHeaderItem) -> Iterator[NodeItem]:
+    if heading.parent is None:
+        return
+    parent = heading.parent.resolve(doc)
+    active = False
+    for ref in parent.children:
+        if not active:
+            active = ref.cref == heading.self_ref
+            continue
+        item = ref.resolve(doc)
+        if item.content_layer != heading.content_layer:
+            continue
+        if isinstance(item, TitleItem) or (
+            isinstance(item, SectionHeaderItem) and item.level <= heading.level
+        ):
+            break
+        yield item
 ```
 
-Formatted text is in an `InlineGroup`: one run for each part with its own formatting, link, code or formula. A
-paragraph with formatting is an `InlineGroup` in the body. A title, section header or list item with formatting has
-`text=""`, and a leading `InlineGroup` child holds its runs. These `InlineGroup` children are the text of the item,
-not content that follows it.
+A single text run keeps its `text`, `formatting` and `hyperlink` on the item. For example, a heading with only
+italic text stores that text on the heading itself. A paragraph with several runs uses an `InlineGroup`.
+A single inline code span also uses a group. A code block is a separate `CodeItem`.
+
+A title, heading or list item with several runs, a formula or a code span has `text=""`.
+Its leading `InlineGroup` holds the runs. Each run keeps its own formatting and link. To read the heading
+itself, take its own text and the runs of each inline group. Ignore other children, such as notes.
+
+```python
+from docling_core.types.doc import InlineGroup, TextItem
+
+
+def heading_runs(doc: DoclingDocument, heading: SectionHeaderItem) -> Iterator[TextItem]:
+    if heading.text:
+        yield heading
+    for ref in heading.children:
+        group = ref.resolve(doc)
+        if isinstance(group, InlineGroup):
+            for child in group.children:
+                run = child.resolve(doc)
+                if isinstance(run, TextItem):
+                    yield run
+```
 
 ### Hierarchical structure
 
@@ -104,8 +135,8 @@ Know these limits of the hierarchical structure:
   model. If all headings have the same level, all sections are siblings.
 - A title or heading in the furniture (for example the `<title>` of an HTML page) is a section only for other
   furniture items. Body content does not go under it.
-- Code that follows the children of a heading works only with the option. Code that reads the items after a heading
-  and the heading levels works with both structures.
+- The `section_blocks` example above applies to flat output. With hierarchy enabled, read the children of the
+  heading and exclude its own inline groups and notes.
 
 ### Grouping
 

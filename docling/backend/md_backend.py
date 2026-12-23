@@ -1205,7 +1205,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(element, marko.block.Paragraph | headings) and (
             _needs_inline_group(
                 element_children,
-                # A paragraph holds a sole formula or code as itself, but in a
+                # A paragraph holds a sole formula as itself, but in a
                 # list item it is the text of the item.
                 owner=isinstance(element, headings)
                 or isinstance(parent_item, ListItem),

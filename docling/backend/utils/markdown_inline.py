@@ -124,10 +124,12 @@ def _only_plain_line_breaks(children: list) -> bool:
     )
 
 
-def _is_typed_run(element: marko.element.Element) -> bool:
-    """Whether the inline element is a code span or a formula, alone or with a style."""
-    if isinstance(element, marko.inline.CodeSpan | _Math):
+def _needs_single_run_group(element: marko.element.Element, *, owner: bool) -> bool:
+    """Keep code spans inline, and keep a sole formula on its owning item."""
+    if isinstance(element, marko.inline.CodeSpan):
         return True
+    if isinstance(element, _Math):
+        return owner
     children = getattr(element, "children", None)
     return (
         isinstance(
@@ -139,7 +141,7 @@ def _is_typed_run(element: marko.element.Element) -> bool:
         )
         and isinstance(children, list)
         and len(children) == 1
-        and _is_typed_run(children[0])
+        and _needs_single_run_group(children[0], owner=owner)
     )
 
 
@@ -147,9 +149,9 @@ def _needs_inline_group(children: list, *, owner: bool) -> bool:
     """Whether the runs of a paragraph, heading or list item go in an InlineGroup.
 
     Two or more runs go in a group, except plain text joined by line breaks. A
-    heading or list item (`owner`) also holds a sole code span or formula in a
-    group, so that it keeps its type (see AGENTS.md).
+    group distinguishes a code span from a code block. A heading or list
+    item (`owner`) also holds a sole formula in a group.
     """
     if len(children) > 1:
         return not _only_plain_line_breaks(children)
-    return owner and len(children) == 1 and _is_typed_run(children[0])
+    return len(children) == 1 and _needs_single_run_group(children[0], owner=owner)

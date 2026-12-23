@@ -736,10 +736,14 @@ class TextHelperMixin:
             single is not None
             # \texttt is inline code, never a code block: it stays in an inline group.
             and not (isinstance(single, InlineRun) and single.code)
-            # A heading or list item holds a formula only in an inline group.
+            # Titles, headings and list items own even a single inline formula.
             and not (
                 isinstance(single, InlineFormula)
-                and (heading_level is not None or isinstance(parent, ListItem))
+                and (
+                    label == DocItemLabel.TITLE
+                    or heading_level is not None
+                    or isinstance(parent, ListItem)
+                )
             )
         ):
             self._add_one_run(doc, parent, single, formatting, label, heading_level)

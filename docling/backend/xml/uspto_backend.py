@@ -199,6 +199,17 @@ def _add_tables(doc: DoclingDocument, content: str) -> None:
             table_parser.add_rich_cells(doc, item)
 
 
+def _heading_level(raw: str) -> LevelNumber:
+    """Keep source levels in the range 1..100 accepted by SectionHeaderItem."""
+    if not raw.isascii() or not raw.isdecimal():
+        return 1
+    # Limit the digits before int() even if the attribute has thousands of digits.
+    digits = raw.lstrip("0")
+    if len(digits) > 2:
+        return 100
+    return max(1, int(digits or "0"))
+
+
 @unique
 class PatentHeading(Enum):
     """Text of docling headings for tagged sections in USPTO patent documents."""
@@ -522,12 +533,7 @@ class PatentUsptoIce(PatentUspto):
                     self.claim.append(" " + self.text.getvalue().strip())
                     self.text.clear()
                 elif tag == self.Element.HEADING.value:
-                    level_attr: str = attributes.get("level", "")
-                    # The title is not a section level: a source level 1 is level 1.
-                    # A source level 0 (for example "Drawings") is a top section too.
-                    self.heading_level = (
-                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
-                    )
+                    self.heading_level = _heading_level(attributes.get("level", ""))
                 self.property.append(tag)
 
         def _end_registered_element(self, tag: str) -> None:
@@ -838,12 +844,7 @@ class PatentUsptoGrantV2(PatentUspto):
                     tag == self.Element.HEADING.value
                     and self.Element.SDOCL.value not in self.property
                 ):
-                    level_attr: str = attributes.get("LVL", "")
-                    # The title is not a section level: a source level 1 is level 1.
-                    # A source level 0 (for example "Drawings") is a top section too.
-                    self.heading_level = (
-                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
-                    )
+                    self.heading_level = _heading_level(attributes.get("LVL", ""))
                 self.property.append(tag)
 
         def _end_registered_element(self, tag: str) -> None:
@@ -1369,12 +1370,7 @@ class PatentUsptoAppV1(PatentUspto):
                     self.claim.append(" " + self.text.getvalue().strip("\n"))
                     self.text.clear()
                 elif tag == self.Element.HEADING.value:
-                    level_attr: str = attributes.get("lvl", "")
-                    # The title is not a section level: a source level 1 is level 1.
-                    # A source level 0 (for example "Drawings") is a top section too.
-                    self.heading_level = (
-                        max(1, int(level_attr)) if level_attr.isnumeric() else 1
-                    )
+                    self.heading_level = _heading_level(attributes.get("lvl", ""))
                 self.property.append(tag)
 
         def _end_registered_element(self, tag: str) -> None:

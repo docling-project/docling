@@ -16,6 +16,7 @@ from docling_core.types.doc import (
     InlineGroup,
     RichTableCell,
     Script,
+    SectionHeaderItem,
     TableCell,
     TableData,
     TextItem,
@@ -36,6 +37,45 @@ from .verify_utils import CONFID_PREC, COORD_PREC, verify_document
 GENERATE: bool = GEN_TEST_DATA
 DATA_PATH: Path = Path("./tests/data/uspto/sources/")
 GT_PATH: Path = Path("./tests/data/uspto/groundtruth/")
+
+
+@pytest.mark.parametrize(
+    ("doctype", "body"),
+    [
+        (
+            'us-patent-application SYSTEM "us-patent-application-v44-2014-04-03.dtd"',
+            '<us-patent-application><description><heading level="{level}">Top</heading>'
+            "<p>Tail</p></description></us-patent-application>",
+        ),
+        (
+            'PATDOC SYSTEM "ST32-US-Grant-025xml.dtd"',
+            '<PATDOC><SDODE><BTEXT><H LVL="{level}"><STEXT><PDAT>Top</PDAT></STEXT></H>'
+            "<PARA><PTEXT><PDAT>Tail</PDAT></PTEXT></PARA></BTEXT></SDODE></PATDOC>",
+        ),
+        (
+            'patent-application-publication SYSTEM "pap-v15-2001-01-31.dtd"',
+            "<patent-application-publication><subdoc-description>"
+            '<heading lvl="{level}">Top</heading><paragraph>Tail</paragraph>'
+            "</subdoc-description></patent-application-publication>",
+        ),
+    ],
+    ids=["ice", "grant-v2", "application-v1"],
+)
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("0", 1), ("003", 3), ("100", 100), ("101", 100), ("9" * 5000, 100), ("²", 1)],
+    ids=["zero", "padded", "maximum", "above-maximum", "long", "invalid"],
+)
+def test_xml_heading_level_is_bounded(doctype: str, body: str, raw: str, expected: int):
+    xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE {doctype} [ ]>\n{body.format(level=raw)}'
+    doc = (
+        DocumentConverter(allowed_formats=[InputFormat.XML_USPTO])
+        .convert(DocumentStream(name="level.xml", stream=BytesIO(xml.encode())))
+        .document
+    )
+    heading, tail = doc.texts
+    assert isinstance(heading, SectionHeaderItem)
+    assert (heading.text, heading.level, tail.text) == ("Top", expected, "Tail")
 
 
 def test_patent_uspto_grant_aps_accepts_crlf_bytesio(tmp_path: Path) -> None:

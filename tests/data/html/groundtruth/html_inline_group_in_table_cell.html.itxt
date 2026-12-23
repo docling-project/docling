@@ -18,10 +18,11 @@ item-0 at level 0: unspecified: group _root_
       item-17 at level 3: inline: group group
         item-18 at level 4: code: inline_fn()
     item-19 at level 2: unspecified: group rich_cell_group_1_0_5
-      item-20 at level 3: code: do_thing()
-    item-21 at level 2: unspecified: group rich_cell_group_1_0_6
-      item-22 at level 3: inline: group group
-        item-23 at level 4: code: See 
-        item-24 at level 4: code: the docs
-        item-25 at level 4: code:  first
-  item-26 at level 1: text: Outro paragraph.
+      item-20 at level 3: inline: group group
+        item-21 at level 4: code: do_thing()
+    item-22 at level 2: unspecified: group rich_cell_group_1_0_6
+      item-23 at level 3: inline: group group
+        item-24 at level 4: code: See 
+        item-25 at level 4: code: the docs
+        item-26 at level 4: code:  first
+  item-27 at level 1: text: Outro paragraph.

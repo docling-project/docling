@@ -34,7 +34,7 @@ from PIL import Image
 
 from docling.backend.xml.jats_backend import JatsDocumentBackend
 from docling.datamodel.backend_options import JatsBackendOptions
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult
 from docling.document_converter import (
     DocumentConverter,
@@ -239,6 +239,26 @@ def test_jats_nested_abstract_section_keeps_its_parent_and_text():
         "### Results",
         "Five completed.",
     ]
+
+
+def test_abstract_keeps_untitled_depth_and_inline_title_runs():
+    doc = convert_jats_article_meta(
+        "<title-group><article-title>Trial</article-title></title-group>"
+        "<abstract><sec><title>A</title><sec><sec>"
+        "<title>Pre<italic>fix</italic>!</title><p>x</p></sec></sec></sec>"
+        "<sec><title>C</title><p>y</p></sec></abstract>"
+    )
+    headings = [item for item in doc.texts if isinstance(item, SectionHeaderItem)]
+    assert [(item.text, item.level) for item in headings] == [
+        ("Abstract", 1),
+        ("A", 2),
+        ("", 4),
+        ("C", 2),
+    ]
+    group = headings[2].children[0].resolve(doc)
+    assert group.label == GroupLabel.INLINE
+    assert [ref.resolve(doc).text for ref in group.children] == ["Pre", "fix", "!"]
+    assert "Pre<italic>fix</italic>!" in doc.export_to_doclang()
 
 
 def test_jats_deep_abstract_keeps_the_last_paragraph_and_body():
@@ -2217,6 +2237,40 @@ def test_article_title_with_one_style_is_the_title_item():
     assert (title.label, title.text) == (DocItemLabel.TITLE, "Title")
     assert title.formatting is not None and title.formatting.italic
     assert title.children == []
+
+
+def test_jats_interrupted_walk_reports_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupt_walk(*args, **kwargs):
+        raise RuntimeError("Interrupted body traversal")
+
+    monkeypatch.setattr(JatsDocumentBackend, "_walk_linear", interrupt_walk)
+    xml = JATS_WRAPPER.format(
+        content="<front><article-meta><title-group><article-title>Title</article-title>"
+        "</title-group></article-meta></front><body><p>Body</p></body>"
+    )
+    stream = DocumentStream(name="interrupted.nxml", stream=BytesIO(xml.encode()))
+    result = get_converter().convert(stream, raises_on_error=False)
+    assert result.status == ConversionStatus.FAILURE
+    assert any(
+        "Interrupted body traversal" in error.error_message for error in result.errors
+    )
+
+
+def test_deep_body_keeps_the_heading_and_following_section():
+    doc = convert_jats_body(
+        "<sec>" * 101
+        + "<title>Deep</title><p>Inside</p>"
+        + "</sec>" * 101
+        + "<sec><title>End</title><p>Tail</p></sec>"
+    )
+    assert [item.text for item in doc.texts] == [
+        "Body Test",
+        "Deep",
+        "Inside",
+        "End",
+        "Tail",
+    ]
+    assert [h.level for h in doc.texts if isinstance(h, SectionHeaderItem)] == [100, 1]
 
 
 def test_untitled_section_keeps_its_level():
