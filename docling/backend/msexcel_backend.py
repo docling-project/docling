@@ -172,6 +172,18 @@ _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
 # section parser to reject unless the section is literal-only.
 _SECTION_LAYOUT_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|_.|\*.')
 _LITERAL_ONLY_SECTION_RE: Final[re.Pattern[str]] = re.compile(r'(?:"[^"]*"|\\.|[ ?])*')
+_SECTION_LITERAL_RE: Final[re.Pattern[str]] = re.compile(r'"([^"]*)"|\\(.)')
+# A number with fixed decimals between literals, e.g. ``"AED" #,##0.00`` or
+# ``0.0% "p.a."``. Excel also shows the characters in the last class of each
+# side without quotes.
+_NUMBER_WITH_TEXT_SECTION_RE: Final[re.Pattern[str]] = re.compile(
+    r'(?P<prefix>(?:"[^"]*"|\\.|[$€£¥ (+-])*)'
+    r"(?P<number>#,##0|0)(?:\.(?P<decimals>0{1,15}))?"
+    r'(?P<suffix>(?:"[^"]*"|\\.|[$€£¥% )-])*)'
+)
+# Office does not accept a longer number format, but a crafted file can declare
+# one. Its text would be repeated in each cell that uses it.
+_MAX_NUMBER_FORMAT_CHARS: Final[int] = 255
 
 
 # openpyxl's table of built-in formats lost the section separators of id 44
@@ -203,7 +215,9 @@ def _strip_section_layout(section: str) -> str:
         token = match.group(0)
         if token.startswith("_"):
             return ""
-        if token.startswith("*"):
+        # An escaped space is a space. Without this, strip() would cut a trailing
+        # one in half and leave its backslash.
+        if token.startswith("*") or token == r"\ ":
             return " "
         return token
 
@@ -231,13 +245,16 @@ def _displayed_cell_text(cell: Cell | MergedCell) -> str:
 
 
 def _format_excel_value(value: Any, number_format: str) -> str:
-    """Apply well-known Excel formats; leave custom formats as ``str(value)``."""
+    """Apply supported Excel formats; leave other formats as ``str(value)``."""
     if isinstance(value, bool):
         return str(value)
     if isinstance(value, str):
         return value
 
-    if number_format.lower() in _GENERAL_NUMBER_FORMATS:
+    if (
+        len(number_format) > _MAX_NUMBER_FORMAT_CHARS
+        or number_format.lower() in _GENERAL_NUMBER_FORMATS
+    ):
         return str(value)
     if isinstance(value, timedelta):
         return _format_excel_elapsed(value, number_format)
@@ -283,6 +300,15 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         return ""
     if _LITERAL_ONLY_SECTION_RE.fullmatch(section):
         return _literal_section_text(section)
+    with_text = _format_number_with_text(
+        value, section, negative=value < 0 and section_index == 0
+    )
+    if with_text is not None:
+        # ``0" kg";[Red]0" kg"`` marks a negative value only with the color, which
+        # is not in the text. Keep the value, which has its sign.
+        if section_index == 1 and section == _strip_section_layout(sections[0]):
+            return str(value)
+        return with_text
     if any(
         re.search(r"[0#.,%]", literal) for literal in re.findall(r'"([^"]*)"', section)
     ):
@@ -312,8 +338,60 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         context.prec = max(28, amount.adjusted() + decimals + 2)
         rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     grouping = "," if "," in match.group("number") else ""
-    sign = "-" if value < 0 and section_index == 0 else ""
+    # Excel shows no minus sign for a negative value that is rounded to zero.
+    sign = "-" if value < 0 and section_index == 0 and rounded else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+
+
+def _format_number_with_text(
+    value: int | float, section: str, *, negative: bool
+) -> str | None:
+    """Apply a number section that shows text beside the number.
+
+    Currency codes (``[$AED] #,##0.00``), currency signs that contain letters
+    (``#,##0.00 "zł"``) and units (``0.0" kg"``) are only in the number format.
+    Without them, 5,000 AED and 5,000 USD have the same cell text.
+
+    Returns:
+        The displayed text, or None if the section has no such text or has a
+        code that is not supported.
+    """
+    match = _NUMBER_WITH_TEXT_SECTION_RE.fullmatch(section)
+    if match is None:
+        return None
+    literals = "".join(
+        quoted or escaped for quoted, escaped in _SECTION_LITERAL_RE.findall(section)
+    )
+    # Spaces, signs and brackets alone are number layout, and the caller handles
+    # single currency signs.
+    if all(
+        char.isspace() or char in "()-" or unicodedata.category(char) == "Sc"
+        for char in literals
+    ):
+        return None
+    prefix = _SECTION_LITERAL_RE.sub(r"\1\2", match.group("prefix"))
+    suffix = _SECTION_LITERAL_RE.sub(r"\1\2", match.group("suffix"))
+    # Digits next to the number would change it: ``"$0"0.00`` shows 12.5 as
+    # ``$012.50``. A period after a letter is safe, as in ``Rs.5,000``.
+    if re.search(r"(?:\d[.,]?|(?:^|\W)[.,])$", prefix) or re.match(r"[.,]?\d", suffix):
+        return None
+    amount = Decimal(str(abs(value)))
+    if not amount.is_finite():
+        return None
+    percent_signs = _SECTION_LITERAL_RE.sub("", match.group("suffix")).count("%")
+    if percent_signs > 1:
+        return None
+    decimals = len(match.group("decimals") or "")
+    # The local context keeps the result independent of the caller's precision.
+    with localcontext() as context:
+        context.prec = max(28, amount.adjusted() + decimals + 4)
+        if percent_signs:
+            amount *= 100
+        rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    grouping = "," if "," in match.group("number") else ""
+    sign = "-" if negative and rounded else ""
+    text = f"{sign}{prefix}{rounded:{grouping}.{decimals}f}{suffix}"
+    return " ".join(text.split())
 
 
 def _format_excel_date(value: Any, fmt: str) -> str:
