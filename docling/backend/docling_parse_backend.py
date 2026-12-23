@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import warnings
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
+import numpy as np
 from docling_core.types.doc import BoundingBox, CoordOrigin, Size
 from docling_core.types.doc.page import (
     PdfCellRenderingMode,
@@ -74,6 +77,15 @@ if TYPE_CHECKING:
 _INVISIBLE_RENDERING_MODES = frozenset(
     {PdfCellRenderingMode.INVISIBLE, PdfCellRenderingMode.ONLY_CLIPPING}
 )
+
+
+# Every RGB channel at or above this value counts as white paper.
+_WHITE_MIN_CHANNEL = 240
+# A white fill hides a pattern when at least this share of its pixels is unexplained
+# ink. Stray ink stays below 0.006 on the test fixtures; a 25% pattern reports 0.23.
+_MIN_PATTERN_INK_SHARE = 0.02
+# What PDFium reports for a tiling pattern fill.
+_PATTERN_FILL_RGB = (191, 191, 191)
 
 
 def _visible_text_cells(cells: Iterable[TextCell]) -> list[TextCell]:
@@ -436,7 +448,71 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 if prim is not None:
                     primitives.append(prim)
 
-        return primitives
+        return self._recolor_pattern_fills(primitives)
+
+    def _recolor_pattern_fills(
+        self, primitives: list[PdfShapePrimitive]
+    ) -> list[PdfShapePrimitive]:
+        """Give white-filled rects that are really painted with a pattern a gray fill.
+
+        docling-parse reports a tiling pattern with whatever fill color was set before
+        it, and has no flag for it. The page render shows whether a "white" rect
+        contains ink that no text, bitmap or other shape explains.
+        """
+
+        def is_white_rect(prim: PdfShapePrimitive) -> bool:
+            return (
+                prim.is_closed_axis_rect
+                and prim.filled
+                and min(prim.fill_rgb) >= _WHITE_MIN_CHANNEL
+            )
+
+        if not self._rendered or not any(is_white_rect(p) for p in primitives):
+            return primitives
+
+        pixels = np.asarray(self.get_page_image(scale=1))
+        ink = (pixels < _WHITE_MIN_CHANNEL).any(axis=2)
+
+        def clear(left: float, top: float, right: float, bottom: float) -> None:
+            # One extra pixel on each side for antialiasing.
+            ink[
+                max(math.floor(top) - 1, 0) : max(math.ceil(bottom) + 1, 0),
+                max(math.floor(left) - 1, 0) : max(math.ceil(right) + 1, 0),
+            ] = False
+
+        page_height = self.get_size().height
+        text_boxes = [
+            cell.rect.to_bounding_box().to_top_left_origin(page_height)
+            for cell in self.get_visible_text_cells() or ()
+        ]
+        for box in (*text_boxes, *self.get_bitmap_rects()):
+            clear(box.l, box.t, box.r, box.b)
+        for prim in primitives:
+            box, lw = prim.bbox, prim.line_width
+            if not is_white_rect(prim) and (
+                prim.filled or not prim.is_closed_axis_rect
+            ):
+                clear(box.l, box.t, box.r, box.b)
+            elif prim.stroked:  # a hollow frame only inks its outline
+                clear(box.l, box.t, box.r, box.t + lw)
+                clear(box.l, box.b - lw, box.r, box.b)
+                clear(box.l, box.t, box.l + lw, box.b)
+                clear(box.r - lw, box.t, box.r, box.b)
+
+        def has_pattern(prim: PdfShapePrimitive) -> bool:
+            box, inset = prim.bbox, prim.line_width + 1
+            interior = ink[
+                max(math.ceil(box.t + inset), 0) : max(math.floor(box.b - inset), 0),
+                max(math.ceil(box.l + inset), 0) : max(math.floor(box.r - inset), 0),
+            ]
+            return bool(interior.size) and interior.mean() >= _MIN_PATTERN_INK_SHARE
+
+        return [
+            replace(prim, fill_rgb=_PATTERN_FILL_RGB)
+            if is_white_rect(prim) and has_pattern(prim)
+            else prim
+            for prim in primitives
+        ]
 
     def get_page_image(
         self, scale: float = 1, cropbox: Optional[BoundingBox] = None

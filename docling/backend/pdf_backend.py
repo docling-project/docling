@@ -99,19 +99,6 @@ def _dedupe_consecutive_points(
     return deduped
 
 
-def _distinct_coords(values: Iterable[float], tol: float = _AXIS_ALIGN_TOL) -> int:
-    sorted_vals = sorted(values)
-    if not sorted_vals:
-        return 0
-    count = 1
-    prev = sorted_vals[0]
-    for v in sorted_vals[1:]:
-        if v - prev > tol:
-            count += 1
-            prev = v
-    return count
-
-
 def classify_subpath_points(
     points: list[tuple[float, float]],
     *,
@@ -156,21 +143,19 @@ def classify_subpath_points(
     if len(ring) != 4:
         return False, False
 
+    # Four edges that turn at every corner form a rectangle. An edge that doubles
+    # back on the previous one draws an L instead.
+    edges_horizontal: list[bool] = []
     for i in range(4):
         x0, y0 = ring[i]
         x1, y1 = ring[(i + 1) % 4]
-        dx = abs(x1 - x0)
-        dy = abs(y1 - y0)
-        if not (
-            (dx <= _AXIS_ALIGN_TOL and dy > _AXIS_ALIGN_TOL)
-            or (dy <= _AXIS_ALIGN_TOL and dx > _AXIS_ALIGN_TOL)
-        ):
+        is_horizontal = abs(y1 - y0) <= _AXIS_ALIGN_TOL
+        is_vertical = abs(x1 - x0) <= _AXIS_ALIGN_TOL
+        if is_horizontal == is_vertical:
             return False, False
+        edges_horizontal.append(is_horizontal)
 
-    is_rect = (
-        _distinct_coords(p[0] for p in ring) == 2
-        and _distinct_coords(p[1] for p in ring) == 2
-    )
+    is_rect = all(edges_horizontal[i] != edges_horizontal[i - 1] for i in range(4))
     return is_rect, False
 
 

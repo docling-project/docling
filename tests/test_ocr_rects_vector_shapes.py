@@ -12,7 +12,7 @@ from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.labels import DocItemLabel
 
 from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
-from docling.backend.pdf_backend import PdfPageBackend
+from docling.backend.pdf_backend import PdfPageBackend, classify_subpath_points
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import (
@@ -305,6 +305,55 @@ q 12 0 0 12 270 330 cm /Im0 Do Q
         b"stream\n\x00\x00\x00\nendstream\nendobj\n",
     ),
     resources="/XObject << /Im0 6 0 R >>",
+)
+
+# Look-alikes (612x792): ink that resembles a border or a blank box, and the reverse.
+_LOOK_ALIKES_PDF = _build_synthetic_pdf(
+    """
+% Thin-stroked "H" standing on a 100pt rule
+q 0 0 0 RG 0.8 w
+  60 700.5 m 60 712 l S 66 700.5 m 66 712 l S 60 706 m 66 706 l S
+  40 700 m 140 700 l S
+Q
+BT /F1 10 Tf 150 704 Td (Beside a glyph) Tj ET
+
+% Tiling pattern selected after a white fill color
+q 1 1 1 rg /Pattern cs /P1 scn 50 600 100 60 re f Q
+BT /F1 10 Tf 170 625 Td (Beside a pattern) Tj ET
+
+% L-shape drawn by going back over its first stroke
+q 0 0 0 RG 1 w 50 540 m 50 560 l 50 540 l 62 540 l h S Q
+BT /F1 10 Tf 80 545 Td (Beside an L) Tj ET
+
+% Comb field: a baseline with short ticks
+q 0 0 0 RG 0.5 w
+  50 480 m 150 480 l S
+  50 480 m 50 488 l S 70 480 m 70 488 l S 90 480 m 90 488 l S
+  110 480 m 110 488 l S 130 480 m 130 488 l S 150 480 m 150 488 l S
+Q
+BT /F1 10 Tf 160 482 Td (Comb field) Tj ET
+
+% Two-row table bordered cell by cell, with a narrow last column open on the right
+q 0 0 0 rg
+  50 426 100 0.5 re f 150 426 100 0.5 re f 250 426 20 0.5 re f
+  50 413 100 0.5 re f 150 413 100 0.5 re f 250 413 20 0.5 re f
+  50 400 100 0.5 re f 150 400 100 0.5 re f 250 400 20 0.5 re f
+  50 413 0.5 13 re f 150 413 0.5 13 re f 250 413 0.5 13 re f
+  50 400 0.5 13 re f 150 400 0.5 13 re f 250 400 0.5 13 re f
+Q
+BT /F1 9 Tf 55 416 Td (Item) Tj ET
+
+% White panel behind text and a rule
+q 1 1 1 rg 40 300 300 60 re f Q
+q 0 0 0 RG 0.5 w 50 330 m 330 330 l S Q
+BT /F1 10 Tf 50 340 Td (Text on a white panel) Tj ET
+""",
+    extra_objects=(
+        b"6 0 obj\n<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
+        b"/BBox [0 0 6 6] /XStep 6 /YStep 6 /Resources << >> /Length 21 >>\n"
+        b"stream\n0 0 0 rg 0 0 3 3 re f\nendstream\nendobj\n",
+    ),
+    resources="/Pattern << /P1 6 0 R >>",
 )
 
 
@@ -712,6 +761,72 @@ def test_marks_glyphs_curves_and_bitmaps_still_force_ocr(
         )
         assert len(rects) == 1
         assert rects[0].intersection_over_self(cluster_bbox) > 0
+    finally:
+        doc_backend.unload()
+
+
+@pytest.mark.parametrize(
+    ("points", "closed", "expected"),
+    [
+        ([(0, 0), (0, 10), (10, 10), (10, 0)], True, True),
+        ([(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)], False, True),
+        ([(0, 0), (0, 10), (0, 0), (10, 0)], True, False),
+        ([(0, 0), (0, 10), (0, 0), (10, 0), (0, 0)], False, False),
+    ],
+    ids=["rect-closed", "rect-returning", "l-closed", "l-returning"],
+)
+def test_path_that_doubles_back_is_not_a_rectangle(points, closed, expected):
+    assert classify_subpath_points(points, closed=closed, has_curve=False) == (
+        expected,
+        False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("backend_cls", "native_queries"),
+    [
+        (ThreadedDoclingParseDocumentBackend, True),
+        (PyPdfiumDocumentBackend, True),
+        (ThreadedDoclingParseDocumentBackend, False),
+    ],
+    ids=["threaded", "pypdfium2", "threaded-spatial-index"],
+)
+@pytest.mark.parametrize(
+    ("top", "bottom", "needs_ocr"),
+    [
+        (75, 96, True),
+        (128, 196, True),
+        (228, 256, True),
+        (300, 316, False),
+        (362, 396, False),
+        (428, 496, False),
+    ],
+    ids=[
+        "glyph-on-rule",
+        "pattern-after-white-fill",
+        "l-shape",
+        "comb-field",
+        "cell-by-cell-table",
+        "white-panel",
+    ],
+)
+def test_look_alikes_are_told_apart(
+    top, bottom, needs_ocr, backend_cls, native_queries, monkeypatch
+):
+    """Ink that resembles a border or a blank box is OCR'd; short borders are not."""
+    doc_backend, page_backend = _load_pdf_bytes(backend_cls, _LOOK_ALIKES_PDF)
+    if not native_queries:
+        monkeypatch.setattr(page_backend, "has_content_in", lambda **kwargs: None)
+    cluster_bbox = BoundingBox(
+        l=35, t=top, r=345, b=bottom, coord_origin=CoordOrigin.TOPLEFT
+    )
+
+    try:
+        assert page_backend.get_text_in_rect(cluster_bbox).strip()
+        rects = _make_model()._find_pdf_aware_layout_ocr_rects(
+            _make_page(page_backend, cluster_bbox)
+        )
+        assert len(rects) == int(needs_ocr)
     finally:
         doc_backend.unload()
 

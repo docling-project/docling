@@ -541,6 +541,68 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         return components
 
     @classmethod
+    def _glyphs_on_rules(cls, pieces: list[BoundingBox]) -> list[BoundingBox]:
+        """Thin-stroked glyphs among connected border pieces that include a long rule.
+
+        A glyph is at least two joined short strokes with an end in mid-air. The short
+        borders of a table end on other borders, and a lone tick (a comb field, an axis)
+        has no second stroke.
+        """
+        tol = cls.BORDER_CONNECT_TOLERANCE
+        # Join collinear pieces first: a border is often drawn cell by cell.
+        horizontal = [b for b in pieces if b.width >= b.height]
+        vertical = [b for b in pieces if b.height >= b.width]
+        runs = [
+            run
+            for group in (horizontal, vertical)
+            for run, _ in cls._connected_components(group, tolerance=tol)
+        ]
+        index = BoundingBoxSpatialIndex()
+        for i, run in enumerate(runs):
+            index.insert(i, run)
+
+        # Corner dots are too short to be strokes.
+        stroke_ids = [
+            i
+            for i, run in enumerate(runs)
+            if cls.MAX_BORDER_THICKNESS
+            < max(run.width, run.height)
+            < cls.MIN_RULE_LENGTH
+        ]
+
+        def has_free_end(run_id: int) -> bool:
+            run = runs[run_id]
+            reach = cls.MAX_BORDER_THICKNESS
+            left, top, right, bottom = run.l, run.t, run.r, run.b
+            if run.width >= run.height:
+                ends = [
+                    (left - tol, top - tol, left + reach, bottom + tol),
+                    (right - reach, top - tol, right + tol, bottom + tol),
+                ]
+            else:
+                ends = [
+                    (left - tol, top - tol, right + tol, top + reach),
+                    (left - tol, bottom - reach, right + tol, bottom + tol),
+                ]
+            return any(
+                all(
+                    other == run_id
+                    for other in index.intersection(
+                        BoundingBox.from_tuple(end, origin=run.coord_origin)
+                    )
+                )
+                for end in ends
+            )
+
+        return [
+            glyph
+            for glyph, members in cls._connected_components(
+                [runs[i] for i in stroke_ids], tolerance=tol
+            )
+            if len(members) > 1 and any(has_free_end(stroke_ids[m]) for m in members)
+        ]
+
+    @classmethod
     def _filter_ocr_relevant_shapes(
         cls, primitives: list[PdfShapePrimitive]
     ) -> list[BoundingBox]:
@@ -569,7 +631,10 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                     and cls._is_rule_like(m.bbox)
                     for m in members
                 )
-                if has_long_rule or cls._is_four_stroke_rect(members, comp_bbox):
+                if has_long_rule:
+                    suspicious.extend(cls._glyphs_on_rules([m.bbox for m in members]))
+                    continue
+                if cls._is_four_stroke_rect(members, comp_bbox):
                     continue
                 suspicious.append(comp_bbox)
 
