@@ -58,6 +58,36 @@ class TextBackendOptions(BaseBackendOptions):
     )
 
 
+class MediaWikiBackendOptions(BaseBackendOptions):
+    """Options for MediaWiki wikitext conversion."""
+
+    kind: Literal["mediawiki"] = Field("mediawiki", exclude=True, repr=False)
+    reference_mode: Literal["omit", "inline", "list"] = Field(
+        "omit", description="Omit references, render inline, or render a numbered list."
+    )
+    preserve_bold: bool = Field(True, description="Preserve bold inline formatting.")
+    preserve_italic: bool = Field(
+        True, description="Preserve italic inline formatting."
+    )
+    max_total_bytes: PositiveInt = Field(
+        512 * 1024 * 1024, description="Maximum decompressed input size in bytes."
+    )
+    max_file_bytes: PositiveInt = Field(
+        16 * 1024 * 1024, description="Maximum standalone wikitext size in bytes."
+    )
+    max_page_chars: PositiveInt = Field(
+        4 * 1024 * 1024, description="Maximum wikitext characters per page revision."
+    )
+    max_total_tokenizer_work: PositiveInt = Field(
+        32 * 1024 * 1024,
+        description="Maximum wikitext tokenizer work units per input file.",
+    )
+    max_inline_reference_bytes: PositiveInt = Field(
+        16 * 1024 * 1024,
+        description="Maximum rendered inline reference bytes per input file.",
+    )
+
+
 class CsvBackendOptions(TextBackendOptions):
     """Options specific to the CSV backend."""
 
@@ -330,6 +360,16 @@ class PdfBackendOptions(BaseBackendOptions):
             "diacritics that should remain in the same text cell."
         ),
     )
+    do_char_normalization: bool = Field(
+        True,
+        description=(
+            "Passed to docling-parse `DecodeConfig.do_char_normalization`. "
+            "When enabled, docling-parse normalizes some Unicode characters "
+            "in the extracted text, for example dash and minus variants "
+            "become '-'. Disable this to keep the characters as the PDF "
+            "encodes them."
+        ),
+    )
     include_bitmap_images: bool = Field(
         False,
         description=(
@@ -343,8 +383,9 @@ class PdfBackendOptions(BaseBackendOptions):
         DEFAULT_MAX_IMAGE_PIXELS,
         description=(
             "The maximum number of pixels (width x height) of one page of an "
-            "image input, such as one frame of a multi-page TIFF. Used by the "
-            "image backend; an image with a larger page is rejected."
+            "image input, such as one frame of a multi-page TIFF, or of one "
+            "METS-GBS page. Used by the image and METS-GBS backends; a larger "
+            "page is rejected."
         ),
     )
 
@@ -562,6 +603,29 @@ class MsPowerpointBackendOptions(BaseBackendOptions):
         ),
     )
 
+    max_total_bytes: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "Maximum cumulative decompressed size in bytes of all members of "
+                "the PPTX archive. The archive is checked before it is parsed."
+            )
+        ),
+    ] = 512 * 1024 * 1024
+    max_file_bytes: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "Maximum decompressed size in bytes of any single member of the "
+                "PPTX archive."
+            )
+        ),
+    ] = 128 * 1024 * 1024
+    max_member_count: Annotated[
+        PositiveInt,
+        Field(description="Maximum number of members in the PPTX archive"),
+    ] = 10_000
+
 
 class MsWordBackendOptions(BaseBackendOptions):
     """Options specific to the MS Word backend."""
@@ -651,6 +715,19 @@ class OdsBackendOptions(BaseBackendOptions):
             )
         ),
     ] = None
+    max_repeated_cells: Annotated[
+        NonNegativeInt,
+        Field(
+            description=(
+                "Maximum number of cells that repeated rows and cells "
+                "(table:number-rows-repeated and table:number-columns-repeated) "
+                "can add to the workbook, in addition to the cells written in "
+                "the file. A repetition that goes over the limit keeps only the "
+                "copies that fit, and one copy when the limit is spent. Trailing "
+                "empty rows and cells do not count."
+            )
+        ),
+    ] = 100_000
 
 
 class LatexBackendOptions(BaseBackendOptions):
@@ -670,6 +747,23 @@ class LatexBackendOptions(BaseBackendOptions):
         description=(
             "Maximum time allowed for parsing a LaTeX document. "
             "Set to None to disable the timeout. Defaults to 30 s."
+        ),
+    )
+    max_macro_expansions: PositiveInt = Field(
+        50_000,
+        description=(
+            "Maximum number of expansions of user-defined macros (\\def, "
+            "\\newcommand) in one document. When the limit is reached, the "
+            "remaining macros are kept unexpanded and the conversion continues."
+        ),
+    )
+    max_macro_expansion_chars: PositiveInt = Field(
+        2_000_000,
+        description=(
+            "Maximum total number of characters that the expansions of "
+            "user-defined macros (\\def, \\newcommand) can produce in one "
+            "document. When the limit is reached, the remaining macros are "
+            "kept unexpanded and the conversion continues."
         ),
     )
     tikz_engine: Optional[Literal["tectonic"]] = Field(
@@ -727,7 +821,8 @@ class EmailBackendOptions(BaseBackendOptions):
             "events with time, location, organizer and attendees. They are "
             "added under a 'Calendar' heading after the body. An event that "
             "the email carries twice, as an inline part and as an attachment, "
-            "is added once."
+            "is added once. An event description that the body already holds "
+            "is left out."
         ),
     )
 
@@ -986,6 +1081,7 @@ BackendOptions = Annotated[
         HTMLBackendOptions,
         JatsBackendOptions,
         MarkdownBackendOptions,
+        MediaWikiBackendOptions,
         PdfBackendOptions,
         ThreadedDoclingParseBackendOptions,
         MetsGbsBackendOptions,
