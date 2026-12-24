@@ -328,6 +328,44 @@ uv run docling convert --from pdf --to dclx \
   ./Elsevier.pdf
 ```
 
+### Make tables follow the rules drawn round their cells
+
+On small tables with a rule round every cell, the layout model can miss the
+table, read it as a picture, or take the heading above it in as extra rows, and
+the table structure model can join or split rows. In a born-digital PDF those
+rules are drawn as lines, and they give the table's cells. With
+`use_ruled_table_grids` Docling reads the closed grids of rules on each page:
+
+- Before table structure, a grid with text in its cells where no table was
+  found becomes a table region, also under a picture in which nothing is drawn
+  but text, rules and cell shading. The table structure model then reads it as
+  it reads any other table, header cells included.
+- After table structure, a table whose structure differs from its grid gets
+  the grid's cells, and keeps the header cells the model found.
+- A table that reaches beyond its grid is cut to the grid only when what lies
+  outside is a heading or a sentence the layout model shows it took in.
+
+In any other case the page is left as the models predicted it. The option is
+off by default.
+
+```python
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import DocumentConverter, PdfFormatOption
+
+pipeline_options = PdfPipelineOptions(use_ruled_table_grids=True)
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+    }
+)
+```
+
+The option needs `do_table_structure` and a backend that exposes the page's
+vector geometry (the default docling-parse backend). It does nothing on
+scanned pages, on tables ruled only between rows, on a single column, or where
+rows are parted by a band of colour rather than a rule.
+
 
 ### Control PDF parser threads
 

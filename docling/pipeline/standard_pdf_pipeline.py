@@ -88,6 +88,7 @@ from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderModel,
     ReadingOrderOptions,
 )
+from docling.models.stages.ruled_tables.ruled_table_model import RuledTableModel
 from docling.models.stages.script_position.script_position_model import (
     ScriptPositionModel,
 )
@@ -694,6 +695,12 @@ class StandardPdfPipeline(ConvertPipeline):
             accelerator_options=self.pipeline_options.accelerator_options,
             enable_remote_services=self.pipeline_options.enable_remote_services,
         )
+        ruled_tables = (
+            self.pipeline_options.do_table_structure
+            and self.pipeline_options.use_ruled_table_grids
+        )
+        self.ruled_table_seed_model = RuledTableModel(enabled=ruled_tables, seed=True)
+        self.ruled_table_model = RuledTableModel(enabled=ruled_tables)
         self.assemble_model = PageAssembleModel(options=PageAssembleOptions())
         self.reading_order_model = ReadingOrderModel(
             options=ReadingOrderOptions(
@@ -889,8 +896,39 @@ class StandardPdfPipeline(ConvertPipeline):
         preprocess.add_output_queue(layout.input_queue)  # PDF parsing
         layout.add_output_queue(ocr.input_queue)  # Layout prediction
         ocr.add_output_queue(layout_postprocess.input_queue)  # OCR
-        layout_postprocess.add_output_queue(table.input_queue)  # Layout post-proc
         stages = [preprocess, ocr, layout, layout_postprocess, table]
+        tables_done = table
+        if self.ruled_table_model.enabled:
+            # Tables the layout model missed are found from the drawn rules
+            # before table structure reads them; after it, tables follow the
+            # rules before anything reads their cells. When disabled, both
+            # stages are left out.
+            seed = ThreadedPipelineStage(
+                name="ruled_table_seed",
+                model=self.ruled_table_seed_model,
+                batch_size=1,
+                batch_timeout=opts.batch_polling_interval_seconds,
+                queue_max_size=opts.queue_max_size,
+                shutdown_timeout=opts.stage_shutdown_timeout_seconds,
+                timed_out_run_ids=timed_out_run_ids,
+            )
+            layout_postprocess.add_output_queue(seed.input_queue)  # Layout post-proc
+            seed.add_output_queue(table.input_queue)  # Tables found from rules
+            stages.append(seed)
+            ruled_tables = ThreadedPipelineStage(
+                name="ruled_tables",
+                model=self.ruled_table_model,
+                batch_size=1,
+                batch_timeout=opts.batch_polling_interval_seconds,
+                queue_max_size=opts.queue_max_size,
+                shutdown_timeout=opts.stage_shutdown_timeout_seconds,
+                timed_out_run_ids=timed_out_run_ids,
+            )
+            table.add_output_queue(ruled_tables.input_queue)  # Table model
+            stages.append(ruled_tables)
+            tables_done = ruled_tables
+        else:
+            layout_postprocess.add_output_queue(table.input_queue)  # Layout post-proc
         if self.pipeline_options.extract_form_fields:
             # Form fields key widgets from table cells, so they follow the table
             # model. When disabled, the stage is left out: tables feed assembly.
@@ -903,11 +941,11 @@ class StandardPdfPipeline(ConvertPipeline):
                 shutdown_timeout=opts.stage_shutdown_timeout_seconds,
                 timed_out_run_ids=timed_out_run_ids,
             )
-            table.add_output_queue(form_field.input_queue)  # Table model
+            tables_done.add_output_queue(form_field.input_queue)  # Tables
             form_field.add_output_queue(assemble.input_queue)  # Form fields
             stages.append(form_field)
         else:
-            table.add_output_queue(assemble.input_queue)  # Table model
+            tables_done.add_output_queue(assemble.input_queue)  # Tables
         assemble.add_output_queue(output_q)  # Assembly
         stages.append(assemble)
 
