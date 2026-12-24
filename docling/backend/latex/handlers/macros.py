@@ -1059,6 +1059,8 @@ class MacroHandlerMixin:
         url_arg = args[-2]
         # Taken verbatim: characters such as _ and # are not markup in a URL.
         url = url_arg.latex_verbatim().strip("{} ") if url_arg is not None else ""
+        # hyperref drops the backslash of an escaped character: \% opens as %.
+        url = re.sub(r"\\([%#&_~])", r"\1", url)
         text = self._extract_macro_arg(node)
         if url and text:
             return f"[{text}]({url})"
