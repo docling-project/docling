@@ -33,6 +33,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    FloatingItem,
     GraphCell,
     GraphCellLabel,
     GraphData,
@@ -41,6 +42,7 @@ from docling_core.types.doc import (
     GroupItem,
     GroupLabel,
     ListGroup,
+    NodeItem,
     PictureClassificationLabel,
     PictureClassificationMetaField,
     PictureClassificationPrediction,
@@ -55,7 +57,14 @@ from docling_core.types.doc import (
     TableItem,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer, Formatting, ImageRef, Script
+from docling_core.types.doc.document import (
+    ContentLayer,
+    Formatting,
+    ImageRef,
+    Script,
+    SectionHeaderItem,
+    TitleItem,
+)
 from docling_core.utils.settings import settings
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import AnyUrl, BaseModel
@@ -64,6 +73,7 @@ from typing_extensions import Self, override
 from docling.backend.abstract_backend import (
     DeclarativeDocumentBackend,
 )
+from docling.backend.utils.captions import add_empty_owner
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
@@ -307,6 +317,8 @@ _FORMAT_TAG_MAP: Final = {
     # "small",
     "s": {"strikethrough": True},
     "del": {"strikethrough": True},
+    # Not in HTML5, but browsers still render it and old pages use it.
+    "strike": {"strikethrough": True},
     "u": {"underline": True},
     "ins": {"underline": True},
     "sub": {"script": Script.SUB},
@@ -404,6 +416,43 @@ def _has_descendant_named(tag: Tag, names: set[str]) -> bool:
     return any(isinstance(node, Tag) and node.name in names for node in tag.descendants)
 
 
+def _mathml_tex(tag: Tag) -> str:
+    """Return the TeX of a MathML ``<math>`` element.
+
+    The TeX annotation wins, then the ``alttext`` attribute, then the shown text of
+    the MathML without its annotations.
+    """
+    for annotation in tag.find_all("annotation"):
+        encoding = str(annotation.get("encoding", "")).lower()
+        if encoding in {"application/x-tex", "application/x-latex", "text/x-tex"}:
+            return annotation.get_text().strip()
+    alttext = tag.get("alttext")
+    if isinstance(alttext, str) and alttext.strip():
+        return alttext.strip()
+    return "".join(
+        text
+        for text in tag.find_all(string=True)
+        if not any(
+            isinstance(parent, Tag) and parent.name in {"annotation", "annotation-xml"}
+            for parent in text.parents
+        )
+    ).strip()
+
+
+def _formula_tex(tag: Tag) -> Optional[str]:
+    """The TeX of a formula tag, or None if the tag is not a formula.
+
+    A formula is a MathML ``<math>`` element, or a ``<span>`` with the TeX in its
+    ``data-math-tex`` attribute.
+    """
+    if tag.name == "math":
+        return _mathml_tex(tag)
+    tex = tag.get("data-math-tex") if tag.name == "span" else None
+    if isinstance(tex, str) and tex.strip():
+        return tex.strip()
+    return None
+
+
 _CUSTOM_CHECKBOX_CLASSES: Final = {"checkbox", "checkbox-box", "checkbox-input"}
 _CHECKBOX_MARK_TEXTS: Final = {"x", "✓", "✔", "☑"}
 _CHECKBOX_CONTAINER_CLASSES: Final = {
@@ -427,11 +476,13 @@ _INLINE_HTML_TAGS: Final = {
     "kbd",
     "label",
     "mark",
+    "math",
     "q",
     "s",
     "samp",
     "small",
     "span",
+    "strike",
     "strong",
     "sub",
     "sup",
@@ -609,37 +660,74 @@ class AnnotatedTextList(list):
     def normalize_whitespace(self) -> AnnotatedTextList:
         """Collapse boundary whitespace across runs and trim the block edge.
 
-        Whitespace at a run boundary collapses to exactly one space. That covers the
-        whitespace in either run and in a whitespace-only run between them. The left run
-        carries the space, so it sits outside the right run's formatting. The block's
-        outer edges are trimmed once, here, so no downstream emitter needs to strip
-        anything. Do not use it for preformatted content, where every space and newline is
-        significant.
+        Whitespace at a run boundary collapses to exactly one space, and the space stays
+        where the source has it first: at the end of the run before the boundary, as in
+        `<b>scale </b>describes`; in a whitespace-only run, as in `<b>b</b> <i>c</i>`,
+        where it is a run of its own; or at the start of the run after it, as in
+        `<b>scale</b> describes`. A whitespace-only run between two runs with the same
+        formatting and link joins them, as in `<b>All</b> <b>bold</b>`. Code and formula
+        runs never get boundary whitespace: the space then goes to the next place in that
+        order, or to a plain run of its own.
+        The block's outer edges are trimmed once, here, so no downstream emitter needs to
+        strip anything. Do not use it for preformatted content, where every space and
+        newline is significant.
 
         Returns:
             A new list with the normalized runs.
         """
+
+        def takes_space(run: AnnotatedText) -> bool:
+            return not (run.code or run.formula)
+
+        def same_kind(left: AnnotatedText, right: AnnotatedText) -> bool:
+            return (left.formatting, left.hyperlink, left.code, left.formula) == (
+                right.formatting,
+                right.hyperlink,
+                right.code,
+                right.formula,
+            )
+
         kept: AnnotatedTextList = AnnotatedTextList()
-        space_pending = False
+        # Where the pending boundary space is in the source: "left" (the end of the last
+        # kept run), "run" (a whitespace-only run, in `space_run`) or "right".
+        space_at: Optional[str] = None
+        space_run: Optional[AnnotatedText] = None
         for at in self:
             if not at.text:
                 continue
             core = at.text.strip()
             if not core:
-                # A whitespace-only run contributes a boundary, nothing else.
-                space_pending = True
+                if space_at is None:
+                    space_at, space_run = "run", at
                 continue
-            if (space_pending or at.text[:1].isspace()) and kept:
-                # Keep boundary whitespace outside code and formula delimiters.
-                if not (kept[-1].code or kept[-1].formula):
-                    kept[-1] = kept[-1].model_copy(update={"text": kept[-1].text + " "})
-                elif not (at.code or at.formula):
-                    core = " " + core
-                else:
-                    kept.append(AnnotatedText(text=" ", source_tag_id=at.source_tag_id))
+            if space_at is None and at.text[:1].isspace():
+                space_at = "right"
+            if space_at is not None and kept:
+                left = kept[-1]
+                sides = {"left": ("left", "right"), "right": ("right", "left")}
+                bridges = space_at == "run" and same_kind(left, at)
+                for place in (
+                    *sides.get(space_at, ("left",) if bridges else ()),
+                    "run",
+                ):
+                    if place == "left" and takes_space(left):
+                        kept[-1] = left.model_copy(update={"text": left.text + " "})
+                    elif place == "right" and takes_space(at):
+                        core = " " + core
+                    elif place == "run":
+                        if space_run is not None and takes_space(space_run):
+                            kept.append(space_run.model_copy(update={"text": " "}))
+                        else:
+                            kept.append(
+                                AnnotatedText(text=" ", source_tag_id=at.source_tag_id)
+                            )
+                    else:
+                        continue
+                    break
             # A trailing space is only significant if something follows; the loop ending here
             # leaves it dropped, which is the block-edge trim.
-            space_pending = at.text[-1:].isspace()
+            space_at = "left" if at.text[-1:].isspace() else None
+            space_run = None
             kept.append(at.model_copy(update={"text": core}))
         return kept
 
@@ -736,6 +824,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self._generated_html_id_counter: int = 0
         self._render_visibility_cache: dict[int, bool] = {}
         self._captioned_figure_ids: set[int] = set()
+        self._figure_owners: list[FloatingItem | None] = []
 
         try:
             raw = (
@@ -2584,7 +2673,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 force_inline_group = (
                     len(annotated_text_list) == 1
                     and bool(annotated_text_list[0].code)
-                    and element.name not in {"p", "pre"}
+                    and element.name != "pre"
                 )
                 with self._use_inline_group(
                     annotated_text_list, doc, force=force_inline_group
@@ -2895,9 +2984,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         ):
             # The nested picture will emit its own caption.
             return AnnotatedTextList()
-        # The attribute carries the TeX source. The children can show a preview.
-        tex = tag.get("data-math-tex") if tag.name == "span" else None
-        if isinstance(tex, str) and (tex := tex.strip()):
+        # The TeX source is in an attribute or a MathML annotation. The children can
+        # show a preview.
+        if tex := _formula_tex(tag):
             return AnnotatedTextList(
                 [
                     AnnotatedText(
@@ -3166,6 +3255,47 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         else:
             yield
 
+    def _add_inline_runs(
+        self,
+        *,
+        owner: TextItem,
+        runs: AnnotatedTextList,
+        tag: Tag,
+        doc: DoclingDocument,
+    ) -> None:
+        """Add the runs of a heading, caption or code block in a leading InlineGroup."""
+        group = doc.add_inline_group(parent=owner, content_layer=self.content_layer)
+        for run in runs:
+            text = HTMLDocumentBackend._clean_unicode(run.text)
+            if not text:
+                continue
+            prov = self._make_text_prov_for_source_tag_ids(
+                text=text,
+                tag=tag,
+                source_tag_ids=[run.source_tag_id] if run.source_tag_id else [],
+            )
+            if run.code:
+                doc.add_code(
+                    parent=group,
+                    text=text,
+                    orig=run.text,
+                    content_layer=self.content_layer,
+                    formatting=run.formatting,
+                    hyperlink=run.hyperlink,
+                    prov=prov,
+                )
+            else:
+                doc.add_text(
+                    parent=group,
+                    label=run.text_label,
+                    text=text,
+                    orig=run.text,
+                    content_layer=self.content_layer,
+                    formatting=run.formatting,
+                    hyperlink=run.hyperlink,
+                    prov=prov,
+                )
+
     def _handle_heading(self, tag: Tag, doc: DoclingDocument) -> list[RefItem]:
         added_ref = []
         tag_name = tag.name.lower()
@@ -3184,34 +3314,44 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             tag=tag,
             source_tag_id=annotated_text.source_tag_id,
         )
+        # A heading with formatting or a link on only part of its text has no text of
+        # its own: a leading InlineGroup holds its runs (see AGENTS.md).
+        runs = (
+            annotated_text_list.simplify_text_elements()
+            .normalize_whitespace()
+            .simplify_text_elements()
+        )
+        # A sole code or formula run also goes in the group: the heading keeps its
+        # type (see AGENTS.md).
+        rich = any(
+            run.formatting != runs[0].formatting
+            or run.hyperlink != runs[0].hyperlink
+            or run.code != runs[0].code
+            or run.formula != runs[0].formula
+            or run.code
+            or run.formula
+            for run in runs
+        )
+        heading: TitleItem | SectionHeaderItem
         # the first level is for the title item
         if level == 1:
             for key in self.parents.keys():
                 self.parents[key] = None
             self.level = 0
-            self.parents[self.level + 1] = doc.add_title(
-                text_clean,
+            heading = doc.add_title(
+                "" if rich else text_clean,
                 content_layer=self.content_layer,
-                formatting=annotated_text.formatting,
-                hyperlink=annotated_text.hyperlink,
+                formatting=None if rich else annotated_text.formatting,
+                hyperlink=None if rich else annotated_text.hyperlink,
                 prov=prov,
             )
-            p1 = self.parents[self.level + 1]
-            if p1 is not None:
-                added_ref = [p1.get_ref()]
         # the other levels need to be lowered by 1 if a title was set
         else:
             level -= 1
             if level > self.level:
-                # add invisible group
+                # A skipped level has no item: its content stays in the same container.
                 for i in range(self.level, level):
-                    _log.debug(f"Adding invisible group to level {i}")
-                    self.parents[i + 1] = doc.add_group(
-                        name=f"header-{i + 1}",
-                        label=GroupLabel.SECTION,
-                        parent=self.parents[i],
-                        content_layer=self.content_layer,
-                    )
+                    self.parents[i + 1] = self.parents[i]
                 self.level = level
             elif level < self.level:
                 # remove the tail
@@ -3220,19 +3360,22 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         _log.debug(f"Remove the tail of level {key}")
                         self.parents[key] = None
                 self.level = level
-            self.parents[self.level + 1] = doc.add_heading(
+            heading = doc.add_heading(
                 parent=self.parents[self.level],
-                text=text_clean,
+                text="" if rich else text_clean,
                 orig=annotated_text.text,
                 level=self.level,
                 content_layer=self.content_layer,
-                formatting=annotated_text.formatting,
-                hyperlink=annotated_text.hyperlink,
+                formatting=None if rich else annotated_text.formatting,
+                hyperlink=None if rich else annotated_text.hyperlink,
                 prov=prov,
             )
-            p2 = self.parents[self.level + 1]
-            if p2 is not None:
-                added_ref = [p2.get_ref()]
+        if rich:
+            self._add_inline_runs(owner=heading, runs=runs, tag=tag, doc=doc)
+        added_ref = [heading.get_ref()]
+        # The structure is flat: the content of the section follows the heading in
+        # the same container, not under the heading.
+        self.parents[self.level + 1] = self.parents[self.level]
         self.level += 1
         for img_tag in tag("img"):
             if isinstance(img_tag, Tag):
@@ -3338,8 +3481,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if not item_text:
             return None
 
-        if len(min_parts) > 1 or min_parts[0].formula:
-            # Complex content - create list item with inline group
+        if len(min_parts) > 1 or min_parts[0].formula or min_parts[0].code:
+            # Complex content - create list item with inline group. A sole formula
+            # or code run is in the group too, so that it keeps its type.
             item_prov = self._make_text_prov(text=item_text, tag=tag)
             list_item = doc.add_list_item(
                 text="",
@@ -3352,7 +3496,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.parents[self.level + 1] = list_item
             self.level += 1
 
-            with self._use_inline_group(min_parts, doc):
+            with self._use_inline_group(min_parts, doc, force=True):
                 compacted_parts = self._compact_adjacent_single_char_parts(min_parts)
                 # Already normalized as one block above -- no per-run strip. A <br> is not
                 # whitespace there, so it can still sit at an edge of the item: trim it.
@@ -3904,29 +4048,24 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         tag_name = tag.name.lower()
 
         if tag_name == "figure":
-            # 1. Walk all direct children except <figcaption>, including text
-            # placed directly in the figure. This leaves <figcaption> in the tree
-            # so _emit_image can find it and link it to the PictureItem.
-            added_refs.extend(self._walk(tag, doc, skip_tags=frozenset({"figcaption"})))
-
-            # 2. Check if an image was produced. If so, _emit_image handled the caption.
-            any_image_produced = any(
-                isinstance(ref.resolve(doc), PictureItem) for ref in added_refs
-            )
-
-            # 3. If no image was produced, manually handle the <figcaption>
-            # and link it to the first item (e.g., a table).
-            if not any_image_produced and id(tag) not in self._captioned_figure_ids:
+            # Track only blocks in this figure. A nested figure handles its
+            # own caption, even when it creates a placeholder for a video.
+            self._figure_owners.append(None)
+            try:
+                added_refs.extend(
+                    self._walk(tag, doc, skip_tags=frozenset({"figcaption"}))
+                )
+            finally:
+                owner = self._figure_owners.pop()
+            if id(tag) not in self._captioned_figure_ids:
                 caption_tag = tag.find("figcaption", recursive=False)
                 if isinstance(caption_tag, Tag):
-                    # Emit the caption as a standalone item under the current parent
                     cap_item = self._emit_caption(caption_tag, doc)
-
-                    # Populate the captions list on the TableItem if present
-                    if cap_item is not None and added_refs:
-                        first_item = added_refs[0].resolve(doc)
-                        if isinstance(first_item, TableItem):
-                            first_item.captions.append(cap_item.get_ref())
+                    if cap_item is not None:
+                        if owner is None:
+                            added_refs.append(add_empty_owner(doc, cap_item).get_ref())
+                        else:
+                            owner.captions.append(cap_item.get_ref())
 
         elif tag_name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             heading_refs = self._handle_heading(tag, doc)
@@ -3943,7 +4082,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             for part in annotated_texts.split_by_newline():
                 part = part.normalize_whitespace()
                 compacted_part = self._compact_adjacent_single_char_parts(part)
-                with self._use_inline_group(part, doc) as inline_ref:
+                # A bare CodeItem would serialize as a code block.
+                with self._use_inline_group(
+                    part, doc, force=len(part) == 1 and bool(part[0].code)
+                ) as inline_ref:
                     for annotated_text, source_tag_ids in compacted_part:
                         # See above: a surviving whitespace-only run is a significant boundary.
                         if annotated_text.text:
@@ -4023,6 +4165,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 content_layer=self.content_layer,
                 caption=cap_item,
             )
+            if self._figure_owners and self._figure_owners[-1] is None:
+                self._figure_owners[-1] = docling_table
             added_refs.append(docling_table.get_ref())
             self.parse_table_data(
                 tag, doc, docling_table, num_rows, num_cols, table_rows=table_rows
@@ -4075,6 +4219,29 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     update={"text": tail.text.rstrip()}
                 )
             language_hint = self._code_language_hint(tag)
+            if (
+                self._figure_owners
+                and self._figure_owners[-1] is None
+                and len(annotated_texts) > 1
+            ):
+                # The caption belongs to the whole block, not to one styled run.
+                runs = AnnotatedTextList(
+                    part.model_copy(
+                        update={"text": part.text.replace(_BR_SENTINEL, "\n")}
+                    )
+                    for part in annotated_texts
+                )
+                block = doc.add_code(
+                    parent=self.parents[self.level],
+                    text="",
+                    content_layer=self.content_layer,
+                    code_language=detect_code_language(
+                        "".join(part.text for part in runs), hint=language_hint
+                    ),
+                )
+                self._add_inline_runs(owner=block, runs=runs, tag=tag, doc=doc)
+                self._figure_owners[-1] = block
+                return [block.get_ref()]
             with self._use_inline_group(annotated_texts, doc) as inline_ref:
                 for i, annotated_text in enumerate(annotated_texts):
                     # In preformatted text, each <br> is a newline. No strip: the block
@@ -4111,6 +4278,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         hyperlink=annotated_text.hyperlink,
                         prov=prov,
                     )
+                    if self._figure_owners and self._figure_owners[-1] is None:
+                        self._figure_owners[-1] = docling_code2
                     if inline_ref is None:
                         added_refs.append(docling_code2.get_ref())
             if inline_ref is not None:
@@ -5761,26 +5930,42 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         cap_list = self._extract_text_and_hyperlink_recursively(
             caption_tag, find_parent_annotation=True
         )
-        cap_anno = cap_list.normalize_whitespace().to_single_text_element()
-        if not cap_anno.text or not cap_anno.text.strip():
-            return None
+        return self._add_caption_runs(
+            cap_list, caption_tag, doc, self.parents[self.level]
+        )
 
-        cap_text = HTMLDocumentBackend._clean_unicode(cap_anno.text.strip())
-        cap_prov = self._make_prov(
-            text=cap_text,
-            tag=caption_tag,
-            source_tag_id=cap_anno.source_tag_id,
+    def _add_caption_runs(
+        self,
+        parts: AnnotatedTextList,
+        tag: Tag,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+    ) -> TextItem | None:
+        runs = (
+            parts.simplify_text_elements()
+            .normalize_whitespace()
+            .simplify_text_elements()
         )
-        return doc.add_text(
+        single = runs.to_single_text_element()
+        text = self._clean_unicode(single.text.strip())
+        if not text:
+            return None
+        rich = len(runs) > 1 or runs[0].code or runs[0].formula
+        caption = doc.add_text(
             label=DocItemLabel.CAPTION,
-            text=cap_text,
-            orig=cap_anno.text,
+            text="" if rich else text,
+            orig=single.text,
             content_layer=self.content_layer,
-            formatting=cap_anno.formatting,
-            hyperlink=cap_anno.hyperlink,
-            prov=cap_prov,
-            parent=self.parents[self.level],
+            formatting=None if rich else single.formatting,
+            hyperlink=None if rich else single.hyperlink,
+            prov=self._make_prov(
+                text=text, tag=tag, source_tag_id=single.source_tag_id
+            ),
+            parent=parent,
         )
+        if rich:
+            self._add_inline_runs(owner=caption, runs=runs, tag=tag, doc=doc)
+        return caption
 
     def _emit_image(self, img_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
         figure = img_tag.find_parent("figure")
@@ -5809,9 +5994,17 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(figure, Tag) and id(figure) not in self._captioned_figure_ids:
             caption_tag = figure.find("figcaption", recursive=False)
             if isinstance(caption_tag, Tag):
-                caption = self._extract_text_and_hyperlink_recursively(
-                    caption_tag, find_parent_annotation=True
-                )
+                # The image's enclosing link and formatting do not apply
+                # to its sibling figcaption. Read the caption's own ancestors.
+                hyperlink, formats = self.hyperlink, self.format_tags
+                self.hyperlink = None
+                self.format_tags = self._collect_parent_format_tags(caption_tag)
+                try:
+                    caption = self._extract_text_and_hyperlink_recursively(
+                        caption_tag, find_parent_annotation=True
+                    )
+                finally:
+                    self.hyperlink, self.format_tags = hyperlink, formats
                 caption_prov_tag = caption_tag
                 self._captioned_figure_ids.add(id(figure))
         if not caption and img_tag.get("alt"):
@@ -5839,24 +6032,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         # Add the caption as a child of its picture, as the PDF pipeline does,
         # so that it stays with the picture in its section or table cell.
-        caption_anno_text = caption.normalize_whitespace().to_single_text_element()
-        if caption_anno_text.text:
-            text_clean = HTMLDocumentBackend._clean_unicode(caption_anno_text.text)
-            prov = self._make_prov(
-                text=text_clean,
-                tag=caption_prov_tag or img_tag,
-                source_tag_id=caption_anno_text.source_tag_id,
-            )
-            caption_item = doc.add_text(
-                label=DocItemLabel.CAPTION,
-                text=text_clean,
-                orig=caption_anno_text.text,
-                content_layer=self.content_layer,
-                formatting=caption_anno_text.formatting,
-                hyperlink=caption_anno_text.hyperlink,
-                prov=prov,
-                parent=docling_pic,
-            )
+        caption_item = self._add_caption_runs(
+            caption, caption_prov_tag or img_tag, doc, docling_pic
+        )
+        if caption_item is not None:
             docling_pic.captions.append(caption_item.get_ref())
 
         return docling_pic.get_ref()
@@ -5991,6 +6170,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             ):
                 text = str(item).replace(_BR_SENTINEL, "\n")
                 result = [text]
+            elif isinstance(item, Tag) and (tex := _formula_tex(item)) is not None:
+                # The TeX of the formula, not its preview or MathML annotations, as
+                # `$...$` like the plain text of a formula in the other backends.
+                result = [f"${tex}$" if tex else ""]
             elif isinstance(item, Tag):
                 tag = cast(Tag, item)
                 parts: list[str] = []

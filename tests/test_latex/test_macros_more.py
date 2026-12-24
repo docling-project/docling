@@ -61,7 +61,11 @@ def _body_items(latex_content: bytes) -> list[tuple[str, int | None, str]]:
 
 
 def test_latex_paragraph_and_part_starred_and_short_title():
-    """Test starred \\paragraph and \\part, and an optional short title, give headings"""
+    """Test starred \\paragraph and \\part, and an optional short title, give headings
+
+    The article uses \\part, so \\part is level 1 and \\section would be level 2;
+    \\paragraph is three levels below \\section.
+    """
     latex_content = rb"""
     \documentclass{article}
     \begin{document}
@@ -74,9 +78,9 @@ def test_latex_paragraph_and_part_starred_and_short_title():
     assert _body_items(latex_content) == [
         ("section_header", 1, "Unnumbered Part"),
         ("section_header", 1, "Long Part"),
-        ("section_header", 4, "Unnumbered Para"),
+        ("section_header", 5, "Unnumbered Para"),
         ("text", None, "Text A."),
-        ("section_header", 4, "Long Para"),
+        ("section_header", 5, "Long Para"),
         ("text", None, "Text B."),
     ]
 
@@ -372,7 +376,8 @@ def test_latex_nested_formatting_macros():
         )
         doc = backend.convert()
 
-        all_text = " ".join(
+        # The runs of a paragraph join without a separator.
+        all_text = "".join(
             t.text for t in doc.texts if t.content_layer == ContentLayer.BODY
         )
         assert expected in all_text, (
@@ -437,7 +442,8 @@ def _convert_latex_body(body: bytes, preamble: bytes = b""):
         (
             "formatting macro",
             b"See \\emph{cats\\index{cat}} here.",
-            ["See cats here."],
+            # The emphasis is a run of its own.
+            ["See ", "cats", " here."],
         ),
         (
             "footnote",

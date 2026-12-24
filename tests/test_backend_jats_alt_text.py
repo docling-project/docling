@@ -59,8 +59,13 @@ def test_jats_figure_alt_text_association_and_exports(tmp_path):
     assert [picture.caption_text(doc) for picture in pictures] == captions
     heading = next(item for item in doc.texts if item.text == "Results")
     following = next(item for item in doc.texts if item.text == "Following paragraph.")
-    assert [picture.parent for picture in pictures] == [heading.get_ref()] * 2
-    assert following.parent == heading.get_ref()
+    # The structure is flat: the pictures and the paragraph follow the heading
+    # in the body (see AGENTS.md).
+    assert [picture.parent for picture in pictures] == [doc.body.get_ref()] * 2
+    assert following.parent == doc.body.get_ref()
+    body = [ref.cref for ref in doc.body.children]
+    assert body.index(heading.self_ref) < body.index(pictures[0].self_ref)
+    assert body.index(pictures[1].self_ref) < body.index(following.self_ref)
 
     json_path = tmp_path / "figures.json"
     doc.save_as_json(json_path)

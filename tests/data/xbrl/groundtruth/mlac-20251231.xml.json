@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.13.0",
   "name": "mlac-20251231",
   "furniture": {
     "self_ref": "#/furniture",
@@ -3499,8 +3499,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Preference Shares ",
-      "text": "Preference Shares ",
+      "orig": "Preference Shares",
+      "text": "Preference Shares",
       "formatting": {
         "bold": true,
         "italic": true,
@@ -3518,8 +3518,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "— ",
-      "text": "- ",
+      "orig": " —",
+      "text": " -",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -3537,8 +3537,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The Company is authorized to issue 5,000,000 preference shares with a par value of $0.0001 per share. As of December 31, 2025 and 2024, there were no preference shares issued or outstanding.",
-      "text": "The Company is authorized to issue 5,000,000 preference shares with a par value of $0.0001 per share. As of December 31, 2025 and 2024, there were no preference shares issued or outstanding."
+      "orig": " The Company is authorized to issue 5,000,000 preference shares with a par value of $0.0001 per share. As of December 31, 2025 and 2024, there were no preference shares issued or outstanding.",
+      "text": " The Company is authorized to issue 5,000,000 preference shares with a par value of $0.0001 per share. As of December 31, 2025 and 2024, there were no preference shares issued or outstanding."
     },
     {
       "self_ref": "#/texts/173",
@@ -3549,8 +3549,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Class A Ordinary Shares ",
-      "text": "Class A Ordinary Shares ",
+      "orig": "Class A Ordinary Shares",
+      "text": "Class A Ordinary Shares",
       "formatting": {
         "bold": true,
         "italic": true,
@@ -3568,8 +3568,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "— ",
-      "text": "- ",
+      "orig": " —",
+      "text": " -",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -3587,8 +3587,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The Company is authorized to issue 445,000,000 Class A ordinary shares with a par value of $0.0001 per share. Holders of the Company’s Class A ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 805,000 Class A ordinary shares issued or outstanding, excluding 23,000,000 Class A ordinary shares subject to possible redemption.",
-      "text": "The Company is authorized to issue 445,000,000 Class A ordinary shares with a par value of $0.0001 per share. Holders of the Company's Class A ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 805,000 Class A ordinary shares issued or outstanding, excluding 23,000,000 Class A ordinary shares subject to possible redemption."
+      "orig": " The Company is authorized to issue 445,000,000 Class A ordinary shares with a par value of $0.0001 per share. Holders of the Company’s Class A ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 805,000 Class A ordinary shares issued or outstanding, excluding 23,000,000 Class A ordinary shares subject to possible redemption.",
+      "text": " The Company is authorized to issue 445,000,000 Class A ordinary shares with a par value of $0.0001 per share. Holders of the Company's Class A ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 805,000 Class A ordinary shares issued or outstanding, excluding 23,000,000 Class A ordinary shares subject to possible redemption."
     },
     {
       "self_ref": "#/texts/176",
@@ -3599,8 +3599,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Class B Ordinary Shares ",
-      "text": "Class B Ordinary Shares ",
+      "orig": "Class B Ordinary Shares",
+      "text": "Class B Ordinary Shares",
       "formatting": {
         "bold": true,
         "italic": true,
@@ -3618,8 +3618,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "— ",
-      "text": "- ",
+      "orig": " —",
+      "text": " -",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -3637,8 +3637,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The Company is authorized to issue 50,000,000 Class B ordinary shares with a par value of $0.0001 per share. Holders of the Class B ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 7,187,500 Class B ordinary shares issued and outstanding.",
-      "text": "The Company is authorized to issue 50,000,000 Class B ordinary shares with a par value of $0.0001 per share. Holders of the Class B ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 7,187,500 Class B ordinary shares issued and outstanding."
+      "orig": " The Company is authorized to issue 50,000,000 Class B ordinary shares with a par value of $0.0001 per share. Holders of the Class B ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 7,187,500 Class B ordinary shares issued and outstanding.",
+      "text": " The Company is authorized to issue 50,000,000 Class B ordinary shares with a par value of $0.0001 per share. Holders of the Class B ordinary shares are entitled to one vote for each share. At December 31, 2025 and 2024, there were 7,187,500 Class B ordinary shares issued and outstanding."
     },
     {
       "self_ref": "#/texts/179",

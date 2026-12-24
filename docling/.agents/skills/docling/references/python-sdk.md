@@ -646,6 +646,11 @@ for i, pic in enumerate(doc.pictures):
 
 ### Re-converting a saved DoclingDocument JSON
 
+The JSON backend converts legacy `PARAGRAPH` labels to `TEXT` and repairs caption
+links by default. To keep the saved labels and links, pass
+`DoclingJSONBackendOptions(normalize=False)` as the `backend_options` of
+`DoclingJSONFormatOption`. Image access controls apply with either setting.
+
 Converting a `.json` DoclingDocument again (e.g. to re-export it) ignores image
 references to local files (paths, `file:` URIs), with a warning; embedded
 `data:` images and `http(s)` URLs are kept. So a document saved with
@@ -653,14 +658,14 @@ references to local files (paths, `file:` URIs), with a warning; embedded
 opt in (SDK only; the CLI always ignores them):
 
 ```python
-from docling.datamodel.backend_options import DeclarativeBackendOptions
+from docling.datamodel.backend_options import DoclingJSONBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter, DoclingJSONFormatOption
 
 converter = DocumentConverter(
     format_options={
         InputFormat.JSON_DOCLING: DoclingJSONFormatOption(
-            backend_options=DeclarativeBackendOptions(enable_local_fetch=True)
+            backend_options=DoclingJSONBackendOptions(enable_local_fetch=True)
         ),
     }
 )

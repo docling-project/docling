@@ -1,4 +1,4 @@
-<doclang version="0.10">
+<doclang version="0.11">
   <text>
     <layer value="furniture"/>
     \documentclass{article}
@@ -142,11 +142,11 @@
   <heading>Attention Is All You Need</heading>
   <text>Ashish Vaswani</text>
   <footnote>Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started the effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and has been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head attention and the parameter-free position representation and became the other person involved in nearly every detail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and tensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and efficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and implementing tensor2tensor, replacing our earlier codebase, greatly improving results and massively accelerating our research.</footnote>
-  <text>Google Brain avaswani@google.com Noam Shazeer[1] Google Brain noam@google.com Niki Parmar[1] Google Research nikip@google.com Jakob Uszkoreit[1] Google Research usz@google.com Llion Jones[1] Google Research llion@google.com Aidan N. Gomez[1]</text>
+  <text>Google Brain <code>avaswani@google.com</code> Noam Shazeer[1] Google Brain <code>noam@google.com</code> Niki Parmar[1] Google Research <code>nikip@google.com</code> Jakob Uszkoreit[1] Google Research <code>usz@google.com</code> Llion Jones[1] Google Research <code>llion@google.com</code> Aidan N. Gomez[1]</text>
   <footnote>Work performed while at Google Brain.</footnote>
-  <text>University of Toronto aidan@cs.toronto.edu Łukasz Kaiser[1] Google Brain lukaszkaiser@google.com Illia Polosukhin[1]</text>
+  <text>University of Toronto <code>aidan@cs.toronto.edu</code> Łukasz Kaiser[1] Google Brain <code>lukaszkaiser@google.com</code> Illia Polosukhin[1]</text>
   <footnote>Work performed while at Google Research.</footnote>
-  <text>illia.polosukhin@gmail.com</text>
+  <text><code>illia.polosukhin@gmail.com</code></text>
   <text>Provided proper attribution is provided, Google hereby grants permission to reproduce the tables and figures in this paper solely for use in journalistic or scholarly works.</text>
   <heading level="2">Abstract</heading>
   <text><content>The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being  more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the existing best results, including ensembles, by over 2 BLEU.  On the WMT 2014 English-to-French translation task, our model establishes a new single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs, a small fraction of the training costs of the best models from the literature. We show that the Transformer generalizes well to other tasks by applying it successfully to English constituency parsing  both with large and limited training data.</content></text>
@@ -232,56 +232,56 @@
   <text>The third is the path length between long-range dependencies in the network. Learning long-range dependencies is a key challenge in many sequence transduction tasks. One key factor affecting the ability to learn such dependencies is the length of the paths forward and backward signals have to traverse in the network. The shorter these paths between any combination of positions in the input and output sequences, the easier it is to learn long-range dependencies [hochreiter2001gradient]. Hence we also compare the maximum path length between any two input and output positions in networks composed of the different layer types.</text>
   <table>
     <caption>Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types. <formula>n</formula> is the sequence length, <formula>d</formula> is the representation dimension, <formula>k</formula> is the kernel size of convolutions and <formula>r</formula> the size of the neighborhood in restricted self-attention.</caption>
-    <fcel/>
+    <ched/>
     Layer Type
-    <fcel/>
+    <ched/>
     Complexity per Layer
-    <fcel/>
+    <ched/>
     Sequential
-    <fcel/>
+    <ched/>
     Maximum Path Length
     <nl/>
     <ecel/>
     <ecel/>
-    <fcel/>
+    <ched/>
     Operations
     <ecel/>
     <nl/>
     <fcel/>
     Self-Attention
     <fcel/>
-    <text><formula>O(n^2 \cdot d)</formula></text>
+    <formula>O(n^2 \cdot d)</formula>
     <fcel/>
-    <text><formula>O(1)</formula></text>
+    <formula>O(1)</formula>
     <fcel/>
-    <text><formula>O(1)</formula></text>
+    <formula>O(1)</formula>
     <nl/>
     <fcel/>
     Recurrent
     <fcel/>
-    <text><formula>O(n \cdot d^2)</formula></text>
+    <formula>O(n \cdot d^2)</formula>
     <fcel/>
-    <text><formula>O(n)</formula></text>
+    <formula>O(n)</formula>
     <fcel/>
-    <text><formula>O(n)</formula></text>
+    <formula>O(n)</formula>
     <nl/>
     <fcel/>
     Convolutional
     <fcel/>
-    <text><formula>O(k \cdot n \cdot d^2)</formula></text>
+    <formula>O(k \cdot n \cdot d^2)</formula>
     <fcel/>
-    <text><formula>O(1)</formula></text>
+    <formula>O(1)</formula>
     <fcel/>
-    <text><formula>O(log_k(n))</formula></text>
+    <formula>O(log_k(n))</formula>
     <nl/>
     <fcel/>
     Self-Attention (restricted)
     <fcel/>
-    <text><formula>O(r \cdot n \cdot d)</formula></text>
+    <formula>O(r \cdot n \cdot d)</formula>
     <fcel/>
-    <text><formula>O(1)</formula></text>
+    <formula>O(1)</formula>
     <fcel/>
-    <text><formula>O(n/r)</formula></text>
+    <formula>O(n/r)</formula>
     <nl/>
   </table>
   <text>As noted in Table [tab:op_complexities], a self-attention layer connects all positions with a constant number of sequentially executed operations, whereas a recurrent layer requires <formula>O(n)</formula> sequential operations. In terms of computational complexity, self-attention layers are faster than recurrent layers when the sequence length <formula>n</formula> is smaller than the representation dimensionality <formula>d</formula>, which is most often the case with sentence representations used by state-of-the-art models in machine translations, such as word-piece [wu2016google] and byte-pair [sennrich2015neural] representations. To improve computational performance for tasks involving very long sequences, self-attention could be restricted to considering only a neighborhood of size <formula>r</formula> in the input sequence centered around the respective output position. This would increase the maximum path length to <formula>O(n/r)</formula>. We plan to investigate this approach further in future work.</text>
@@ -311,25 +311,25 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <heading level="3">Machine Translation</heading>
   <table>
     <caption>The Transformer achieves better BLEU scores than previous state-of-the-art models on the English-to-German and English-to-French newstest2014 tests at a fraction of the training cost.</caption>
-    <fcel/>
+    <ched/>
     Model
-    <fcel/>
+    <ched/>
     BLEU
     <lcel/>
     <ecel/>
-    <fcel/>
+    <ched/>
     Training Cost (FLOPs)
     <lcel/>
     <nl/>
     <ucel/>
-    <fcel/>
+    <ched/>
     EN-DE
-    <fcel/>
+    <ched/>
     EN-FR
     <ecel/>
-    <fcel/>
+    <ched/>
     EN-DE
-    <fcel/>
+    <ched/>
     EN-FR
     <nl/>
     <fcel/>
@@ -349,7 +349,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <ecel/>
     <fcel/>
-    <text><formula>1.0\cdot10^{20}</formula></text>
+    <formula>1.0\cdot10^{20}</formula>
     <nl/>
     <fcel/>
     GNMT + RL \citep{wu2016google}
@@ -359,9 +359,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     39.92
     <ecel/>
     <fcel/>
-    <text><formula>2.3\cdot10^{19}</formula></text>
+    <formula>2.3\cdot10^{19}</formula>
     <fcel/>
-    <text><formula>1.4\cdot10^{20}</formula></text>
+    <formula>1.4\cdot10^{20}</formula>
     <nl/>
     <fcel/>
     ConvS2S \citep{JonasFaceNet2017}
@@ -371,9 +371,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     40.46
     <ecel/>
     <fcel/>
-    <text><formula>9.6\cdot10^{18}</formula></text>
+    <formula>9.6\cdot10^{18}</formula>
     <fcel/>
-    <text><formula>1.5\cdot10^{20}</formula></text>
+    <formula>1.5\cdot10^{20}</formula>
     <nl/>
     <fcel/>
     MoE \citep{shazeer2017outrageously}
@@ -383,9 +383,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     40.56
     <ecel/>
     <fcel/>
-    <text><formula>2.0\cdot10^{19}</formula></text>
+    <formula>2.0\cdot10^{19}</formula>
     <fcel/>
-    <text><formula>1.2\cdot10^{20}</formula></text>
+    <formula>1.2\cdot10^{20}</formula>
     <nl/>
     <fcel/>
     Deep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
@@ -395,7 +395,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <ecel/>
     <fcel/>
-    <text><formula>8.0\cdot10^{20}</formula></text>
+    <formula>8.0\cdot10^{20}</formula>
     <nl/>
     <fcel/>
     GNMT + RL Ensemble \citep{wu2016google}
@@ -405,21 +405,21 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     41.16
     <ecel/>
     <fcel/>
-    <text><formula>1.8\cdot10^{20}</formula></text>
+    <formula>1.8\cdot10^{20}</formula>
     <fcel/>
-    <text><formula>1.1\cdot10^{21}</formula></text>
+    <formula>1.1\cdot10^{21}</formula>
     <nl/>
     <fcel/>
     ConvS2S Ensemble \citep{JonasFaceNet2017}
     <fcel/>
     26.36
     <fcel/>
-    41.29
+    <text><bold>41.29</bold></text>
     <ecel/>
     <fcel/>
-    <text><formula>7.7\cdot10^{19}</formula></text>
+    <formula>7.7\cdot10^{19}</formula>
     <fcel/>
-    <text><formula>1.2\cdot10^{21}</formula></text>
+    <formula>1.2\cdot10^{21}</formula>
     <nl/>
     <fcel/>
     Transformer (base model)
@@ -429,18 +429,18 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     38.1
     <ecel/>
     <fcel/>
-    <text><formula>3.3\cdot10^{18}</formula></text>
+    <formula>3.3\cdot10^{18}</formula>
     <lcel/>
     <nl/>
     <fcel/>
     Transformer (big)
     <fcel/>
-    28.4
+    <text><bold>28.4</bold></text>
     <fcel/>
-    41.8
+    <text><bold>41.8</bold></text>
     <ecel/>
     <fcel/>
-    <text><formula>2.3\cdot10^{19}</formula></text>
+    <formula>2.3\cdot10^{19}</formula>
     <lcel/>
     <nl/>
   </table>
@@ -454,29 +454,29 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <table>
     <caption><content>Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities.</content></caption>
     <ecel/>
-    <fcel/>
-    <text><formula>N</formula></text>
-    <fcel/>
-    <text><formula>d_{\text{model}}</formula></text>
-    <fcel/>
-    <text><formula>d_{\text{ff}}</formula></text>
-    <fcel/>
-    <text><formula>h</formula></text>
-    <fcel/>
-    <text><formula>d_k</formula></text>
-    <fcel/>
-    <text><formula>d_v</formula></text>
-    <fcel/>
-    <text><formula>P_{drop}</formula></text>
-    <fcel/>
-    <text><formula>\epsilon_{ls}</formula></text>
-    <fcel/>
+    <ched/>
+    <formula>N</formula>
+    <ched/>
+    <formula>d_{\text{model}}</formula>
+    <ched/>
+    <formula>d_{\text{ff}}</formula>
+    <ched/>
+    <formula>h</formula>
+    <ched/>
+    <formula>d_k</formula>
+    <ched/>
+    <formula>d_v</formula>
+    <ched/>
+    <formula>P_{drop}</formula>
+    <ched/>
+    <formula>\epsilon_{ls}</formula>
+    <ched/>
     train
-    <fcel/>
+    <ched/>
     PPL
-    <fcel/>
+    <ched/>
     BLEU
-    <fcel/>
+    <ched/>
     params
     <nl/>
     <ecel/>
@@ -488,14 +488,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ucel/>
     <ucel/>
     <ucel/>
-    <fcel/>
+    <ched/>
     steps
-    <fcel/>
+    <ched/>
     (dev)
-    <fcel/>
+    <ched/>
     (dev)
-    <fcel/>
-    <text><formula>\times10^6</formula></text>
+    <ched/>
+    <formula>\times10^6</formula>
     <nl/>
     <fcel/>
     base
@@ -874,9 +874,9 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <fcel/>
     300K
     <fcel/>
-    4.33
+    <text><bold>4.33</bold></text>
     <fcel/>
-    26.4
+    <text><bold>26.4</bold></text>
     <fcel/>
     213
     <nl/>
@@ -887,11 +887,11 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <heading level="3">English Constituency Parsing</heading>
   <table>
     <caption>The Transformer generalizes well to English constituency parsing (Results are on Section 23 of WSJ)</caption>
-    <fcel/>
+    <ched/>
     Parser
-    <fcel/>
+    <ched/>
     Training
-    <fcel/>
+    <ched/>
     WSJ 23 F1
     <nl/>
     <fcel/>
@@ -988,7 +988,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <text>In this work, we presented the Transformer, the first sequence transduction model based entirely on attention, replacing the recurrent layers most commonly used in encoder-decoder architectures with multi-headed self-attention.</text>
   <text>For translation tasks, the Transformer can be trained significantly faster than architectures based on recurrent or convolutional layers. On both WMT 2014 English-to-German and WMT 2014 English-to-French translation tasks, we achieve a new state of the art. In the former task our best model outperforms even all previously reported ensembles.</text>
   <text>We are excited about the future of attention-based models and plan to apply them to other tasks. We plan to extend the Transformer to problems involving input and output modalities other than text and to investigate local, restricted attention mechanisms to efficiently handle large inputs and outputs such as images, audio and video. Making generation less sequential is another research goals of ours.</text>
-  <text>The code we used to train and evaluate our models is available at https://github.com/tensorflow/tensor2tensor.</text>
+  <text>The code we used to train and evaluate our models is available at <text><href uri="https://github.com/tensorflow/tensor2tensor"/>https://github.com/tensorflow/tensor2tensor</text>.</text>
   <heading level="5">Acknowledgements</heading>
   <text>We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration.</text>
   <heading level="2">References</heading>

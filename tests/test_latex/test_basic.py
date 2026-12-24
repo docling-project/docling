@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 from docling_core.transforms.serializer.latex import LaTeXParams
-from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
+from docling_core.types.doc import (
+    ContentLayer,
+    DocItemLabel,
+    GroupLabel,
+    SectionHeaderItem,
+)
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
@@ -99,11 +104,7 @@ def test_latex_escaped_chars():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    text_items = [
-        t.text
-        for t in doc.texts
-        if t.label == DocItemLabel.TEXT or t.label == DocItemLabel.PARAGRAPH
-    ]
+    text_items = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
     full_text = " ".join(text_items)
 
     # "23%" should be together, not "23" and "%" split
@@ -521,3 +522,107 @@ def test_latex_author_date():
     md = doc.export_to_markdown()
     assert "Jane Doe" in md
     assert "January 2025" in md
+
+
+@pytest.mark.parametrize(
+    "includes", [r"\input{f10}\input{f1}", r"\input{f1}\input{f10}"]
+)
+def test_heading_scan_uses_the_shortest_include_path(tmp_path: Path, includes: str):
+    # Only the direct path to f10 has enough depth left to include the chapter.
+    for i in range(1, 10):
+        (tmp_path / f"f{i}.tex").write_text(rf"\input{{f{i + 1}}}", encoding="utf-8")
+    (tmp_path / "f10.tex").write_text(r"\input{chapter}", encoding="utf-8")
+    (tmp_path / "chapter.tex").write_text(r"\chapter{Top}", encoding="utf-8")
+    main = tmp_path / "main.tex"
+    main.write_text(
+        "\\documentclass{book}\n\\begin{document}"
+        + includes
+        + r"\section{Child}Body.\end{document}",
+        encoding="utf-8",
+    )
+    doc = DocumentConverter().convert(main).document
+    assert [
+        (h.text, h.level) for h in doc.texts if isinstance(h, SectionHeaderItem)
+    ] == [("Top", 1), ("Child", 2)]
+
+
+def test_latex_heading_scan_reads_each_input_file_once(tmp_path, monkeypatch):
+    """A file that the document includes many times is scanned for headings once.
+
+    Each file of the chain includes the next one two times. The conversion keeps
+    every copy of the content; only the scan for the heading commands is once
+    for each file.
+    """
+    for index in range(1, 5):
+        include = (
+            f"\\input{{f{index + 1}}}\n\\input{{f{index + 1}}}\n" if index < 4 else ""
+        )
+        (tmp_path / f"f{index}.tex").write_text(f"Text {index}.\n\n{include}")
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\section{Top}\n"
+        "\\input{f1}\n\\input{f1}\n\\end{document}\n"
+    )
+    scans = []
+    scan = LatexDocumentBackend._find_heading_commands
+
+    def counting_scan(self, *args, **kwargs):
+        scans.append(args[0])
+        return scan(self, *args, **kwargs)
+
+    monkeypatch.setattr(LatexDocumentBackend, "_find_heading_commands", counting_scan)
+    in_doc = InputDocument(
+        path_or_stream=main_file, format=InputFormat.LATEX, backend=LatexDocumentBackend
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=main_file).convert()
+
+    # The main document and the four files: one scan each.
+    assert len(scans) == 5
+    texts = [item.text for item in doc.texts if item.label == DocItemLabel.TEXT]
+    assert [texts.count(f"Text {index}.") for index in range(1, 5)] == [2, 4, 8, 16]
+
+
+@pytest.mark.parametrize(
+    ("environment", "body", "owner"),
+    [
+        (
+            "wrapfigure",
+            "\\begin{tabular}{l}a\\\\\\end{tabular}\\captionof{table}{Cap}",
+            "tables",
+        ),
+        ("wraptable", "\\begin{tabular}{l}a\\\\\\end{tabular}\\caption{Cap}", "tables"),
+        (
+            "minipage",
+            "\\includegraphics{missing.png}\\captionof{figure}{Cap}",
+            "pictures",
+        ),
+    ],
+)
+def test_latex_caption_belongs_to_the_item_of_its_float(environment, body, owner):
+    """Each caption of a float environment is in the `captions` of its item.
+
+    `\\captionof{table}` outside a float gets an empty table that owns it.
+    """
+    latex = (
+        "\\documentclass{article}\\begin{document}\n"
+        f"\\begin{{{environment}}}{{r}}{{0.3\\textwidth}}\n{body}\n\\end{{{environment}}}\n"
+        "\\captionof{table}{Alone}\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex.encode()),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(
+        in_doc=in_doc, path_or_stream=BytesIO(latex.encode())
+    ).convert()
+
+    caption = next(item for item in doc.texts if item.text == "Cap")
+    items = getattr(doc, owner)
+    assert caption.label == DocItemLabel.CAPTION
+    assert [ref.cref for ref in items[0].captions] == [caption.self_ref]
+    alone = next(item for item in doc.texts if item.text == "Alone")
+    assert alone.label == DocItemLabel.CAPTION
+    empty = next(table for table in doc.tables if alone.get_ref() in table.captions)
+    assert empty.data.num_rows == 0

@@ -1567,6 +1567,16 @@ class PipelineOptions(BaseOptions):
             examples=[False],
         ),
     ] = False
+    hierarchical_document_structure: Annotated[
+        bool,
+        Field(
+            description=(
+                "Give the converted document a tree of sections: the content of a section is under its title or "
+                "heading. By default the structure is flat: headings, paragraphs, lists, and tables are siblings."
+            ),
+            examples=[False],
+        ),
+    ] = False
     artifacts_path: Annotated[
         Path | str | None,
         Field(

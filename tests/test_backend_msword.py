@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     Formatting,
     GroupItem,
+    InlineGroup,
     ListGroup,
     ListItem,
     PictureClassificationLabel,
@@ -404,15 +405,13 @@ def test_chart_caption_is_parented_to_the_chart_container():
     caption = picture.captions[0].resolve(doc)
 
     assert caption.text == title
-    assert picture.parent.cref != "#/body", (
-        "fixture should nest the chart under a heading"
-    )
     assert caption.parent.cref == picture.parent.cref, (
         f"caption is parented to {caption.parent.cref}, expected {picture.parent.cref}"
     )
     container = picture.parent.resolve(doc)
-    assert caption.self_ref in [child.cref for child in container.children]
-    assert caption.self_ref not in [child.cref for child in doc.body.children]
+    # The caption is in the container of its chart, once.
+    children = [child.cref for child in container.children]
+    assert children.count(caption.self_ref) == 1
 
 
 def _docx_with_chart_xml(rewrite) -> BytesIO:
@@ -705,7 +704,9 @@ def test_handle_pictures(documents):
     assert doc.pictures[0].parent == doc.pictures[1].parent
     assert isinstance(doc.pictures[2].parent.resolve(doc), GroupItem)
     assert doc.pictures[2].parent == doc.pictures[3].parent
-    assert isinstance(doc.pictures[4].parent.resolve(doc), SectionHeaderItem)
+    # The structure is flat: pictures in a section are in the body, not under
+    # the heading.
+    assert doc.pictures[4].parent == doc.body.get_ref()
     assert doc.pictures[4].parent == doc.pictures[5].parent
 
 
@@ -1792,7 +1793,15 @@ def test_handle_text_elements_heading_defaults_to_non_numbered_when_style_missin
     monkeypatch.setattr(backend, "_get_numId_and_ilvl", lambda paragraph: (None, None))
 
     def fake_add_heading(
-        doc, level, text, is_numbered_style, numid=None, ilevel=None, equations=None
+        doc,
+        level,
+        text,
+        is_numbered_style,
+        numid=None,
+        ilevel=None,
+        equations=None,
+        elements=None,
+        paragraph=None,
     ):
         captured["heading"] = (level, text, is_numbered_style)
         return []
@@ -2186,7 +2195,13 @@ def _add_code_style(document, name: str = "Source Code", font: str | None = None
 
 
 def _code_items(doc: DoclingDocument) -> list[CodeItem]:
-    return [it for it in doc.texts if isinstance(it, CodeItem)]
+    """The code blocks: inline code is a run in the InlineGroup of a paragraph."""
+    return [
+        it
+        for it in doc.texts
+        if isinstance(it, CodeItem)
+        and not isinstance(it.parent.resolve(doc), InlineGroup)
+    ]
 
 
 def _plain_texts(doc: DoclingDocument) -> set[str]:
@@ -2197,6 +2212,56 @@ def _plain_texts(doc: DoclingDocument) -> set[str]:
         for item in doc.texts
         if isinstance(item, TextItem) and not isinstance(item, CodeItem)
     }
+
+
+@pytest.mark.parametrize("paragraph_style", ["Normal", "List Bullet"])
+@pytest.mark.parametrize("bold_first", [False, True])
+def test_adjacent_code_preserves_formatting(tmp_path, paragraph_style, bold_first):
+    word = Document()
+    style = word.styles.add_style("Verbatim Char", WD_STYLE_TYPE.CHARACTER)
+    style.font.name = "Courier New"
+    paragraph = word.add_paragraph(style=paragraph_style)
+    paragraph.add_run("left", style=style).bold = bold_first
+    paragraph.add_run("right", style=style).bold = not bold_first
+    doc = _convert_built(word, tmp_path)
+    runs = [t for t in doc.texts if isinstance(t, CodeItem)]
+    assert [(t.text, bool(t.formatting and t.formatting.bold)) for t in runs] == [
+        ("left", bold_first),
+        ("right", not bold_first),
+    ]
+    assert runs[0].parent == runs[1].parent
+    assert runs[0].parent is not None
+    assert isinstance(runs[0].parent.resolve(doc), InlineGroup)
+    bold = "left" if bold_first else "right"
+    assert f"<code><bold>{bold}</bold></code>" in doc.export_to_doclang()
+
+
+@pytest.mark.parametrize("paragraph_style", ["Normal", "Heading 1", "List Bullet"])
+@pytest.mark.parametrize("text, font", [("linked", None), ("print(42)", "Courier New")])
+def test_hyperlink_keeps_code_style(tmp_path, paragraph_style, text, font):
+    word = Document()
+    style = word.styles.add_style("HTML Code", WD_STYLE_TYPE.CHARACTER)
+    paragraph = word.add_paragraph(style=paragraph_style)
+    run = paragraph.add_run(text, style=style)
+    if font:
+        run.font.name = font
+    link = OxmlElement("w:hyperlink")
+    url = "https://example.com/"
+    link.set(qn("r:id"), paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    link.append(run._r)
+    paragraph._p.append(link)
+    doc = _convert_built(word, tmp_path)
+    code = doc.texts[-1]
+    assert isinstance(code, CodeItem)
+    assert (code.text, str(code.hyperlink)) == (text, url)
+    assert code.parent is not None
+    group = code.parent.resolve(doc)
+    assert isinstance(group, InlineGroup)
+    assert group.parent is not None
+    assert group.parent.resolve(doc) is (
+        doc.body if paragraph_style == "Normal" else doc.texts[0]
+    )
+    assert f'<href uri="{url}"/>' in doc.export_to_doclang()
 
 
 def test_docx_code_blocks():
@@ -2220,8 +2285,18 @@ def test_docx_code_blocks():
         "        a, b = b, a + b\n    return a"
     ), "Consecutive monospaced paragraphs should merge with indentation preserved"
 
+    # A monospaced word in prose is inline code, not a code block.
+    printf = next(
+        it for it in doc.texts if isinstance(it, CodeItem) and it.text == "printf"
+    )
+    runs = [ref.resolve(doc) for ref in printf.parent.resolve(doc).children]
+    assert [(type(run).__name__, run.text) for run in runs] == [
+        ("TextItem", "Call the "),
+        ("CodeItem", "printf"),
+        ("TextItem", " function to print formatted output to standard out."),
+    ]
+
     negative_texts = {
-        "Call the printf function to print formatted output to standard out.",
         "See the original source for details.",
         "Listing 3.2",
         "This memo is set in a typewriter face for a vintage look and feel throughout.",
@@ -3398,7 +3473,8 @@ def test_equation_next_to_symbol_font_text_is_kept(tmp_path):
     assert ("sym \N{GREEK SMALL LETTER ALPHA}", DocItemLabel.TEXT) in texts
     assert ("\N{GREEK SMALL LETTER BETA}", DocItemLabel.TEXT) in texts
     formulas = [text for text, label in texts if label == DocItemLabel.FORMULA]
-    assert formulas == ["x=1", "x=1"]
+    # Two paragraphs and the rich cell each keep the equation as a formula.
+    assert formulas == ["x=1", "x=1", "x=1"]
     cell_texts = [cell.text for cell in doc.tables[0].data.table_cells]
     assert cell_texts == ["\N{GREEK SMALL LETTER ALPHA}$x=1$", "b"]
 
@@ -3844,3 +3920,41 @@ def test_alt_main_part_detection_leaves_plain_docx_alone():
             )
             is True
         )
+
+
+@pytest.mark.parametrize("position", ["before", "after", "alone"])
+def test_word_table_caption(tmp_path: Path, position: str) -> None:
+    word = Document()
+    if position == "after":
+        word.add_table(rows=2, cols=2).cell(0, 0).text = "Data"
+    # A localized label requires the sequence field to identify a missing table.
+    para = word.add_paragraph("Tabelle ", style="Caption")
+    for kind in ("begin", "separate", "end"):
+        field = OxmlElement("w:fldChar")
+        field.set(qn("w:fldCharType"), kind)
+        para.add_run()._r.append(field)
+        if kind == "begin":
+            instruction = OxmlElement("w:instrText")
+            instruction.text = r" SEQ Table \* ARABIC "
+            para.add_run()._r.append(instruction)
+        elif kind == "separate":
+            para.add_run("1")
+    para.add_run(": Results")
+    if position == "before":
+        word.add_table(rows=2, cols=2).cell(0, 0).text = "Data"
+    doc = _convert_built(word, tmp_path)
+    (table,) = doc.tables
+    assert table.data.num_rows == (0 if position == "alone" else 2)
+    (ref,) = table.captions
+    caption = ref.resolve(doc)
+    assert (caption.label, caption.text) == (DocItemLabel.CAPTION, "Tabelle 1: Results")
+    assert doc.export_to_markdown().count("Results") == 1
+
+
+def test_word_captions_before_successive_tables(tmp_path: Path) -> None:
+    word = Document()
+    for title in ("Table 1", "Table 2"):
+        word.add_paragraph(title, style="Caption")
+        word.add_table(rows=2, cols=2).cell(0, 0).text = title
+    doc = _convert_built(word, tmp_path)
+    assert [table.caption_text(doc) for table in doc.tables] == ["Table 1", "Table 2"]

@@ -170,7 +170,7 @@ def _build_context_db() -> Any:
             MacroSpec("preprint", "{"),
             MacroSpec("parbox", "[{{"),
             MacroSpec("caption", "*[{"),
-            MacroSpec("captionof", "{{"),
+            MacroSpec("captionof", "*{[{"),
             MacroSpec("bibitem", "[{"),
             MacroSpec("bibliographystyle", "{"),
             MacroSpec("newtheorem", "*{[{["),
@@ -189,7 +189,17 @@ def _build_context_db() -> Any:
     # arguments would stay in the body and be read as text glued together.
     db.add_context_category(
         "docling-links",
-        macros=[MacroSpec("href", "[{{")],
+        macros=[MacroSpec("href", "[{{"), MacroSpec("hyperref", "[{")],
+        prepend=True,
+    )
+    # The same for the formatting macros of ulem, soul and fixltx2e: their argument
+    # is the formatted text.
+    db.add_context_category(
+        "docling-formatting",
+        macros=[
+            MacroSpec(name, "{")
+            for name in ("sout", "uline", "st", "textsubscript", "textsuperscript")
+        ],
         prepend=True,
     )
     # Consume \tabularnewline's optional star and length so they do not enter cells.

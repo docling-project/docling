@@ -245,9 +245,9 @@ def test_heading_keeps_only_formatting_of_all_its_text(
     assert (str(header.hyperlink) if header.hyperlink else None) == hyperlink
 
 
-def test_caption_with_partial_link_has_no_hyperlink():
+def test_caption_keeps_its_own_link_separate_from_the_image_link():
     html = (
-        b"<html><body><figure><img src='a.png' alt=''>"
+        b"<html><body><figure><a href='/photo'><img src='a.png' alt=''></a>"
         b"<figcaption>Female mallard in <a href='/wiki/Cornwall'>Cornwall</a>,"
         b" England</figcaption></figure></body></html>"
     )
@@ -260,7 +260,12 @@ def test_caption_with_partial_link_has_no_hyperlink():
     doc = in_doc._backend.convert()
     captions = [item for item in doc.texts if item.label == DocItemLabel.CAPTION]
     assert len(captions) == 1
-    assert captions[0].text.startswith("Female mallard in Cornwall")
+    group = captions[0].children[0].resolve(doc)
+    runs = [ref.resolve(doc) for ref in group.children]
+    assert "".join(run.text for run in runs).startswith("Female mallard in Cornwall")
+    assert [(run.text, str(run.hyperlink)) for run in runs if run.hyperlink] == [
+        ("Cornwall", "/wiki/Cornwall")
+    ]
     assert captions[0].hyperlink is None
 
 
@@ -1142,20 +1147,28 @@ def test_image_caption_stays_in_the_section_of_its_image(figure: str):
     doc = _convert_html(html)
 
     picture = doc.pictures[0]
-    section = picture.parent.resolve(doc)
-    assert section.text == "One"
+    # The structure is flat: the picture follows heading "One" in the same
+    # container, before heading "Two" (see AGENTS.md).
+    order = [item.self_ref for item, _ in doc.iterate_items()]
+    headings = {
+        item.text: item.self_ref for item in doc.texts if item.text in ("One", "Two")
+    }
+    assert (
+        order.index(headings["One"])
+        < order.index(picture.self_ref)
+        < order.index(headings["Two"])
+    )
+    assert picture.parent == doc.texts[0].parent
     # The caption is a child of its picture, so it stays in section "One"
     caption = picture.captions[0].resolve(doc)
     assert caption.text == "Caption text"
     assert [child.cref for child in picture.children] == [caption.self_ref]
-    para = next(t for t in doc.texts if t.text == "Para one.")
-    assert [child.cref for child in section.children] == [
-        picture.self_ref,
-        para.self_ref,
-    ]
     assert [child.resolve(doc).label for child in doc.body.children] == [
         DocItemLabel.TITLE,
+        DocItemLabel.PICTURE,
+        DocItemLabel.TEXT,
         DocItemLabel.TITLE,
+        DocItemLabel.TEXT,
     ]
 
 
@@ -1165,7 +1178,8 @@ def test_image_caption_stays_in_the_section_of_its_image(figure: str):
         ("<figure>Quote text<figcaption>cap</figcaption></figure>", ["Quote text"]),
         # The boundary space stays on the plain neighbours, outside the code run.
         ("<figure>one <code>two</code> three</figure>", ["one ", "two", " three"]),
-        ("<figure><em>one</em> two</figure>", ["one ", "two"]),
+        # A boundary space stays in the run where the source has it.
+        ("<figure><em>one</em> two</figure>", ["one", " two"]),
         ('<figure><img src="x.png"/>after</figure>', ["after"]),
     ],
 )
@@ -1183,10 +1197,12 @@ def test_text_directly_inside_figure_is_kept(figure: str, expected: list[str]):
 
     body_texts = [t.text for t in doc.texts if t.label != DocItemLabel.CAPTION]
     assert body_texts == ["Title", *expected]
-    # The <figcaption> is still emitted once, as a caption
-    assert [t.text for t in doc.texts if t.label == DocItemLabel.CAPTION] == (
-        ["cap"] if "figcaption" in figure else []
-    )
+    # The <figcaption> is emitted once, as a caption. A figure without a picture
+    # or other floating item gets an empty picture that owns it.
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [t.text for t in captions] == (["cap"] if "figcaption" in figure else [])
+    for caption in captions:
+        assert [p for p in doc.pictures if caption.get_ref() in p.captions]
 
 
 @pytest.mark.parametrize(
@@ -1533,7 +1549,7 @@ def test_orig_keeps_source_text():
         == "See §§ 3\u20135 and \u201cquoted\u201d text \u2026 it\u2019s kept."
     )
     assert items["Item 3-5 with "].orig == "Item 3\u20135 with "
-    assert items['"text"'].orig == "\u201ctext\u201d"
+    assert items[' "text"'].orig == " \u201ctext\u201d"
 
 
 def test_nested_table_in_list_item():
@@ -3300,7 +3316,7 @@ def test_link_and_image_outside_base_directory_keep_conversion(tmp_path: Path):
     doc = result.document
     assert doc.texts[-1].text == "End"
     links = {t.text: t.hyperlink for t in doc.texts if t.hyperlink is not None}
-    assert Path(str(links["about "])).as_posix() == "/about"
+    assert Path(str(links["about"])).as_posix() == "/about"
     assert Path(str(links["home"])).as_posix() == "../index.html"
     assert len(doc.pictures) == 2
     assert all(pic.image is None for pic in doc.pictures)
@@ -3545,9 +3561,11 @@ def test_html_line_break_at_list_item_edge_is_trimmed():
     )
     doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
+    # The space between the two runs is in neither run in the source.
     assert [item.text for item in doc.texts] == [
         "",
-        "Bold ",
+        "Bold",
+        " ",
         "italic",
         "",
         "plain ",
@@ -3575,7 +3593,11 @@ def test_html_caption_collapses_whitespace_across_runs():
     )
     doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
-    captions = [item.text for item in doc.texts if item.label == DocItemLabel.CAPTION]
+    captions = [
+        "".join(ref.resolve(doc).text for ref in item.children[0].resolve(doc).children)
+        for item in doc.texts
+        if item.label == DocItemLabel.CAPTION
+    ]
     assert captions == ["A table caption", "A figure caption"]
 
 

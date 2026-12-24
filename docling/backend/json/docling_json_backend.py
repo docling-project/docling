@@ -7,12 +7,18 @@ from io import BytesIO
 from pathlib import Path
 from typing import Optional, Union
 
-from docling_core.types.doc import DoclingDocument, ImageRef
+from docling_core.types.doc import DocItemLabel, DoclingDocument, FloatingItem, ImageRef
 from pydantic import AnyUrl, BaseModel
 from typing_extensions import override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.datamodel.backend_options import BackendOptions
+from docling.backend.utils.captions import (
+    CaptionOwnerKind,
+    attach_adjacent_captions,
+    caption_kind_from_prefix,
+    floating_items,
+)
+from docling.datamodel.backend_options import BackendOptions, DoclingJSONBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 
@@ -59,7 +65,16 @@ class DoclingJSONBackend(DeclarativeDocumentBackend):
         path_or_stream: Union[BytesIO, Path],
         options: Optional[BackendOptions] = None,
     ) -> None:
+        if options is None:
+            options = DoclingJSONBackendOptions()
+        elif not isinstance(options, DoclingJSONBackendOptions):
+            # Existing callers pass DeclarativeBackendOptions for image access.
+            options = DoclingJSONBackendOptions(
+                enable_local_fetch=options.enable_local_fetch,
+                enable_remote_fetch=options.enable_remote_fetch,
+            )
         super().__init__(in_doc, path_or_stream, options)
+        self.options: DoclingJSONBackendOptions
 
         # given we need to store any actual conversion exception for raising it from
         # convert(), this captures the successful result or the actual error in a
@@ -95,6 +110,8 @@ class DoclingJSONBackend(DeclarativeDocumentBackend):
             else:
                 raise RuntimeError(f"Unexpected: {type(self.path_or_stream)=}")
             doc = DoclingDocument.model_validate_json(json_data=json_data)
+            if self.options.normalize:
+                self._normalize_labels(doc)
             if self.options.enable_local_fetch:
                 # docling-core gates local image reads; opting in reads them now,
                 # resolving relative paths against the JSON file's directory
@@ -108,6 +125,39 @@ class DoclingJSONBackend(DeclarativeDocumentBackend):
             return doc
         except Exception as e:
             return e
+
+    @staticmethod
+    def _normalize_labels(doc: DoclingDocument) -> None:
+        """Upgrade legacy labels and caption links in the imported copy."""
+        captions = {}
+        for item in doc.texts:
+            if item.label.value == "paragraph":
+                item.label = DocItemLabel.TEXT
+            elif item.label == DocItemLabel.CAPTION:
+                captions[item.self_ref] = item
+
+        # Keep the first valid reference, including those on code blocks.
+        for owner in floating_items(doc):
+            if owner.captions:
+                owner.captions[:] = [
+                    ref
+                    for ref in owner.captions
+                    if captions.pop(ref.cref, None) is not None
+                ]
+        if not captions:
+            return
+
+        # A child caption can identify its owner even without an explicit link.
+        unresolved: dict[str, CaptionOwnerKind | None] = {}
+        for caption in captions.values():
+            if caption.parent:
+                parent = caption.parent.resolve(doc)
+                if isinstance(parent, FloatingItem):
+                    parent.captions.append(caption.get_ref())
+                    continue
+            unresolved[caption.self_ref] = caption_kind_from_prefix(caption.text)
+        if unresolved:
+            attach_adjacent_captions(doc, unresolved, require_unclaimed_match=True)
 
     def _drop_local_image_refs(self, doc: DoclingDocument) -> None:
         """Remove image references that point at the local filesystem.
@@ -128,7 +178,7 @@ class DoclingJSONBackend(DeclarativeDocumentBackend):
                 "%s: ignored %d image reference(s) pointing at local files. "
                 "To load them from a trusted JSON input, pass "
                 "DoclingJSONFormatOption(backend_options="
-                "DeclarativeBackendOptions(enable_local_fetch=True)) for "
+                "DoclingJSONBackendOptions(enable_local_fetch=True)) for "
                 "InputFormat.JSON_DOCLING in DocumentConverter(format_options=...).",
                 self.file.name,
                 dropped,

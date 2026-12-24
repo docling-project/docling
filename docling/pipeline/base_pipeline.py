@@ -109,6 +109,7 @@ class BasePipeline(ABC):
                 # From this stage, all operations should rely only on conv_res.output
                 conv_res._progress.phase_started(ConversionPhase.ENRICH)
                 conv_res = self._enrich_document(conv_res)
+                self._structure_document(conv_res)
                 conv_res.status = self._determine_status(conv_res)
                 # A document that completed but recorded errors is not a clean
                 # success: never report SUCCESS while conv_res.errors is non-empty.
@@ -131,6 +132,18 @@ class BasePipeline(ABC):
             conv_res._progress = ProgressReporter()
 
         return conv_res
+
+    def _structure_document(self, conv_res: ConversionResult) -> None:
+        """Give the document the structure that the pipeline options ask for.
+
+        The backends and models build a flat structure: the content of a section
+        follows its heading in the same container (see AGENTS.md). The tests check
+        that `DoclingDocument._flatten()` changes nothing in their output, so the
+        pipeline does not flatten. With `hierarchical_document_structure`, the
+        content is put under its heading.
+        """
+        if self.pipeline_options.hierarchical_document_structure:
+            conv_res.document._hierarchize()
 
     @staticmethod
     def _concatenate_page_documents(

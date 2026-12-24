@@ -22,6 +22,27 @@
       },
       {
         "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/groups/0"
+      },
+      {
+        "$ref": "#/groups/1"
+      },
+      {
+        "$ref": "#/groups/2"
+      },
+      {
+        "$ref": "#/texts/16"
+      },
+      {
+        "$ref": "#/groups/3"
+      },
+      {
+        "$ref": "#/texts/19"
+      },
+      {
+        "$ref": "#/groups/4"
       }
     ],
     "content_layer": "body",
@@ -32,7 +53,7 @@
     {
       "self_ref": "#/groups/0",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -64,7 +85,7 @@
     {
       "self_ref": "#/groups/1",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -87,7 +108,7 @@
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -107,7 +128,7 @@
     {
       "self_ref": "#/groups/3",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -124,7 +145,7 @@
     {
       "self_ref": "#/groups/4",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -217,29 +238,7 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/0"
-        },
-        {
-          "$ref": "#/groups/1"
-        },
-        {
-          "$ref": "#/groups/2"
-        },
-        {
-          "$ref": "#/texts/16"
-        },
-        {
-          "$ref": "#/groups/3"
-        },
-        {
-          "$ref": "#/texts/19"
-        },
-        {
-          "$ref": "#/groups/4"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "title",
       "prov": [],
@@ -298,8 +297,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "b ",
-      "text": "b ",
+      "orig": "b",
+      "text": "b",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -317,8 +316,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and the hypotenuse ",
-      "text": "and the hypotenuse "
+      "orig": " and the hypotenuse ",
+      "text": " and the hypotenuse "
     },
     {
       "self_ref": "#/texts/7",
@@ -450,7 +449,7 @@
     {
       "self_ref": "#/texts/16",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -494,7 +493,7 @@
     {
       "self_ref": "#/texts/19",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",

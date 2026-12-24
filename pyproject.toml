@@ -420,6 +420,10 @@ members = ["packages/docling", "packages/docling-client"]
 
 [tool.uv.sources]
 docling = { workspace = true }
+# Temporary: needs docling-project/docling-core#1184 (_flatten keeps the notes of a heading;
+# _hierarchize keeps a rich paragraph out of the heading text).
+# Remove this line when a docling-core release has the fix.
+docling-core = { git = "https://github.com/docling-project/docling-core", branch = "fix/flatten-keep-heading-notes" }
 
 [tool.uv]
 package = true

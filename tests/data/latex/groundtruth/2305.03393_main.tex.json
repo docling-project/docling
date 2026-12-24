@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "main",
   "furniture": {
     "self_ref": "#/furniture",
@@ -61,6 +61,9 @@
         "$ref": "#/texts/15"
       },
       {
+        "$ref": "#/texts/16"
+      },
+      {
         "$ref": "#/groups/0"
       },
       {
@@ -85,25 +88,13 @@
         "$ref": "#/groups/4"
       },
       {
-        "$ref": "#/texts/31"
-      },
-      {
-        "$ref": "#/texts/32"
-      },
-      {
-        "$ref": "#/texts/33"
+        "$ref": "#/groups/5"
       },
       {
         "$ref": "#/texts/34"
       },
       {
-        "$ref": "#/texts/35"
-      },
-      {
-        "$ref": "#/texts/36"
-      },
-      {
-        "$ref": "#/texts/37"
+        "$ref": "#/groups/6"
       },
       {
         "$ref": "#/texts/38"
@@ -118,25 +109,7 @@
         "$ref": "#/texts/41"
       },
       {
-        "$ref": "#/groups/5"
-      },
-      {
-        "$ref": "#/texts/43"
-      },
-      {
-        "$ref": "#/texts/44"
-      },
-      {
-        "$ref": "#/texts/45"
-      },
-      {
-        "$ref": "#/texts/46"
-      },
-      {
-        "$ref": "#/texts/47"
-      },
-      {
-        "$ref": "#/texts/48"
+        "$ref": "#/groups/7"
       },
       {
         "$ref": "#/texts/49"
@@ -145,31 +118,13 @@
         "$ref": "#/texts/50"
       },
       {
-        "$ref": "#/groups/6"
-      },
-      {
-        "$ref": "#/texts/52"
-      },
-      {
-        "$ref": "#/groups/7"
-      },
-      {
-        "$ref": "#/texts/58"
-      },
-      {
-        "$ref": "#/texts/59"
-      },
-      {
-        "$ref": "#/texts/60"
-      },
-      {
         "$ref": "#/groups/8"
       },
       {
-        "$ref": "#/texts/68"
+        "$ref": "#/groups/9"
       },
       {
-        "$ref": "#/texts/69"
+        "$ref": "#/groups/10"
       },
       {
         "$ref": "#/texts/70"
@@ -178,13 +133,7 @@
         "$ref": "#/texts/71"
       },
       {
-        "$ref": "#/texts/72"
-      },
-      {
-        "$ref": "#/texts/73"
-      },
-      {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/11"
       },
       {
         "$ref": "#/texts/75"
@@ -199,49 +148,103 @@
         "$ref": "#/texts/78"
       },
       {
-        "$ref": "#/tables/0"
-      },
-      {
-        "$ref": "#/texts/79"
+        "$ref": "#/groups/12"
       },
       {
         "$ref": "#/texts/80"
       },
       {
-        "$ref": "#/texts/81"
+        "$ref": "#/groups/13"
+      },
+      {
+        "$ref": "#/texts/101"
+      },
+      {
+        "$ref": "#/texts/102"
+      },
+      {
+        "$ref": "#/texts/103"
+      },
+      {
+        "$ref": "#/groups/19"
+      },
+      {
+        "$ref": "#/texts/123"
+      },
+      {
+        "$ref": "#/texts/124"
+      },
+      {
+        "$ref": "#/texts/125"
+      },
+      {
+        "$ref": "#/texts/126"
+      },
+      {
+        "$ref": "#/texts/127"
+      },
+      {
+        "$ref": "#/groups/26"
+      },
+      {
+        "$ref": "#/groups/27"
+      },
+      {
+        "$ref": "#/texts/132"
+      },
+      {
+        "$ref": "#/texts/133"
+      },
+      {
+        "$ref": "#/groups/28"
+      },
+      {
+        "$ref": "#/texts/137"
+      },
+      {
+        "$ref": "#/tables/0"
+      },
+      {
+        "$ref": "#/texts/149"
+      },
+      {
+        "$ref": "#/texts/150"
+      },
+      {
+        "$ref": "#/texts/151"
       },
       {
         "$ref": "#/tables/1"
       },
       {
-        "$ref": "#/texts/82"
+        "$ref": "#/texts/160"
       },
       {
-        "$ref": "#/texts/83"
+        "$ref": "#/texts/161"
       },
       {
-        "$ref": "#/texts/84"
+        "$ref": "#/texts/162"
       },
       {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/48"
       },
       {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/49"
       },
       {
-        "$ref": "#/texts/87"
+        "$ref": "#/texts/165"
       },
       {
-        "$ref": "#/texts/88"
+        "$ref": "#/texts/166"
       },
       {
-        "$ref": "#/texts/89"
+        "$ref": "#/texts/167"
       },
       {
-        "$ref": "#/texts/90"
+        "$ref": "#/texts/168"
       },
       {
-        "$ref": "#/texts/91"
+        "$ref": "#/texts/169"
       }
     ],
     "content_layer": "body",
@@ -255,9 +258,6 @@
         "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/16"
-        },
         {
           "$ref": "#/groups/1"
         },
@@ -350,15 +350,18 @@
       },
       "children": [
         {
-          "$ref": "#/texts/42"
+          "$ref": "#/texts/31"
         },
         {
-          "$ref": "#/pictures/1"
+          "$ref": "#/texts/32"
+        },
+        {
+          "$ref": "#/texts/33"
         }
       ],
       "content_layer": "body",
-      "name": "figure",
-      "label": "section"
+      "name": "group",
+      "label": "inline"
     },
     {
       "self_ref": "#/groups/6",
@@ -367,15 +370,18 @@
       },
       "children": [
         {
-          "$ref": "#/texts/51"
+          "$ref": "#/texts/35"
         },
         {
-          "$ref": "#/pictures/2"
+          "$ref": "#/texts/36"
+        },
+        {
+          "$ref": "#/texts/37"
         }
       ],
       "content_layer": "body",
-      "name": "figure",
-      "label": "section"
+      "name": "group",
+      "label": "inline"
     },
     {
       "self_ref": "#/groups/7",
@@ -383,6 +389,44 @@
         "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/42"
+        },
+        {
+          "$ref": "#/texts/43"
+        },
+        {
+          "$ref": "#/texts/44"
+        },
+        {
+          "$ref": "#/texts/45"
+        },
+        {
+          "$ref": "#/texts/46"
+        },
+        {
+          "$ref": "#/texts/47"
+        },
+        {
+          "$ref": "#/texts/48"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/8",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/51"
+        },
+        {
+          "$ref": "#/texts/52"
+        },
         {
           "$ref": "#/texts/53"
         },
@@ -397,18 +441,16 @@
         },
         {
           "$ref": "#/texts/57"
-        }
-      ],
-      "content_layer": "body",
-      "name": "list",
-      "label": "list"
-    },
-    {
-      "self_ref": "#/groups/8",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/58"
+        },
+        {
+          "$ref": "#/texts/59"
+        },
+        {
+          "$ref": "#/texts/60"
+        },
         {
           "$ref": "#/texts/61"
         },
@@ -417,20 +459,11 @@
         },
         {
           "$ref": "#/texts/63"
-        },
-        {
-          "$ref": "#/texts/65"
-        },
-        {
-          "$ref": "#/texts/66"
-        },
-        {
-          "$ref": "#/texts/67"
         }
       ],
       "content_layer": "body",
-      "name": "list",
-      "label": "list"
+      "name": "group",
+      "label": "inline"
     },
     {
       "self_ref": "#/groups/9",
@@ -439,10 +472,10 @@
       },
       "children": [
         {
-          "$ref": "#/texts/74"
+          "$ref": "#/texts/64"
         },
         {
-          "$ref": "#/pictures/3"
+          "$ref": "#/pictures/1"
         }
       ],
       "content_layer": "body",
@@ -456,7 +489,650 @@
       },
       "children": [
         {
+          "$ref": "#/texts/65"
+        },
+        {
+          "$ref": "#/texts/66"
+        },
+        {
+          "$ref": "#/texts/67"
+        },
+        {
+          "$ref": "#/texts/68"
+        },
+        {
+          "$ref": "#/texts/69"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/11",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/72"
+        },
+        {
+          "$ref": "#/texts/73"
+        },
+        {
+          "$ref": "#/texts/74"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/12",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/79"
+        },
+        {
+          "$ref": "#/pictures/2"
+        }
+      ],
+      "content_layer": "body",
+      "name": "figure",
+      "label": "section"
+    },
+    {
+      "self_ref": "#/groups/13",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/81"
+        },
+        {
           "$ref": "#/texts/85"
+        },
+        {
+          "$ref": "#/texts/89"
+        },
+        {
+          "$ref": "#/texts/93"
+        },
+        {
+          "$ref": "#/texts/97"
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    },
+    {
+      "self_ref": "#/groups/14",
+      "parent": {
+        "$ref": "#/texts/81"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/82"
+        },
+        {
+          "$ref": "#/texts/83"
+        },
+        {
+          "$ref": "#/texts/84"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/15",
+      "parent": {
+        "$ref": "#/texts/85"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/86"
+        },
+        {
+          "$ref": "#/texts/87"
+        },
+        {
+          "$ref": "#/texts/88"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/16",
+      "parent": {
+        "$ref": "#/texts/89"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/90"
+        },
+        {
+          "$ref": "#/texts/91"
+        },
+        {
+          "$ref": "#/texts/92"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/17",
+      "parent": {
+        "$ref": "#/texts/93"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/94"
+        },
+        {
+          "$ref": "#/texts/95"
+        },
+        {
+          "$ref": "#/texts/96"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/18",
+      "parent": {
+        "$ref": "#/texts/97"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/98"
+        },
+        {
+          "$ref": "#/texts/99"
+        },
+        {
+          "$ref": "#/texts/100"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/19",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/104"
+        },
+        {
+          "$ref": "#/texts/107"
+        },
+        {
+          "$ref": "#/texts/110"
+        },
+        {
+          "$ref": "#/texts/114"
+        },
+        {
+          "$ref": "#/texts/117"
+        },
+        {
+          "$ref": "#/texts/120"
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    },
+    {
+      "self_ref": "#/groups/20",
+      "parent": {
+        "$ref": "#/texts/104"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/105"
+        },
+        {
+          "$ref": "#/texts/106"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/21",
+      "parent": {
+        "$ref": "#/texts/107"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/108"
+        },
+        {
+          "$ref": "#/texts/109"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/22",
+      "parent": {
+        "$ref": "#/texts/110"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/111"
+        },
+        {
+          "$ref": "#/texts/112"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/23",
+      "parent": {
+        "$ref": "#/texts/114"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/115"
+        },
+        {
+          "$ref": "#/texts/116"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/24",
+      "parent": {
+        "$ref": "#/texts/117"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/118"
+        },
+        {
+          "$ref": "#/texts/119"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/25",
+      "parent": {
+        "$ref": "#/texts/120"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/121"
+        },
+        {
+          "$ref": "#/texts/122"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/26",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/128"
+        },
+        {
+          "$ref": "#/texts/129"
+        },
+        {
+          "$ref": "#/texts/130"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/27",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/131"
+        },
+        {
+          "$ref": "#/pictures/3"
+        }
+      ],
+      "content_layer": "body",
+      "name": "figure",
+      "label": "section"
+    },
+    {
+      "self_ref": "#/groups/28",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/134"
+        },
+        {
+          "$ref": "#/texts/135"
+        },
+        {
+          "$ref": "#/texts/136"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/29",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/138"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/30",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/139"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/31",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/140"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/32",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/141"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/33",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/142"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/34",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/143"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/35",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/144"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/36",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/145"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/37",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/146"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/38",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/147"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/39",
+      "parent": {
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/148"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/40",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/152"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/41",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/153"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/42",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/154"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/43",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/155"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/44",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/156"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/45",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/157"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/46",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/158"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/47",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/159"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/48",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/163"
         },
         {
           "$ref": "#/pictures/4"
@@ -467,13 +1143,13 @@
       "label": "section"
     },
     {
-      "self_ref": "#/groups/11",
+      "self_ref": "#/groups/49",
       "parent": {
         "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/86"
+          "$ref": "#/texts/164"
         },
         {
           "$ref": "#/pictures/5"
@@ -680,7 +1356,7 @@
     {
       "self_ref": "#/texts/16",
       "parent": {
-        "$ref": "#/groups/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -862,17 +1538,48 @@
     {
       "self_ref": "#/texts/31",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "In modern document understanding systems [IEECloud22,KDD18], table extraction is typically a two-step process. Firstly, every table on a page is located with a bounding box, and secondly, their logical row and column structure is recognized. As of today, table detection in documents is a well understood problem, and the latest state-of-the-art (SOTA) object detection methods provide an accuracy comparable to human observers [li2019tablebank,pagemodelrnn,DocLayNet,smock2022pubtables,PubLayNet]. On the other hand, the problem of table structure recognition (TSR) is a lot more challenging and remains a very active area of research, in which many novel machine learning algorithms are being explored [chi2019complicated,deng2019challenges,kayal2022tables,TableFormer,prasad2020cascadetabnet,schreiber2017deepdesrt,8978137,smock2022pubtables,xue2019res2tim,xue2021tgrnet,GTE,PubTabNet].",
-      "text": "In modern document understanding systems [IEECloud22,KDD18], table extraction is typically a two-step process. Firstly, every table on a page is located with a bounding box, and secondly, their logical row and column structure is recognized. As of today, table detection in documents is a well understood problem, and the latest state-of-the-art (SOTA) object detection methods provide an accuracy comparable to human observers [li2019tablebank,pagemodelrnn,DocLayNet,smock2022pubtables,PubLayNet]. On the other hand, the problem of table structure recognition (TSR) is a lot more challenging and remains a very active area of research, in which many novel machine learning algorithms are being explored [chi2019complicated,deng2019challenges,kayal2022tables,TableFormer,prasad2020cascadetabnet,schreiber2017deepdesrt,8978137,smock2022pubtables,xue2019res2tim,xue2021tgrnet,GTE,PubTabNet]."
+      "orig": "In modern document understanding systems [IEECloud22,KDD18], table extraction is typically a two-step process. Firstly, every table on a page is located with a bounding box, and secondly, their logical row and column structure is recognized. As of today, ",
+      "text": "In modern document understanding systems [IEECloud22,KDD18], table extraction is typically a two-step process. Firstly, every table on a page is located with a bounding box, and secondly, their logical row and column structure is recognized. As of today, "
     },
     {
       "self_ref": "#/texts/32",
+      "parent": {
+        "$ref": "#/groups/5"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "table detection",
+      "text": "table detection",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/33",
+      "parent": {
+        "$ref": "#/groups/5"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " in documents is a well understood problem, and the latest state-of-the-art (SOTA) object detection methods provide an accuracy comparable to human observers [li2019tablebank,pagemodelrnn,DocLayNet,smock2022pubtables,PubLayNet]. On the other hand, the problem of table structure recognition (TSR) is a lot more challenging and remains a very active area of research, in which many novel machine learning algorithms are being explored [chi2019complicated,deng2019challenges,kayal2022tables,TableFormer,prasad2020cascadetabnet,schreiber2017deepdesrt,8978137,smock2022pubtables,xue2019res2tim,xue2021tgrnet,GTE,PubTabNet].",
+      "text": " in documents is a well understood problem, and the latest state-of-the-art (SOTA) object detection methods provide an accuracy comparable to human observers [li2019tablebank,pagemodelrnn,DocLayNet,smock2022pubtables,PubLayNet]. On the other hand, the problem of table structure recognition (TSR) is a lot more challenging and remains a very active area of research, in which many novel machine learning algorithms are being explored [chi2019complicated,deng2019challenges,kayal2022tables,TableFormer,prasad2020cascadetabnet,schreiber2017deepdesrt,8978137,smock2022pubtables,xue2019res2tim,xue2021tgrnet,GTE,PubTabNet]."
+    },
+    {
+      "self_ref": "#/texts/34",
       "parent": {
         "$ref": "#/body"
       },
@@ -884,19 +1591,50 @@
       "text": "Recently emerging SOTA methods for table structure recognition employ transformer-based models, in which an image of the table is provided to the network in order to predict the structure of the table as a sequence of tokens. These image-to-sequence (Im2Seq) models are extremely powerful, since they allow for a purely data-driven solution. The tokens of the sequence typically belong to a markup language such as HTML, Latex or Markdown, which allow to describe table structure as rows, columns and spanning cells in various configurations. In Figure [OTSLvHTML_show], we illustrate how HTML is used to represent the table-structure of a particular example table. Public table-structure data sets such as PubTabNet [PubTabNet], and FinTabNet [GTE], which were created in a semi-automated way from paired PDF and HTML sources (e.g. PubMed Central), popularized primarily the use of HTML as ground-truth representation format for TSR."
     },
     {
-      "self_ref": "#/texts/33",
+      "self_ref": "#/texts/35",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "While the majority of research in TSR is currently focused on the development and application of novel neural model architectures, the table structure representation language (e.g. HTML in PubTabNet and FinTabNet) is usually adopted as is for the sequence tokenization in Im2Seq models. In this paper, we aim for the opposite and investigate the impact of the table structure representation language with an otherwise unmodified Im2Seq transformer-based architecture. Since the current state-of-the-art Im2Seq model is TableFormer [TableFormer], we select this model to perform our experiments.",
-      "text": "While the majority of research in TSR is currently focused on the development and application of novel neural model architectures, the table structure representation language (e.g. HTML in PubTabNet and FinTabNet) is usually adopted as is for the sequence tokenization in Im2Seq models. In this paper, we aim for the opposite and investigate the impact of the table structure representation language with an otherwise unmodified Im2Seq transformer-based architecture. Since the current state-of-the-art Im2Seq model is TableFormer [TableFormer], we select this model to perform our experiments."
+      "orig": "While the majority of research in TSR is currently focused on the development and application of novel neural model architectures, the table structure representation language (e.g. HTML in PubTabNet and FinTabNet) is usually adopted ",
+      "text": "While the majority of research in TSR is currently focused on the development and application of novel neural model architectures, the table structure representation language (e.g. HTML in PubTabNet and FinTabNet) is usually adopted "
     },
     {
-      "self_ref": "#/texts/34",
+      "self_ref": "#/texts/36",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "as is",
+      "text": "as is",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/37",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " for the sequence tokenization in Im2Seq models. In this paper, we aim for the opposite and investigate the impact of the table structure representation language with an otherwise unmodified Im2Seq transformer-based architecture. Since the current state-of-the-art Im2Seq model is TableFormer [TableFormer], we select this model to perform our experiments.",
+      "text": " for the sequence tokenization in Im2Seq models. In this paper, we aim for the opposite and investigate the impact of the table structure representation language with an otherwise unmodified Im2Seq transformer-based architecture. Since the current state-of-the-art Im2Seq model is TableFormer [TableFormer], we select this model to perform our experiments."
+    },
+    {
+      "self_ref": "#/texts/38",
       "parent": {
         "$ref": "#/body"
       },
@@ -908,7 +1646,7 @@
       "text": "The main contribution of this paper is the introduction of a new optimised table structure language (OTSL), specifically designed to describe table-structure in an compact and structured way for Im2Seq models. OTSL has a number of key features, which make it very attractive to use in Im2Seq models. Specifically, compared to other languages such as HTML, OTSL has a minimized vocabulary which yields short sequence length, strong inherent structure (e.g. strict rectangular layout) and a strict syntax with rules that only look backwards. The latter allows for syntax validation during inference and ensures a syntactically correct table-structure. These OTSL features are illustrated in Figure [OTSLvHTML_show], in comparison to HTML."
     },
     {
-      "self_ref": "#/texts/35",
+      "self_ref": "#/texts/39",
       "parent": {
         "$ref": "#/body"
       },
@@ -920,7 +1658,7 @@
       "text": "The paper is structured as follows. In section [RW], we give an overview of the latest developments in table-structure reconstruction. In section [PS] we review the current HTML table encoding (popularised by PubTabNet and FinTabNet) and discuss its flaws. Subsequently, we introduce OTSL in section [OTSL], which includes the language definition, syntax rules and error-correction procedures. In section [Results], we apply OTSL on the TableFormer architecture, compare it to TableFormer models trained on HTML and ultimately demonstrate the advantages of using OTSL. Finally, in section [Con] we conclude our work and outline next potential steps."
     },
     {
-      "self_ref": "#/texts/36",
+      "self_ref": "#/texts/40",
       "parent": {
         "$ref": "#/body"
       },
@@ -933,7 +1671,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/37",
+      "self_ref": "#/texts/41",
       "parent": {
         "$ref": "#/body"
       },
@@ -945,19 +1683,112 @@
       "text": "Approaches to formalize the logical structure and layout of tables in electronic documents date back more than two decades [10.5555/923400]. In the recent past, a wide variety of computer vision methods have been explored to tackle the problem of table structure recognition, i.e. the correct identification of columns, rows and spanning cells in a given table. Broadly speaking, the current deep-learning based approaches fall into three categories: object detection (OD) methods, Graph-Neural-Network (GNN) methods and Image-to-Markup-Sequence (Im2Seq) methods. Object-detection based methods [prasad2020cascadetabnet,schreiber2017deepdesrt,8978137,smock2022pubtables,GTE] rely on table-structure annotation using (overlapping) bounding boxes for training, and produce bounding-box predictions to define table cells, rows, and columns on a table image. Graph Neural Network (GNN) based methods [chi2019complicated,lee2022table,xue2019res2tim,xue2021tgrnet], as the name suggests, represent tables as graph structures. The graph nodes represent the content of each table cell, an embedding vector from the table image, or geometric coordinates of the table cell. The edges of the graph define the relationship between the nodes, e.g. if they belong to the same column, row, or table cell. Other work [zhang2022split] aims at predicting a grid for each table and deciding which cells must be merged using an attention network. Im2Seq methods cast the problem as a sequence generation task [deng2019challenges,kayal2022tables,TableFormer,PubTabNet], and therefore need an internal table-structure representation language, which is often implemented with standard markup languages (e.g. HTML, LaTeX, Markdown). In theory, Im2Seq methods have a natural advantage over the OD and GNN methods by virtue of directly predicting the table-structure. As such, no post-processing or rules are needed in order to obtain the table-structure, which is necessary with OD and GNN approaches. In practice, this is not entirely true, because a predicted sequence of table-structure markup does not necessarily have to be syntactically correct. Hence, depending on the quality of the predicted sequence, some post-processing needs to be performed to ensure a syntactically valid (let alone correct) sequence."
     },
     {
-      "self_ref": "#/texts/38",
+      "self_ref": "#/texts/42",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Within the Im2Seq method, we find several popular models, namely the encoder-dual-decoder model (EDD) [PubTabNet], TableFormer [TableFormer], Tabsplitter[identity_matrix] and Ye et. al. [TableMaster]. EDD uses two consecutive long short-term memory (LSTM) decoders to predict a table in HTML representation. The tag decoder predicts a sequence of HTML tags. For each decoded table cell (<td>), the attention is passed to the cell decoder to predict the content with an embedded OCR approach. The latter makes it susceptible to transcription errors in the cell content of the table. TableFormer address this reliance on OCR and uses two transformer decoders for HTML structure and cell bounding box prediction in an end-to-end architecture. The predicted cell bounding box is then used to extract text tokens from an originating (digital) PDF page, circumventing any need for OCR. TabSplitter [identity_matrix] proposes a compact double-matrix representation of table rows and columns to do error detection and error correction of HTML structure sequences based on predictions from [TableMaster]. This compact double-matrix representation can not be used directly by the Img2seq model training, so the model uses HTML as an intermediate form. Chi et. al. [deng2019challenges] introduce a data set and a baseline method using bidirectional LSTMs to predict LaTeX code. Kayal  [kayal2022tables] introduces Gated ResNet transformers to predict LaTeX code, and a separate OCR module to extract content.",
-      "text": "Within the Im2Seq method, we find several popular models, namely the encoder-dual-decoder model (EDD) [PubTabNet], TableFormer [TableFormer], Tabsplitter[identity_matrix] and Ye et. al. [TableMaster]. EDD uses two consecutive long short-term memory (LSTM) decoders to predict a table in HTML representation. The tag decoder predicts a sequence of HTML tags. For each decoded table cell (<td>), the attention is passed to the cell decoder to predict the content with an embedded OCR approach. The latter makes it susceptible to transcription errors in the cell content of the table. TableFormer address this reliance on OCR and uses two transformer decoders for HTML structure and cell bounding box prediction in an end-to-end architecture. The predicted cell bounding box is then used to extract text tokens from an originating (digital) PDF page, circumventing any need for OCR. TabSplitter [identity_matrix] proposes a compact double-matrix representation of table rows and columns to do error detection and error correction of HTML structure sequences based on predictions from [TableMaster]. This compact double-matrix representation can not be used directly by the Img2seq model training, so the model uses HTML as an intermediate form. Chi et. al. [deng2019challenges] introduce a data set and a baseline method using bidirectional LSTMs to predict LaTeX code. Kayal  [kayal2022tables] introduces Gated ResNet transformers to predict LaTeX code, and a separate OCR module to extract content."
+      "orig": "Within the Im2Seq method, we find several popular models, namely the encoder-dual-decoder model (EDD) [PubTabNet], TableFormer [TableFormer], Tabsplitter[identity_matrix] and Ye et. al. [TableMaster]. EDD uses two consecutive long short-term memory (LSTM) decoders to predict a table in HTML representation. The ",
+      "text": "Within the Im2Seq method, we find several popular models, namely the encoder-dual-decoder model (EDD) [PubTabNet], TableFormer [TableFormer], Tabsplitter[identity_matrix] and Ye et. al. [TableMaster]. EDD uses two consecutive long short-term memory (LSTM) decoders to predict a table in HTML representation. The "
     },
     {
-      "self_ref": "#/texts/39",
+      "self_ref": "#/texts/43",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "tag decoder",
+      "text": "tag decoder",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/44",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " predicts a sequence of HTML tags. For each decoded table cell (",
+      "text": " predicts a sequence of HTML tags. For each decoded table cell ("
+    },
+    {
+      "self_ref": "#/texts/45",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "<td>",
+      "text": "<td>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/46",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "), the attention is passed to the ",
+      "text": "), the attention is passed to the "
+    },
+    {
+      "self_ref": "#/texts/47",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "cell decoder",
+      "text": "cell decoder",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/48",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " to predict the content with an embedded OCR approach. The latter makes it susceptible to transcription errors in the cell content of the table. TableFormer address this reliance on OCR and uses two transformer decoders for HTML structure and cell bounding box prediction in an end-to-end architecture. The predicted cell bounding box is then used to extract text tokens from an originating (digital) PDF page, circumventing any need for OCR. TabSplitter [identity_matrix] proposes a compact double-matrix representation of table rows and columns to do error detection and error correction of HTML structure sequences based on predictions from [TableMaster]. This compact double-matrix representation can not be used directly by the Img2seq model training, so the model uses HTML as an intermediate form. Chi et. al. [deng2019challenges] introduce a data set and a baseline method using bidirectional LSTMs to predict LaTeX code. Kayal  [kayal2022tables] introduces Gated ResNet transformers to predict LaTeX code, and a separate OCR module to extract content.",
+      "text": " to predict the content with an embedded OCR approach. The latter makes it susceptible to transcription errors in the cell content of the table. TableFormer address this reliance on OCR and uses two transformer decoders for HTML structure and cell bounding box prediction in an end-to-end architecture. The predicted cell bounding box is then used to extract text tokens from an originating (digital) PDF page, circumventing any need for OCR. TabSplitter [identity_matrix] proposes a compact double-matrix representation of table rows and columns to do error detection and error correction of HTML structure sequences based on predictions from [TableMaster]. This compact double-matrix representation can not be used directly by the Img2seq model training, so the model uses HTML as an intermediate form. Chi et. al. [deng2019challenges] introduce a data set and a baseline method using bidirectional LSTMs to predict LaTeX code. Kayal  [kayal2022tables] introduces Gated ResNet transformers to predict LaTeX code, and a separate OCR module to extract content."
+    },
+    {
+      "self_ref": "#/texts/49",
       "parent": {
         "$ref": "#/body"
       },
@@ -969,7 +1800,7 @@
       "text": "Im2Seq approaches have shown to be well-suited for the TSR task and allow a full end-to-end network design that can output the final table structure without pre- or post-processing logic. Furthermore, Im2Seq models have demonstrated to deliver state-of-the-art prediction accuracy [TableFormer]. This motivated the authors to investigate if the performance (both in accuracy and inference time) can be further improved by optimising the table structure representation language. We believe this is a necessary step before further improving neural network architectures for this task."
     },
     {
-      "self_ref": "#/texts/40",
+      "self_ref": "#/texts/50",
       "parent": {
         "$ref": "#/body"
       },
@@ -982,21 +1813,207 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/41",
+      "self_ref": "#/texts/51",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "All known Im2Seq based models for TSR fundamentally work in similar ways. Given an image of a table, the Im2Seq model predicts the structure of the table by generating a sequence of tokens. These tokens originate from a finite vocabulary and can be interpreted as a table structure. For example, with the HTML tokens <table>, </table>, <tr>, </tr>, <td> and </td>, one can construct simple table structures without any spanning cells. In reality though, one needs at least 28 HTML tokens to describe the most common complex tables observed in real-world documents [GTE,PubTabNet], due to a variety of spanning cells definitions in the HTML token vocabulary.",
-      "text": "All known Im2Seq based models for TSR fundamentally work in similar ways. Given an image of a table, the Im2Seq model predicts the structure of the table by generating a sequence of tokens. These tokens originate from a finite vocabulary and can be interpreted as a table structure. For example, with the HTML tokens <table>, </table>, <tr>, </tr>, <td> and </td>, one can construct simple table structures without any spanning cells. In reality though, one needs at least 28 HTML tokens to describe the most common complex tables observed in real-world documents [GTE,PubTabNet], due to a variety of spanning cells definitions in the HTML token vocabulary."
+      "orig": "All known Im2Seq based models for TSR fundamentally work in similar ways. Given an image of a table, the Im2Seq model predicts the structure of the table by generating a sequence of tokens. These tokens originate from a finite vocabulary and can be interpreted as a table structure. For example, with the HTML tokens ",
+      "text": "All known Im2Seq based models for TSR fundamentally work in similar ways. Given an image of a table, the Im2Seq model predicts the structure of the table by generating a sequence of tokens. These tokens originate from a finite vocabulary and can be interpreted as a table structure. For example, with the HTML tokens "
     },
     {
-      "self_ref": "#/texts/42",
+      "self_ref": "#/texts/52",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "<table>",
+      "text": "<table>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/53",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/54",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "</table>",
+      "text": "</table>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/55",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/56",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "<tr>",
+      "text": "<tr>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/57",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/58",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "</tr>",
+      "text": "</tr>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/59",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/60",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "<td>",
+      "text": "<td>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/61",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " and ",
+      "text": " and "
+    },
+    {
+      "self_ref": "#/texts/62",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "</td>",
+      "text": "</td>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/63",
+      "parent": {
+        "$ref": "#/groups/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", one can construct simple table structures without any spanning cells. In reality though, one needs at least 28 HTML tokens to describe the most common complex tables observed in real-world documents [GTE,PubTabNet], due to a variety of spanning cells definitions in the HTML token vocabulary.",
+      "text": ", one can construct simple table structures without any spanning cells. In reality though, one needs at least 28 HTML tokens to describe the most common complex tables observed in real-world documents [GTE,PubTabNet], due to a variety of spanning cells definitions in the HTML token vocabulary."
+    },
+    {
+      "self_ref": "#/texts/64",
+      "parent": {
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -1006,43 +2023,93 @@
       "text": "Frequency of tokens in HTML and OTSL as they appear in PubTabNet."
     },
     {
-      "self_ref": "#/texts/43",
+      "self_ref": "#/texts/65",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Obviously, HTML and other general-purpose markup languages were not designed for Im2Seq models. As such, they have some serious drawbacks. First, the token vocabulary needs to be artificially large in order to describe all plausible tabular structures. Since most Im2Seq models use an autoregressive approach, they generate the sequence token by token. Therefore, to reduce inference time, a shorter sequence length is critical. Every table-cell is represented by at least two tokens (",
+      "text": "Obviously, HTML and other general-purpose markup languages were not designed for Im2Seq models. As such, they have some serious drawbacks. First, the token vocabulary needs to be artificially large in order to describe all plausible tabular structures. Since most Im2Seq models use an autoregressive approach, they generate the sequence token by token. Therefore, to reduce inference time, a shorter sequence length is critical. Every table-cell is represented by at least two tokens ("
+    },
+    {
+      "self_ref": "#/texts/66",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "<td>",
+      "text": "<td>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/67",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " and ",
+      "text": " and "
+    },
+    {
+      "self_ref": "#/texts/68",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "</td>",
+      "text": "</td>",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/69",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "). Furthermore, when tokenizing the HTML structure, one needs to explicitly enumerate possible column-spans and row-spans as words. In practice, this ends up requiring 28 different HTML tokens (when including column- and row-spans up to 10 cells) just to describe every table in the PubTabNet dataset. Clearly, not every token is equally represented, as is depicted in Figure [HTML_TRL]. This skewed distribution of tokens in combination with variable token row-length makes it challenging for models to learn the HTML structure.",
+      "text": "). Furthermore, when tokenizing the HTML structure, one needs to explicitly enumerate possible column-spans and row-spans as words. In practice, this ends up requiring 28 different HTML tokens (when including column- and row-spans up to 10 cells) just to describe every table in the PubTabNet dataset. Clearly, not every token is equally represented, as is depicted in Figure [HTML_TRL]. This skewed distribution of tokens in combination with variable token row-length makes it challenging for models to learn the HTML structure."
+    },
+    {
+      "self_ref": "#/texts/70",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
-      "prov": [],
-      "orig": "Obviously, HTML and other general-purpose markup languages were not designed for Im2Seq models. As such, they have some serious drawbacks. First, the token vocabulary needs to be artificially large in order to describe all plausible tabular structures. Since most Im2Seq models use an autoregressive approach, they generate the sequence token by token. Therefore, to reduce inference time, a shorter sequence length is critical. Every table-cell is represented by at least two tokens (<td> and </td>). Furthermore, when tokenizing the HTML structure, one needs to explicitly enumerate possible column-spans and row-spans as words. In practice, this ends up requiring 28 different HTML tokens (when including column- and row-spans up to 10 cells) just to describe every table in the PubTabNet dataset. Clearly, not every token is equally represented, as is depicted in Figure [HTML_TRL]. This skewed distribution of tokens in combination with variable token row-length makes it challenging for models to learn the HTML structure.",
-      "text": "Obviously, HTML and other general-purpose markup languages were not designed for Im2Seq models. As such, they have some serious drawbacks. First, the token vocabulary needs to be artificially large in order to describe all plausible tabular structures. Since most Im2Seq models use an autoregressive approach, they generate the sequence token by token. Therefore, to reduce inference time, a shorter sequence length is critical. Every table-cell is represented by at least two tokens (<td> and </td>). Furthermore, when tokenizing the HTML structure, one needs to explicitly enumerate possible column-spans and row-spans as words. In practice, this ends up requiring 28 different HTML tokens (when including column- and row-spans up to 10 cells) just to describe every table in the PubTabNet dataset. Clearly, not every token is equally represented, as is depicted in Figure [HTML_TRL]. This skewed distribution of tokens in combination with variable token row-length makes it challenging for models to learn the HTML structure."
-    },
-    {
-      "self_ref": "#/texts/44",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "paragraph",
       "prov": [],
       "orig": "Additionally, it would be desirable if the representation would easily allow an early detection of invalid sequences on-the-go, before the prediction of the entire table structure is completed. HTML is not well-suited for this purpose as the verification of incomplete sequences is non-trivial or even impossible.",
       "text": "Additionally, it would be desirable if the representation would easily allow an early detection of invalid sequences on-the-go, before the prediction of the entire table structure is completed. HTML is not well-suited for this purpose as the verification of incomplete sequences is non-trivial or even impossible."
     },
     {
-      "self_ref": "#/texts/45",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "paragraph",
-      "prov": [],
-      "orig": "In a valid HTML table, the token sequence must describe a 2D grid of table cells, serialised in row-major ordering, where each row and each column have the same length (while considering row- and column-spans). Furthermore, every opening tag in HTML needs to be matched by a closing tag in a correct hierarchical manner. Since the number of tokens for each table row and column can vary significantly, especially for large tables with many row- and column-spans, it is complex to verify the consistency of predicted structures during sequence generation. Implicitly, this also means that Im2Seq models need to learn these complex syntax rules, simply to deliver valid output.",
-      "text": "In a valid HTML table, the token sequence must describe a 2D grid of table cells, serialised in row-major ordering, where each row and each column have the same length (while considering row- and column-spans). Furthermore, every opening tag in HTML needs to be matched by a closing tag in a correct hierarchical manner. Since the number of tokens for each table row and column can vary significantly, especially for large tables with many row- and column-spans, it is complex to verify the consistency of predicted structures during sequence generation. Implicitly, this also means that Im2Seq models need to learn these complex syntax rules, simply to deliver valid output."
-    },
-    {
-      "self_ref": "#/texts/46",
+      "self_ref": "#/texts/71",
       "parent": {
         "$ref": "#/body"
       },
@@ -1050,11 +2117,54 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "In practice, we observe two major issues with prediction quality when training Im2Seq models on HTML table structure generation from images. On the one hand, we find that on large tables, the visual attention of the model often starts to drift and is not accurately moving forward cell by cell anymore. This manifests itself in either in an increasing location drift for proposed table-cells in later rows on the same column or even complete loss of vertical alignment, as illustrated in Figure [OTSLvHTML_compare]. Addressing this with post-processing is partially possible, but clearly undesired. On the other hand, we find many instances of predictions with structural inconsistencies or plain invalid HTML output, as shown in Figure [OTSLvHTML_ex3], which are nearly impossible to properly correct. Both problems seriously impact the TSR model performance, since they reflect not only in the task of pure structure recognition but also in the equally crucial recognition or matching of table cell content.",
-      "text": "In practice, we observe two major issues with prediction quality when training Im2Seq models on HTML table structure generation from images. On the one hand, we find that on large tables, the visual attention of the model often starts to drift and is not accurately moving forward cell by cell anymore. This manifests itself in either in an increasing location drift for proposed table-cells in later rows on the same column or even complete loss of vertical alignment, as illustrated in Figure [OTSLvHTML_compare]. Addressing this with post-processing is partially possible, but clearly undesired. On the other hand, we find many instances of predictions with structural inconsistencies or plain invalid HTML output, as shown in Figure [OTSLvHTML_ex3], which are nearly impossible to properly correct. Both problems seriously impact the TSR model performance, since they reflect not only in the task of pure structure recognition but also in the equally crucial recognition or matching of table cell content."
+      "orig": "In a valid HTML table, the token sequence must describe a 2D grid of table cells, serialised in row-major ordering, where each row and each column have the same length (while considering row- and column-spans). Furthermore, every opening tag in HTML needs to be matched by a closing tag in a correct hierarchical manner. Since the number of tokens for each table row and column can vary significantly, especially for large tables with many row- and column-spans, it is complex to verify the consistency of predicted structures during sequence generation. Implicitly, this also means that Im2Seq models need to learn these complex syntax rules, simply to deliver valid output.",
+      "text": "In a valid HTML table, the token sequence must describe a 2D grid of table cells, serialised in row-major ordering, where each row and each column have the same length (while considering row- and column-spans). Furthermore, every opening tag in HTML needs to be matched by a closing tag in a correct hierarchical manner. Since the number of tokens for each table row and column can vary significantly, especially for large tables with many row- and column-spans, it is complex to verify the consistency of predicted structures during sequence generation. Implicitly, this also means that Im2Seq models need to learn these complex syntax rules, simply to deliver valid output."
     },
     {
-      "self_ref": "#/texts/47",
+      "self_ref": "#/texts/72",
+      "parent": {
+        "$ref": "#/groups/11"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "In practice, we observe two major issues with prediction quality when training Im2Seq models on HTML table structure generation from images. On the one hand, we find that on large tables, the visual attention of the model often starts to drift and is not accurately moving forward cell by cell anymore. This manifests itself in either in an increasing ",
+      "text": "In practice, we observe two major issues with prediction quality when training Im2Seq models on HTML table structure generation from images. On the one hand, we find that on large tables, the visual attention of the model often starts to drift and is not accurately moving forward cell by cell anymore. This manifests itself in either in an increasing "
+    },
+    {
+      "self_ref": "#/texts/73",
+      "parent": {
+        "$ref": "#/groups/11"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "location drift",
+      "text": "location drift",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/74",
+      "parent": {
+        "$ref": "#/groups/11"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " for proposed table-cells in later rows on the same column or even complete loss of vertical alignment, as illustrated in Figure [OTSLvHTML_compare]. Addressing this with post-processing is partially possible, but clearly undesired. On the other hand, we find many instances of predictions with structural inconsistencies or plain invalid HTML output, as shown in Figure [OTSLvHTML_ex3], which are nearly impossible to properly correct. Both problems seriously impact the TSR model performance, since they reflect not only in the task of pure structure recognition but also in the equally crucial recognition or matching of table cell content.",
+      "text": " for proposed table-cells in later rows on the same column or even complete loss of vertical alignment, as illustrated in Figure [OTSLvHTML_compare]. Addressing this with post-processing is partially possible, but clearly undesired. On the other hand, we find many instances of predictions with structural inconsistencies or plain invalid HTML output, as shown in Figure [OTSLvHTML_ex3], which are nearly impossible to properly correct. Both problems seriously impact the TSR model performance, since they reflect not only in the task of pure structure recognition but also in the equally crucial recognition or matching of table cell content."
+    },
+    {
+      "self_ref": "#/texts/75",
       "parent": {
         "$ref": "#/body"
       },
@@ -1067,7 +2177,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/48",
+      "self_ref": "#/texts/76",
       "parent": {
         "$ref": "#/body"
       },
@@ -1079,7 +2189,7 @@
       "text": "To mitigate the issues with HTML in Im2Seq-based TSR models laid out before, we propose here our Optimised Table Structure Language (OTSL). OTSL is designed to express table structure with a minimized vocabulary and a simple set of rules, which are both significantly reduced compared to HTML. At the same time, OTSL enables easy error detection and correction during sequence generation. We further demonstrate how the compact structure representation and minimized sequence length improves prediction accuracy and inference time in the TableFormer architecture."
     },
     {
-      "self_ref": "#/texts/49",
+      "self_ref": "#/texts/77",
       "parent": {
         "$ref": "#/body"
       },
@@ -1092,7 +2202,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/50",
+      "self_ref": "#/texts/78",
       "parent": {
         "$ref": "#/body"
       },
@@ -1104,9 +2214,9 @@
       "text": "In Figure [OTSL_PROOF], we illustrate how the OTSL is defined. In essence, the OTSL defines only 5 tokens that directly describe a tabular structure based on an atomic 2D grid."
     },
     {
-      "self_ref": "#/texts/51",
+      "self_ref": "#/texts/79",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -1116,7 +2226,7 @@
       "text": "OTSL description of table structure: A - table example; B - graphical representation of table structure; C - mapping structure on a grid; D - OTSL structure encoding; E - explanation on cell encoding"
     },
     {
-      "self_ref": "#/texts/52",
+      "self_ref": "#/texts/80",
       "parent": {
         "$ref": "#/body"
       },
@@ -1128,89 +2238,324 @@
       "text": "The OTSL vocabulary is comprised of the following tokens:"
     },
     {
-      "self_ref": "#/texts/53",
+      "self_ref": "#/texts/81",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/13"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/14"
+        }
+      ],
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "\"C\" cell - a new table cell that either has or does not have cell content",
-      "text": "\"C\" cell - a new table cell that either has or does not have cell content",
+      "orig": "",
+      "text": "",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/54",
+      "self_ref": "#/texts/82",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "\"C\" cell - ",
+      "text": "\"C\" cell - "
+    },
+    {
+      "self_ref": "#/texts/83",
+      "parent": {
+        "$ref": "#/groups/14"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "a new table cell",
+      "text": "a new table cell",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/84",
+      "parent": {
+        "$ref": "#/groups/14"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " that either has or does not have cell content",
+      "text": " that either has or does not have cell content"
+    },
+    {
+      "self_ref": "#/texts/85",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/15"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "\"L\" cell - left-looking cell, merging with the left neighbor cell to create a span",
-      "text": "\"L\" cell - left-looking cell, merging with the left neighbor cell to create a span",
+      "orig": "",
+      "text": "",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/55",
+      "self_ref": "#/texts/86",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "\"L\" cell - ",
+      "text": "\"L\" cell - "
+    },
+    {
+      "self_ref": "#/texts/87",
+      "parent": {
+        "$ref": "#/groups/15"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "left-looking cell",
+      "text": "left-looking cell",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/88",
+      "parent": {
+        "$ref": "#/groups/15"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", merging with the left neighbor cell to create a span",
+      "text": ", merging with the left neighbor cell to create a span"
+    },
+    {
+      "self_ref": "#/texts/89",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/16"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "\"U\" cell - up-looking cell, merging with the upper neighbor cell to create a span",
-      "text": "\"U\" cell - up-looking cell, merging with the upper neighbor cell to create a span",
+      "orig": "",
+      "text": "",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/56",
+      "self_ref": "#/texts/90",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/16"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "\"U\" cell - ",
+      "text": "\"U\" cell - "
+    },
+    {
+      "self_ref": "#/texts/91",
+      "parent": {
+        "$ref": "#/groups/16"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "up-looking cell",
+      "text": "up-looking cell",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/92",
+      "parent": {
+        "$ref": "#/groups/16"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", merging with the upper neighbor cell to create a span",
+      "text": ", merging with the upper neighbor cell to create a span"
+    },
+    {
+      "self_ref": "#/texts/93",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/17"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "\"X\" cell - cross cell, to merge with both left and upper neighbor cells",
-      "text": "\"X\" cell - cross cell, to merge with both left and upper neighbor cells",
+      "orig": "",
+      "text": "",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/57",
+      "self_ref": "#/texts/94",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "\"X\" cell - ",
+      "text": "\"X\" cell - "
+    },
+    {
+      "self_ref": "#/texts/95",
+      "parent": {
+        "$ref": "#/groups/17"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "cross cell",
+      "text": "cross cell",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/96",
+      "parent": {
+        "$ref": "#/groups/17"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", to merge with both left and upper neighbor cells",
+      "text": ", to merge with both left and upper neighbor cells"
+    },
+    {
+      "self_ref": "#/texts/97",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/18"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "\"NL\" - new-line, switch to the next row.",
-      "text": "\"NL\" - new-line, switch to the next row.",
+      "orig": "",
+      "text": "",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/58",
+      "self_ref": "#/texts/98",
+      "parent": {
+        "$ref": "#/groups/18"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "\"NL\" - ",
+      "text": "\"NL\" - "
+    },
+    {
+      "self_ref": "#/texts/99",
+      "parent": {
+        "$ref": "#/groups/18"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "new-line",
+      "text": "new-line",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/100",
+      "parent": {
+        "$ref": "#/groups/18"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", switch to the next row.",
+      "text": ", switch to the next row."
+    },
+    {
+      "self_ref": "#/texts/101",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "A notable attribute of OTSL is that it has the capability of achieving lossless conversion to HTML.",
       "text": "A notable attribute of OTSL is that it has the capability of achieving lossless conversion to HTML."
     },
     {
-      "self_ref": "#/texts/59",
+      "self_ref": "#/texts/102",
       "parent": {
         "$ref": "#/body"
       },
@@ -1223,67 +2568,171 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/60",
+      "self_ref": "#/texts/103",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "The OTSL representation follows these syntax rules:",
       "text": "The OTSL representation follows these syntax rules:"
     },
     {
-      "self_ref": "#/texts/61",
+      "self_ref": "#/texts/104",
       "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "Left-looking cell rule: The left neighbour of an \"L\" cell must be either another \"L\" cell or a \"C\" cell.",
-      "text": "Left-looking cell rule: The left neighbour of an \"L\" cell must be either another \"L\" cell or a \"C\" cell.",
-      "enumerated": true,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/62",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "Up-looking cell rule: The upper neighbour of a \"U\" cell must be either another \"U\" cell or a \"C\" cell.",
-      "text": "Up-looking cell rule: The upper neighbour of a \"U\" cell must be either another \"U\" cell or a \"C\" cell.",
-      "enumerated": true,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/63",
-      "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/19"
       },
       "children": [
         {
-          "$ref": "#/texts/64"
+          "$ref": "#/groups/20"
         }
       ],
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "Cross cell rule:",
-      "text": "Cross cell rule:",
+      "orig": "",
+      "text": "",
       "enumerated": true,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/64",
+      "self_ref": "#/texts/105",
       "parent": {
-        "$ref": "#/texts/63"
+        "$ref": "#/groups/20"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Left-looking cell rule",
+      "text": "Left-looking cell rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/106",
+      "parent": {
+        "$ref": "#/groups/20"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ": The left neighbour of an \"L\" cell must be either another \"L\" cell or a \"C\" cell.",
+      "text": ": The left neighbour of an \"L\" cell must be either another \"L\" cell or a \"C\" cell."
+    },
+    {
+      "self_ref": "#/texts/107",
+      "parent": {
+        "$ref": "#/groups/19"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/21"
+        }
+      ],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "",
+      "text": "",
+      "enumerated": true,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/108",
+      "parent": {
+        "$ref": "#/groups/21"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Up-looking cell rule",
+      "text": "Up-looking cell rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/109",
+      "parent": {
+        "$ref": "#/groups/21"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ": The upper neighbour of a \"U\" cell must be either another \"U\" cell or a \"C\" cell.",
+      "text": ": The upper neighbour of a \"U\" cell must be either another \"U\" cell or a \"C\" cell."
+    },
+    {
+      "self_ref": "#/texts/110",
+      "parent": {
+        "$ref": "#/groups/19"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/22"
+        },
+        {
+          "$ref": "#/texts/113"
+        }
+      ],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "",
+      "text": "",
+      "enumerated": true,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/111",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Cross cell rule",
+      "text": "Cross cell rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/112",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ":",
+      "text": ":"
+    },
+    {
+      "self_ref": "#/texts/113",
+      "parent": {
+        "$ref": "#/texts/110"
       },
       "children": [],
       "content_layer": "body",
@@ -1293,61 +2742,166 @@
       "text": "The left neighbour of an \"X\" cell must be either another \"X\" cell or a \"U\" cell, and the upper neighbour of an \"X\" cell must be either another \"X\" cell or an \"L\" cell."
     },
     {
-      "self_ref": "#/texts/65",
+      "self_ref": "#/texts/114",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/19"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/23"
+        }
+      ],
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "First row rule: Only \"L\" cells and \"C\" cells are allowed in the first row.",
-      "text": "First row rule: Only \"L\" cells and \"C\" cells are allowed in the first row.",
+      "orig": "",
+      "text": "",
       "enumerated": true,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/66",
+      "self_ref": "#/texts/115",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/23"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "First row rule",
+      "text": "First row rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/116",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ": Only \"L\" cells and \"C\" cells are allowed in the first row.",
+      "text": ": Only \"L\" cells and \"C\" cells are allowed in the first row."
+    },
+    {
+      "self_ref": "#/texts/117",
+      "parent": {
+        "$ref": "#/groups/19"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/24"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "First column rule: Only \"U\" cells and \"C\" cells are allowed in the first column.",
-      "text": "First column rule: Only \"U\" cells and \"C\" cells are allowed in the first column.",
+      "orig": "",
+      "text": "",
       "enumerated": true,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/67",
+      "self_ref": "#/texts/118",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "First column rule",
+      "text": "First column rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/119",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ": Only \"U\" cells and \"C\" cells are allowed in the first column.",
+      "text": ": Only \"U\" cells and \"C\" cells are allowed in the first column."
+    },
+    {
+      "self_ref": "#/texts/120",
+      "parent": {
+        "$ref": "#/groups/19"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/25"
+        }
+      ],
+      "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "Rectangular rule: The table representation is always rectangular - all rows must have an equal number of tokens, terminated with \"NL\" token.",
-      "text": "Rectangular rule: The table representation is always rectangular - all rows must have an equal number of tokens, terminated with \"NL\" token.",
+      "orig": "",
+      "text": "",
       "enumerated": true,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/68",
+      "self_ref": "#/texts/121",
+      "parent": {
+        "$ref": "#/groups/25"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Rectangular rule",
+      "text": "Rectangular rule",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/122",
+      "parent": {
+        "$ref": "#/groups/25"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ": The table representation is always rectangular - all rows must have an equal number of tokens, terminated with \"NL\" token.",
+      "text": ": The table representation is always rectangular - all rows must have an equal number of tokens, terminated with \"NL\" token."
+    },
+    {
+      "self_ref": "#/texts/123",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "The application of these rules gives OTSL a set of unique properties. First of all, the OTSL enforces a strictly rectangular structure representation, where every new-line token starts a new row. As a consequence, all rows and all columns have exactly the same number of tokens, irrespective of cell spans. Secondly, the OTSL representation is unambiguous: Every table structure is represented in one way. In this representation every table cell corresponds to a \"C\"-cell token, which in case of spans is always located in the top-left corner of the table cell definition. Third, OTSL syntax rules are only backward-looking. As a consequence, every predicted token can be validated straight during sequence generation by looking at the previously predicted sequence. As such, OTSL can guarantee that every predicted sequence is syntactically valid.",
       "text": "The application of these rules gives OTSL a set of unique properties. First of all, the OTSL enforces a strictly rectangular structure representation, where every new-line token starts a new row. As a consequence, all rows and all columns have exactly the same number of tokens, irrespective of cell spans. Secondly, the OTSL representation is unambiguous: Every table structure is represented in one way. In this representation every table cell corresponds to a \"C\"-cell token, which in case of spans is always located in the top-left corner of the table cell definition. Third, OTSL syntax rules are only backward-looking. As a consequence, every predicted token can be validated straight during sequence generation by looking at the previously predicted sequence. As such, OTSL can guarantee that every predicted sequence is syntactically valid."
     },
     {
-      "self_ref": "#/texts/69",
+      "self_ref": "#/texts/124",
       "parent": {
         "$ref": "#/body"
       },
@@ -1359,7 +2913,7 @@
       "text": "These characteristics can be easily learned by sequence generator networks, as we demonstrate further below. We find strong indications that this pattern reduces significantly the column drift seen in the HTML based models (see Figure [OTSLvHTML_compare])."
     },
     {
-      "self_ref": "#/texts/70",
+      "self_ref": "#/texts/125",
       "parent": {
         "$ref": "#/body"
       },
@@ -1372,19 +2926,19 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/71",
+      "self_ref": "#/texts/126",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "The design of OTSL allows to validate a table structure easily on an unfinished sequence. The detection of an invalid sequence token is a clear indication of a prediction mistake, however a valid sequence by itself does not guarantee prediction correctness. Different heuristics can be used to correct token errors in an invalid sequence and thus increase the chances for accurate predictions. Such heuristics can be applied either after the prediction of each token, or at the end on the entire predicted sequence. For example a simple heuristic which can correct the predicted OTSL sequence on-the-fly is to verify if the token with the highest prediction confidence invalidates the predicted sequence, and replace it by the token with the next highest confidence until OTSL rules are satisfied.",
       "text": "The design of OTSL allows to validate a table structure easily on an unfinished sequence. The detection of an invalid sequence token is a clear indication of a prediction mistake, however a valid sequence by itself does not guarantee prediction correctness. Different heuristics can be used to correct token errors in an invalid sequence and thus increase the chances for accurate predictions. Such heuristics can be applied either after the prediction of each token, or at the end on the entire predicted sequence. For example a simple heuristic which can correct the predicted OTSL sequence on-the-fly is to verify if the token with the highest prediction confidence invalidates the predicted sequence, and replace it by the token with the next highest confidence until OTSL rules are satisfied."
     },
     {
-      "self_ref": "#/texts/72",
+      "self_ref": "#/texts/127",
       "parent": {
         "$ref": "#/body"
       },
@@ -1397,21 +2951,52 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/73",
+      "self_ref": "#/texts/128",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/26"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "To evaluate the impact of OTSL on prediction accuracy and inference times, we conducted a series of experiments based on the TableFormer model (Figure [ED_model_sketch]) with two objectives: Firstly we evaluate the prediction quality and performance of OTSL vs. HTML after performing Hyper Parameter Optimization (HPO) on the canonical PubTabNet data set. Secondly we pick the best hyper-parameters found in the first step and evaluate how OTSL impacts the performance of TableFormer after training on other publicly available data sets (FinTabNet, PubTables-1M [smock2022pubtables]). The ground truth (GT) from all data sets has been converted into OTSL format for this purpose, and will be made publicly available.",
-      "text": "To evaluate the impact of OTSL on prediction accuracy and inference times, we conducted a series of experiments based on the TableFormer model (Figure [ED_model_sketch]) with two objectives: Firstly we evaluate the prediction quality and performance of OTSL vs. HTML after performing Hyper Parameter Optimization (HPO) on the canonical PubTabNet data set. Secondly we pick the best hyper-parameters found in the first step and evaluate how OTSL impacts the performance of TableFormer after training on other publicly available data sets (FinTabNet, PubTables-1M [smock2022pubtables]). The ground truth (GT) from all data sets has been converted into OTSL format for this purpose, and will be made publicly available."
+      "orig": "To evaluate the impact of OTSL on prediction accuracy and inference times, we conducted a series of experiments based on the TableFormer model (Figure [ED_model_sketch]) with two objectives: Firstly we evaluate the prediction quality and performance of OTSL vs. HTML after performing Hyper Parameter Optimization (HPO) on the ",
+      "text": "To evaluate the impact of OTSL on prediction accuracy and inference times, we conducted a series of experiments based on the TableFormer model (Figure [ED_model_sketch]) with two objectives: Firstly we evaluate the prediction quality and performance of OTSL vs. HTML after performing Hyper Parameter Optimization (HPO) on the "
     },
     {
-      "self_ref": "#/texts/74",
+      "self_ref": "#/texts/129",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/26"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "canonical",
+      "text": "canonical",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/130",
+      "parent": {
+        "$ref": "#/groups/26"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " PubTabNet data set. Secondly we pick the best hyper-parameters found in the first step and evaluate how OTSL impacts the performance of TableFormer after training on other publicly available data sets (FinTabNet, PubTables-1M [smock2022pubtables]). The ground truth (GT) from all data sets has been converted into OTSL format for this purpose, and will be made publicly available.",
+      "text": " PubTabNet data set. Secondly we pick the best hyper-parameters found in the first step and evaluate how OTSL impacts the performance of TableFormer after training on other publicly available data sets (FinTabNet, PubTables-1M [smock2022pubtables]). The ground truth (GT) from all data sets has been converted into OTSL format for this purpose, and will be made publicly available."
+    },
+    {
+      "self_ref": "#/texts/131",
+      "parent": {
+        "$ref": "#/groups/27"
       },
       "children": [],
       "content_layer": "body",
@@ -1421,19 +3006,19 @@
       "text": "Architecture sketch of the TableFormer model, which is a representative for the Im2Seq approach."
     },
     {
-      "self_ref": "#/texts/75",
+      "self_ref": "#/texts/132",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "We rely on standard metrics such as Tree Edit Distance score (TEDs) for table structure prediction, and Mean Average Precision (mAP) with 0.75 Intersection Over Union (IOU) threshold for the bounding-box predictions of table cells. The predicted OTSL structures were converted back to HTML format in order to compute the TED score. Inference timing results for all experiments were obtained from the same machine on a single core with AMD EPYC 7763 CPU @2.45 GHz.",
       "text": "We rely on standard metrics such as Tree Edit Distance score (TEDs) for table structure prediction, and Mean Average Precision (mAP) with 0.75 Intersection Over Union (IOU) threshold for the bounding-box predictions of table cells. The predicted OTSL structures were converted back to HTML format in order to compute the TED score. Inference timing results for all experiments were obtained from the same machine on a single core with AMD EPYC 7763 CPU @2.45 GHz."
     },
     {
-      "self_ref": "#/texts/76",
+      "self_ref": "#/texts/133",
       "parent": {
         "$ref": "#/body"
       },
@@ -1446,19 +3031,50 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/77",
+      "self_ref": "#/texts/134",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/28"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "We have chosen the PubTabNet data set to perform HPO, since it includes a highly diverse set of tables. Also we report TED scores separately for simple and complex tables (tables with cell spans). Results are presented in Table. [tab:HPO]. It is evident that with OTSL, our model achieves the same TED score and slightly better mAP scores in comparison to HTML. However OTSL yields a 2x speed up in the inference runtime over HTML.",
-      "text": "We have chosen the PubTabNet data set to perform HPO, since it includes a highly diverse set of tables. Also we report TED scores separately for simple and complex tables (tables with cell spans). Results are presented in Table. [tab:HPO]. It is evident that with OTSL, our model achieves the same TED score and slightly better mAP scores in comparison to HTML. However OTSL yields a 2x speed up in the inference runtime over HTML."
+      "orig": "We have chosen the PubTabNet data set to perform HPO, since it includes a highly diverse set of tables. Also we report TED scores separately for simple and complex tables (tables with cell spans). Results are presented in Table. [tab:HPO]. It is evident that with OTSL, our model achieves the same TED score and slightly better mAP scores in comparison to HTML. However OTSL yields a ",
+      "text": "We have chosen the PubTabNet data set to perform HPO, since it includes a highly diverse set of tables. Also we report TED scores separately for simple and complex tables (tables with cell spans). Results are presented in Table. [tab:HPO]. It is evident that with OTSL, our model achieves the same TED score and slightly better mAP scores in comparison to HTML. However OTSL yields a "
     },
     {
-      "self_ref": "#/texts/78",
+      "self_ref": "#/texts/135",
+      "parent": {
+        "$ref": "#/groups/28"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "2x speed up",
+      "text": "2x speed up",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/136",
+      "parent": {
+        "$ref": "#/groups/28"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " in the inference runtime over HTML.",
+      "text": " in the inference runtime over HTML."
+    },
+    {
+      "self_ref": "#/texts/137",
       "parent": {
         "$ref": "#/body"
       },
@@ -1470,7 +3086,216 @@
       "text": "HPO performed in OTSL and HTML representation on the same transformer-based TableFormer [TableFormer] architecture, trained only on PubTabNet [PubTabNet]. Effects of reducing the # of layers in encoder and decoder stages of the model show that smaller models trained on OTSL perform better, especially in recognizing complex table structures, and maintain a much higher mAP score than the HTML counterpart."
     },
     {
-      "self_ref": "#/texts/79",
+      "self_ref": "#/texts/138",
+      "parent": {
+        "$ref": "#/groups/29"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.88",
+      "text": "0.88",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/139",
+      "parent": {
+        "$ref": "#/groups/30"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "2.73",
+      "text": "2.73",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/140",
+      "parent": {
+        "$ref": "#/groups/31"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.853",
+      "text": "0.853",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/141",
+      "parent": {
+        "$ref": "#/groups/32"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "1.97",
+      "text": "1.97",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/142",
+      "parent": {
+        "$ref": "#/groups/33"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.938",
+      "text": "0.938",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/143",
+      "parent": {
+        "$ref": "#/groups/34"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.859",
+      "text": "0.859",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/144",
+      "parent": {
+        "$ref": "#/groups/35"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "1.91",
+      "text": "1.91",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/145",
+      "parent": {
+        "$ref": "#/groups/36"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.931",
+      "text": "0.931",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/146",
+      "parent": {
+        "$ref": "#/groups/37"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.942",
+      "text": "0.942",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/147",
+      "parent": {
+        "$ref": "#/groups/38"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.857",
+      "text": "0.857",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/148",
+      "parent": {
+        "$ref": "#/groups/39"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "1.22",
+      "text": "1.22",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/149",
       "parent": {
         "$ref": "#/body"
       },
@@ -1483,7 +3308,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/80",
+      "self_ref": "#/texts/150",
       "parent": {
         "$ref": "#/body"
       },
@@ -1495,7 +3320,7 @@
       "text": "We picked the model parameter configuration that produced the best prediction quality (enc=6, dec=6, heads=8) with PubTabNet alone, then independently trained and evaluated it on three publicly available data sets: PubTabNet (395k samples), FinTabNet (113k samples) and PubTables-1M (about 1M samples). Performance results are presented in Table. [tab:HTMLvOTSL_precision]. It is clearly evident that the model trained on OTSL outperforms HTML across the board, keeping high TEDs and mAP scores even on difficult financial tables (FinTabNet) that contain sparse and large tables."
     },
     {
-      "self_ref": "#/texts/81",
+      "self_ref": "#/texts/151",
       "parent": {
         "$ref": "#/body"
       },
@@ -1507,19 +3332,171 @@
       "text": "TSR and cell detection results compared between OTSL and HTML on the PubTabNet [PubTabNet], FinTabNet [GTE] and PubTables-1M [smock2022pubtables] data sets using TableFormer [TableFormer] (with enc=6, dec=6, heads=8)."
     },
     {
-      "self_ref": "#/texts/82",
+      "self_ref": "#/texts/152",
+      "parent": {
+        "$ref": "#/groups/40"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.88",
+      "text": "0.88",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/153",
+      "parent": {
+        "$ref": "#/groups/41"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "2.73",
+      "text": "2.73",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/154",
+      "parent": {
+        "$ref": "#/groups/42"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.959",
+      "text": "0.959",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/155",
+      "parent": {
+        "$ref": "#/groups/43"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.862",
+      "text": "0.862",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/156",
+      "parent": {
+        "$ref": "#/groups/44"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "1.85",
+      "text": "1.85",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/157",
+      "parent": {
+        "$ref": "#/groups/45"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.977",
+      "text": "0.977",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/158",
+      "parent": {
+        "$ref": "#/groups/46"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "0.896",
+      "text": "0.896",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/159",
+      "parent": {
+        "$ref": "#/groups/47"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "1.79",
+      "text": "1.79",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/160",
       "parent": {
         "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "Additionally, the results show that OTSL has an advantage over HTML when applied on a bigger data set like PubTables-1M and achieves significantly improved scores. Finally, OTSL achieves faster inference due to fewer decoding steps which is a result of the reduced sequence representation.",
       "text": "Additionally, the results show that OTSL has an advantage over HTML when applied on a bigger data set like PubTables-1M and achieves significantly improved scores. Finally, OTSL achieves faster inference due to fewer decoding steps which is a result of the reduced sequence representation."
     },
     {
-      "self_ref": "#/texts/83",
+      "self_ref": "#/texts/161",
       "parent": {
         "$ref": "#/body"
       },
@@ -1532,7 +3509,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/84",
+      "self_ref": "#/texts/162",
       "parent": {
         "$ref": "#/body"
       },
@@ -1544,9 +3521,9 @@
       "text": "To illustrate the qualitative differences between OTSL and HTML, Figure [OTSLvHTML_compare] demonstrates less overlap and more accurate bounding boxes with OTSL. In Figure [OTSLvHTML_ex3], OTSL proves to be more effective in handling tables with longer token sequences, resulting in even more precise structure prediction and bounding boxes."
     },
     {
-      "self_ref": "#/texts/85",
+      "self_ref": "#/texts/163",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/48"
       },
       "children": [],
       "content_layer": "body",
@@ -1556,9 +3533,9 @@
       "text": "The OTSL model produces more accurate bounding boxes with less overlap (E) than the HTML model (D), when predicting the structure of a sparse table (A), at twice the inference speed because of shorter sequence length (B),(C). \"PMC2807444_006_00.png\" PubTabNet."
     },
     {
-      "self_ref": "#/texts/86",
+      "self_ref": "#/texts/164",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/49"
       },
       "children": [],
       "content_layer": "body",
@@ -1568,7 +3545,7 @@
       "text": "Visualization of predicted structure and detected bounding boxes on a complex table with many rows. The OTSL model (B) captured repeating pattern of horizontally merged cells from the GT (A), unlike the HTML model (C). The HTML model also didn't complete the HTML sequence correctly and displayed a lot more of drift and overlap of bounding boxes. \"PMC5406406_003_01.png\" PubTabNet."
     },
     {
-      "self_ref": "#/texts/87",
+      "self_ref": "#/texts/165",
       "parent": {
         "$ref": "#/body"
       },
@@ -1581,7 +3558,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/88",
+      "self_ref": "#/texts/166",
       "parent": {
         "$ref": "#/body"
       },
@@ -1593,7 +3570,7 @@
       "text": "We demonstrated that representing tables in HTML for the task of table structure recognition with Im2Seq models is ill-suited and has serious limitations. Furthermore, we presented in this paper an Optimized Table Structure Language (OTSL) which, when compared to commonly used general purpose languages, has several key benefits."
     },
     {
-      "self_ref": "#/texts/89",
+      "self_ref": "#/texts/167",
       "parent": {
         "$ref": "#/body"
       },
@@ -1605,7 +3582,7 @@
       "text": "First and foremost, given the same network configuration, inference time for a table-structure prediction is about 2 times faster compared to the conventional HTML approach. This is primarily owed to the shorter sequence length of the OTSL representation. Additional performance benefits can be obtained with HPO (hyper parameter optimization). As we demonstrate in our experiments, models trained on OTSL can be significantly smaller, e.g. by reducing the number of encoder and decoder layers, while preserving comparatively good prediction quality. This can further improve inference performance, yielding 5-6 times faster inference speed in OTSL with prediction quality comparable to models trained on HTML (see Table [tab:HPO])."
     },
     {
-      "self_ref": "#/texts/90",
+      "self_ref": "#/texts/168",
       "parent": {
         "$ref": "#/body"
       },
@@ -1617,7 +3594,7 @@
       "text": "Secondly, OTSL has more inherent structure and a significantly restricted vocabulary size. This allows autoregressive models to perform better in the TED metric, but especially with regards to prediction accuracy of the table-cell bounding boxes (see Table [tab:HTMLvOTSL_precision]). As shown in Figure [OTSLvHTML_compare], we observe that the OTSL drastically reduces the drift for table cell bounding boxes at high row count and in sparse tables. This leads to more accurate predictions and a significant reduction in post-processing complexity, which is an undesired necessity in HTML-based Im2Seq models. Significant novelty lies in OTSL syntactical rules, which are few, simple and always backwards looking. Each new token can be validated only by analyzing the sequence of previous tokens, without requiring the entire sequence to detect mistakes. This in return allows to perform structural error detection and correction on-the-fly during sequence generation."
     },
     {
-      "self_ref": "#/texts/91",
+      "self_ref": "#/texts/169",
       "parent": {
         "$ref": "#/body"
       },
@@ -1660,7 +3637,7 @@
     {
       "self_ref": "#/pictures/1",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -1668,7 +3645,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/42"
+          "$ref": "#/texts/64"
         }
       ],
       "references": [],
@@ -1687,7 +3664,7 @@
     {
       "self_ref": "#/pictures/2",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -1695,7 +3672,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/51"
+          "$ref": "#/texts/79"
         }
       ],
       "references": [],
@@ -1714,7 +3691,7 @@
     {
       "self_ref": "#/pictures/3",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/27"
       },
       "children": [],
       "content_layer": "body",
@@ -1722,7 +3699,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/74"
+          "$ref": "#/texts/131"
         }
       ],
       "references": [],
@@ -1741,7 +3718,7 @@
     {
       "self_ref": "#/pictures/4",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/48"
       },
       "children": [],
       "content_layer": "body",
@@ -1749,7 +3726,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/85"
+          "$ref": "#/texts/163"
         }
       ],
       "references": [],
@@ -1768,7 +3745,7 @@
     {
       "self_ref": "#/pictures/5",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/49"
       },
       "children": [],
       "content_layer": "body",
@@ -1776,7 +3753,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/86"
+          "$ref": "#/texts/164"
         }
       ],
       "references": [],
@@ -1799,13 +3776,47 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/29"
+        },
+        {
+          "$ref": "#/groups/30"
+        },
+        {
+          "$ref": "#/groups/31"
+        },
+        {
+          "$ref": "#/groups/32"
+        },
+        {
+          "$ref": "#/groups/33"
+        },
+        {
+          "$ref": "#/groups/34"
+        },
+        {
+          "$ref": "#/groups/35"
+        },
+        {
+          "$ref": "#/groups/36"
+        },
+        {
+          "$ref": "#/groups/37"
+        },
+        {
+          "$ref": "#/groups/38"
+        },
+        {
+          "$ref": "#/groups/39"
+        }
+      ],
       "content_layer": "body",
       "label": "table",
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/78"
+          "$ref": "#/texts/137"
         }
       ],
       "references": [],
@@ -1820,7 +3831,7 @@
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
             "text": "# enc-layers",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1833,7 +3844,7 @@
             "start_col_offset_idx": 1,
             "end_col_offset_idx": 2,
             "text": "# dec-layers",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1846,7 +3857,7 @@
             "start_col_offset_idx": 2,
             "end_col_offset_idx": 3,
             "text": "Language",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1859,7 +3870,7 @@
             "start_col_offset_idx": 3,
             "end_col_offset_idx": 6,
             "text": "TEDs",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1872,7 +3883,7 @@
             "start_col_offset_idx": 6,
             "end_col_offset_idx": 7,
             "text": "mAP (0.75)",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1885,7 +3896,7 @@
             "start_col_offset_idx": 7,
             "end_col_offset_idx": 8,
             "text": "Inference time (secs)",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1898,7 +3909,7 @@
             "start_col_offset_idx": 3,
             "end_col_offset_idx": 4,
             "text": "simple",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1911,7 +3922,7 @@
             "start_col_offset_idx": 4,
             "end_col_offset_idx": 5,
             "text": "complex",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -1924,7 +3935,7 @@
             "start_col_offset_idx": 5,
             "end_col_offset_idx": 6,
             "text": "all",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -2018,7 +4029,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/29"
+            }
           },
           {
             "row_span": 1,
@@ -2031,7 +4045,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/30"
+            }
           },
           {
             "row_span": 1,
@@ -2200,7 +4217,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/31"
+            }
           },
           {
             "row_span": 1,
@@ -2213,7 +4233,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/32"
+            }
           },
           {
             "row_span": 1,
@@ -2265,7 +4288,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/33"
+            }
           },
           {
             "row_span": 1,
@@ -2382,7 +4408,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/34"
+            }
           },
           {
             "row_span": 1,
@@ -2395,7 +4424,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/35"
+            }
           },
           {
             "row_span": 1,
@@ -2447,7 +4479,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/36"
+            }
           },
           {
             "row_span": 1,
@@ -2551,7 +4586,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/37"
+            }
           },
           {
             "row_span": 1,
@@ -2564,7 +4602,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/38"
+            }
           },
           {
             "row_span": 1,
@@ -2577,7 +4618,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/39"
+            }
           },
           {
             "row_span": 1,
@@ -2671,7 +4715,7 @@
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
               "text": "# enc-layers",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2684,7 +4728,7 @@
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
               "text": "# dec-layers",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2697,7 +4741,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 3,
               "text": "Language",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2710,7 +4754,7 @@
               "start_col_offset_idx": 3,
               "end_col_offset_idx": 6,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2723,7 +4767,7 @@
               "start_col_offset_idx": 3,
               "end_col_offset_idx": 6,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2736,7 +4780,7 @@
               "start_col_offset_idx": 3,
               "end_col_offset_idx": 6,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2749,7 +4793,7 @@
               "start_col_offset_idx": 6,
               "end_col_offset_idx": 7,
               "text": "mAP (0.75)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2762,7 +4806,7 @@
               "start_col_offset_idx": 7,
               "end_col_offset_idx": 8,
               "text": "Inference time (secs)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2777,7 +4821,7 @@
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
               "text": "# enc-layers",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2790,7 +4834,7 @@
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
               "text": "# dec-layers",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2803,7 +4847,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 3,
               "text": "Language",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2816,7 +4860,7 @@
               "start_col_offset_idx": 3,
               "end_col_offset_idx": 4,
               "text": "simple",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2829,7 +4873,7 @@
               "start_col_offset_idx": 4,
               "end_col_offset_idx": 5,
               "text": "complex",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2842,7 +4886,7 @@
               "start_col_offset_idx": 5,
               "end_col_offset_idx": 6,
               "text": "all",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2855,7 +4899,7 @@
               "start_col_offset_idx": 6,
               "end_col_offset_idx": 7,
               "text": "mAP (0.75)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -2868,7 +4912,7 @@
               "start_col_offset_idx": 7,
               "end_col_offset_idx": 8,
               "text": "Inference time (secs)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -3731,13 +5775,38 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/40"
+        },
+        {
+          "$ref": "#/groups/41"
+        },
+        {
+          "$ref": "#/groups/42"
+        },
+        {
+          "$ref": "#/groups/43"
+        },
+        {
+          "$ref": "#/groups/44"
+        },
+        {
+          "$ref": "#/groups/45"
+        },
+        {
+          "$ref": "#/groups/46"
+        },
+        {
+          "$ref": "#/groups/47"
+        }
+      ],
       "content_layer": "body",
       "label": "table",
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/81"
+          "$ref": "#/texts/151"
         }
       ],
       "references": [],
@@ -3752,7 +5821,7 @@
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
             "text": "Data set",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3765,7 +5834,7 @@
             "start_col_offset_idx": 1,
             "end_col_offset_idx": 2,
             "text": "Language",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3778,7 +5847,7 @@
             "start_col_offset_idx": 2,
             "end_col_offset_idx": 5,
             "text": "TEDs",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3791,7 +5860,7 @@
             "start_col_offset_idx": 5,
             "end_col_offset_idx": 6,
             "text": "mAP(0.75)",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3804,7 +5873,7 @@
             "start_col_offset_idx": 6,
             "end_col_offset_idx": 7,
             "text": "Inference time (secs)",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3817,7 +5886,7 @@
             "start_col_offset_idx": 2,
             "end_col_offset_idx": 3,
             "text": "simple",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3830,7 +5899,7 @@
             "start_col_offset_idx": 3,
             "end_col_offset_idx": 4,
             "text": "complex",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3843,7 +5912,7 @@
             "start_col_offset_idx": 4,
             "end_col_offset_idx": 5,
             "text": "all",
-            "column_header": false,
+            "column_header": true,
             "row_header": false,
             "row_section": false,
             "fillable": false
@@ -3924,7 +5993,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/40"
+            }
           },
           {
             "row_span": 1,
@@ -3937,7 +6009,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/41"
+            }
           },
           {
             "row_span": 1,
@@ -4080,7 +6155,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/42"
+            }
           },
           {
             "row_span": 1,
@@ -4093,7 +6171,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/43"
+            }
           },
           {
             "row_span": 1,
@@ -4106,7 +6187,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/44"
+            }
           },
           {
             "row_span": 1,
@@ -4249,7 +6333,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/45"
+            }
           },
           {
             "row_span": 1,
@@ -4262,7 +6349,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/46"
+            }
           },
           {
             "row_span": 1,
@@ -4275,7 +6365,10 @@
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/47"
+            }
           },
           {
             "row_span": 1,
@@ -4369,7 +6462,7 @@
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
               "text": "Data set",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4382,7 +6475,7 @@
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
               "text": "Language",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4395,7 +6488,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 5,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4408,7 +6501,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 5,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4421,7 +6514,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 5,
               "text": "TEDs",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4434,7 +6527,7 @@
               "start_col_offset_idx": 5,
               "end_col_offset_idx": 6,
               "text": "mAP(0.75)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4447,7 +6540,7 @@
               "start_col_offset_idx": 6,
               "end_col_offset_idx": 7,
               "text": "Inference time (secs)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4462,7 +6555,7 @@
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
               "text": "Data set",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4475,7 +6568,7 @@
               "start_col_offset_idx": 1,
               "end_col_offset_idx": 2,
               "text": "Language",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4488,7 +6581,7 @@
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 3,
               "text": "simple",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4501,7 +6594,7 @@
               "start_col_offset_idx": 3,
               "end_col_offset_idx": 4,
               "text": "complex",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4514,7 +6607,7 @@
               "start_col_offset_idx": 4,
               "end_col_offset_idx": 5,
               "text": "all",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4527,7 +6620,7 @@
               "start_col_offset_idx": 5,
               "end_col_offset_idx": 6,
               "text": "mAP(0.75)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false
@@ -4540,7 +6633,7 @@
               "start_col_offset_idx": 6,
               "end_col_offset_idx": 7,
               "text": "Inference time (secs)",
-              "column_header": false,
+              "column_header": true,
               "row_header": false,
               "row_section": false,
               "fillable": false

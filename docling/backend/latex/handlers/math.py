@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
-from docling_core.types.doc.document import DoclingDocument, NodeItem
+from docling_core.types.doc.document import DoclingDocument, Formatting, NodeItem
 
 from docling.backend.latex.constants import ENV_MATH_CLEAN, ENV_MATH_DISPLAY_PREFIXES
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
@@ -23,7 +23,31 @@ except ImportError:
 
 @dataclass(frozen=True)
 class InlineFormula:
+    """An inline formula, with the target of a link around it, if any."""
+
     text: str
+    hyperlink: str | None = None
+
+
+@dataclass(frozen=True)
+class InlineRun:
+    """Inline text with formatting or a link, or inline code.
+
+    A plain ``str`` in a text buffer is a run without formatting, link or code.
+    """
+
+    text: str
+    formatting: Formatting | None = None
+    hyperlink: str | None = None
+    code: bool = False
+
+    @property
+    def is_plain(self) -> bool:
+        return self.formatting is None and self.hyperlink is None and not self.code
+
+
+InlinePart = str | InlineFormula | InlineRun
+"""One part of a text buffer: plain text, an inline formula or a run."""
 
 
 class MathHandlerMixin:
@@ -39,7 +63,7 @@ class MathHandlerMixin:
         node: LatexMathNode,
         doc: DoclingDocument,
         parent: NodeItem | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ):
         is_display = node.displaytype == "display"

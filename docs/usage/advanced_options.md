@@ -728,8 +728,27 @@ converter = DocumentConverter(
 
 ### Docling JSON input
 
-A `DoclingDocument` JSON file can be converted again, e.g. to re-export it to
-another format. Image references in that JSON which point at local files (bare
+When you import a saved `DoclingDocument`, the JSON backend converts legacy
+`PARAGRAPH` labels to `TEXT` and repairs caption links by default (`normalize=True`).
+To keep the saved labels and links, set `normalize=False`.
+
+```python
+from docling.datamodel.backend_options import DoclingJSONBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DoclingJSONFormatOption, DocumentConverter
+
+converter = DocumentConverter(
+    format_options={
+        InputFormat.JSON_DOCLING: DoclingJSONFormatOption(
+            backend_options=DoclingJSONBackendOptions(normalize=False)
+        )
+    }
+)
+doc = converter.convert("saved_document.json").document
+```
+
+Both settings keep JSON validation and image access controls active.
+Image references in the JSON which point at local files (bare
 paths, relative paths or `file:` URIs, for pictures, tables and page images
 alike) are ignored by default and a warning is logged: the images are dropped
 from the loaded document, together with their size and resolution. Embedded
@@ -740,14 +759,14 @@ images are separate files. To load those images again from a JSON file you
 trust, enable local fetching on the backend options:
 
 ```python
-from docling.datamodel.backend_options import DeclarativeBackendOptions
+from docling.datamodel.backend_options import DoclingJSONBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter, DoclingJSONFormatOption
 
 converter = DocumentConverter(
     format_options={
         InputFormat.JSON_DOCLING: DoclingJSONFormatOption(
-            backend_options=DeclarativeBackendOptions(enable_local_fetch=True)
+            backend_options=DoclingJSONBackendOptions(enable_local_fetch=True)
         )
     }
 )

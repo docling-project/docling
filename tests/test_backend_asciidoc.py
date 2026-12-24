@@ -18,6 +18,7 @@ from docling_core.types.doc import (
     GroupLabel,
     ImageRefMode,
     ListItem,
+    SectionHeaderItem,
 )
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
@@ -27,7 +28,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 
 from .test_data_gen_flag import GEN_TEST_DATA
-from .verify_utils import verify_document, verify_export
+from .verify_utils import flattened_copy, verify_document, verify_export
 
 
 def _get_backend(fname: Path) -> DeclarativeDocumentBackend:
@@ -417,14 +418,14 @@ def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
 
     assert [(item.label, item.text) for item in doc.texts] == [
         (DocItemLabel.SECTION_HEADER, "Install"),
-        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.TEXT, "Run the installer."),
         (DocItemLabel.SECTION_HEADER, "Usage"),
-        (DocItemLabel.PARAGRAPH, "Call the tool."),
-        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.TEXT, "Call the tool."),
+        (DocItemLabel.TEXT, "Note"),
         (DocItemLabel.CODE, "raw"),
-        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.TEXT, "Inside"),
         (DocItemLabel.CODE, "x"),
-        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.TEXT, "Para line Title"),
         (DocItemLabel.CODE, "y"),
     ]
 
@@ -567,7 +568,7 @@ b. Second option
 """
     doc = _convert_adoc(source)
 
-    paragraphs = [item.text for item in doc.texts if item.label == "paragraph"]
+    paragraphs = [item.text for item in doc.texts if item.label == "text"]
     assert paragraphs == [
         "The report was reviewed. Dr. Smith approved it on Monday.",
         "Fig. 2 shows the architecture.",
@@ -853,7 +854,7 @@ image::next.png[]
 
 def test_block_title_before_list_renders_as_bold_paragraph() -> None:
     # A block title preceding a list (GroupItem) has no caption slot; it must
-    # be emitted as a bold PARAGRAPH immediately before the list.
+    # be emitted as a bold TEXT immediately before the list.
     source = b""".Steps
 
 . First step
@@ -866,7 +867,7 @@ def test_block_title_before_list_renders_as_bold_paragraph() -> None:
     non_list_texts = [item for item in doc.texts if not isinstance(item, ListItem)]
     assert len(non_list_texts) == 1
     title_item = non_list_texts[0]
-    assert title_item.label == DocItemLabel.PARAGRAPH
+    assert title_item.label == DocItemLabel.TEXT
     assert title_item.text == "Steps"
     assert title_item.formatting == Formatting(bold=True)
 
@@ -1024,6 +1025,9 @@ def test_asciidocs_examples() -> None:
 
         # Verify markdown export
         assert verify_export(pred_md, str(gt_path) + ".md", generate=GEN_TEST_DATA)
+        # The structure is flat, so _flatten() is a no-op: check it again.
+        flat_md = flattened_copy(doc, in_path).export_to_markdown(compact_tables=True)
+        assert verify_export(flat_md, str(gt_path) + ".md", generate=GEN_TEST_DATA)
 
 
 def test_utf8_bom_does_not_hide_the_document_title(tmp_path: Path) -> None:
@@ -1215,8 +1219,9 @@ def test_link_labels_and_attributes(source: str, expected_text: str) -> None:
     assert len(links) == 1
     assert links[0].text == expected_text
     assert str(links[0].hyperlink) == "https://example.com/"
+    # A paragraph that is one link is one item, without an InlineGroup.
     assert links[0].parent is not None
-    assert links[0].parent.resolve(doc).label == GroupLabel.INLINE
+    assert links[0].parent.cref == "#/body"
     assert "window=_blank" not in doc.export_to_markdown()
 
 
@@ -1250,6 +1255,7 @@ def test_inline_code_link_keeps_code_item_and_hyperlink() -> None:
     assert isinstance(links[0], CodeItem)
     assert links[0].text == "API"
     assert str(links[0].hyperlink) == "https://example.com/"
+    # Keep the linked code span inline even when it fills the paragraph.
     assert links[0].parent is not None
     assert links[0].parent.resolve(doc).label == GroupLabel.INLINE
     assert "[`API`](https://example.com/)" in doc.export_to_markdown()
@@ -1361,11 +1367,15 @@ def test_heading_flushes_pending_paragraph() -> None:
     )
     doc = in_doc._backend.convert()
 
-    paras = {
-        item.text: item.parent.resolve(doc).text
-        for item, _ in doc.iterate_items()
-        if item.label.value == "paragraph"
-    }
+    # The structure is flat: a paragraph is in the section of the nearest
+    # heading before it (see AGENTS.md).
+    paras = {}
+    heading = None
+    for item, _ in doc.iterate_items():
+        if isinstance(item, SectionHeaderItem):
+            heading = item.text
+        elif item.label.value == "text":
+            paras[item.text] = heading
     assert paras == {"body": "S1.1", "body2": "S2"}
 
 
@@ -1693,3 +1703,36 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"== [.red]#Heading#\n\n* [.red]#Hello#\n\n[.red]#Para#\n",
+        b"== [.red]##Heading##\n\n* [.red]##Hello##\n\n[.red]##Para##\n",
+    ],
+)
+def test_role_without_formatting_keeps_only_its_text(source: bytes) -> None:
+    """A role span of a color has no formatting: the text stays, the markup goes."""
+    doc = _convert_adoc(source)
+
+    assert [(item.label, item.text, item.formatting) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Heading", None),
+        (DocItemLabel.LIST_ITEM, "Hello", None),
+        (DocItemLabel.TEXT, "Para", None),
+    ]
+    assert "[.red]" not in doc.export_to_markdown()
+    assert "[.red]" not in doc.export_to_doclang()
+
+
+def test_role_without_formatting_next_to_a_style() -> None:
+    """Next to a supported style, the role span is a plain run without markup."""
+    doc = _convert_adoc(b"== [.red]#Red# and _it_\n")
+
+    heading = doc.texts[0]
+    assert heading.text == ""
+    group = heading.children[0].resolve(doc)
+    assert [
+        (run.text, run.formatting.italic if run.formatting else False)
+        for run in (ref.resolve(doc) for ref in group.children)
+    ] == [("Red and ", False), ("it", True)]

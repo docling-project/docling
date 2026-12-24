@@ -14,7 +14,7 @@ This is the first paragraph of the introduction.
 
 \section{Background}
 
-Some background information here with bold and italic text.
+Some background information here with \textbf{bold} and \textit{italic} text.
 
 \begin{itemize}
 \item First item in unordered list

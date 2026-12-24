@@ -6,5 +6,9 @@ item-0 at level 0: unspecified: group _root_
     item-3 at level 2: caption: This is an example caption for the image.
     item-4 at level 2: caption: This is an example caption for the image.
   item-5 at level 1: picture
-    item-5 at level 2: caption: This is an example caption for the image.
-    item-6 at level 2: caption: This is an example caption for the image.
+    item-5 at level 2: caption: 
+    item-6 at level 2: caption: 
+      item-7 at level 3: inline: group group
+        item-8 at level 4: text: This is an example 
+        item-9 at level 4: text: caption
+        item-10 at level 4: text:  for the image.

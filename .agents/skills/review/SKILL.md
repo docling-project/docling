@@ -27,6 +27,19 @@ Follow input through the affected code to the user-visible result.
 - For conversion changes, check source content, `DoclingDocument` ownership and
   order, and the affected exports. Check nested and non-text content where relevant.
   Text presence or item counts alone do not prove correct structure.
+- For a backend change or a new backend, check the flat structure in
+  [AGENTS.md](../../../AGENTS.md#document-structure-flat). Section content must
+  not be under its heading. Formatting and links in a heading or list item must
+  be in a leading `InlineGroup`, not removed. An `InlineGroup` child of a text
+  item must be inline content of that item. A new format with headings or
+  inline formatting must be in `tests/test_flat_document_structure.py`. A
+  backend that calls `DoclingDocument._flatten()` after parsing is a finding.
+  A pipeline that calls `_flatten()` is a finding. A new ground-truth test
+  that does not check `_flatten()` (through `verify_document`,
+  `check_conversion_result_v2` or `flattened_copy`) is a finding. A level
+  of a `SectionHeaderItem` that does not come from the source is a finding.
+  The `groundtruth/flat_document.dclg` files of all formats must stay the same:
+  a change to one of them only is a finding.
 - For a bug fix, run a small case on base and head when practical. The regression
   test must fail for the original defect and pass with the fix. State any limit.
 - Check public types, Python 3.10 support, defaults, error paths, and optional

@@ -13,17 +13,25 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.backend.latex.constants import MACROS_IGNORED
-from docling.backend.latex.context import MacroExpansionBudget
+from docling.backend.latex.constants import HEADING_RANKS, MACROS_IGNORED
+from docling.backend.latex.context import CaptionScope, MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
-from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
+from docling.backend.latex.handlers.math import (
+    InlineFormula,
+    InlinePart,
+    MathHandlerMixin,
+)
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
+from docling.backend.utils.captions import (
+    CaptionOwnerKind,
+    give_captions_an_owner,
+)
 from docling.datamodel.backend_options import LatexBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -94,8 +102,18 @@ class LatexDocumentBackend(
         self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
-        self._suppress_image_path_caption = False
+        # The kind of item that owns a caption (by its self_ref), from
+        # `\\captionof{table}` or the float around the caption. A caption that no
+        # float owns gets an empty item of this kind at the end.
+        self._caption_kinds: dict[str, CaptionOwnerKind] = {}
+        self._caption_scopes: list[CaptionScope] = []
         self._input_stack: set[str] = set()
+        # Parsed nodes of each \input file, so a file is parsed only once.
+        self._input_nodes: dict[str, list] = {}
+        # Rank of each sectioning command in this document, and the rank that
+        # is heading level 1 (see `_set_heading_ranks`).
+        self._heading_ranks: dict[str, int] = dict(HEADING_RANKS)
+        self._top_heading_rank: int = HEADING_RANKS["section"]
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
         # Nesting level of the enumerate being read, and the number of the last
@@ -171,6 +189,7 @@ class LatexDocumentBackend(
             return doc
 
         self._preserve_source_commands(nodes, doc)
+        self._set_heading_ranks(self._find_heading_commands(nodes))
 
         workers = max(1, (os.cpu_count() or 2) - 1)
         self._tikz_executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
@@ -197,6 +216,112 @@ class LatexDocumentBackend(
             self._tikz_executor.shutdown(wait=False)
 
         return doc
+
+    def _read_input(self, node) -> tuple[str, list] | None:
+        """Parse the file of an ``\\input`` or ``\\include`` macro.
+
+        Returns the resolved path and the parsed nodes, or None when the file is
+        missing, outside the source directory, already being read, or too deep.
+        The caller adds the path to ``_input_stack`` while it uses the nodes.
+        """
+        from pylatexenc.latexwalker import LatexWalker
+
+        filepath = self._extract_macro_arg(node)
+        if not filepath or self._source_dir is None:
+            return None
+        base_dir = self._source_dir.resolve()
+        input_path = self._source_dir / filepath
+        if not input_path.suffix:
+            input_path = input_path.with_suffix(".tex")
+
+        try:
+            if not input_path.resolve().is_relative_to(base_dir):
+                _log.warning(
+                    f"Path traversal attempt blocked for input file: {filepath}"
+                )
+                return None
+        except ValueError:
+            _log.warning(
+                f"Invalid path for input file (different drive or traversal): {filepath}"
+            )
+            return None
+
+        resolved = str(input_path.resolve())
+        if resolved in self._input_stack:
+            _log.warning(f"Circular \\input detected: {filepath}")
+            return None
+        if len(self._input_stack) >= 10:
+            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
+            return None
+        if not input_path.exists():
+            return None
+        if resolved in self._input_nodes:
+            return resolved, self._input_nodes[resolved]
+        try:
+            content = decode_latex_content(input_path)
+            sub_walker = LatexWalker(
+                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
+            )
+            sub_nodes, _, _ = sub_walker.get_latex_nodes()
+        except Exception as e:
+            _log.debug(f"Failed to load input file {filepath}: {e}")
+            return None
+        _log.debug(f"Loaded input file: {input_path}")
+        self._input_nodes[resolved] = sub_nodes
+        return resolved, sub_nodes
+
+    def _set_heading_ranks(self, used: set[str]) -> None:
+        """Set the heading level 1 from the sectioning commands of the document.
+
+        As in LaTeX, ``\\section`` is level 1 unless the document uses
+        ``\\chapter`` or ``\\part``, which are above it. A class without
+        chapters, such as ``article``, has ``\\part`` just above ``\\section``.
+        A document that starts at a lower command, such as ``\\paragraph``, keeps
+        the levels that it skips.
+        """
+        ranks = dict(HEADING_RANKS)
+        if "chapter" not in used:
+            ranks["part"] = ranks["chapter"]
+        self._heading_ranks = ranks
+        self._top_heading_rank = min(
+            [ranks[name] for name in used] + [ranks["section"]]
+        )
+
+    def _find_heading_commands(
+        self, nodes: list, scanned: dict[str, int] | None = None
+    ) -> set[str]:
+        """Find the sectioning commands in the document and its ``\\input`` files.
+
+        Remember the shallowest visit to each file. A shorter path can reach
+        children that the include depth limit blocked on the previous visit.
+        """
+        if scanned is None:
+            scanned = {}
+        used: set[str] = set()
+        stack: list = list(nodes)
+        while stack:
+            if self._expansion_budget.is_stopped():
+                break
+            node = stack.pop()
+            if isinstance(node, LatexMacroNode):
+                if node.macroname in HEADING_RANKS:
+                    used.add(node.macroname)
+                elif node.macroname in ("input", "include"):
+                    loaded = self._read_input(node)
+                    if loaded is not None:
+                        resolved, sub_nodes = loaded
+                        depth = len(self._input_stack) + 1
+                        if resolved in scanned and scanned[resolved] <= depth:
+                            continue
+                        scanned[resolved] = depth
+                        self._input_stack.add(resolved)
+                        try:
+                            used |= self._find_heading_commands(sub_nodes, scanned)
+                        finally:
+                            self._input_stack.discard(resolved)
+            elif isinstance(node, LatexGroupNode | LatexEnvironmentNode):
+                stack.extend(node.nodelist)
+        return used
 
     def _preserve_source_commands(self, nodes, doc: DoclingDocument) -> None:
         """Keep source commands in a layer supported by DocLang."""
@@ -236,6 +361,8 @@ class LatexDocumentBackend(
 
     def convert(self) -> DoclingDocument:
         doc = DoclingDocument(name=self.file.stem)
+        self._caption_kinds.clear()
+        self._caption_scopes.clear()
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
         self._expansion_budget = self._new_expansion_budget()
@@ -281,8 +408,7 @@ class LatexDocumentBackend(
 
         return self._normalize_document_text(doc)
 
-    @staticmethod
-    def _normalize_document_text(doc: DoclingDocument) -> DoclingDocument:
+    def _normalize_document_text(self, doc: DoclingDocument) -> DoclingDocument:
         for item in doc.texts:
             if item.content_layer == ContentLayer.FURNITURE or item.label in {
                 DocItemLabel.FORMULA,
@@ -295,6 +421,9 @@ class LatexDocumentBackend(
         for table in doc.tables:
             for cell in table.data.table_cells:
                 cell.text = collapse_source_layout_whitespace(cell.text)
+
+        # An explicit caption outside a float also needs an owner.
+        give_captions_an_owner(doc, self._caption_kinds)
 
         return doc
 
@@ -310,83 +439,25 @@ class LatexDocumentBackend(
         if nodes is None:
             return
 
-        text_buffer: list[str | InlineFormula] = []
+        text_buffer: list[InlinePart] = []
 
         def flush_text_buffer():
-            if text_buffer:
-                if any(isinstance(part, InlineFormula) for part in text_buffer):
-                    parts: list[str | InlineFormula] = []
-                    for part in text_buffer:
-                        if (
-                            isinstance(part, str)
-                            and parts
-                            and isinstance(parts[-1], str)
-                        ):
-                            parts[-1] += part
-                        else:
-                            parts.append(part)
-                    if heading_level is not None:
-                        paragraph = doc.add_heading(
-                            parent=parent,
-                            text="",
-                            level=heading_level,
-                            formatting=formatting,
-                        )
-                        inline_group = doc.add_inline_group(parent=paragraph)
-                        continues_line = False
-                    else:
-                        inline_group, continues_line = self._open_inline_group(
-                            doc, parent, text_label or DocItemLabel.TEXT, formatting
-                        )
-                    # Text that continues the line of a list item keeps its
-                    # leading whitespace: serializers join the runs of an
-                    # inline group without a separator.
-                    if isinstance(parts[0], str) and not continues_line:
-                        parts[0] = parts[0].lstrip()
-                    if isinstance(parts[-1], str):
-                        parts[-1] = parts[-1].rstrip()
-                    text_run = ""
-                    for part in parts:
-                        if isinstance(part, InlineFormula):
-                            if text_run:
-                                doc.add_text(
-                                    parent=inline_group,
-                                    label=DocItemLabel.TEXT,
-                                    text=text_run,
-                                )
-                                text_run = ""
-                            doc.add_formula(
-                                parent=inline_group,
-                                text=collapse_source_layout_whitespace(
-                                    part.text
-                                ).strip(),
-                            )
-                        else:
-                            text_run += part
-                    if text_run:
-                        doc.add_text(
-                            parent=inline_group,
-                            label=DocItemLabel.TEXT,
-                            text=text_run,
-                        )
-                else:
-                    combined_text = "".join(text_buffer)
-                    if combined_text.strip():
-                        if heading_level is not None:
-                            doc.add_heading(
-                                parent=parent,
-                                text=combined_text.strip(),
-                                level=heading_level,
-                                formatting=formatting,
-                            )
-                        else:
-                            self._add_text(
-                                doc,
-                                parent,
-                                text_label or DocItemLabel.TEXT,
-                                combined_text,
-                                formatting,
-                            )
+            if not text_buffer:
+                return
+            try:
+                self._add_inline_parts(
+                    doc, parent, text_buffer, formatting, text_label, heading_level
+                )
+            except Exception as error:
+                # Keep the text: an error here must not end the conversion of the
+                # rest of the document.
+                _log.warning(f"Failed to add the inline content, kept as text: {error}")
+                text = "".join(
+                    part if isinstance(part, str) else part.text for part in text_buffer
+                ).strip()
+                if text:
+                    doc.add_text(parent=parent, label=DocItemLabel.TEXT, text=text)
+            finally:
                 text_buffer.clear()
 
         idx = 0

@@ -717,3 +717,22 @@ def test_latex_span_macros_optional_args_shorthand_nesting_and_math():
     assert table.grid[3][0].text == "A"
     assert table.grid[3][1].text == "B"
     assert "x^2" in doc.export_to_markdown()
+
+
+def test_formatted_cell_keeps_the_text_of_a_nested_tabular():
+    """A bold header cell that stacks its lines in a tabular keeps the text."""
+    latex_content = rb"""\documentclass{article}
+\begin{document}
+\begin{tabular}{lll}
+\textbf{Model} & \textbf{\begin{tabular}[c]{@{}c@{}}Chatbot Arena\\ ELO Rating\end{tabular}} & \textbf{MT Bench} \\ \midrule
+A & 1 & 2 \\
+\end{tabular}
+\end{document}
+"""
+    doc = _convert_latex(latex_content)
+    header = [cell for cell in doc.tables[0].data.table_cells if cell.column_header]
+    assert [cell.text for cell in header] == [
+        "Model",
+        "Chatbot Arena ELO Rating",
+        "MT Bench",
+    ]

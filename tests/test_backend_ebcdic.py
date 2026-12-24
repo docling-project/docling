@@ -24,7 +24,7 @@ from docling.document_converter import DocumentConverter, EbcdicFormatOption
 from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
-from .verify_utils import verify_export
+from .verify_utils import flattened_copy, verify_export
 
 GENERATE = GEN_TEST_DATA
 ENCODING = "cp037"
@@ -128,6 +128,13 @@ def test_e2e_ebcdic_conversions(source: Path):
     pred_md = doc.export_to_markdown(escape_html=False, compact_tables=True)
     assert verify_export(pred_md, str(gt_path) + ".md", generate=GENERATE), (
         "export to md"
+    )
+    # The structure is flat, so _flatten() is a no-op: check it again.
+    flat_md = flattened_copy(doc, source).export_to_markdown(
+        escape_html=False, compact_tables=True
+    )
+    assert verify_export(flat_md, str(gt_path) + ".md", generate=GENERATE), (
+        "export to md after _flatten()"
     )
 
 

@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from docling.backend.utils.captions import CaptionOwnerKind
+
 MACROS_NEWCOMMAND = frozenset(["newcommand", "renewcommand", "providecommand"])
 
 MACROS_METADATA = frozenset(
@@ -22,7 +24,25 @@ MACROS_METADATA = frozenset(
 
 MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
-MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
+# Each macro gives its argument this formatting; \texttt makes it inline code.
+TEXT_FORMATTING_BY_MACRO: dict[str, dict[str, object]] = {
+    "textbf": {"bold": True},
+    "textit": {"italic": True},
+    "emph": {"italic": True},
+    "underline": {"underline": True},
+    "uline": {"underline": True},
+    "sout": {"strikethrough": True},
+    "st": {"strikethrough": True},
+    "textsubscript": {"script": "sub"},
+    "textsuperscript": {"script": "super"},
+}
+
+MACROS_CODE = frozenset(["texttt"])
+
+MACROS_TEXT_FORMATTING = frozenset(TEXT_FORMATTING_BY_MACRO) | MACROS_CODE
+
+# \href{url}{text}, \url{url} and \hyperref[label]{text}.
+MACROS_LINK = frozenset(["href", "url", "hyperref"])
 
 MACROS_CITATION_VARIANTS = frozenset(
     ["citealt", "citeauthor", "citeyear", "pageref", "autoref", "cref", "Cref", "vref"]
@@ -92,6 +112,19 @@ MACROS_HEADING = frozenset(
         "subparagraph",
     ]
 )
+
+# The depth of each sectioning command, as in LaTeX. `\section` is heading level
+# 1, or `\chapter` or `\part` when the document uses them (see
+# `LatexDocumentBackend._set_heading_ranks`).
+HEADING_RANKS: dict[str, int] = {
+    "part": 0,
+    "chapter": 1,
+    "section": 2,
+    "subsection": 3,
+    "subsubsection": 4,
+    "paragraph": 5,
+    "subparagraph": 6,
+}
 
 MACROS_TEXT_STYLE = frozenset(["textsc", "textsf", "textrm", "textnormal", "mbox"])
 
@@ -353,6 +386,25 @@ ENV_THEOREM = frozenset(
 ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
+
+# A minipage is a layout boundary. It inherits the enclosing float type.
+ENV_CAPTION_SCOPE: dict[str, CaptionOwnerKind] = {
+    "listing": "code",
+    "listing*": "code",
+    "figure": "picture",
+    "figure*": "picture",
+    "wrapfigure": "picture",
+    "SCfigure": "picture",
+    "sidewaysfigure": "picture",
+    "subfigure": "picture",
+    "minipage": "picture",
+    "table": "table",
+    "table*": "table",
+    "wraptable": "table",
+    "SCtable": "table",
+    "sidewaystable": "table",
+    "subtable": "table",
+}
 
 TABLE_MACROS_RULE = frozenset(
     ["hline", "cline", "toprule", "midrule", "bottomrule", "cmidrule", "specialrule"]

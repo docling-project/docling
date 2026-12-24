@@ -16,6 +16,7 @@ output/
 *.dclx
 *.dclg
 !tests/data/latex/groundtruth/*.dclg
+!tests/data/*/groundtruth/flat_document.dclg
 *.xml
 !tests/data/xbrl/**/*.xml
 *.zip

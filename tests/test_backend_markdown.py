@@ -139,9 +139,22 @@ def test_convert_list_item_codespan_only():
     )
     assert conv_result.status == ConversionStatus.SUCCESS
 
-    pred_md = conv_result.document.export_to_markdown()
-    assert "- raw\\_ops.Abort" in pred_md
-    assert "- raw\\_ops.Abs" in pred_md
+    doc = conv_result.document
+    # The code keeps its type: it is in a leading InlineGroup of the item.
+    items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in items] == ["", ""]
+    assert [
+        [
+            (type(run).__name__, run.text)
+            for group in item.children
+            for run in (ref.resolve(doc) for ref in group.resolve(doc).children)
+        ]
+        for item in items
+    ] == [[("CodeItem", "raw_ops.Abort")], [("CodeItem", "raw_ops.Abs")]]
+
+    pred_md = doc.export_to_markdown()
+    assert "- `raw_ops.Abort`" in pred_md
+    assert "- `raw_ops.Abs`" in pred_md
 
 
 def test_list_item_with_only_an_image_keeps_its_place():
@@ -1358,10 +1371,10 @@ def test_rich_table_cell_hyperlink():
     assert isinstance(link_cell, RichTableCell)
     assert link_cell.text == "Docling"
 
-    # The TextItem inside should carry the hyperlink
+    # The one run is a TextItem in the cell, without an InlineGroup (see
+    # AGENTS.md), and it carries the hyperlink
     group = link_cell.ref.resolve(doc)
-    inline = group.children[0].resolve(doc)
-    linked = [ref.resolve(doc) for ref in inline.children if ref.resolve(doc).hyperlink]
+    linked = [ref.resolve(doc) for ref in group.children if ref.resolve(doc).hyperlink]
     assert linked, "Expected a TextItem with a hyperlink inside the link cell"
     assert "docling-project" in str(linked[0].hyperlink)
 
@@ -1378,7 +1391,7 @@ def test_rich_table_cell_autolinks():
       of ``AutoLink``)
     - ``[label](url)`` — explicit inline link (``marko.inline.Link``)
     """
-    from docling_core.types.doc import RichTableCell
+    from docling_core.types.doc import InlineGroup, RichTableCell
 
     markdown = (
         "| Type | URL |\n"
@@ -1395,11 +1408,13 @@ def test_rich_table_cell_autolinks():
     cells = doc.tables[0].data.table_cells
 
     def _hyperlinks(cell):
+        # One run is in the cell itself; two or more are in an InlineGroup.
         group = cell.ref.resolve(doc)
-        inline = group.children[0].resolve(doc)
+        child = group.children[0].resolve(doc)
+        runs = child.children if isinstance(child, InlineGroup) else [child.get_ref()]
         return [
             str(ref.resolve(doc).hyperlink)
-            for ref in inline.children
+            for ref in runs
             if ref.resolve(doc).hyperlink
         ]
 
@@ -1778,3 +1793,113 @@ def test_image_caption_is_parented_under_its_picture():
 
     assert list_picture.parent.cref != "#/body"
     assert table_picture.parent.cref != "#/body"
+
+
+def _md_doc(markdown: str) -> DoclingDocument:
+    return get_converter().convert_string(markdown, format=InputFormat.MD).document
+
+
+def _owned_runs(doc: DoclingDocument, item) -> list[tuple[str, str]]:
+    """The runs in the leading InlineGroup of a heading or list item."""
+    assert item.text == ""
+    group = item.children[0].resolve(doc)
+    assert group.label == GroupLabel.INLINE
+    return [
+        (type(run).__name__, run.text)
+        for run in (ref.resolve(doc) for ref in group.children)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("markdown", "runs"),
+    [
+        ("Hello $x$\n----\n\nBody.\n", [("TextItem", "Hello "), ("FormulaItem", "x")]),
+        (
+            "Hello *world*\n====\n\nBody.\n",
+            [("TextItem", "Hello "), ("TextItem", "world")],
+        ),
+        ("## Hello $x$\n\nBody.\n", [("TextItem", "Hello "), ("FormulaItem", "x")]),
+    ],
+)
+def test_setext_and_atx_headings_hold_their_runs(markdown: str, runs: list):
+    """Both heading styles hold rich text in a leading InlineGroup."""
+    doc = _md_doc(markdown)
+    heading = doc.texts[0]
+    assert heading.label in (DocItemLabel.SECTION_HEADER, DocItemLabel.TITLE)
+    assert _owned_runs(doc, heading) == runs
+    body = doc.body.children[-1].resolve(doc)
+    assert (body.text, body.parent.cref) == ("Body.", "#/body")
+    flat = doc.model_copy(deep=True)
+    flat._flatten()
+    assert flat.export_to_dict() == doc.export_to_dict()
+    assert doc.export_to_markdown().splitlines()[2:] == ["Body."]
+
+
+def test_sole_formula_or_code_keeps_its_type_in_a_heading_and_list_item():
+    """A heading or list item with only a formula or code holds it in a group."""
+    doc = _md_doc("## $x$\n\n- $y$\n\n## `c`\n\n- `d`\n")
+
+    owners = [
+        item
+        for item in doc.texts
+        if item.label != DocItemLabel.FORMULA and not isinstance(item, CodeItem)
+    ]
+    assert [(item.label, item.parent.cref) for item in owners] == [
+        (DocItemLabel.SECTION_HEADER, "#/body"),
+        (DocItemLabel.LIST_ITEM, "#/groups/1"),
+        (DocItemLabel.SECTION_HEADER, "#/body"),
+        (DocItemLabel.LIST_ITEM, "#/groups/4"),
+    ]
+    assert [_owned_runs(doc, item) for item in owners] == [
+        [("FormulaItem", "x")],
+        [("FormulaItem", "y")],
+        [("CodeItem", "c")],
+        [("CodeItem", "d")],
+    ]
+    assert doc.export_to_markdown() == "## $x$\n\n- $y$\n\n## `c`\n\n- `d`"
+
+
+@pytest.mark.parametrize(
+    ("markdown", "runs"),
+    [
+        (
+            r"Before \(x\) and \[x^2\] after.",
+            [
+                ("Text", "Before "),
+                ("Formula", "x"),
+                ("Text", " and "),
+                ("Formula", "x^2"),
+                ("Text", " after."),
+            ],
+        ),
+        (
+            "A $x$ and $$y$$.",
+            [
+                ("Text", "A "),
+                ("Formula", "x"),
+                ("Text", " and "),
+                ("Formula", "y"),
+                ("Text", "."),
+            ],
+        ),
+        (
+            "Code `$x$` and `\\(y\\)`.",
+            [
+                ("Text", "Code "),
+                ("Code", "$x$"),
+                ("Text", " and "),
+                ("Code", "\\(y\\)"),
+                ("Text", "."),
+            ],
+        ),
+        ("From $5-$10 now.", [("Text", "From $5-$10 now.")]),
+        (r"See \[9\] and \[3, 5\].", [("Text", "See [9] and [3, 5].")]),
+        (r"Escaped \$x\$ here.", [("Text", "Escaped $x$ here.")]),
+    ],
+)
+def test_math_delimiters_code_and_escapes(markdown: str, runs: list):
+    """Code comes before math and math before escapes, as in `markdown_math`."""
+    doc = _md_doc(markdown)
+    assert [
+        (type(item).__name__.removesuffix("Item"), item.text) for item in doc.texts
+    ] == runs

@@ -1,0 +1,56 @@
+= Flat document
+
+[[formatting]]
+== Formatting
+
+All combinations: ~sub~, ^sup^, [.line-through]##strike##, ~[.line-through]##strike-sub##~, ^[.line-through]##strike-sup##^, [.underline]##underline##, ~[.underline]##underline-sub##~, ^[.underline]##underline-sup##^, [.underline.line-through]##underline-strike##, ~[.underline.line-through]##underline-strike-sub##~, ^[.underline.line-through]##underline-strike-sup##^, __italic__, __~italic-sub~__, __^italic-sup^__, __[.line-through]##italic-strike##__, __~[.line-through]##italic-strike-sub##~__, __^[.line-through]##italic-strike-sup##^__, __[.underline]##italic-underline##__, __~[.underline]##italic-underline-sub##~__, __^[.underline]##italic-underline-sup##^__, __[.underline.line-through]##italic-underline-strike##__, __~[.underline.line-through]##italic-underline-strike-sub##~__, __^[.underline.line-through]##italic-underline-strike-sup##^__, **bold**, **~bold-sub~**, **^bold-sup^**, **[.line-through]##bold-strike##**, **~[.line-through]##bold-strike-sub##~**, **^[.line-through]##bold-strike-sup##^**, **[.underline]##bold-underline##**, **~[.underline]##bold-underline-sub##~**, **^[.underline]##bold-underline-sup##^**, **[.underline.line-through]##bold-underline-strike##**, **~[.underline.line-through]##bold-underline-strike-sub##~**, **^[.underline.line-through]##bold-underline-strike-sup##^**, **__bold-italic__**, **__~bold-italic-sub~__**, **__^bold-italic-sup^__**, **__[.line-through]##bold-italic-strike##__**, **__~[.line-through]##bold-italic-strike-sub##~__**, **__^[.line-through]##bold-italic-strike-sup##^__**, **__[.underline]##bold-italic-underline##__**, **__~[.underline]##bold-italic-underline-sub##~__**, **__^[.underline]##bold-italic-underline-sup##^__**, **__[.underline.line-through]##bold-italic-underline-strike##__**, **__~[.underline.line-through]##bold-italic-underline-strike-sub##~__**, **__^[.underline.line-through]##bold-italic-underline-strike-sup##^__**.
+
+Inline: **bold** text, code ``print(1)``, a formula latexmath:[a+b], an external https://example.com/docs[link] and a reference to <<lists,the lists>>.
+
+=== Heading with **bold**, __italic__, ``code``, latexmath:[x^{2}] and https://example.com/h[a link]
+
+==== Third level with [.line-through]##strike## and H~2~O
+
+Text under the third level.
+
+[[lists]]
+== Lists
+
+[disc]
+* Level one with **bold** and ``code``
+** Level two with __italic__ and latexmath:[a+b]
+*** Level three with a https://example.com/l[link] and [.underline]##underline##
+** Level two again
+* Level one again
+
+[arabic]
+. First with [.line-through]##strike##
+.. Nested with x^2^
+... Third level with <<formatting,a reference>>
+.. Nested second
+. Second
+
+[[tables]]
+== Tables
+
+|===
+|Feature |Example
+
+|Formatting |**bold** and __italic__
+|Code |call ``x = 1``
+|Formula |latexmath:[a+b]
+|Link |https://example.com/t[link]
+|Reference |<<code,the code>>
+|Mixed |**b** ``c`` latexmath:[d] https://example.com/e[e]
+|===
+
+[[code]]
+== Code
+
+A code block:
+
+[source,python]
+----
+def add(a, b):
+    return a + b
+----

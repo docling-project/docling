@@ -28,6 +28,7 @@ from docling.backend.latex.constants import (
     MACROS_IGNORED,
     MACROS_INLINE_VERBATIM,
     MACROS_LEGACY_FORMATTING,
+    MACROS_LINK,
     MACROS_METADATA,
     MACROS_NEWCOMMAND,
     MACROS_SPACING,
@@ -35,11 +36,11 @@ from docling.backend.latex.constants import (
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
 )
-from docling.backend.latex.context import MacroExpansionBudget
-from docling.backend.latex.handlers.math import InlineFormula
-from docling.backend.latex.utils.encoding import decode_latex_content
+from docling.backend.latex.context import CaptionScope, MacroExpansionBudget
+from docling.backend.latex.handlers.math import InlineFormula, InlinePart
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.backend.utils.captions import CaptionOwnerKind
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
 
@@ -239,13 +240,17 @@ class MacroHandlerMixin:
     if TYPE_CHECKING:
         _source_dir: Path | None
         _input_stack: set[str]
+        _input_nodes: dict[str, list]
+        _heading_ranks: dict[str, int]
+        _top_heading_rank: int
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
         _custom_macro_opt_defaults: dict[str, str]
         _active_macro_expansions: set[str]
         _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
-        _suppress_image_path_caption: bool
+        _caption_kinds: dict[str, CaptionOwnerKind]
+        _caption_scopes: list[CaptionScope]
         _expansion_budget: MacroExpansionBudget
         labels: dict[str, bool]
 
@@ -261,56 +266,27 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
-
-    def _read_input(self, node) -> tuple[str, list] | None:
-        """Parse the file of an ``\\input`` or ``\\include`` macro.
-
-        Returns the resolved path and the parsed nodes, or None when the file is
-        missing, outside the source directory, already being read, or too deep.
-        The caller adds the path to ``_input_stack`` while it uses the nodes.
-        """
-        from pylatexenc.latexwalker import LatexWalker
-
-        filepath = self._extract_macro_arg(node)
-        if not filepath or self._source_dir is None:
-            return None
-        base_dir = self._source_dir.resolve()
-        input_path = self._source_dir / filepath
-        if not input_path.suffix:
-            input_path = input_path.with_suffix(".tex")
-
-        try:
-            if not input_path.resolve().is_relative_to(base_dir):
-                _log.warning(
-                    f"Path traversal attempt blocked for input file: {filepath}"
-                )
-                return None
-        except ValueError:
-            _log.warning(
-                f"Invalid path for input file (different drive or traversal): {filepath}"
-            )
-            return None
-
-        resolved = str(input_path.resolve())
-        if resolved in self._input_stack:
-            _log.warning(f"Circular \\input detected: {filepath}")
-            return None
-        if len(self._input_stack) >= 10:
-            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
-            return None
-        if not input_path.exists():
-            return None
-        try:
-            content = decode_latex_content(input_path)
-            sub_walker = LatexWalker(
-                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
-            )
-            sub_nodes, _, _ = sub_walker.get_latex_nodes()
-        except Exception as e:
-            _log.debug(f"Failed to load input file {filepath}: {e}")
-            return None
-        _log.debug(f"Loaded input file: {input_path}")
-        return resolved, sub_nodes
+        def _read_input(self, node: Any) -> tuple[str, list] | None: ...
+        def _append_formatted_runs(
+            self,
+            node: Any,
+            doc: Any,
+            parent: Any,
+            formatting: Any,
+            text_label: Any,
+            text_buffer: Any,
+            flush_fn: Any,
+        ) -> None: ...
+        def _append_link_runs(
+            self,
+            node: Any,
+            doc: Any,
+            parent: Any,
+            formatting: Any,
+            text_label: Any,
+            text_buffer: Any,
+            flush_fn: Any,
+        ) -> None: ...
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
@@ -639,7 +615,7 @@ class MacroHandlerMixin:
     def _process_item_macro_inline(
         self,
         node: LatexMacroNode,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         siblings: list,
         next_index: int,
     ) -> None:
@@ -658,7 +634,7 @@ class MacroHandlerMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
     ) -> bool:
         if r"\ensuremath" not in expansion and "$" not in expansion:
@@ -679,7 +655,7 @@ class MacroHandlerMixin:
         return True
 
     def _append_ensuremath(
-        self, node: LatexMacroNode, text_buffer: list[str | InlineFormula]
+        self, node: LatexMacroNode, text_buffer: list[InlinePart]
     ) -> None:
         if not node.nodeargd or not node.nodeargd.argnlist:
             return
@@ -696,7 +672,7 @@ class MacroHandlerMixin:
         parent: NodeItem | None,
         formatting: Formatting | None,
         text_label: DocItemLabel | None,
-        text_buffer: list[str | InlineFormula],
+        text_buffer: list[InlinePart],
         flush_fn: Callable[[], None],
         siblings: list,
         next_index: int,
@@ -717,9 +693,13 @@ class MacroHandlerMixin:
         elif node.macroname == " ":
             text_buffer.append(" ")
         elif node.macroname in MACROS_TEXT_FORMATTING:
-            formatted_text = self._extract_macro_arg(node)
-            if formatted_text:
-                text_buffer.append(formatted_text)
+            self._append_formatted_runs(
+                node, doc, parent, formatting, text_label, text_buffer, flush_fn
+            )
+        elif node.macroname in MACROS_LINK:
+            self._append_link_runs(
+                node, doc, parent, formatting, text_label, text_buffer, flush_fn
+            )
         elif node.macroname == "ensuremath":
             self._append_ensuremath(node, text_buffer)
         elif node.macroname in self._custom_macros:
@@ -750,9 +730,7 @@ class MacroHandlerMixin:
             citation = self._citation_text(node)
             if citation:
                 text_buffer.append(citation)
-        elif node.macroname in ("url", "href") or node.macroname in (
-            MACROS_GLOSSARY_FIELDS
-        ):
+        elif node.macroname in MACROS_GLOSSARY_FIELDS:
             link_text = self._link_or_glossary_text(node)
             if link_text:
                 text_buffer.append(link_text)
@@ -908,16 +886,16 @@ class MacroHandlerMixin:
                     _log.debug(f"Could not load image {img_path}: {e}")
 
                 caption = None
-                if not self._suppress_image_path_caption:
+                if not self._caption_scopes:
                     caption = doc.add_text(
                         label=DocItemLabel.CAPTION, text=f"Image: {img_path}"
                     )
 
-                doc.add_picture(
-                    parent=parent,
-                    caption=caption,
-                    image=image,
-                )
+                picture = doc.add_picture(parent=parent, caption=caption, image=image)
+                if self._caption_scopes:
+                    scope = self._caption_scopes[-1]
+                    scope.add_owner("picture", picture)
+                    scope.image_paths.append((picture, img_path))
 
         elif node.macroname == "\\":
             pass
@@ -998,6 +976,7 @@ class MacroHandlerMixin:
         argument = node.nodeargd.argnlist[-1]
         if not isinstance(argument, LatexGroupNode):
             return
+        start = len(doc.texts)
         self._process_nodes(
             argument.nodelist,
             doc,
@@ -1005,6 +984,29 @@ class MacroHandlerMixin:
             formatting,
             DocItemLabel.CAPTION,
         )
+        # `\captionof{table}` tells the kind of its item; `\caption` has the
+        # kind of the float around it.
+        kind: CaptionOwnerKind = (
+            self._caption_scopes[-1].kind if self._caption_scopes else "picture"
+        )
+        if node.macroname == "captionof" and len(node.nodeargd.argnlist) > 1:
+            float_type = node.nodeargd.argnlist[1]
+            name = (
+                float_type.latex_verbatim().strip("{} ").lower() if float_type else ""
+            )
+            if name == "table":
+                kind = "table"
+            elif name in {"listing", "lstlisting"}:
+                kind = "code"
+            else:
+                kind = "picture"
+        for item in doc.texts[start:]:
+            if item.label == DocItemLabel.CAPTION:
+                self._caption_kinds[item.self_ref] = kind
+                if self._caption_scopes:
+                    self._caption_scopes[-1].add_caption(
+                        kind if node.macroname == "captionof" else None, item
+                    )
 
     def _extract_macro_arg(self, node: LatexMacroNode) -> str:
         if node.nodeargd and node.nodeargd.argnlist:
@@ -1478,13 +1480,11 @@ class MacroHandlerMixin:
         return expansion, consumed
 
     def _get_heading_level(self, macroname: str) -> int:
-        levels = {
-            "part": 1,
-            "chapter": 1,
-            "section": 1,
-            "subsection": 2,
-            "subsubsection": 3,
-            "paragraph": 4,
-            "subparagraph": 5,
-        }
-        return levels.get(macroname, 1)
+        """Give the heading level of a sectioning command.
+
+        ``\\section`` is level 1, or ``\\chapter`` or ``\\part`` when the
+        document uses them (see `_set_heading_ranks`): in a book with chapters, a
+        chapter is level 1 and a section is level 2.
+        """
+        rank = self._heading_ranks.get(macroname, self._top_heading_rank)
+        return max(1, rank - self._top_heading_rank + 1)

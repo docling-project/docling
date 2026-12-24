@@ -1,4 +1,4 @@
-<doclang version="0.10">
+<doclang version="0.11">
   <text>
     <layer value="furniture"/>
     \documentclass{article}
@@ -8,7 +8,7 @@
   <heading level="2">Introduction</heading>
   <text>This is the first paragraph of the introduction.</text>
   <heading level="2">Background</heading>
-  <text>Some background information here with bold and italic text.</text>
+  <text>Some background information here with <bold>bold</bold> and <italic>italic</italic> text.</text>
   <list>
     <ldiv/>
     First item in unordered list

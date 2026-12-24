@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+</head>
+<body>
+  <h1>Flat document</h1>
+  <h2 id="formatting">Formatting</h2>
+  <p>
+    All combinations: <sub>sub</sub>, <sup>sup</sup>, <strike>strike</strike>, <del><sub>strike-sub</sub></del>, <s><sup>strike-sup</sup></s>, <ins>underline</ins>, <sub><ins>underline-sub</ins></sub>, <sup><ins>underline-sup</ins></sup>, <strike><ins>underline-strike</ins></strike>, <del><sub><ins>underline-strike-sub</ins></sub></del>, <s><sup><ins>underline-strike-sup</ins></sup></s>, <em>italic</em>, <em><sub>italic-sub</sub></em>, <em><sup>italic-sup</sup></em>, <em><strike>italic-strike</strike></em>, <em><del><sub>italic-strike-sub</sub></del></em>, <em><s><sup>italic-strike-sup</sup></s></em>, <em><ins>italic-underline</ins></em>, <em><sub><ins>italic-underline-sub</ins></sub></em>, <em><sup><ins>italic-underline-sup</ins></sup></em>, <em><strike><ins>italic-underline-strike</ins></strike></em>, <em><del><sub><ins>italic-underline-strike-sub</ins></sub></del></em>, <em><s><sup><ins>italic-underline-strike-sup</ins></sup></s></em>, <strong>bold</strong>, <strong><sub>bold-sub</sub></strong>, <strong><sup>bold-sup</sup></strong>, <strong><strike>bold-strike</strike></strong>, <strong><del><sub>bold-strike-sub</sub></del></strong>, <strong><s><sup>bold-strike-sup</sup></s></strong>, <strong><ins>bold-underline</ins></strong>, <strong><sub><ins>bold-underline-sub</ins></sub></strong>, <strong><sup><ins>bold-underline-sup</ins></sup></strong>, <strong><strike><ins>bold-underline-strike</ins></strike></strong>, <strong><del><sub><ins>bold-underline-strike-sub</ins></sub></del></strong>, <strong><s><sup><ins>bold-underline-strike-sup</ins></sup></s></strong>, <strong><em>bold-italic</em></strong>, <strong><em><sub>bold-italic-sub</sub></em></strong>, <strong><em><sup>bold-italic-sup</sup></em></strong>, <strong><em><strike>bold-italic-strike</strike></em></strong>, <strong><em><del><sub>bold-italic-strike-sub</sub></del></em></strong>, <strong><em><s><sup>bold-italic-strike-sup</sup></s></em></strong>, <strong><em><ins>bold-italic-underline</ins></em></strong>, <strong><em><sub><ins>bold-italic-underline-sub</ins></sub></em></strong>, <strong><em><sup><ins>bold-italic-underline-sup</ins></sup></em></strong>, <strong><em><strike><ins>bold-italic-underline-strike</ins></strike></em></strong>, <strong><em><del><sub><ins>bold-italic-underline-strike-sub</ins></sub></del></em></strong>, <strong><em><s><sup><ins>bold-italic-underline-strike-sup</ins></sup></s></em></strong>.
+  </p>
+  <p>
+    Inline: <strong>bold</strong> text, code <code>print(1)</code>, a formula <span data-math-tex="a+b">a+b</span>, an external <a href="https://example.com/docs">link</a> and a reference to <a href="#lists">the lists</a>.
+  </p>
+  <h3>Heading with <strong>bold</strong>, <em>italic</em>, <code>code</code>, <span data-math-tex="x^{2}">x^{2}</span> and <a href="https://example.com/h">a link</a></h3>
+  <h4>Third level with <del>strike</del> and H<sub>2</sub>O</h4>
+  <p>
+    Text under the third level.
+  </p>
+  <h2 id="lists">Lists</h2>
+  <ul>
+    <li>Level one with <strong>bold</strong> and <code>code</code>
+      <ul>
+        <li>Level two with <em>italic</em> and <span data-math-tex="a+b">a+b</span>
+          <ul>
+            <li>Level three with a <a href="https://example.com/l">link</a> and <ins>underline</ins></li>
+          </ul>
+        </li>
+        <li>Level two again</li>
+      </ul>
+    </li>
+    <li>Level one again</li>
+  </ul>
+  <ol start="1">
+    <li>First with <del>strike</del>
+      <ol start="1">
+        <li>Nested with x<sup>2</sup>
+          <ol start="1">
+            <li>Third level with <a href="#formatting">a reference</a></li>
+          </ol>
+        </li>
+        <li>Nested second</li>
+      </ol>
+    </li>
+    <li>Second</li>
+  </ol>
+  <h2 id="tables">Tables</h2>
+  <table>
+    <thead>
+      <tr><th>Feature</th><th>Example</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Formatting</td><td><p><b>bold</b> and <i>italic</i></p></td></tr>
+      <tr><td>Code</td><td><p>call <code>x = 1</code></p></td></tr>
+      <tr><td>Formula</td><td><p><math display="inline"><semantics><mrow><mtext>a+b</mtext></mrow><annotation encoding="application/x-tex">a+b</annotation></semantics></math></p></td></tr>
+      <tr><td>Link</td><td><p><a href="https://example.com/t">link</a></p></td></tr>
+      <tr><td>Reference</td><td><p><a href="#code">the code</a></p></td></tr>
+      <tr><td>Mixed</td><td><p><b>b</b> <code>c</code> <math display="inline"><semantics><mrow><mtext>d</mtext></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math> <a href="https://example.com/e">e</a></p></td></tr>
+    </tbody>
+  </table>
+  <h2 id="code">Code</h2>
+  <p>
+    A code block:
+  </p>
+  <pre><code class="language-python">def add(a, b):
+    return a + b</code></pre>
+</body>
+</html>
