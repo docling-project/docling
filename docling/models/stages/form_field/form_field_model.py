@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 from docling_core.types.doc import BoundingBox, DocItemLabel
 from docling_core.types.doc.page import PdfTextCell, PdfWidget
 
@@ -43,9 +44,14 @@ from docling.datamodel.form_field_model_specs import (
     FORM_FIELD_CLASSIFIER_FOLDER,
     FORM_FIELD_CLASSIFIER_REPO_ID,
     FORM_FIELD_CLASSIFIER_REVISION,
+    FORM_FIELD_DETECTOR_FILE,
+    FORM_FIELD_DETECTOR_FOLDER,
+    FORM_FIELD_DETECTOR_REPO_ID,
+    FORM_FIELD_DETECTOR_REVISION,
 )
 from docling.models.base_layout_model import PAGE_HEADER_LABELS, TEXT_ELEM_LABELS
 from docling.models.base_model import BasePageModel
+from docling.models.stages.form_field.detector import RENDER_SCALE, FormFieldDetector
 from docling.models.stages.form_field.keying import (
     PUSHBUTTON_FLAG,
     WIDGET_COVERAGE,
@@ -113,15 +119,23 @@ def _printable(cluster: Cluster) -> set[int]:
     return {cell.index for cell in cluster.cells if cell.text.strip()}
 
 
-def _assign(page: Page, trees: TreeEnsemble | None = None) -> Assignment:
+def _assign(
+    page: Page,
+    trees: TreeEnsemble | None = None,
+    widgets: list[PdfWidget] | None = None,
+) -> Assignment:
     """Key the page's widgets from its layout, table structure and printed rules.
 
     With ``trees``, the classifier chooses the keys of values outside detected
     tables, reading also the page's words; a page without word cells (no
     text layer), or one where the classifier fails, uses the geometric keying.
+    ``widgets`` are the page's fields (detected slots); by default its AcroForm
+    widgets.
     """
     assert page.size is not None and page.parsed_page is not None
     assert page.predictions.layout is not None
+    if widgets is None:
+        widgets = page.parsed_page.widgets
     structure = page.predictions.tablestructure
     table_cells = (
         {}
@@ -156,7 +170,7 @@ def _assign(page: Page, trees: TreeEnsemble | None = None) -> Assignment:
         ]
         try:
             return classify(
-                page.parsed_page.widgets,
+                widgets,
                 page.predictions.layout.clusters,
                 table_cells,
                 (page.size.width, height),
@@ -178,7 +192,7 @@ def _assign(page: Page, trees: TreeEnsemble | None = None) -> Assignment:
             page.page_no,
         )
     return assign(
-        page.parsed_page.widgets,
+        widgets,
         page.predictions.layout.clusters,
         table_cells,
         page.size.height,
@@ -420,16 +434,75 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         *,
         enabled: bool,
         keying: Literal["geometric", "classifier"] = "geometric",
+        slot_source: Literal["auto", "acroform", "detector"] = "acroform",
         artifacts_path: Path | None = None,
+        num_threads: int = 4,
     ) -> None:
         self.enabled = enabled
         self._trees: TreeEnsemble | None = None
+        self._slot_source = slot_source
+        self._detector: FormFieldDetector | None = None
         if not enabled:
             return
         if keying == "classifier":
             path = self._published_model(artifacts_path)
             # Checks the file once, so a bad model fails here and not per page.
             self._trees = TreeEnsemble.load(path, names=FEATURE_NAMES)
+        if slot_source != "acroform":
+            self._detector = self._load_detector(artifacts_path, num_threads)
+
+    def _load_detector(
+        self, artifacts_path: Path | None, num_threads: int
+    ) -> FormFieldDetector | None:
+        """The slot detector; in 'auto', None (AcroForm only) when it cannot load."""
+        try:
+            return FormFieldDetector(
+                self._published_detector(artifacts_path), num_threads=num_threads
+            )
+        except Exception as error:
+            if self._slot_source == "detector":
+                raise
+            _log.warning(
+                "Form field detector unavailable (%s); pages without AcroForm "
+                "widgets get no form fields",
+                error,
+            )
+            return None
+
+    @classmethod
+    def _published_detector(cls, artifacts_path: Path | None) -> Path:
+        """The detector model file: under ``artifacts_path``, else downloaded."""
+        if artifacts_path is None:
+            folder = cls.download_models(
+                repo_id=FORM_FIELD_DETECTOR_REPO_ID,
+                revision=FORM_FIELD_DETECTOR_REVISION,
+            )
+            return folder / FORM_FIELD_DETECTOR_FILE
+        path = artifacts_path / FORM_FIELD_DETECTOR_FOLDER / FORM_FIELD_DETECTOR_FILE
+        if not path.exists():
+            raise FileNotFoundError(
+                f"{path} not found: download it with "
+                "'docling-tools models download form_field_detector'"
+            )
+        return path
+
+    def _page_widgets(self, page: Page) -> list[PdfWidget]:
+        """The page's fields: its AcroForm widgets, or the detector's slots.
+
+        'auto' runs the detector only on a page without widgets; 'detector'
+        on every page. Detected slots never replace the parsed page's widgets.
+        """
+        assert page.parsed_page is not None
+        native = page.parsed_page.widgets
+        if self._detector is None or (self._slot_source == "auto" and native):
+            return native
+        assert page.size is not None
+        image = page.get_image(scale=RENDER_SCALE)
+        if image is None:
+            return native if self._slot_source == "auto" else []
+        return self._detector.widgets(
+            np.asarray(image.convert("RGB")), page.size.width, page.size.height
+        )
 
     @classmethod
     def _published_model(cls, artifacts_path: Path | None) -> Path:
@@ -506,20 +579,26 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         self, conv_res: ConversionResult, page_batch: Iterable[Page]
     ) -> Iterable[Page]:
         for page in page_batch:
-            if (
-                not self.enabled
-                or page.parsed_page is None
-                or not page.parsed_page.widgets
-            ):
+            if not self.enabled or page.parsed_page is None:
                 yield page
                 continue
 
             with TimeRecorder(conv_res, "form_field"):
-                self._key_page(page)
+                try:
+                    widgets = self._page_widgets(page)
+                except Exception:
+                    _log.warning(
+                        "Form field detection failed on page %d; page left unchanged",
+                        page.page_no,
+                        exc_info=True,
+                    )
+                    widgets = []
+                if widgets:
+                    self._key_page(page, widgets)
 
             yield page
 
-    def _key_page(self, page: Page) -> None:
+    def _key_page(self, page: Page, widgets: list[PdfWidget]) -> None:
         """Key the page's widgets; on any failure keep the values without keys.
 
         A stage exception would mark the page as failed and the document as
@@ -528,7 +607,7 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         the page passes through untouched.
         """
         try:
-            plan = self._plan_page(page)
+            plan = self._plan_page(page, widgets)
         except Exception:
             _log.warning(
                 "Form field keying failed on page %d; its values are kept without keys",
@@ -536,7 +615,7 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
                 exc_info=True,
             )
             try:
-                plan = self._keyless_plan(page)
+                plan = self._keyless_plan(page, widgets)
             except Exception:
                 _log.warning(
                     "Form field extraction failed on page %d; page left unchanged",
@@ -546,11 +625,11 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
                 return
         self._commit(page, plan)
 
-    def _plan_page(self, page: Page) -> _Plan:
+    def _plan_page(self, page: Page, widgets: list[PdfWidget]) -> _Plan:
         """Compute the page's field items and edits without touching the page."""
         assert page.size is not None and page.parsed_page is not None
         assert page.predictions.layout is not None
-        assignment = _assign(page, self._trees)
+        assignment = _assign(page, self._trees, widgets)
         if assignment.solver_status not in ("optimal", CLASSIFIED):
             _log.warning(
                 "Form field keying abstained on page %d (%s); free-form values are "
@@ -569,11 +648,11 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         dropped, trimmed = _consumed_clusters(units, sources, assignment, page, keep)
         return _Plan(regions, dropped, trimmed, host_ids, values, in_cells)
 
-    def _keyless_plan(self, page: Page) -> _Plan:
+    def _keyless_plan(self, page: Page, widgets: list[PdfWidget]) -> _Plan:
         """Every retained widget as an unkeyed value, placed by FORM region."""
         assert page.size is not None and page.parsed_page is not None
         values: list[FieldValuePrediction] = []
-        for widget in page.parsed_page.widgets:
+        for widget in widgets:
             bbox = widget.rect.to_bounding_box().to_top_left_origin(page.size.height)
             if not is_skipped(widget, bbox):
                 values.append(self._normalize_widget(widget, bbox))

@@ -681,6 +681,8 @@ class StandardPdfPipeline(ConvertPipeline):
         self.form_field_model = PdfFormFieldModel(
             enabled=self.pipeline_options.extract_form_fields,
             keying=self.pipeline_options.form_field_keying,
+            slot_source=self.pipeline_options.form_field_slot_source,
+            num_threads=self.pipeline_options.accelerator_options.num_threads,
             artifacts_path=art_path,
         )
 

@@ -217,9 +217,20 @@ extra context. **Layout label** means an element class (`DocItemLabel`).
 **Caption** means a document caption associated with a picture, table, code
 block, or form; it does not mean a field key or hint.
 
-The docling-parse backend supplies the widgets. Scanned or flattened forms,
-backends without page widgets and full-page OCR produce no field items; table
-cells need `do_table_structure=True`. Raw widget metadata is not stored in the
+The docling-parse backend supplies the widgets. A page without widgets (a
+flattened or never-interactive form) gets its fields from a form field detector
+by default (`form_field_slot_source="auto"`): an ONNX model (FFDNet-L
+fine-tuned on rendered form pages) finds text boxes, check boxes and signature
+boxes on the page image, and they are keyed like widgets without a value. The
+detector runs with onnxruntime on the CPU; the model is downloaded from Hugging
+Face (`docling-project/docling-form-field-detector`, at a pinned revision) the
+first time, or read from `artifacts_path` after `docling-tools models download
+form_field_detector`. Without onnxruntime or the model, a warning is logged and
+only widgets are used. `form_field_slot_source="acroform"` uses widgets only,
+and `"detector"` runs the detector on every page, also on pages with widgets.
+The detector is trained mostly on born-digital pages and finds fields on
+scanned pages less well. Table cells need `do_table_structure=True`. Raw
+widget metadata is not stored in the
 `DoclingDocument`; keep parsed pages with `generate_parsed_pages=True` when
 that PDF-specific data is needed. Field items are not supported by the DocTags
 export.
