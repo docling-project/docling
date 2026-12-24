@@ -3053,6 +3053,39 @@ def test_odt_pictures_in_headings_and_list_items_are_kept(tmp_path: Path, block:
     assert markdown.index("Step") < markdown.index("<!-- image -->")
 
 
+@pytest.mark.parametrize("with_nested_list", [False, True])
+def test_odt_picture_in_list_item_without_text_is_kept(
+    tmp_path: Path, with_nested_list: bool
+):
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (8, 8), "blue").save(image_path)
+    source = OdfDocument("text")
+    source.body.clear()
+    paragraph = Paragraph()
+    paragraph.append(
+        Frame.image_frame(source.add_file(str(image_path)), size=("1cm", "1cm"))
+    )
+    item = ListItem()
+    item.append(paragraph)
+    if with_nested_list:
+        nested_list = OdfList()
+        nested_list.append(ListItem("Inner"))
+        item.append(nested_list)
+    odf_list = OdfList()
+    odf_list.append(item)
+    source.body.append(odf_list)
+
+    document = _convert_odt_source(source, tmp_path / "picture_only.odt")
+
+    assert len(document.pictures) == 1
+    assert document.pictures[0].image is not None
+    owner = document.pictures[0].parent.resolve(document)
+    assert owner.label == DocItemLabel.LIST_ITEM
+    assert owner.text == ""
+    expected = ["", "Inner"] if with_nested_list else [""]
+    assert [text.text for text in document.texts] == expected
+
+
 def test_odp_list_item_picture_is_not_added_twice(tmp_path: Path):
     """ODP already takes the pictures of a text box from its frame."""
     image_path = tmp_path / "image.png"
