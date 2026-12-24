@@ -188,8 +188,10 @@ class BasePipeline(ABC):
     def _check_timeout(self, conv_res: ConversionResult, stage_label: str) -> bool:
         """Return True when the conversion deadline has passed, recording it once."""
         timeout = self.pipeline_options.document_timeout
+        if timeout is None:
+            return False
         deadline = conv_res._conversion_deadline
-        if timeout is None or deadline is None:
+        if deadline is None:
             return False
         now = time.monotonic()
         if now <= deadline:
