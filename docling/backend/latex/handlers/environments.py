@@ -149,6 +149,9 @@ class EnvironmentHandlerMixin:
 
         elif node.envname.replace("*", "") in ENV_THEOREM:
             env_title = node.envname.replace("*", "").capitalize()
+            note = self._environment_note(node)
+            if note:
+                env_title = f"{env_title} ({note})"
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
@@ -158,10 +161,12 @@ class EnvironmentHandlerMixin:
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
 
         elif node.envname == "proof":
+            # The optional argument replaces the word "Proof".
+            heading = self._environment_note(node) or "Proof"
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
-                text="Proof.",
+                text=heading if heading[-1] in ".:!?" else f"{heading}.",
                 formatting=Formatting(italic=True),
             )
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
@@ -238,6 +243,14 @@ class EnvironmentHandlerMixin:
 
         else:
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
+
+    def _environment_note(self, node: LatexEnvironmentNode) -> str:
+        """Return the text of the optional ``[...]`` argument, or ``""``."""
+        if node.nodeargd and node.nodeargd.argnlist:
+            arg = node.nodeargd.argnlist[0]
+            if isinstance(arg, LatexGroupNode):
+                return " ".join(self._nodes_to_text(arg.nodelist).split())
+        return ""
 
     def _process_tikzpicture(
         self,

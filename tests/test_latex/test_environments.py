@@ -294,6 +294,40 @@ def test_latex_theorem_and_proof_headings_use_formatting():
     assert "*Proof.*" not in html
 
 
+@pytest.mark.parametrize(
+    ("begin", "env", "heading"),
+    [
+        (r"\begin{theorem}[Zorn's Lemma]", "theorem", "Theorem (Zorn's Lemma)."),
+        (r"\begin{theorem*}[Main result]", "theorem*", "Theorem (Main result)."),
+        (r"\begin{example}[A \emph{toy} case]", "example", "Example (A toy case)."),
+        (r"\begin{lemma}[$L^2$ bound]", "lemma", "Lemma ($L^2$ bound)."),
+        (r"\begin{lemma}[]", "lemma", "Lemma."),
+        (r"\begin{proof}[Proof of the claim]", "proof", "Proof of the claim."),
+        (r"\begin{proof}[Sketch:]", "proof", "Sketch:"),
+    ],
+)
+def test_latex_theorem_and_proof_optional_argument(begin, env, heading):
+    """The optional argument of a theorem or proof is part of its heading."""
+    latex_content = (
+        r"\documentclass{article}\begin{document}"
+        rf"{begin}Body text.\end{{{env}}}"
+        r"\end{document}"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [t.text for t in doc.texts]
+    index = texts.index(heading)
+    assert texts[index + 1] == "Body text."
+    assert doc.texts[index].formatting is not None
+
+
 def test_latex_quote_environment():
     """Test quote/quotation environments produce text output"""
     latex_content = b"""
