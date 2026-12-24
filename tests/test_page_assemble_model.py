@@ -214,6 +214,30 @@ class TestSanitizeTextHyphenation:
         """A hyphen following whitespace is a literal character, not a word split."""
         assert model.sanitize_text(list(lines)) == expected
 
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            # As reported: a paragraph whose line breaks split two words.
+            (
+                ["The care\u00ad", "taker opens the build\u00ad", "ing at seven."],
+                "The caretaker opens the building at seven.",
+            ),
+            (["INFOR\u00ad", "MATION"], "INFORMATION"),
+            # The rules that keep a hard hyphen do not apply: a soft hyphen is
+            # never part of the word.
+            (["runs on mac\u00ad", "OS and Linux"], "runs on macOS and Linux"),
+        ],
+    )
+    def test_soft_hyphen_at_line_end_joins_split_word(self, model, lines, expected):
+        """U+00AD at a line end marks a word the line break split, and is dropped."""
+        assert model.sanitize_text(list(lines)) == expected
+
+    def test_soft_hyphen_inside_a_line_is_unchanged(self, model):
+        """Only a soft hyphen that ends a line is the hyphen of a line break."""
+        assert model.sanitize_text(["co\u00adoperate with", "the team"]) == (
+            "co\u00adoperate with the team"
+        )
+
 
 def _make_page(hyperlinks: list[PdfHyperlink], page_height: float = 100.0) -> Page:
     """Create a Page with mocked parsed_page carrying the given hyperlinks."""

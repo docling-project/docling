@@ -113,6 +113,10 @@ class PageAssembleModel(BasePageModel):
         all-lowercase word when the continuation opens on an uppercase letter
         ("non-" / "Hodgkin"). There the hyphen belongs to the word.
 
+        A soft hyphen (U+00AD) at a line end is always a split word: it is the
+        character a PDF uses for the hyphen of a line break (ISO 32000-1,
+        14.8.2.2.3), so it is dropped and the two halves close up.
+
         The joined text is then normalized: a few typographic characters are
         replaced by ASCII equivalents and ligatures are expanded.
         """
@@ -122,7 +126,9 @@ class PageAssembleModel(BasePageModel):
         for ix, line in enumerate(lines[1:]):
             prev_line = lines[ix]
 
-            if prev_line.endswith("-"):
+            if prev_line.endswith("\u00ad"):
+                lines[ix] = prev_line[:-1]
+            elif prev_line.endswith("-"):
                 prev_words = re.findall(r"\b[\w]+\b", prev_line)
                 line_words = re.findall(r"\b[\w]+\b", line)
 
