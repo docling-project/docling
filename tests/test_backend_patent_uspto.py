@@ -818,3 +818,34 @@ def test_patent_uspto_grant_aps(patents):
     assert len(doc.tables) == 0
     for item in texts:
         assert "##STR1##" not in item.text
+
+
+@pytest.mark.parametrize("section", ["BSUM", "DRWD", "DETD"])
+def test_patent_uspto_grant_aps_keeps_pal_and_pa0_paragraphs(section):
+    """PAL and PA0 are also used in the description and the claims."""
+    content = (
+        "PATN\n"
+        "TTL  Widget\n"
+        f"{section}\n"
+        "PAR  The ratio is given by:\n"
+        "PAL  where A is the area of\n"
+        "      the widget.\n"
+        "PA0  A second paragraph.\n"
+        "CLMS\n"
+        "NUM  1.\n"
+        "PAR  1. A widget comprising\n"
+        "PAL  a handle and\n"
+        "PA0  a lid.\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(content),
+        format=InputFormat.XML_USPTO,
+        backend=PatentUsptoDocumentBackend,
+        filename="pftaps000000000.txt",
+    )
+    doc = in_doc._backend.convert()
+
+    texts = [item.text for item in doc.texts]
+    assert "where A is the area of the widget." in texts
+    assert "A second paragraph." in texts
+    assert texts[-1] == "1. A widget comprising a handle and a lid."
