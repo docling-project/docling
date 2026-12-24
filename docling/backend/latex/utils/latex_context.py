@@ -148,7 +148,7 @@ def _build_context_db() -> Any:
             MacroSpec("preprint", "{"),
             MacroSpec("parbox", "[{{"),
             MacroSpec("caption", "*[{"),
-            MacroSpec("captionof", "{{"),
+            MacroSpec("captionof", "*{[{"),
             MacroSpec("bibitem", "[{"),
             MacroSpec("bibliographystyle", "{"),
             MacroSpec("newtheorem", "*{[{["),

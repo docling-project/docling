@@ -42,6 +42,7 @@ from docling_core.types.doc import (
     GroupItem,
     GroupLabel,
     ListGroup,
+    NodeItem,
     PictureClassificationLabel,
     PictureClassificationMetaField,
     PictureClassificationPrediction,
@@ -823,6 +824,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self._generated_html_id_counter: int = 0
         self._render_visibility_cache: dict[int, bool] = {}
         self._captioned_figure_ids: set[int] = set()
+        self._figure_owners: list[FloatingItem | None] = []
 
         try:
             raw = (
@@ -3253,16 +3255,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         else:
             yield
 
-    def _add_heading_runs(
+    def _add_inline_runs(
         self,
         *,
-        heading: TitleItem | SectionHeaderItem,
+        owner: TextItem,
         runs: AnnotatedTextList,
         tag: Tag,
         doc: DoclingDocument,
     ) -> None:
-        """Add the runs of a heading in a leading InlineGroup of the heading."""
-        group = doc.add_inline_group(parent=heading, content_layer=self.content_layer)
+        """Add the runs of a heading, caption or code block in a leading InlineGroup."""
+        group = doc.add_inline_group(parent=owner, content_layer=self.content_layer)
         for run in runs:
             text = HTMLDocumentBackend._clean_unicode(run.text)
             if not text:
@@ -3369,7 +3371,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 prov=prov,
             )
         if rich:
-            self._add_heading_runs(heading=heading, runs=runs, tag=tag, doc=doc)
+            self._add_inline_runs(owner=heading, runs=runs, tag=tag, doc=doc)
         added_ref = [heading.get_ref()]
         # The structure is flat: the content of the section follows the heading in
         # the same container, not under the heading.
@@ -4046,36 +4048,24 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         tag_name = tag.name.lower()
 
         if tag_name == "figure":
-            # 1. Walk all direct children except <figcaption>, including text
-            # placed directly in the figure. This leaves <figcaption> in the tree
-            # so _emit_image can find it and link it to the PictureItem.
-            added_refs.extend(self._walk(tag, doc, skip_tags=frozenset({"figcaption"})))
-
-            # 2. Check if an image was produced. If so, _emit_image handled the caption.
-            any_image_produced = any(
-                isinstance(ref.resolve(doc), PictureItem) for ref in added_refs
-            )
-
-            # 3. If no image was produced, the <figcaption> is the caption of the
-            # first floating item of the figure (for example a table or a code
-            # block). A caption is always in the `captions` of its item: a
-            # figure without one (for example a <video>) gets an empty picture.
-            if not any_image_produced and id(tag) not in self._captioned_figure_ids:
+            # Track only blocks in this figure. A nested figure handles its
+            # own caption, even when it creates a placeholder for a video.
+            self._figure_owners.append(None)
+            try:
+                added_refs.extend(
+                    self._walk(tag, doc, skip_tags=frozenset({"figcaption"}))
+                )
+            finally:
+                owner = self._figure_owners.pop()
+            if id(tag) not in self._captioned_figure_ids:
                 caption_tag = tag.find("figcaption", recursive=False)
                 if isinstance(caption_tag, Tag):
                     cap_item = self._emit_caption(caption_tag, doc)
-                    owner = next(
-                        (
-                            item
-                            for item in (ref.resolve(doc) for ref in added_refs)
-                            if isinstance(item, FloatingItem)
-                        ),
-                        None,
-                    )
-                    if cap_item is not None and owner is not None:
-                        owner.captions.append(cap_item.get_ref())
-                    elif cap_item is not None:
-                        added_refs.append(add_empty_owner(doc, cap_item).get_ref())
+                    if cap_item is not None:
+                        if owner is None:
+                            added_refs.append(add_empty_owner(doc, cap_item).get_ref())
+                        else:
+                            owner.captions.append(cap_item.get_ref())
 
         elif tag_name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             heading_refs = self._handle_heading(tag, doc)
@@ -4175,6 +4165,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 content_layer=self.content_layer,
                 caption=cap_item,
             )
+            if self._figure_owners and self._figure_owners[-1] is None:
+                self._figure_owners[-1] = docling_table
             added_refs.append(docling_table.get_ref())
             self.parse_table_data(
                 tag, doc, docling_table, num_rows, num_cols, table_rows=table_rows
@@ -4227,6 +4219,29 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     update={"text": tail.text.rstrip()}
                 )
             language_hint = self._code_language_hint(tag)
+            if (
+                self._figure_owners
+                and self._figure_owners[-1] is None
+                and len(annotated_texts) > 1
+            ):
+                # The caption belongs to the whole block, not to one styled run.
+                runs = AnnotatedTextList(
+                    part.model_copy(
+                        update={"text": part.text.replace(_BR_SENTINEL, "\n")}
+                    )
+                    for part in annotated_texts
+                )
+                block = doc.add_code(
+                    parent=self.parents[self.level],
+                    text="",
+                    content_layer=self.content_layer,
+                    code_language=detect_code_language(
+                        "".join(part.text for part in runs), hint=language_hint
+                    ),
+                )
+                self._add_inline_runs(owner=block, runs=runs, tag=tag, doc=doc)
+                self._figure_owners[-1] = block
+                return [block.get_ref()]
             with self._use_inline_group(annotated_texts, doc) as inline_ref:
                 for i, annotated_text in enumerate(annotated_texts):
                     # In preformatted text, each <br> is a newline. No strip: the block
@@ -4263,6 +4278,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         hyperlink=annotated_text.hyperlink,
                         prov=prov,
                     )
+                    if self._figure_owners and self._figure_owners[-1] is None:
+                        self._figure_owners[-1] = docling_code2
                     if inline_ref is None:
                         added_refs.append(docling_code2.get_ref())
             if inline_ref is not None:
@@ -5913,26 +5930,42 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         cap_list = self._extract_text_and_hyperlink_recursively(
             caption_tag, find_parent_annotation=True
         )
-        cap_anno = cap_list.normalize_whitespace().to_single_text_element()
-        if not cap_anno.text or not cap_anno.text.strip():
-            return None
+        return self._add_caption_runs(
+            cap_list, caption_tag, doc, self.parents[self.level]
+        )
 
-        cap_text = HTMLDocumentBackend._clean_unicode(cap_anno.text.strip())
-        cap_prov = self._make_prov(
-            text=cap_text,
-            tag=caption_tag,
-            source_tag_id=cap_anno.source_tag_id,
+    def _add_caption_runs(
+        self,
+        parts: AnnotatedTextList,
+        tag: Tag,
+        doc: DoclingDocument,
+        parent: NodeItem | None,
+    ) -> TextItem | None:
+        runs = (
+            parts.simplify_text_elements()
+            .normalize_whitespace()
+            .simplify_text_elements()
         )
-        return doc.add_text(
+        single = runs.to_single_text_element()
+        text = self._clean_unicode(single.text.strip())
+        if not text:
+            return None
+        rich = len(runs) > 1 or runs[0].code or runs[0].formula
+        caption = doc.add_text(
             label=DocItemLabel.CAPTION,
-            text=cap_text,
-            orig=cap_anno.text,
+            text="" if rich else text,
+            orig=single.text,
             content_layer=self.content_layer,
-            formatting=cap_anno.formatting,
-            hyperlink=cap_anno.hyperlink,
-            prov=cap_prov,
-            parent=self.parents[self.level],
+            formatting=None if rich else single.formatting,
+            hyperlink=None if rich else single.hyperlink,
+            prov=self._make_prov(
+                text=text, tag=tag, source_tag_id=single.source_tag_id
+            ),
+            parent=parent,
         )
+        if rich:
+            self._add_inline_runs(owner=caption, runs=runs, tag=tag, doc=doc)
+        return caption
 
     def _emit_image(self, img_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
         figure = img_tag.find_parent("figure")
@@ -5961,9 +5994,17 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(figure, Tag) and id(figure) not in self._captioned_figure_ids:
             caption_tag = figure.find("figcaption", recursive=False)
             if isinstance(caption_tag, Tag):
-                caption = self._extract_text_and_hyperlink_recursively(
-                    caption_tag, find_parent_annotation=True
-                )
+                # The image's enclosing link and formatting do not apply
+                # to its sibling figcaption. Read the caption's own ancestors.
+                hyperlink, formats = self.hyperlink, self.format_tags
+                self.hyperlink = None
+                self.format_tags = self._collect_parent_format_tags(caption_tag)
+                try:
+                    caption = self._extract_text_and_hyperlink_recursively(
+                        caption_tag, find_parent_annotation=True
+                    )
+                finally:
+                    self.hyperlink, self.format_tags = hyperlink, formats
                 caption_prov_tag = caption_tag
                 self._captioned_figure_ids.add(id(figure))
         if not caption and img_tag.get("alt"):
@@ -5991,24 +6032,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         # Add the caption as a child of its picture, as the PDF pipeline does,
         # so that it stays with the picture in its section or table cell.
-        caption_anno_text = caption.normalize_whitespace().to_single_text_element()
-        if caption_anno_text.text:
-            text_clean = HTMLDocumentBackend._clean_unicode(caption_anno_text.text)
-            prov = self._make_prov(
-                text=text_clean,
-                tag=caption_prov_tag or img_tag,
-                source_tag_id=caption_anno_text.source_tag_id,
-            )
-            caption_item = doc.add_text(
-                label=DocItemLabel.CAPTION,
-                text=text_clean,
-                orig=caption_anno_text.text,
-                content_layer=self.content_layer,
-                formatting=caption_anno_text.formatting,
-                hyperlink=caption_anno_text.hyperlink,
-                prov=prov,
-                parent=docling_pic,
-            )
+        caption_item = self._add_caption_runs(
+            caption, caption_prov_tag or img_tag, doc, docling_pic
+        )
+        if caption_item is not None:
             docling_pic.captions.append(caption_item.get_ref())
 
         return docling_pic.get_ref()

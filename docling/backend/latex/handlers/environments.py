@@ -13,7 +13,6 @@ from docling_core.types.doc.document import (
     CodeMetaField,
     DocItemLabel,
     DoclingDocument,
-    FloatingItem,
     Formatting,
     GroupLabel,
     ListItem,
@@ -28,8 +27,8 @@ from docling.backend.latex.constants import (
     ENV_QUOTE,
     ENV_THEOREM,
 )
-from docling.backend.latex.utils.text import iter_child_nodelists
-from docling.backend.utils.captions import CaptionOwnerKind
+from docling.backend.latex.context import CaptionScope
+from docling.backend.latex.utils.text import iter_child_nodelists, split_options
 from docling.utils.code_language import detect_code_language
 
 if TYPE_CHECKING:
@@ -58,22 +57,6 @@ _TIKZ_END_PATTERN = re.compile(r"\\end\s*\{\s*tikzpicture\s*\}")
 _ENUMERATE_COUNTERS = ("enumi", "enumii", "enumiii", "enumiv")
 
 
-def _split_options(options: str) -> list[str]:
-    """Split a key=value option list at the commas outside braces."""
-    parts: list[str] = []
-    depth = 0
-    start = 0
-    for index, char in enumerate(options + ","):
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth = max(depth - 1, 0)
-        elif char == "," and depth == 0:
-            parts.append(options[start:index])
-            start = index + 1
-    return parts
-
-
 def _parse_int(text: str) -> int | None:
     """Return ``text`` as an integer, or None if it is not a plain integer."""
     text = text.strip().strip("{}").strip()
@@ -89,8 +72,7 @@ class EnvironmentHandlerMixin:
         _tikz_executor: ThreadPoolExecutor | None
         _tikz_futures: list[Future[Any]]
         _tikz_untrusted_warned: bool
-        _suppress_image_path_caption: bool
-        _caption_scopes: list[CaptionOwnerKind]
+        _caption_scopes: list[CaptionScope]
         _input_stack: set[str]
         _enumerate_depth: int
         _enumerate_resume_value: int
@@ -108,9 +90,9 @@ class EnvironmentHandlerMixin:
         def _parse_table(self, node: Any) -> Any: ...
         def _add_rich_table_cells(self, parsed: Any, doc: Any, table: Any) -> None: ...
         def _extract_verbatim_content(self, latex_str: str, env_name: str) -> str: ...
-        def _code_environment_language(
+        def _code_environment_options(
             self, latex_str: str, env_name: str
-        ) -> str | None: ...
+        ) -> tuple[str | None, str | None]: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _add_formula(self, doc: Any, parent: Any, text: str) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
@@ -191,39 +173,31 @@ class EnvironmentHandlerMixin:
 
         elif node.envname in {"tabular", "tabular*", "tabularx", "longtable"}:
             parsed_table = self._parse_table(node)
+            table = None
             if parsed_table:
                 table = doc.add_table(parent=parent, data=parsed_table.data)
+                if self._caption_scopes:
+                    self._caption_scopes[-1].add_owner("table", table)
                 self._add_rich_table_cells(parsed_table, doc, table)
-                if node.envname == "longtable":
-                    caption_start = len(doc.texts)
+            if node.envname == "longtable":
+                # A longtable can have a caption even when it contains no rows.
+                scope = CaptionScope("table")
+                if table is not None:
+                    scope.add_owner("table", table)
+                self._caption_scopes.append(scope)
+                try:
                     for child in node.nodelist or []:
                         if (
                             isinstance(child, LatexMacroNode)
                             and child.macroname == "caption"
                         ):
                             self._add_caption(child, doc, parent, formatting)
-                    table.captions.extend(
-                        caption.get_ref()
-                        for caption in doc.texts[caption_start:]
-                        if caption.label == DocItemLabel.CAPTION
-                    )
-
-        elif node.envname in ["figure", "figure*"]:
-            self._process_figure(node, doc, parent, formatting, text_label)
+                finally:
+                    self._caption_scopes.pop()
+                scope.attach(None, layout=False)
 
         elif node.envname in ENV_CAPTION_SCOPE:
-            # As in a figure, a picture gets the caption of the environment,
-            # not the placeholder caption with its path.
-            starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
-            previous_suppression = self._suppress_image_path_caption
-            self._suppress_image_path_caption = True
-            self._caption_scopes.append(ENV_CAPTION_SCOPE[node.envname])
-            try:
-                self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
-            finally:
-                self._suppress_image_path_caption = previous_suppression
-                self._caption_scopes.pop()
-            self._attach_captions(doc, ENV_CAPTION_SCOPE[node.envname], *starts)
+            self._process_float(node, doc, parent, formatting, text_label)
 
         elif node.envname == "tikzpicture":
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
@@ -231,16 +205,24 @@ class EnvironmentHandlerMixin:
         elif node.envname in ["verbatim", "lstlisting", "minted"]:
             verbatim = node.latex_verbatim()
             code_text = self._extract_verbatim_content(verbatim, node.envname)
-            language = self._code_environment_language(verbatim, node.envname)
-            doc.add_code(
+            language, caption = self._code_environment_options(verbatim, node.envname)
+            code = doc.add_code(
                 parent=parent,
                 text=code_text,
+                caption=doc.add_text(
+                    parent=parent, label=DocItemLabel.CAPTION, text=caption
+                )
+                if caption
+                else None,
                 code_language=(
                     detect_code_language(code_text, hint=language)
                     if language is not None
                     else None
                 ),
             )
+
+            if self._caption_scopes:
+                self._caption_scopes[-1].add_owner("code", code)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
@@ -282,6 +264,8 @@ class EnvironmentHandlerMixin:
                     )
 
                 pic = doc.add_picture(parent=parent)
+                if self._caption_scopes:
+                    self._caption_scopes[-1].add_owner("picture", pic)
 
                 def render_task(engine, raw_tikz, picture_item, preamble, source_root):
                     def set_code_fallback():
@@ -326,6 +310,8 @@ class EnvironmentHandlerMixin:
                 _log.warning(f"Failed to setup Tectonic async task: {e}")
 
         pic = doc.add_picture(parent=parent)
+        if self._caption_scopes:
+            self._caption_scopes[-1].add_owner("picture", pic)
         pic.meta = PictureMeta(
             code=CodeMetaField(
                 text=tikz_raw,
@@ -371,57 +357,37 @@ class EnvironmentHandlerMixin:
 
         return True
 
-    def _process_figure(
+    def _process_float(
         self,
         node: LatexEnvironmentNode,
         doc: DoclingDocument,
-        parent: NodeItem | None = None,
-        formatting: Formatting | None = None,
-        text_label: DocItemLabel | None = None,
-    ):
-        figure_group = doc.add_group(
-            parent=parent, name="figure", label=GroupLabel.SECTION
-        )
-        starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
-        previous_suppression = self._suppress_image_path_caption
-        self._suppress_image_path_caption = True
-        self._caption_scopes.append("picture")
-        try:
-            self._process_nodes(
-                node.nodelist, doc, figure_group, formatting, text_label
-            )
-        finally:
-            self._suppress_image_path_caption = previous_suppression
-            self._caption_scopes.pop()
-        self._attach_captions(doc, "picture", *starts)
-
-    @staticmethod
-    def _attach_captions(
-        doc: DoclingDocument,
-        first_kind: CaptionOwnerKind,
-        picture_start: int,
-        table_start: int,
-        caption_start: int,
+        parent: NodeItem | None,
+        formatting: Formatting | None,
+        text_label: DocItemLabel | None,
     ) -> None:
-        """Put the new captions of a float in the `captions` of its first item.
-
-        The first picture is the owner in a figure and the first table in a
-        table; with no item of that kind, the first item of the other kind is.
-        A caption that a nested float (a `subfigure` or a `minipage`) attached
-        already stays with its item.
-        """
-        pictures: list[FloatingItem] = list(doc.pictures[picture_start:])
-        tables: list[FloatingItem] = list(doc.tables[table_start:])
-        owners = pictures + tables if first_kind == "picture" else tables + pictures
-        if not owners:
-            return
-        attached = {ref.cref for item in owners for ref in item.captions}
-        owners[0].captions.extend(
-            caption.get_ref()
-            for caption in doc.texts[caption_start:]
-            if caption.label == DocItemLabel.CAPTION
-            and caption.self_ref not in attached
-        )
+        if node.envname in {"figure", "figure*"}:
+            parent = doc.add_group(
+                parent=parent, name="figure", label=GroupLabel.SECTION
+            )
+        outer = self._caption_scopes[-1] if self._caption_scopes else None
+        layout = node.envname == "minipage"
+        kind = outer.kind if layout and outer else ENV_CAPTION_SCOPE[node.envname]
+        scope = CaptionScope(kind)
+        self._caption_scopes.append(scope)
+        try:
+            self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
+        finally:
+            self._caption_scopes.pop()
+        scope.attach(outer, layout=layout)
+        if layout and outer is None:
+            for picture, path in scope.image_paths:
+                if not picture.captions:
+                    caption = doc.add_text(
+                        parent=picture,
+                        label=DocItemLabel.CAPTION,
+                        text=f"Image: {path}",
+                    )
+                    picture.captions.append(caption.get_ref())
 
     def _process_list(
         self,
@@ -550,7 +516,7 @@ class EnvironmentHandlerMixin:
         if not isinstance(options, LatexGroupNode):
             return start
         verbatim = options.latex_verbatim()
-        for option in _split_options(verbatim[1:-1]):
+        for option in split_options(verbatim[1:-1]):
             key, sep, value = option.partition("=")
             key = key.strip()
             if key in ("resume", "resume*") and not sep:

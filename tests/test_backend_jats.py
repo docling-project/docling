@@ -1649,14 +1649,16 @@ def test_jats_table_published_as_image_without_caption_keeps_its_label():
     assert pictures[0].captions[0].resolve(doc).text == "Table 2"
 
 
-def test_jats_table_wrap_without_table_or_graphic_adds_nothing():
+def test_jats_table_wrap_without_table_or_graphic_keeps_label_and_caption():
     doc = convert_jats_body(
         "<sec><title>S</title>"
         '<table-wrap id="T3"><label>Table 3</label>'
         "<caption><p>Only a caption.</p></caption></table-wrap></sec>"
     )
 
-    assert doc.tables == []
+    (owner,) = doc.tables
+    assert owner.data.num_rows == 0
+    assert owner.caption_text(doc) == "Table 3 Only a caption."
     assert get_pictures(doc) == []
 
 
@@ -2294,3 +2296,21 @@ def test_untitled_section_keeps_its_level():
         DocItemLabel.SECTION_HEADER,
         DocItemLabel.TEXT,
     ]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<caption>Results</caption>",
+        "<caption><p>Results</p></caption><table><tr><td><table><tr><td>X</td></tr></table></td></tr></table>",
+    ],
+)
+def test_missing_table_keeps_caption(content: str) -> None:
+    doc = convert_jats_body(f"<table-wrap>{content}</table-wrap><p>Tail</p>")
+    (owner,) = doc.tables
+    (ref,) = owner.captions
+    caption = ref.resolve(doc)
+    assert (caption.label, caption.text) == (DocItemLabel.CAPTION, "Results")
+    assert owner.data.num_rows == 0
+    assert doc.body.children[-3:-1] == [owner.get_ref(), ref]
+    assert doc.texts[-1].text == "Tail"

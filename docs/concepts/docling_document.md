@@ -107,6 +107,25 @@ def heading_runs(doc: DoclingDocument, heading: SectionHeaderItem) -> Iterator[T
                     yield run
 ```
 
+### Paragraphs and captions
+
+A paragraph uses `DocItemLabel.TEXT`. A caption uses `DocItemLabel.CAPTION`. Exactly one
+`FloatingItem`, such as a picture, table or code block, references the caption in its `captions` list.
+A caption with several runs or an inline formula keeps its content in a leading `InlineGroup`.
+
+If the source gives a caption without its item, the backend adds an empty item immediately before
+the caption in the same container and content layer. The source determines the item type. For example,
+`\captionof{table}` creates an empty table outside a float. The default type is a picture.
+
+By default, the Docling JSON backend converts legacy `PARAGRAPH` labels to `TEXT`. It removes invalid
+caption references and keeps the first valid reference to each caption. For an unreferenced caption,
+it first checks whether the parent is a floating item. A caption that starts with `Table`, `Figure` or
+`Listing` can also describe an adjacent, uncaptioned item of that type in the same layer.
+If neither applies, the backend adds an empty item as described above.
+These changes apply to the imported document. The source file stays unchanged.
+To keep the saved paragraph labels and caption links, set
+[`DoclingJSONBackendOptions(normalize=False)`](../usage/advanced_options.md#docling-json-input).
+
 ### Hierarchical structure
 
 Earlier versions of some converters put the content of a section under its heading. To get this structure, set the

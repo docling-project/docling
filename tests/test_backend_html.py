@@ -245,9 +245,9 @@ def test_heading_keeps_only_formatting_of_all_its_text(
     assert (str(header.hyperlink) if header.hyperlink else None) == hyperlink
 
 
-def test_caption_with_partial_link_has_no_hyperlink():
+def test_caption_keeps_its_own_link_separate_from_the_image_link():
     html = (
-        b"<html><body><figure><img src='a.png' alt=''>"
+        b"<html><body><figure><a href='/photo'><img src='a.png' alt=''></a>"
         b"<figcaption>Female mallard in <a href='/wiki/Cornwall'>Cornwall</a>,"
         b" England</figcaption></figure></body></html>"
     )
@@ -260,7 +260,12 @@ def test_caption_with_partial_link_has_no_hyperlink():
     doc = in_doc._backend.convert()
     captions = [item for item in doc.texts if item.label == DocItemLabel.CAPTION]
     assert len(captions) == 1
-    assert captions[0].text.startswith("Female mallard in Cornwall")
+    group = captions[0].children[0].resolve(doc)
+    runs = [ref.resolve(doc) for ref in group.children]
+    assert "".join(run.text for run in runs).startswith("Female mallard in Cornwall")
+    assert [(run.text, str(run.hyperlink)) for run in runs if run.hyperlink] == [
+        ("Cornwall", "/wiki/Cornwall")
+    ]
     assert captions[0].hyperlink is None
 
 
@@ -3588,7 +3593,11 @@ def test_html_caption_collapses_whitespace_across_runs():
     )
     doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
-    captions = [item.text for item in doc.texts if item.label == DocItemLabel.CAPTION]
+    captions = [
+        "".join(ref.resolve(doc).text for ref in item.children[0].resolve(doc).children)
+        for item in doc.texts
+        if item.label == DocItemLabel.CAPTION
+    ]
     assert captions == ["A table caption", "A figure caption"]
 
 

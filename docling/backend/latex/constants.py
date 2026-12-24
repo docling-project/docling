@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-from typing import Literal
+from docling.backend.utils.captions import CaptionOwnerKind
 
 MACROS_NEWCOMMAND = frozenset(["newcommand", "renewcommand", "providecommand"])
 
@@ -387,12 +387,10 @@ ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
 
-# Environments whose captions belong to the picture or table in them, with the
-# kind of item that comes first. A caption with no item gets an empty one of
-# this kind. A `wrapfigure` can hold a table with
-# `\captionof{table}`: the caption goes to the other kind when there is no item
-# of the first kind.
-ENV_CAPTION_SCOPE: dict[str, Literal["picture", "table"]] = {
+# A minipage is a layout boundary. It inherits the enclosing float type.
+ENV_CAPTION_SCOPE: dict[str, CaptionOwnerKind] = {
+    "listing": "code",
+    "listing*": "code",
     "figure": "picture",
     "figure*": "picture",
     "wrapfigure": "picture",

@@ -9,17 +9,27 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import ImageRef, ImageRefMode, Size
+from docling_core.types.doc import (
+    ContentLayer,
+    DocItemLabel,
+    ImageRef,
+    ImageRefMode,
+    Size,
+)
 from PIL import Image
 from pydantic import ValidationError
 
 from docling.backend.json.docling_json_backend import DoclingJSONBackend
-from docling.datamodel.backend_options import DeclarativeBackendOptions
+from docling.datamodel.backend_options import (
+    DeclarativeBackendOptions,
+    DoclingJSONBackendOptions,
+)
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import DoclingDocument, InputDocument
 from docling.document_converter import DoclingJSONFormatOption, DocumentConverter
 
-GT_PATH: Path = Path("./tests/data/pdf/groundtruth/2206.01062.json")
+GT_PATH = Path("tests/data/pdf/groundtruth/2305.03393v1.json")
+LEGACY_PATH = GT_PATH.with_name("2206.01062.json")
 pytestmark = pytest.mark.cross_platform
 
 
@@ -45,6 +55,31 @@ def test_convert_valid_docling_json():
     exp_data = exp_doc.export_to_dict()
 
     assert act_data == exp_data
+
+
+def test_import_preserves_legacy_document_except_for_missing_figure() -> None:
+    expected = DoclingDocument.load_from_json(LEGACY_PATH)
+    caption = next(
+        t
+        for t in expected.texts
+        if t.label == DocItemLabel.CAPTION and t.text.startswith("Figure 4:")
+    )
+    expected.insert_picture(sibling=caption, caption=caption, after=False)
+    actual = DocumentConverter().convert(LEGACY_PATH).document
+    assert actual.export_to_dict() == expected.export_to_dict()
+
+
+def test_import_links_legacy_table_caption_without_adding_a_picture() -> None:
+    path = GT_PATH.with_name("elsevier-00.json")
+    expected = DoclingDocument.load_from_json(path)
+    caption = next(
+        t
+        for t in expected.texts
+        if t.label == DocItemLabel.CAPTION and t.text == "Table 4"
+    )
+    expected.tables[3].captions.append(caption.get_ref())
+    actual = DocumentConverter().convert(path).document
+    assert actual.export_to_dict() == expected.export_to_dict()
 
 
 def test_invalid_docling_json():
@@ -114,6 +149,16 @@ def _image_ref(uri: str | Path) -> ImageRef:
     return ImageRef(mimetype="image/png", dpi=72, size=Size(width=7, height=5), uri=uri)
 
 
+def _json_converter(
+    options: DoclingJSONBackendOptions | DeclarativeBackendOptions,
+) -> DocumentConverter:
+    return DocumentConverter(
+        format_options={
+            InputFormat.JSON_DOCLING: DoclingJSONFormatOption(backend_options=options)
+        }
+    )
+
+
 def _convert(
     tmp_path: Path, doc: DoclingDocument, converter: DocumentConverter
 ) -> DoclingDocument:
@@ -171,13 +216,7 @@ def test_local_image_uri_is_embedded_with_enable_local_fetch(tmp_path):
     doc = DoclingDocument(name="pic")
     doc.add_picture(image=_image_ref(image_file))
     doc.add_page(page_no=1, size=Size(width=7, height=5), image=_image_ref(image_file))
-    converter = DocumentConverter(
-        format_options={
-            InputFormat.JSON_DOCLING: DoclingJSONFormatOption(
-                backend_options=DeclarativeBackendOptions(enable_local_fetch=True)
-            )
-        }
-    )
+    converter = _json_converter(DeclarativeBackendOptions(enable_local_fetch=True))
 
     result = _convert(tmp_path, doc, converter)
 
@@ -205,4 +244,59 @@ def test_data_and_remote_image_uris_are_kept(tmp_path):
     assert str(result.pictures[1].image.uri) == remote
     assert pixels in _embedded_pixels(
         result.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
+    )
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_json_normalization_keeps_local_fetch_disabled(
+    tmp_path: Path, normalize: bool
+) -> None:
+    image = tmp_path / "local.png"
+    _write_image(image)
+    doc = DoclingDocument(name="legacy")
+    doc.add_text(label=DocItemLabel.PARAGRAPH, text="Body")
+    doc.add_picture(image=_image_ref(image))
+    converter = _json_converter(DoclingJSONBackendOptions(normalize=normalize))
+    result = _convert(tmp_path, doc, converter)
+    assert result.pictures[0].image is None
+    assert result.texts[0].label == (
+        DocItemLabel.TEXT if normalize else DocItemLabel.PARAGRAPH
+    )
+
+
+def test_legacy_caption_and_paragraph_import(tmp_path: Path) -> None:
+    doc = DoclingDocument(name="legacy")
+    doc.add_text(label=DocItemLabel.PARAGRAPH, text="Body")
+    holder = doc.add_group()
+    cap = doc.add_text(
+        parent=holder,
+        label=DocItemLabel.CAPTION,
+        text="Missing",
+        content_layer=ContentLayer.FURNITURE,
+    )
+    owned = doc.add_text(parent=holder, label=DocItemLabel.CAPTION, text="Existing")
+    original = doc.add_picture(parent=holder, caption=owned)
+    duplicate = doc.add_picture(parent=holder, caption=owned)
+    duplicate.captions.append(doc.texts[0].get_ref())
+    nested = doc.add_text(parent=duplicate, label=DocItemLabel.CAPTION, text="Nested")
+    preserve = _json_converter(DoclingJSONBackendOptions(normalize=False))
+    assert _convert(tmp_path, doc, preserve).export_to_dict() == doc.export_to_dict()
+
+    result = _convert(tmp_path, doc, DocumentConverter())
+    assert result.texts[0].label == DocItemLabel.TEXT
+    assert result.groups[0].children[1] == cap.get_ref()
+    owner = result.groups[0].children[0].resolve(result)
+    assert owner.parent == holder.get_ref()
+    assert owner.content_layer == cap.content_layer
+    assert owner.captions == [cap.get_ref()]
+    assert result.pictures[0].get_ref() == original.get_ref()
+    assert result.pictures[0].captions == [owned.get_ref()]
+    assert result.pictures[1].captions == [nested.get_ref()]
+    assert [r for p in result.pictures for r in p.captions].count(owned.get_ref()) == 1
+    assert (tmp_path / "input.json").read_text(
+        encoding="utf-8"
+    ) == doc.model_dump_json()
+    assert (
+        _convert(tmp_path, result, DocumentConverter()).export_to_dict()
+        == result.export_to_dict()
     )

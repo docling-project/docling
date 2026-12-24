@@ -23,6 +23,7 @@ hand, and each format must give it.
 
 from __future__ import annotations
 
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -249,25 +250,27 @@ def _assert_labels(doc: DoclingDocument) -> None:
     table or other floating item; an explicit caption without one gets an empty
     item.
     """
-    items = [
-        item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer))
-    ]
-    owned = {
+    # Include detached items and picture children that iterate_items skips.
+    assert not [t.self_ref for t in doc.texts if t.label == DocItemLabel.PARAGRAPH]
+    expected = Counter(t.self_ref for t in doc.texts if t.label == DocItemLabel.CAPTION)
+    actual = Counter(
         ref.cref
+        for items in (
+            doc.pictures,
+            doc.tables,
+            doc.texts,
+            doc.key_value_items,
+            doc.form_items,
+            doc.tracks,
+        )
         for item in items
         if isinstance(item, FloatingItem)
         for ref in item.captions
-    }
-    labels = [(item.self_ref, item.label) for item in items]
-    assert not [ref for ref, label in labels if label == DocItemLabel.PARAGRAPH]
-    assert not [
-        ref
-        for ref, label in labels
-        if label == DocItemLabel.CAPTION and ref not in owned
-    ], "captions without a picture or table"
-    assert all(
-        RefItem(cref=ref).resolve(doc).label == DocItemLabel.CAPTION for ref in owned
     )
+    assert actual == expected, {
+        "missing": expected - actual,
+        "extra": actual - expected,
+    }
 
 
 def _convert_content(source: str, content: list[Block]) -> DoclingDocument:
@@ -566,8 +569,206 @@ def test_html_figcaption_belongs_to_a_floating_item(content: str, owner: type):
     )
     assert isinstance(item, owner)
     siblings = [ref.cref for ref in doc.body.children]
-    assert siblings.index(item.self_ref) < siblings.index(caption.self_ref)
+    assert siblings.index(item.self_ref) + 1 == siblings.index(caption.self_ref)
+    assert item.content_layer == caption.content_layer
+    _assert_flat(doc)
     _assert_labels(doc)
+
+
+def _caption_doc(extension: str, source: str) -> DoclingDocument:
+    if extension == "tex":
+        source = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            + source
+            + "\n\\end{document}"
+        )
+    elif extension == "html":
+        source = f"<html><body>{source}</body></html>"
+    doc = _backend_convert(
+        DocumentStream(name=f"caption.{extension}", stream=BytesIO(source.encode()))
+    )
+    _assert_flat(doc)
+    _assert_labels(doc)
+    return doc
+
+
+def _captions(doc: DoclingDocument, item: FloatingItem) -> list[str]:
+    return [ref.resolve(doc).text for ref in item.captions]
+
+
+@pytest.mark.parametrize("inner", ['<video src="a.webm"></video>', '<img src="a.png">'])
+@pytest.mark.parametrize("first", [True, False])
+def test_nested_figure_captions(inner: str, first: bool) -> None:
+    child = f"<figure>{inner}<figcaption>Inner</figcaption></figure>"
+    caption = "<figcaption>Outer</figcaption>"
+    doc = _caption_doc(
+        "html",
+        "<figure>" + (caption + child if first else child + caption) + "</figure>",
+    )
+    assert [_captions(doc, p) for p in doc.pictures] == [["Inner"], ["Outer"]]
+
+
+@pytest.mark.parametrize("media", ['<img src="a.png">', "<video></video>"])
+def test_html_caption_runs(media: str) -> None:
+    doc = _caption_doc(
+        "html",
+        f"<figure>{media}<figcaption>A <em>bold</em> caption</figcaption></figure>",
+    )
+    assert len(doc.pictures[0].captions) == 1
+    assert "A <italic>bold</italic> caption" in doc.export_to_doclang()
+
+
+def test_formatted_code_caption() -> None:
+    doc = _caption_doc(
+        "html",
+        "<figure><pre>a <b>bold</b> bit</pre><figcaption>Code</figcaption></figure>",
+    )
+    assert not doc.pictures
+    code = [i for i in doc.texts if isinstance(i, CodeItem)]
+    assert len(code) == 1
+    assert "a <bold>bold</bold> bit" in _doclang(doc)
+    assert "a **bold** bit" in doc.export_to_markdown()
+    assert _captions(doc, code[0]) == ["Code"]
+    assert doc.export_to_doclang().count("Code") == 1
+
+
+def test_latex_mixed_caption_kinds() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"""\begin{minipage}{\linewidth}
+\includegraphics{a.png}\captionof{figure}{Photo}
+\begin{tabular}{l}Foo\\\end{tabular}\captionof{table}{Results}
+\end{minipage}""",
+    )
+    assert [_captions(doc, p) for p in doc.pictures] == [["Photo"]]
+    assert [_captions(doc, t) for t in doc.tables] == [["Results"]]
+    assert "<table><caption>Results</caption>" in _doclang(doc)
+
+
+def test_latex_missing_caption_kind() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"\begin{figure}\includegraphics{image.png}\captionof{table}{Data}\end{figure}",
+    )
+    assert [_captions(doc, t) for t in doc.tables] == [["Data"]]
+    assert not doc.pictures[0].captions
+
+
+def test_latex_repeated_empty_captions() -> None:
+    doc = _caption_doc(
+        "tex",
+        "".join(
+            rf"\captionof{{table}}{{T{i}}}\captionof{{figure}}{{F{i}}}"
+            for i in range(100)
+        ),
+    )
+    siblings = [
+        item
+        for ref in doc.body.children
+        if (item := ref.resolve(doc)).content_layer == ContentLayer.BODY
+    ]
+    assert len(doc.tables) == len(doc.pictures) == 100
+    for i, (table, picture) in enumerate(zip(doc.tables, doc.pictures)):
+        assert _captions(doc, table) == [f"T{i}"]
+        assert _captions(doc, picture) == [f"F{i}"]
+        assert [node.self_ref for node in siblings[4 * i : 4 * i + 4]] == [
+            table.self_ref,
+            table.captions[0].cref,
+            picture.self_ref,
+            picture.captions[0].cref,
+        ]
+
+
+def test_latex_sibling_caption_scopes() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"""\begin{figure}
+\begin{subfigure}{\linewidth}\caption{Empty}\end{subfigure}
+\begin{subfigure}{\linewidth}\includegraphics{a.png}\caption{Photo}\end{subfigure}
+\caption{Both}\end{figure}""",
+    )
+    assert sorted(_captions(doc, p) for p in doc.pictures) == [
+        ["Empty"],
+        ["Photo", "Both"],
+    ]
+
+
+def test_latex_caption_order() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"""\begin{figure}
+\includegraphics{a.png}\caption{One}
+\includegraphics{b.png}\caption{Two}\end{figure}""",
+    )
+    assert [_captions(doc, p) for p in doc.pictures] == [["One"], ["Two"]]
+
+
+def test_latex_shared_caption_stays_with_first_panel() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"\begin{figure}\includegraphics{a.png}\includegraphics{b.png}\caption{Both}\end{figure}",
+    )
+    assert [_captions(doc, p) for p in doc.pictures] == [["Both"], []]
+
+
+def test_latex_caption_across_minipages() -> None:
+    doc = _caption_doc(
+        "tex",
+        r"""\begin{figure}
+\begin{minipage}{.4\linewidth}\includegraphics{a.png}\end{minipage}
+\begin{minipage}{.4\linewidth}\caption{Photo}\end{minipage}\end{figure}""",
+    )
+    assert [_captions(doc, p) for p in doc.pictures] == [["Photo"]]
+
+
+def test_latex_minipage_image_without_caption() -> None:
+    doc = _caption_doc(
+        "tex", r"\begin{minipage}{\linewidth}\includegraphics{a.png}\end{minipage}"
+    )
+    assert "a.png" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        r"\captionof{table}[Short]{Results}",
+        r"\captionof*{table}{Results}",
+        r"\begin{longtable}{l}\caption{Results}\\\end{longtable}",
+        r"\begin{table}\begin{minipage}{.5\linewidth}\caption{Results}\end{minipage}\end{table}",
+    ],
+)
+def test_latex_empty_caption_table(source: str) -> None:
+    doc = _caption_doc("tex", source)
+    assert not doc.pictures
+    assert [_captions(doc, t) for t in doc.tables] == [["Results"]]
+    assert doc.export_to_markdown() == "Results"
+
+
+def test_latex_formula_caption() -> None:
+    doc = _caption_doc("tex", r"\captionof{table}{$x$}")
+    assert "<table><caption><formula>x</formula></caption></table>" in _doclang(doc)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "\\begin{lstlisting}[language=Python,caption={A, B}]\nprint(1)\n\\end{lstlisting}",
+        "\\begin{figure}\\begin{verbatim}\nprint(1)\n\\end{verbatim}\\caption{A, B}\\end{figure}",
+        "\\begin{listing}\\begin{minted}{python}\nprint(1)\n\\end{minted}\\caption{A, B}\\end{listing}",
+    ],
+)
+def test_latex_code_caption(source: str) -> None:
+    doc = _caption_doc("tex", source)
+    assert not doc.pictures
+    assert [_captions(doc, c) for c in doc.texts if isinstance(c, CodeItem)] == [
+        ["A, B"]
+    ]
+
+
+def test_asciidoc_empty_table_caption() -> None:
+    doc = _caption_doc("adoc", ".Results\n|===\n|===\n\nTail\n")
+    assert [_captions(doc, t) for t in doc.tables] == [["Results"]]
+    assert doc.export_to_markdown() == "Results\n\nTail"
 
 
 # --- Small documents with a tree written by hand ---------------------------------

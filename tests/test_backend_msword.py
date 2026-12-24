@@ -3920,3 +3920,41 @@ def test_alt_main_part_detection_leaves_plain_docx_alone():
             )
             is True
         )
+
+
+@pytest.mark.parametrize("position", ["before", "after", "alone"])
+def test_word_table_caption(tmp_path: Path, position: str) -> None:
+    word = Document()
+    if position == "after":
+        word.add_table(rows=2, cols=2).cell(0, 0).text = "Data"
+    # A localized label requires the sequence field to identify a missing table.
+    para = word.add_paragraph("Tabelle ", style="Caption")
+    for kind in ("begin", "separate", "end"):
+        field = OxmlElement("w:fldChar")
+        field.set(qn("w:fldCharType"), kind)
+        para.add_run()._r.append(field)
+        if kind == "begin":
+            instruction = OxmlElement("w:instrText")
+            instruction.text = r" SEQ Table \* ARABIC "
+            para.add_run()._r.append(instruction)
+        elif kind == "separate":
+            para.add_run("1")
+    para.add_run(": Results")
+    if position == "before":
+        word.add_table(rows=2, cols=2).cell(0, 0).text = "Data"
+    doc = _convert_built(word, tmp_path)
+    (table,) = doc.tables
+    assert table.data.num_rows == (0 if position == "alone" else 2)
+    (ref,) = table.captions
+    caption = ref.resolve(doc)
+    assert (caption.label, caption.text) == (DocItemLabel.CAPTION, "Tabelle 1: Results")
+    assert doc.export_to_markdown().count("Results") == 1
+
+
+def test_word_captions_before_successive_tables(tmp_path: Path) -> None:
+    word = Document()
+    for title in ("Table 1", "Table 2"):
+        word.add_paragraph(title, style="Caption")
+        word.add_table(rows=2, cols=2).cell(0, 0).text = title
+    doc = _convert_built(word, tmp_path)
+    assert [table.caption_text(doc) for table in doc.tables] == ["Table 1", "Table 2"]

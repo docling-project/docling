@@ -55,6 +55,7 @@ from typing_extensions import TypedDict, override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.html_backend import HTMLDocumentBackend
+from docling.backend.utils.captions import add_empty_owner
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import table_width
@@ -1528,18 +1529,22 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     ) -> TableItem | None:
         soup = BeautifulSoup(table_xml_component["content"], "html.parser")
         table_tag = soup.find("table")
-        if not isinstance(table_tag, Tag):
-            return None
 
         # TODO: format label vs caption once styling is supported
         label = table_xml_component["label"]
         caption = table_xml_component["caption"]
         table_text: str = f"{label}{' ' if label and caption else ''}{caption}"
         table_caption: TextItem | None = (
-            doc.add_text(label=DocItemLabel.CAPTION, text=table_text)
+            doc.add_text(parent=parent, label=DocItemLabel.CAPTION, text=table_text)
             if table_text
             else None
         )
+        if not isinstance(table_tag, Tag) or table_tag.find("table") is not None:
+            if table_caption is None:
+                return None
+            owner = add_empty_owner(doc, table_caption, "table")
+            assert isinstance(owner, TableItem)
+            return owner
         # Rich cells hold their runs under the table, so it must exist first.
         table_item = doc.add_table(
             data=TableData(num_rows=0, num_cols=0, table_cells=[]),
@@ -1586,32 +1591,23 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         table: Table = {"label": "", "caption": "", "content": ""}
 
         # Content
-        if len(node.xpath("table")) > 0:
-            table_content_node = node.xpath("table")[0]
-        elif len(node.xpath("alternatives/table")) > 0:
-            table_content_node = node.xpath("alternatives/table")[0]
-        else:
-            # A table published as an image, as PMC often does, is kept as a
-            # picture with its label and caption.
-            if node.xpath(_GRAPHIC_XPATH):
-                self._add_figure_captions(doc, parent, node)
+        tables = node.xpath("table") or node.xpath("alternatives/table")
+        if tables:
+            table["content"] = etree.tostring(tables[0]).decode("utf-8")
+        elif node.xpath(_GRAPHIC_XPATH):
+            # A table published as an image keeps its picture and caption.
+            self._add_figure_captions(doc, parent, node)
             return
-        table["content"] = etree.tostring(table_content_node).decode("utf-8")
 
         # Caption
-        caption_node = node.xpath("caption")
-        caption: str | None
-        if caption_node:
-            caption = ""
-            for caption_par in list(caption_node[0]):
-                if caption_par.xpath(".//supplementary-material"):
-                    continue
-                caption += JatsDocumentBackend._get_text(caption_par).strip() + " "
-            caption = caption.strip()
-        else:
-            caption = None
-        if caption is not None:
-            table["caption"] = caption
+        caption_node = node.find("caption")
+        if caption_node is not None:
+            parts = [(caption_node.text or "").strip()]
+            for paragraph in caption_node:
+                if not paragraph.xpath(".//supplementary-material"):
+                    parts.append(JatsDocumentBackend._get_text(paragraph).strip())
+                parts.append((paragraph.tail or "").strip())
+            table["caption"] = " ".join(part for part in parts if part)
 
         # Label
         if len(node.xpath("label")) > 0:

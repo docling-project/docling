@@ -36,7 +36,7 @@ from docling.backend.latex.constants import (
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
 )
-from docling.backend.latex.context import MacroExpansionBudget
+from docling.backend.latex.context import CaptionScope, MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula, InlinePart
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
@@ -249,9 +249,8 @@ class MacroHandlerMixin:
         _active_macro_expansions: set[str]
         _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
-        _suppress_image_path_caption: bool
         _caption_kinds: dict[str, CaptionOwnerKind]
-        _caption_scopes: list[CaptionOwnerKind]
+        _caption_scopes: list[CaptionScope]
         _expansion_budget: MacroExpansionBudget
         labels: dict[str, bool]
 
@@ -887,16 +886,16 @@ class MacroHandlerMixin:
                     _log.debug(f"Could not load image {img_path}: {e}")
 
                 caption = None
-                if not self._suppress_image_path_caption:
+                if not self._caption_scopes:
                     caption = doc.add_text(
                         label=DocItemLabel.CAPTION, text=f"Image: {img_path}"
                     )
 
-                doc.add_picture(
-                    parent=parent,
-                    caption=caption,
-                    image=image,
-                )
+                picture = doc.add_picture(parent=parent, caption=caption, image=image)
+                if self._caption_scopes:
+                    scope = self._caption_scopes[-1]
+                    scope.add_owner("picture", picture)
+                    scope.image_paths.append((picture, img_path))
 
         elif node.macroname == "\\":
             pass
@@ -988,17 +987,26 @@ class MacroHandlerMixin:
         # `\captionof{table}` tells the kind of its item; `\caption` has the
         # kind of the float around it.
         kind: CaptionOwnerKind = (
-            self._caption_scopes[-1] if self._caption_scopes else "picture"
+            self._caption_scopes[-1].kind if self._caption_scopes else "picture"
         )
         if node.macroname == "captionof" and len(node.nodeargd.argnlist) > 1:
-            float_type = node.nodeargd.argnlist[0]
-            if float_type is not None and "table" in float_type.latex_verbatim():
+            float_type = node.nodeargd.argnlist[1]
+            name = (
+                float_type.latex_verbatim().strip("{} ").lower() if float_type else ""
+            )
+            if name == "table":
                 kind = "table"
-            elif float_type is not None:
+            elif name in {"listing", "lstlisting"}:
+                kind = "code"
+            else:
                 kind = "picture"
         for item in doc.texts[start:]:
             if item.label == DocItemLabel.CAPTION:
                 self._caption_kinds[item.self_ref] = kind
+                if self._caption_scopes:
+                    self._caption_scopes[-1].add_caption(
+                        kind if node.macroname == "captionof" else None, item
+                    )
 
     def _extract_macro_arg(self, node: LatexMacroNode) -> str:
         if node.nodeargd and node.nodeargd.argnlist:

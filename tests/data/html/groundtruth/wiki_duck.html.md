@@ -257,7 +257,7 @@ Ducks are sometimes confused with several types of unrelated water birds with si
 
 The word *duck* comes from [Old English](/wiki/Old_English) *dūce* 'diver', a derivative of the verb **dūcan* 'to duck, bend down low as if to get under something, or dive', because of the way many species in the [dabbling duck](/wiki/Dabbling_duck) group feed by upending; compare with [Dutch](/wiki/Dutch_language) *duiken* and [German](/wiki/German_language) *tauchen* 'to dive'.
 
-Pacific black duck displaying the characteristic upending "duck"
+[Pacific black duck](/wiki/Pacific_black_duck) displaying the characteristic upending "duck"
 
 <!-- image -->
 
@@ -267,11 +267,11 @@ A duckling is a young duck in downy plumage[[1]](#cite_note-1) or baby duck,[[2]
 
 A male is called a [drake](https://en.wiktionary.org/wiki/drake) and the female is called a duck, or in [ornithology](/wiki/Ornithology) a hen.[[3]](#cite_note-3)[[4]](#cite_note-4)
 
-Male mallard.
+Male [mallard](/wiki/Mallard).
 
 <!-- image -->
 
-Wood ducks.
+[Wood ducks](/wiki/Wood_duck).
 
 <!-- image -->
 
@@ -279,7 +279,7 @@ Wood ducks.
 
 All ducks belong to the [biological order](/wiki/Order_%28biology%29) [Anseriformes](/wiki/Anseriformes), a group that contains the ducks, geese and swans, as well as the [screamers](/wiki/Screamer), and the [magpie goose](/wiki/Magpie_goose).[[5]](#cite_note-FOOTNOTECarboneras1992536-5) All except the screamers belong to the [biological family](/wiki/Family_%28biology%29) [Anatidae](/wiki/Anatidae).[[5]](#cite_note-FOOTNOTECarboneras1992536-5) Within the family, ducks are split into a variety of subfamilies and 'tribes'. The number and composition of these subfamilies and tribes is the cause of considerable disagreement among taxonomists.[[5]](#cite_note-FOOTNOTECarboneras1992536-5) Some base their decisions on [morphological characteristics](/wiki/Morphology_%28biology%29), others on shared behaviours or genetic studies.[[6]](#cite_note-FOOTNOTELivezey1986737–738-6)[[7]](#cite_note-FOOTNOTEMadsenMcHughde_Kloet1988452-7) The number of suggested subfamilies containing ducks ranges from two to five.[[8]](#cite_note-FOOTNOTEDonne-GousséLaudetHänni2002353–354-8)[[9]](#cite_note-FOOTNOTECarboneras1992540-9) The significant level of [hybridisation](/wiki/Hybrid_%28biology%29) that occurs among wild ducks complicates efforts to tease apart the relationships between various species.[[9]](#cite_note-FOOTNOTECarboneras1992540-9)
 
-Mallard landing in approach
+[Mallard](/wiki/Mallard) landing in approach
 
 <!-- image -->
 
@@ -289,7 +289,7 @@ A number of other species called ducks are not considered to be 'true ducks', an
 
 ## Morphology
 
-Male Mandarin duck
+Male [Mandarin duck](/wiki/Mandarin_duck)
 
 <!-- image -->
 
@@ -301,13 +301,13 @@ The drakes of northern species often have extravagant [plumage](/wiki/Plumage), 
 
 See also: [List of Anseriformes by population](/wiki/List_of_Anseriformes_by_population)
 
-Flying steamer ducks in Ushuaia, Argentina
+[Flying steamer ducks](/wiki/Flying_steamer_ducks) in [Ushuaia](/wiki/Ushuaia), Argentina
 
 <!-- image -->
 
 Ducks have a [cosmopolitan distribution](/wiki/Cosmopolitan_distribution), and are found on every continent except Antarctica.[[5]](#cite_note-FOOTNOTECarboneras1992536-5) Several species manage to live on subantarctic islands, including [South Georgia](/wiki/South_Georgia_and_the_South_Sandwich_Islands) and the [Auckland Islands](/wiki/Auckland_Islands).[[20]](#cite_note-FOOTNOTEShirihai2008239,_245-20) Ducks have reached a number of isolated oceanic islands, including the [Hawaiian Islands](/wiki/Hawaiian_Islands), [Micronesia](/wiki/Micronesia) and the [Galápagos Islands](/wiki/Gal%C3%A1pagos_Islands), where they are often [vagrants](/wiki/Glossary_of_bird_terms#vagrants) and less often [residents](/wiki/Glossary_of_bird_terms#residents).[[21]](#cite_note-FOOTNOTEPrattBrunerBerrett198798–107-21)[[22]](#cite_note-FOOTNOTEFitterFitterHosking200052–3-22) A handful are [endemic](/wiki/Endemic) to such far-flung islands.[[21]](#cite_note-FOOTNOTEPrattBrunerBerrett198798–107-21)
 
-Female mallard in Cornwall, England
+Female mallard in [Cornwall](/wiki/Cornwall), England
 
 <!-- image -->
 
@@ -317,11 +317,11 @@ Some duck species, mainly those breeding in the temperate and Arctic Northern He
 
 ### Feeding
 
-Pecten along the bill
+[Pecten](/wiki/Pecten_%28biology%29) along the bill
 
 <!-- image -->
 
-Mallard duckling preening
+[Mallard](/wiki/Mallard) duckling preening
 
 <!-- image -->
 
@@ -339,7 +339,7 @@ The others have the characteristic wide flat bill adapted to [dredging](/wiki/Dr
 
 ### Breeding
 
-A Muscovy duckling
+A [Muscovy duckling](/wiki/Muscovy_duck)
 
 <!-- image -->
 
@@ -375,7 +375,7 @@ In many areas, wild ducks (including ducks farmed and released into the wild) ar
 
 Main article: [Domestic duck](/wiki/Domestic_duck)
 
-Indian Runner ducks, a common breed of domestic ducks
+[Indian Runner ducks](/wiki/Indian_Runner_duck), a common breed of domestic ducks
 
 <!-- image -->
 
@@ -383,7 +383,7 @@ Ducks have many economic uses, being farmed for their meat, eggs, and feathers (
 
 ### Heraldry
 
-Three black-colored ducks in the coat of arms of Maaninka[49]
+Three black-colored ducks in the coat of arms of [Maaninka](/wiki/Maaninka)[[49]](#cite_note-49)
 
 <!-- image -->
 

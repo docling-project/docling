@@ -125,6 +125,22 @@ _LISTINGS_DIALECT_LANGUAGES = {
 }
 
 
+def split_options(options: str) -> list[str]:
+    """Split a key=value option list at the commas outside braces."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(options + ","):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(depth - 1, 0)
+        elif char == "," and depth == 0:
+            parts.append(options[start:index])
+            start = index + 1
+    return parts
+
+
 def iter_child_nodelists(node: Any) -> Iterator[list]:
     """Yield the node lists of ``node`` and of its group arguments."""
     if isinstance(node, (LatexGroupNode, LatexEnvironmentNode, LatexMathNode)):
@@ -734,11 +750,11 @@ class TextHelperMixin:
             single is not None
             # \texttt is inline code, never a code block: it stays in an inline group.
             and not (isinstance(single, InlineRun) and single.code)
-            # Titles, headings and list items own even a single inline formula.
+            # Titles, captions, headings and list items own even a single inline formula.
             and not (
                 isinstance(single, InlineFormula)
                 and (
-                    label == DocItemLabel.TITLE
+                    label in (DocItemLabel.TITLE, DocItemLabel.CAPTION)
                     or heading_level is not None
                     or isinstance(parent, ListItem)
                 )
@@ -868,8 +884,10 @@ class TextHelperMixin:
         return latex_str
 
     @staticmethod
-    def _code_environment_language(latex_str: str, env_name: str) -> str | None:
-        """Return the language that a code environment declares, if any.
+    def _code_environment_options(
+        latex_str: str, env_name: str
+    ) -> tuple[str | None, str | None]:
+        """Return the language and caption declared by a code environment.
 
         minted names it in its mandatory argument. lstlisting names it in the
         ``language`` key of its optional argument, with an optional dialect, as
@@ -882,39 +900,32 @@ class TextHelperMixin:
             latex_str,
         )
         if match is None:
-            return None
+            return None, None
         if env_name == "minted":
             language = match.group("language")
-            return language[1:-1].strip() if language else None
+            return (language[1:-1].strip() if language else None), None
         if env_name != "lstlisting" or not match.group("options"):
-            return None
+            return None, None
 
-        # Split the key=value list at the commas outside braces.
-        options = match.group("options")[1:-1]
-        value: str | None = None
-        depth = 0
-        start = 0
-        for index, char in enumerate(options + ","):
-            if char == "{":
-                depth += 1
-            elif char == "}":
-                depth = max(depth - 1, 0)
-            elif char == "," and depth == 0:
-                key, sep, item = options[start:index].partition("=")
-                if sep and key.strip() == "language":
-                    value = item.strip()
-                start = index + 1
+        values: dict[str, str] = {}
+        for option in split_options(match.group("options")[1:-1]):
+            key, sep, item = option.partition("=")
+            if sep:
+                item = item.strip()
+                if item.startswith("{") and item.endswith("}"):
+                    item = item[1:-1].strip()
+                values[key.strip()] = item
+        caption = values.get("caption")
+        value = values.get("language")
         if value is None:
-            return None
-        if value.startswith("{") and value.endswith("}"):
-            value = value[1:-1].strip()
+            return None, caption
         dialect = re.fullmatch(r"\[([^\]]*)\](.*)", value, re.DOTALL)
         if dialect is None:
-            return value
+            return value, caption
         base = dialect.group(2).strip()
         return _LISTINGS_DIALECT_LANGUAGES.get(
             (dialect.group(1).strip().lower(), base.lower()), base
-        )
+        ), caption
 
     def _item_term(self, node: LatexMacroNode) -> str:
         """Return the text of the ``\\item[...]`` term, or ``""`` if it has none."""

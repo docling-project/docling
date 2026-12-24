@@ -30,6 +30,7 @@ from docling_core.types.doc.document import Script
 from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.captions import add_empty_owner
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
@@ -1533,15 +1534,19 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         parent: NodeItem | None,
         num_cols: int | None = None,
     ) -> None:
-        if not table_data:
-            return
-
         caption = None
         if caption_data:
             text, hyperlink = AsciiDocBackend._caption_text(caption_data)
             caption = doc.add_text(
-                text=text, label=DocItemLabel.CAPTION, hyperlink=hyperlink
+                text=text,
+                label=DocItemLabel.CAPTION,
+                hyperlink=hyperlink,
+                parent=parent,
             )
+        if not table_data:
+            if caption:
+                add_empty_owner(doc, caption, "table")
+            return
 
         data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
         table = doc.add_table(data=data, parent=parent, caption=caption)

@@ -3,17 +3,74 @@
 
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from docling_core.types.doc.document import (
     DocItemLabel,
     DoclingDocument,
+    FloatingItem,
     Formatting,
     NodeItem,
+    TextItem,
 )
 
+from docling.backend.utils.captions import CaptionOwnerKind
+
 _log = logging.getLogger(__name__)
+
+
+@dataclass
+class CaptionScope:
+    """Match captions in source order within a single float or minipage."""
+
+    kind: CaptionOwnerKind
+    owners: dict[CaptionOwnerKind, list[FloatingItem]] = field(default_factory=dict)
+    captions: list[
+        tuple[CaptionOwnerKind | None, TextItem, dict[CaptionOwnerKind, int]]
+    ] = field(default_factory=list)
+    image_paths: list[tuple[FloatingItem, str]] = field(default_factory=list)
+
+    def add_owner(self, kind: CaptionOwnerKind, item: FloatingItem) -> None:
+        self.owners.setdefault(kind, []).append(item)
+
+    def add_caption(self, kind: CaptionOwnerKind | None, item: TextItem) -> None:
+        # Count preceding candidates to distinguish successive captioned items.
+        self.captions.append(
+            (kind, item, {k: len(items) for k, items in self.owners.items()})
+        )
+
+    def attach(self, outer: "CaptionScope | None", *, layout: bool) -> None:
+        used: set[str] = set()
+        for kind, caption, counts in self.captions:
+            target = kind or self.kind
+            # A figure can contain a listing instead of an image. Only
+            # implicit captions may use a different kind of owner.
+            if kind is None and target not in self.owners and len(self.owners) == 1:
+                target = next(iter(self.owners))
+            candidates = self.owners.get(target)
+            preceding = counts.get(target, 0)
+            if not candidates:
+                # A caption can sit in a separate layout column from its item.
+                # A real subfigure with no item needs a placeholder of its own.
+                if layout and outer is not None:
+                    outer.add_caption(kind, caption)
+                continue
+            # A single float caption describes the whole collection. Keep
+            # it on the first panel, before the other panels in exports.
+            shared = kind is None and len(self.captions) == 1
+            index = 0 if shared else max(0, preceding - 1)
+            if candidates[index].self_ref in used and preceding < len(candidates):
+                index = preceding
+            owner = candidates[index]
+            owner.captions.append(caption.get_ref())
+            used.add(owner.self_ref)
+
+        if outer is not None:
+            # Expose a representative for the outer caption, never a caption
+            # that already belongs to this float.
+            for kind, items in self.owners.items():
+                outer.add_owner(kind, items[0])
 
 
 @dataclass

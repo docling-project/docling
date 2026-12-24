@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "word_sample",
   "origin": {
     "mimetype": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -199,17 +199,10 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "text",
+      "label": "caption",
       "prov": [],
       "orig": "Figure 1: This is a cute duckling",
-      "text": "Figure 1: This is a cute duckling",
-      "formatting": {
-        "bold": false,
-        "italic": false,
-        "underline": false,
-        "strikethrough": false,
-        "script": "baseline"
-      }
+      "text": "Figure 1: This is a cute duckling"
     },
     {
       "self_ref": "#/texts/4",
@@ -582,7 +575,11 @@
       "content_layer": "body",
       "label": "picture",
       "prov": [],
-      "captions": [],
+      "captions": [
+        {
+          "$ref": "#/texts/3"
+        }
+      ],
       "references": [],
       "footnotes": [],
       "image": {

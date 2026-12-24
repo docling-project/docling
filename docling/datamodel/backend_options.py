@@ -44,6 +44,16 @@ class DeclarativeBackendOptions(BaseBackendOptions):
     kind: Literal["declarative"] = Field("declarative", exclude=True, repr=False)
 
 
+class DoclingJSONBackendOptions(BaseBackendOptions):
+    """Options for importing a saved DoclingDocument."""
+
+    kind: Literal["json_docling"] = Field("json_docling", exclude=True, repr=False)
+    normalize: bool = Field(
+        True,
+        description="Convert legacy paragraph labels to text and repair caption links on import.",
+    )
+
+
 class TextBackendOptions(BaseBackendOptions):
     """Options common to the backends that decode a whole file as plain text."""
 
@@ -1076,6 +1086,7 @@ BackendOptions = Annotated[
         AsciiDocBackendOptions,
         CalendarBackendOptions,
         CsvBackendOptions,
+        DoclingJSONBackendOptions,
         EbcdicBackendOptions,
         EpubBackendOptions,
         HTMLBackendOptions,

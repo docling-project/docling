@@ -14,7 +14,7 @@ from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.latex.constants import HEADING_RANKS, MACROS_IGNORED
-from docling.backend.latex.context import MacroExpansionBudget
+from docling.backend.latex.context import CaptionScope, MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import MacroHandlerMixin
 from docling.backend.latex.handlers.math import (
@@ -102,12 +102,11 @@ class LatexDocumentBackend(
         self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
-        self._suppress_image_path_caption = False
         # The kind of item that owns a caption (by its self_ref), from
         # `\\captionof{table}` or the float around the caption. A caption that no
         # float owns gets an empty item of this kind at the end.
         self._caption_kinds: dict[str, CaptionOwnerKind] = {}
-        self._caption_scopes: list[CaptionOwnerKind] = []
+        self._caption_scopes: list[CaptionScope] = []
         self._input_stack: set[str] = set()
         # Parsed nodes of each \input file, so a file is parsed only once.
         self._input_nodes: dict[str, list] = {}
@@ -362,6 +361,8 @@ class LatexDocumentBackend(
 
     def convert(self) -> DoclingDocument:
         doc = DoclingDocument(name=self.file.stem)
+        self._caption_kinds.clear()
+        self._caption_scopes.clear()
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
         self._expansion_budget = self._new_expansion_budget()
@@ -421,8 +422,7 @@ class LatexDocumentBackend(
             for cell in table.data.table_cells:
                 cell.text = collapse_source_layout_whitespace(cell.text)
 
-        # A caption is always in the `captions` of a picture or table. A caption
-        # without one (for example `\captionof` outside a float) gets an empty one.
+        # An explicit caption outside a float also needs an owner.
         give_captions_an_owner(doc, self._caption_kinds)
 
         return doc

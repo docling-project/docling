@@ -60,6 +60,11 @@ from docling.backend.utils.archive_limits import (
     check_archive_limits,
     read_member,
 )
+from docling.backend.utils.captions import (
+    CaptionOwnerKind,
+    attach_adjacent_captions,
+    caption_kind_from_prefix,
+)
 from docling.backend.utils.charts import (
     build_chart_grid,
     build_chart_table,
@@ -1187,6 +1192,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # Context of the list before empty spacer paragraphs, restored when
         # the list resumes across spacers
         self._cached_list_state: _CachedListState | None = None
+        self._caption_kinds: dict[str, CaptionOwnerKind | None] = {}
         # Empty paragraphs before a resumed list item, deleted at the end of
         # convert(); keyed by reference, as a later resume finds them again
         self._deferred_empty_paragraphs: dict[str, TextItem] = {}
@@ -1297,6 +1303,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # Reset mappings for a fresh conversion pass
             self.paragraph_comment_map.clear()
             self.paragraph_to_items.clear()
+            self._caption_kinds.clear()
             self._deferred_empty_paragraphs.clear()
             doc, _ = self._walk_linear(self.docx_obj.element.body, doc)
             self._add_header_footer(self.docx_obj, doc)
@@ -1311,6 +1318,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # Add footnotes and endnotes (their body text lives in a separate part;
             # the in-body reference is otherwise silently empty, see docstring below)
             self._add_footnotes_and_endnotes(self.docx_obj, doc)
+            if self._caption_kinds:
+                attach_adjacent_captions(doc, self._caption_kinds)
             self._delete_deferred_empty_paragraphs(doc)
 
             return doc
@@ -2318,6 +2327,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         self._get_list_counter(numid, ilevel)
         return self._build_enum_marker(numid, ilevel)
 
+    @staticmethod
+    def _caption_kind(paragraph: Paragraph, text: str) -> CaptionOwnerKind | None:
+        """Prefer the Word sequence field over a visible caption prefix."""
+        fields = "".join(
+            paragraph._p.xpath(".//w:instrText/text() | .//w:fldSimple/@w:instr")
+        )
+        match = re.search(r'\bSEQ\s+"?(Table|Figure|Listing)\b', fields, re.I)
+        return caption_kind_from_prefix(match.group(1) if match else text)
+
     def _apply_caption_numbering(
         self, paragraph_elements, numid, ilevel, p_style_id
     ) -> bool:
@@ -2348,7 +2366,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         return (
             numid is not None
             and ilevel is not None
-            and p_style_id not in ["Title", "Heading", "Code"]
+            and p_style_id not in ["Title", "Heading", "Code", "Caption"]
         )
 
     def _has_visible_numbering_format(self, numId: int, ilvl: int) -> bool:
@@ -3689,6 +3707,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if self._apply_caption_numbering(paragraph_elements, numid, ilevel, p_style_id):
             numid = None
             ilevel = None
+            if p_style_id == "Caption":
+                text = "".join(run for run, _, _ in paragraph_elements).strip()
 
         # Handle lists
         if self._should_handle_as_list(numid, ilevel, p_style_id):
@@ -3762,36 +3782,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     self.parents[key] = None
                 self.level = 0
 
-        if p_style_id in ["Title"]:
-            for key in range(len(self.parents)):
-                self.parents[key] = None
-            # Same reason as for headings below: the parents stack is cleared here.
-            self.level_at_new_list = None
-            rich = self._needs_runs(paragraph_elements) and (
-                not equations or self._has_all_formulas(paragraph_elements, equations)
+        if p_style_id == "Title" or (p_style_id == "Caption" and text):
+            self._add_title_or_caption(
+                doc,
+                paragraph,
+                text,
+                paragraph_elements,
+                equations,
+                elem_ref,
+                is_caption=p_style_id == "Caption",
             )
-            formatting, hyperlink = (
-                (None, None)
-                if rich
-                else self._uniform_style(paragraph, paragraph_elements)
-            )
-            te = doc.add_text(
-                parent=None,
-                label=DocItemLabel.TITLE,
-                text="" if rich else text,
-                content_layer=self.content_layer,
-                formatting=formatting,
-                hyperlink=hyperlink,
-            )
-            # The structure is flat: the content that follows the title is in the
-            # body, not under the title (see AGENTS.md). The body fills the slot
-            # of level 0, which counts the levels.
-            self.parents[0] = doc.body
-            elem_ref.append(te.get_ref())
-            if rich:
-                self._add_heading_runs(
-                    doc=doc, heading=te, elements=paragraph_elements, elem_ref=elem_ref
-                )
         elif "Heading" in p_style_id:
             # _add_heading clears the parents tail; reset list context so the
             # next list item opens fresh under this heading.
@@ -3981,6 +3981,46 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """Whether the runs of a paragraph differ in kind, formatting or hyperlink."""
         runs = [(type(text), f, h) for text, f, h in elements if text.strip()]
         return any(run != runs[0] for run in runs)
+
+    def _add_title_or_caption(
+        self,
+        doc: DoclingDocument,
+        paragraph: Paragraph,
+        text: str,
+        paragraph_elements: list,
+        equations: list[str],
+        elem_ref: list[RefItem],
+        *,
+        is_caption: bool,
+    ) -> None:
+        """Preserve the runs of a title or a Word caption paragraph."""
+        if not is_caption:
+            for key in range(len(self.parents)):
+                self.parents[key] = None
+            self.level_at_new_list = None
+            # Blocks after the title remain siblings in the body.
+            self.parents[0] = doc.body
+        rich = self._needs_runs(paragraph_elements) and (
+            not equations or self._has_all_formulas(paragraph_elements, equations)
+        )
+        formatting, hyperlink = (
+            (None, None) if rich else self._uniform_style(paragraph, paragraph_elements)
+        )
+        te = doc.add_text(
+            parent=self.parents[self._get_level() - 1] if is_caption else None,
+            label=DocItemLabel.CAPTION if is_caption else DocItemLabel.TITLE,
+            text="" if rich else text,
+            content_layer=self.content_layer,
+            formatting=formatting,
+            hyperlink=hyperlink,
+        )
+        if is_caption:
+            self._caption_kinds[te.self_ref] = self._caption_kind(paragraph, text)
+        elem_ref.append(te.get_ref())
+        if rich:
+            self._add_heading_runs(
+                doc=doc, heading=te, elements=paragraph_elements, elem_ref=elem_ref
+            )
 
     def _uniform_style(
         self, paragraph: Paragraph, elements: list
