@@ -12,7 +12,7 @@ import re
 import shutil
 import unicodedata
 import warnings
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, localcontext
@@ -1918,8 +1918,11 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                         doc.add_table_cell(table_item=table_item, cell=cell)
 
             # Extract comments and link them to cells
+            comment_targets = self._find_comment_targets(
+                doc, page_no, comment_map.keys()
+            )
             for (row, col), thread in comment_map.items():
-                cell_item = self._find_cell_item(doc, page_no, row, col)
+                cell_item = comment_targets.get((row, col))
                 targets = [cell_item] if cell_item else None
 
                 comment_group = doc.add_group(
@@ -3320,9 +3323,8 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             return datetime_to_iso(value)
         return str(value)
 
-    @staticmethod
     def _find_page_size(
-        doc: DoclingDocument, page_no: PositiveInt
+        self, doc: DoclingDocument, page_no: PositiveInt
     ) -> tuple[float, float]:
         """Return (width, height) for the given page in cell-index units.
 
@@ -3335,6 +3337,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         width: float = 0.0
         height: float = 0.0
         for item, _ in doc.iterate_items(
+            root=self.parent,
             traverse_pictures=True,
             page_no=page_no,
             included_content_layers=set(ContentLayer),
@@ -3349,34 +3352,47 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
 
         return (width, height)
 
-    def _find_cell_item(
-        self, doc: DoclingDocument, page_no: int, row: int, col: int
-    ) -> DocItem | None:
-        """Find the DocItem (table cell or text) at the given row/col position.
+    def _find_comment_targets(
+        self,
+        doc: DoclingDocument,
+        page_no: int,
+        coordinates: Collection[tuple[int, int]],
+    ) -> dict[tuple[int, int], DocItem]:
+        """Match commented cells in one walk of the current sheet.
 
-        Args:
-            doc: The DoclingDocument to search.
-            page_no: The page number to search in.
-            row: Row index (0-based).
-            col: Column index (0-based).
-
-        Returns:
-            The DocItem at that position, or None if not found.
+        Search only rows and columns with comments. A large table can have
+        very few notes, and a note can be on an empty cell inside its bounds.
         """
-        for item, _ in doc.iterate_items(page_no=page_no):
+        if not coordinates:
+            return {}
+
+        columns_by_row: dict[int, list[int]] = {}
+        for row, col in coordinates:
+            columns_by_row.setdefault(row, []).append(col)
+        rows = sorted(columns_by_row)
+        for columns in columns_by_row.values():
+            columns.sort()
+
+        targets: dict[tuple[int, int], DocItem] = {}
+        for item, _ in doc.iterate_items(root=self.parent, page_no=page_no):
             if not isinstance(item, DocItem):
                 continue
-
             for prov in item.prov:
                 if prov.page_no != page_no:
                     continue
-
                 bbox = prov.bbox
-                # Check if cell position is within this item's bounding box
-                if bbox.l <= col < bbox.r and bbox.t <= row < bbox.b:
-                    return item
-
-        return None
+                top = bisect.bisect_left(rows, bbox.t)
+                bottom = bisect.bisect_left(rows, bbox.b)
+                for row in rows[top:bottom]:
+                    columns = columns_by_row[row]
+                    left = bisect.bisect_left(columns, bbox.l)
+                    right = bisect.bisect_left(columns, bbox.r)
+                    for col in columns[left:right]:
+                        # As in a per-cell search, the first covering item wins.
+                        targets.setdefault((row, col), item)
+            if len(targets) == len(coordinates):
+                break
+        return targets
 
     @staticmethod
     def _get_sheet_content_layer(sheet: Worksheet) -> ContentLayer | None:

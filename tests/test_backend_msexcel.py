@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     GroupLabel,
     PictureClassificationLabel,
     PictureItem,
+    RefItem,
     RichTableCell,
     TableCell,
     TableItem,
@@ -162,6 +163,64 @@ def test_comments_extraction(documents) -> None:
         assert group.content_layer == ContentLayer.NOTES, (
             "Comments should be in NOTES content layer"
         )
+
+
+def test_comment_lookup_does_not_revisit_earlier_tables(tmp_path: Path, monkeypatch):
+    """Later comments and sheets must not cause more visits to the first table."""
+    workbook = Workbook()
+    for sheet in (workbook.active, workbook.create_sheet("Second")):
+        for coordinate in ("A1", "B1", "D1", "E1"):
+            sheet[coordinate] = coordinate
+            sheet[coordinate].comment = Comment(f"{sheet.title} {coordinate}", "QA")
+    path = tmp_path / "comments.xlsx"
+    workbook.save(path)
+    backend, _ = _load_backend_sheet(path)
+
+    visits: dict[str, int] = {}
+    resolve = RefItem.resolve
+
+    def count_visits(ref, doc):
+        item = resolve(ref, doc)
+        if isinstance(item, TableItem):
+            visits[item.self_ref] = visits.get(item.self_ref, 0) + 1
+        return item
+
+    monkeypatch.setattr(RefItem, "resolve", count_visits)
+    doc = backend.convert()
+    assert len(doc.tables) == 4
+    assert visits[doc.tables[0].self_ref] == visits[doc.tables[-1].self_ref]
+    assert [
+        [ref.resolve(doc).text for ref in table.comments] for table in doc.tables
+    ] == [
+        [f"[author: QA]: {sheet} {col}1" for col in columns]
+        for sheet in ("Sheet", "Second")
+        for columns in ("AB", "DE")
+    ]
+
+
+def test_comment_targets_use_first_covering_table(tmp_path: Path) -> None:
+    """An empty cell inside a table can carry a note, as can a gap between tables."""
+    workbook = Workbook()
+    sheet = workbook.active
+    # The L-shaped region C1:E4 covers C3, also part of the separate B3:C3 row.
+    for coordinate in ("C1", "D1", "E1", "E2", "E3", "E4", "B3", "C3"):
+        sheet[coordinate] = coordinate
+    for coordinate in ("B2", "D2", "B3", "C3"):
+        sheet[coordinate].comment = Comment(coordinate, "QA")
+    path = tmp_path / "overlapping-tables.xlsx"
+    workbook.save(path)
+
+    doc = get_converter().convert(path).document
+    first, second = doc.tables
+    assert [ref.resolve(doc).text for ref in first.comments] == [
+        "[author: QA]: D2",
+        "[author: QA]: C3",
+    ]
+    assert [ref.resolve(doc).text for ref in second.comments] == ["[author: QA]: B3"]
+    assert any(
+        text.content_layer == ContentLayer.NOTES and text.text == "[author: QA]: B2"
+        for text in doc.texts
+    )
 
 
 def test_comment_cell_coordinates(documents) -> None:
