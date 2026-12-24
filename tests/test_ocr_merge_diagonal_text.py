@@ -53,7 +53,7 @@ def test_watermark_only_replaces_its_own_ocr_text(footer: list[str]):
         ocr_cells=[
             _cell("heading (OCR)", heading, from_ocr=True),
             _cell("body (OCR)", body, from_ocr=True),
-            _cell("DRAFT No.S", watermark_box, from_ocr=True),
+            _cell("Draft NO.S", watermark_box, from_ocr=True),
         ],
         pdf_cells=[
             _cell("heading (PDF)", heading, from_ocr=False),

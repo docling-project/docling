@@ -155,8 +155,8 @@ def _covers_same_text(cell: TextCell, other: TextCell) -> bool:
     if not 10 < cell.rect.angle_360 % 90 < 80:
         return True
     # Not all words, because OCR often misreads some in tilted text
-    words = set(re.findall(r"\w+", cell.text))
-    other_words = set(re.findall(r"\w+", other.text))
+    words = set(re.findall(r"\w+", cell.text.casefold()))
+    other_words = set(re.findall(r"\w+", other.text.casefold()))
     return len(words & other_words) > len(other_words) / 2
 
 
