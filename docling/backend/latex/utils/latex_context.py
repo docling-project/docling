@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -56,6 +57,27 @@ try:  # pragma: no cover - import-time guard
             )
             args = ParsedMacroArgs(argspec="[{", argnlist=[width, *parsed.argnlist])
             return args, pos, arg_pos + arg_len - pos
+
+    class _LetArgsParser(MacroStandardArgsParser):
+        """Read ``\\let\\new=\\old``, with the equals sign optional.
+
+        The two tokens are names, not calls. Without this, ``\\old`` takes what
+        follows as its argument, which can be ``\\begin{document}``.
+        """
+
+        _TOKENS = re.compile(
+            r"\s*(?:\\[A-Za-z@]+|\\.|[^\s\\])\s*=?\s*(?:\\[A-Za-z@]+|\\.|[^\s\\])"
+        )
+
+        def __init__(self) -> None:
+            super().__init__("")
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            match = self._TOKENS.match(w.s, pos)
+            length = match.end() - pos if match else 0
+            return ParsedMacroArgs(argspec="", argnlist=[]), pos, length
 
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
@@ -190,6 +212,11 @@ def _build_context_db() -> Any:
             MacroSpec("newglossaryentry", "*{{"),
             *[MacroSpec(name, "[{") for name in MACROS_GLOSSARY_FIELDS],
         ],
+        prepend=True,
+    )
+    db.add_context_category(
+        "docling-let",
+        macros=[MacroSpec("let", _LetArgsParser())],
         prepend=True,
     )
     return db
