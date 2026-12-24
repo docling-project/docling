@@ -798,6 +798,23 @@ def _convert_epub_with_one_image(
 @pytest.mark.parametrize(
     ("src", "archive_image"),
     [
+        ("../Images/map&amp;photo.png", "Images/map&photo.png"),
+        ("../Images/map&#38;photo.png", "Images/map&photo.png"),
+        ("../Images/map&amp;amp;photo.png", "Images/map&amp;photo.png"),
+    ],
+)
+def test_epub_image_source_decodes_character_references_once(
+    tmp_path: Path, src: str, archive_image: str
+):
+    doc = _convert_epub_with_one_image(tmp_path, src, [archive_image])
+
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].image is not None
+
+
+@pytest.mark.parametrize(
+    ("src", "archive_image"),
+    [
         ("../Images/map.png?v=1", "Images/map.png"),
         ("../Images/map.png#top", "Images/map.png"),
         ("../Images/map%231.png", "Images/map#1.png"),
