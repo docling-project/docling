@@ -4,9 +4,9 @@
 import copy
 import logging
 import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 import numpy
 from docling_core.types.doc import BoundingBox, DocItemLabel, TableCell
@@ -29,6 +29,7 @@ from docling.datamodel.spatial import BoundingBoxSpatialIndex
 from docling.models.base_table_model import (
     BaseTableStructureModel,
     degenerate_structure_reason,
+    join_text_cells_by_line,
     keep_table_text_as_child,
 )
 from docling.models.utils.hf_model_download import download_hf_model
@@ -81,6 +82,28 @@ def _words_and_ocr_cells(
     return native_cells + ocr_words + _uncovered(ocr_lines, ocr_words)
 
 
+_TokenKey = tuple[str, float, float, float, float]
+
+
+def _token_key(text: str, bbox: Mapping[str, Any]) -> _TokenKey:
+    return text, bbox["l"], bbox["t"], bbox["r"], bbox["b"]
+
+
+def _set_text_by_line(
+    element: dict[str, Any], cells_by_token: Mapping[_TokenKey, TextCell]
+) -> None:
+    """Set the text of a predicted table cell, with a newline between its lines.
+
+    The predictor returns the text and box of each matched token, but not its id.
+    The source text cell is looked up from these, because it knows its rotation.
+    """
+    matched = element.get("text_cell_bboxes") or []
+    if len(matched) > 1:
+        element["text"] = join_text_cells_by_line(
+            cells_by_token[_token_key(token["token"], token)] for token in matched
+        )
+
+
 class TableStructureModel(BaseTableStructureModel):
     _model_repo_folder = "docling-project--docling-models"
     _model_path = "model_artifacts/tableformer"
@@ -95,6 +118,7 @@ class TableStructureModel(BaseTableStructureModel):
     ):
         self.options = options
         self.do_cell_matching = self.options.do_cell_matching
+        self.keep_cell_line_breaks = self.options.keep_cell_line_breaks
         self.mode = self.options.mode
 
         self.enabled = enabled
@@ -300,6 +324,7 @@ class TableStructureModel(BaseTableStructureModel):
                         # Otherwise - we use normal (line/phrase) cells
                         tcells = table_cluster.cells
                     tokens = []
+                    cells_by_token: dict[_TokenKey, TextCell] = {}
                     for c in tcells:
                         # Only allow non empty strings (spaces) into the cells of a table
                         if len(c.text.strip()) > 0:
@@ -307,13 +332,15 @@ class TableStructureModel(BaseTableStructureModel):
                             new_cell.rect = BoundingRectangle.from_bounding_box(
                                 new_cell.rect.to_bounding_box().scaled(scale=self.scale)
                             )
+                            token_bbox = new_cell.rect.to_bounding_box().model_dump()
+                            cells_by_token[_token_key(c.text, token_bbox)] = c
                             tokens.append(
                                 {
                                     # Native word and OCR cell indices can collide,
                                     # and the cell matcher keys tokens by id.
                                     "id": len(tokens),
                                     "text": new_cell.text,
-                                    "bbox": new_cell.rect.to_bounding_box().model_dump(),
+                                    "bbox": token_bbox,
                                 }
                             )
                     if self.do_cell_matching and not tokens:
@@ -344,6 +371,8 @@ class TableStructureModel(BaseTableStructureModel):
                             ).scaled(1 / self.scale)
                             text_piece = page._backend.get_text_in_rect(the_bbox)
                             element["bbox"]["token"] = text_piece
+                        elif self.keep_cell_line_breaks:
+                            _set_text_by_line(element, cells_by_token)
 
                         tc = TableCell.model_validate(element)
                         if tc.bbox is not None:
@@ -440,6 +469,7 @@ class TableStructureModel(BaseTableStructureModel):
 
         # Translate cell coordinates from page space to image-local space
         tokens = []
+        cells_by_token: dict[_TokenKey, TextCell] = {}
         for c in table_cluster.cells:
             if len(c.text.strip()) > 0:
                 new_cell = copy.deepcopy(c)
@@ -452,11 +482,13 @@ class TableStructureModel(BaseTableStructureModel):
                     coord_origin=cell_bbox.coord_origin,
                 )
                 new_cell.rect = BoundingRectangle.from_bounding_box(local_bbox)
+                token_bbox = new_cell.rect.to_bounding_box().model_dump()
+                cells_by_token[_token_key(c.text, token_bbox)] = c
                 tokens.append(
                     {
                         "id": new_cell.index,
                         "text": new_cell.text,
-                        "bbox": new_cell.rect.to_bounding_box().model_dump(),
+                        "bbox": token_bbox,
                     }
                 )
 
@@ -476,6 +508,8 @@ class TableStructureModel(BaseTableStructureModel):
             if not self.do_cell_matching:
                 # No page backend available to retrieve text; leave token empty
                 element["bbox"]["token"] = ""
+            elif self.keep_cell_line_breaks:
+                _set_text_by_line(element, cells_by_token)
 
             tc = TableCell.model_validate(element)
             if tc.bbox is not None:
