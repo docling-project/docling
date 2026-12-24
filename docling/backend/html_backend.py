@@ -4728,22 +4728,27 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return HTMLDocumentBackend.get_text(tag).strip()
 
         if tag.name == "select":
-            selected_option: Optional[Tag] = None
-            for option in tag.find_all("option"):
-                if option.has_attr("selected"):
-                    selected_option = option
-                    break
-            if selected_option is None:
-                first_option = tag.find("option")
-                if isinstance(first_option, Tag):
-                    selected_option = first_option
-            if selected_option is not None:
-                selected_text = HTMLDocumentBackend.get_text(selected_option).strip()
-                if selected_text:
-                    return selected_text
-                selected_value = selected_option.get("value")
-                if isinstance(selected_value, str) and selected_value.strip():
-                    return selected_value.strip()
+            multiple = tag.has_attr("multiple")
+            options = tag.find_all(
+                "option", selected=True, limit=None if multiple else 1
+            )
+            # Only a single-select defaults to its first option. A multi-select
+            # can have no selection at all.
+            if not options and not multiple:
+                options = tag.find_all("option", limit=1)
+
+            values: list[str] = []
+            for option in options:
+                text = HTMLDocumentBackend.get_text(option).strip()
+                if not text:
+                    text = HTMLDocumentBackend._get_attr_as_string(
+                        option, "value"
+                    ).strip()
+                if text:
+                    values.append(text)
+            if values or multiple:
+                return ", ".join(values)
+
             select_value = tag.get("value")
             if isinstance(select_value, str) and select_value.strip():
                 return select_value.strip()
