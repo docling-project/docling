@@ -18,7 +18,12 @@ from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import TextCell
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.datamodel.base_models import Page
+from docling.datamodel.base_models import (
+    DoclingComponentType,
+    ErrorItem,
+    FailureCategory,
+    Page,
+)
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.pipeline_options import (
     OcrOptions,
@@ -231,7 +236,7 @@ class TesseractOcrCliModel(BaseOcrModel):
         _log.info("command: {}".format(" ".join(cmd)))
 
         output = subprocess.run(
-            cmd, stdout=PIPE, stderr=DEVNULL, stdin=DEVNULL, check=True, shell=False
+            cmd, capture_output=True, stdin=DEVNULL, check=True, shell=False
         )
 
         # _log.info(output)
@@ -330,7 +335,7 @@ class TesseractOcrCliModel(BaseOcrModel):
 
         dpi = _POINTS_PER_INCH * self.scale
         image_dpi = (dpi, dpi) if self.options.embed_render_dpi else None
-        for page_i, page in enumerate(page_batch):
+        for page in page_batch:
             assert page._backend is not None
             if not page._backend.is_valid():
                 yield page
@@ -358,18 +363,30 @@ class TesseractOcrCliModel(BaseOcrModel):
                                 df_osd = self._perform_osd(fname)
                                 doc_orientation = _parse_orientation(df_osd)
                             except subprocess.CalledProcessError as exc:
+                                reason = _format_subprocess_error(exc)
                                 _log.error(
                                     "OSD failed (doc %s, page: %s, "
                                     "OCR rectangle: %s, processed image file %s):\n %s",
                                     conv_res.input.file,
-                                    page_i,
+                                    page.page_no,
                                     ocr_rect_i,
-                                    image_file,
-                                    exc.stderr,
+                                    fname,
+                                    reason,
                                 )
                                 # Skipping if OSD fail when in auto mode, otherwise proceed
                                 # to OCR in the hope OCR will succeed while OSD failed
                                 if self._auto_script:
+                                    conv_res.errors.append(
+                                        ErrorItem(
+                                            component_type=DoclingComponentType.MODEL,
+                                            module_name=type(self).__name__,
+                                            error_message=(
+                                                f"Tesseract OSD failed on page {page.page_no}: {reason}"
+                                            ),
+                                            category=FailureCategory.INFERENCE_FAILURE,
+                                            page_no=page.page_no,
+                                        )
+                                    )
                                     continue
                             if doc_orientation != 0:
                                 high_res_image = high_res_image.rotate(
@@ -379,14 +396,26 @@ class TesseractOcrCliModel(BaseOcrModel):
                             try:
                                 df_result = self._run_tesseract(fname, df_osd)
                             except subprocess.CalledProcessError as exc:
+                                reason = _format_subprocess_error(exc)
                                 _log.error(
                                     "tesseract OCR failed (doc %s, page: %s, "
                                     "OCR rectangle: %s, processed image file %s):\n %s",
                                     conv_res.input.file,
-                                    page_i,
+                                    page.page_no,
                                     ocr_rect_i,
-                                    image_file,
-                                    exc.stderr,
+                                    fname,
+                                    reason,
+                                )
+                                conv_res.errors.append(
+                                    ErrorItem(
+                                        component_type=DoclingComponentType.MODEL,
+                                        module_name=type(self).__name__,
+                                        error_message=(
+                                            f"Tesseract OCR failed on page {page.page_no}: {reason}"
+                                        ),
+                                        category=FailureCategory.INFERENCE_FAILURE,
+                                        page_no=page.page_no,
+                                    )
                                 )
                                 continue
                         finally:
@@ -447,3 +476,14 @@ def _parse_orientation(df_osd: pd.DataFrame) -> int:
     orientation_val = df_osd["value"].to_numpy()[mask][0]
     orientation = parse_tesseract_orientation(orientation_val.strip())
     return orientation
+
+
+def _format_subprocess_error(exc: subprocess.CalledProcessError) -> str:
+    stderr = exc.stderr
+    if isinstance(stderr, bytes):
+        detail = stderr.decode("utf-8", errors="replace").strip()
+    elif isinstance(stderr, str):
+        detail = stderr.strip()
+    else:
+        detail = ""
+    return detail or str(exc)
