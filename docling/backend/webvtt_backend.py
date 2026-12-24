@@ -37,12 +37,13 @@ from docling.utils.text_decoding import UTF8_BOM_ENCODING, decode_text
 
 _log = logging.getLogger(__name__)
 
-_SRT_TIME: Final = r"(\d{1,4}):(\d{2}):(\d{2})[,.](\d{3})"
+_SRT_TIME: Final = r"(\d{1,4}):(\d{2}):(\d{2})[,.](\d{1,3})"
 _SRT_TIMING_RE: Final = re.compile(rf"{_SRT_TIME}[ \t]*-->[ \t]*{_SRT_TIME}")
 """A SubRip timing line: the start and end time of a cue.
 
-SubRip puts a comma before the milliseconds, and some tools write a dot. Text
-after the end time, such as the ``X1:`` box coordinates, is not kept.
+SubRip puts a comma before the milliseconds, and some tools write a dot or
+fewer than three digits. Text after the end time, such as the ``X1:`` box
+coordinates, is not kept.
 """
 
 _SRT_MARKUP_RE: Final = re.compile(r"</?(b|i|u|font)\b[^<>]*>|<", re.IGNORECASE)
@@ -64,14 +65,27 @@ def _srt_markup_as_webvtt(match: re.Match[str]) -> str:
     return f"</{name}>" if match.group().startswith("</") else f"<{name}>"
 
 
+def _webvtt_time(hours: str, minutes: str, seconds: str, fraction: str) -> str:
+    """Return a SubRip time in WebVTT syntax, such as ``01:02:03.500``."""
+    return f"{hours.zfill(2)}:{minutes}:{seconds}.{fraction.ljust(3, '0')}"
+
+
+def _is_cue_number(line: str) -> bool:
+    number = line.strip()
+    return number.isascii() and number.isdigit()
+
+
 def _srt_to_webvtt(text: str) -> str | None:
     """Rewrite the cues of a SubRip (.srt) file as a WebVTT file.
 
-    A SubRip cue is a block of lines: an optional cue number, the timing line,
-    and the cue text. The cue number becomes the cue identifier. The ``<b>``,
-    ``<i>`` and ``<u>`` tags are kept, a ``<font>`` tag and a position code are
-    left out, and a ``<`` that starts no tag is escaped. A block without a
-    timing line is not a cue and is left out.
+    A SubRip cue is an optional cue number, the timing line and the cue text.
+    Each cue starts at its timing line, not at a blank line: some files have a
+    blank line inside a cue, and some have none between two cues. A number on
+    the line right before a timing line is the cue number, and it becomes the
+    cue identifier. Blank lines and the text before the first cue are left out.
+
+    The ``<b>``, ``<i>`` and ``<u>`` tags are kept, a ``<font>`` tag and a
+    position code are left out, and a ``<`` that starts no tag is escaped.
 
     Args:
         text: The decoded file content, with LF line terminators.
@@ -79,40 +93,36 @@ def _srt_to_webvtt(text: str) -> str | None:
     Returns:
         The WebVTT file content, or None if the text has no SubRip cue.
     """
-    blocks: list[list[str]] = [[]]
+    cues: list[tuple[str, str, list[str]]] = []
+    # The text of the last cue. Before the first cue, the lines that are left out.
+    cue_text: list[str] = []
     for line in text.split("\n"):
-        if line.strip():
-            blocks[-1].append(line)
-        elif blocks[-1]:
-            blocks.append([])
-    if not blocks[-1]:
-        blocks.pop()
-
-    cues: list[str] = []
-    for lines in blocks:
-        cue: list[str] = []
-        number = lines[0].strip()
-        if len(lines) > 1 and number.isascii() and number.isdigit():
-            cue.append(number)
-            lines = lines[1:]
-        timing = _SRT_TIMING_RE.match(lines[0].strip())
-        if timing is None:
+        if not line.strip():
             continue
-        hours, minutes, seconds, millis = timing.groups()[:4]
-        start = f"{hours.zfill(2)}:{minutes}:{seconds}.{millis}"
-        hours, minutes, seconds, millis = timing.groups()[4:]
-        end = f"{hours.zfill(2)}:{minutes}:{seconds}.{millis}"
-        cue.append(f"{start} --> {end}")
-        for line in lines[1:]:
+        timing = _SRT_TIMING_RE.match(line.strip())
+        if timing is None:
+            cue_text.append(line)
+            continue
+        number = (
+            cue_text.pop().strip() if cue_text and _is_cue_number(cue_text[-1]) else ""
+        )
+        times = timing.groups()
+        cue_timing = f"{_webvtt_time(*times[:4])} --> {_webvtt_time(*times[4:])}"
+        cue_text = []
+        cues.append((number, cue_timing, cue_text))
+
+    if not cues:
+        return None
+    webvtt_cues: list[str] = []
+    for number, cue_timing, lines in cues:
+        cue = [number, cue_timing] if number else [cue_timing]
+        for line in lines:
             line = _SRT_POSITION_RE.sub("", line)
             # An empty line would end the WebVTT cue.
             if line.strip():
                 cue.append(_SRT_MARKUP_RE.sub(_srt_markup_as_webvtt, line))
-        cues.append("\n".join(cue))
-
-    if not cues:
-        return None
-    return "WEBVTT\n\n" + "\n\n".join(cues) + "\n"
+        webvtt_cues.append("\n".join(cue))
+    return "WEBVTT\n\n" + "\n\n".join(webvtt_cues) + "\n"
 
 
 @dataclass

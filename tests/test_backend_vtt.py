@@ -462,6 +462,39 @@ def test_srt_file_without_cues_is_not_converted(converter):
 
 
 @pytest.mark.parametrize(
+    ("srt", "expected"),
+    [
+        (
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst line\n\nand its second paragraph\n\n"
+            "2\n00:00:03,500 --> 00:00:05,000\nNext cue\n",
+            [
+                ("First line", 1.0, 3.0, "1"),
+                ("and its second paragraph", 1.0, 3.0, "1"),
+                ("Next cue", 3.5, 5.0, "2"),
+            ],
+        ),
+        (
+            "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+            "2\n00:00:03,000 --> 00:00:04,000\nWorld",
+            [("Hello", 1.0, 2.0, "1"), ("World", 3.0, 4.0, "2")],
+        ),
+        (
+            "1\n00:00:01,5 --> 00:00:02,25\nShort\n\n\n\n"
+            "2\n00:00:03,000 --> 00:00:04,000\nFull\n",
+            [("Short", 1.5, 2.25, "1"), ("Full", 3.0, 4.0, "2")],
+        ),
+    ],
+    ids=["blank-line-in-cue", "no-blank-line-between-cues", "short-fraction"],
+)
+def test_srt_cues_start_at_their_timing_line(converter, srt, expected):
+    """Blank lines don't decide where a SubRip cue ends, so no text is lost."""
+    stream = DocumentStream(name="loose.srt", stream=BytesIO(srt.encode()))
+    doc = converter.convert(stream).document
+
+    assert _track_items(doc) == expected
+
+
+@pytest.mark.parametrize(
     "vtt_bytes",
     [
         "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCafé\n".encode("cp1252"),
