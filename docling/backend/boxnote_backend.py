@@ -414,7 +414,7 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
                     formatting, hyperlink = self._marks(node.get("marks", []))
                     runs.append((text, formatting, hyperlink))
             elif node_type == "hard_break":
-                runs.append((" ", None, None))
+                runs.append(("\n", None, None))
         return runs
 
     def _marks(self, marks: list[dict]) -> tuple[Formatting | None, AnyUrl | None]:
