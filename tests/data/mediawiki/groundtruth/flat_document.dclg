@@ -15,12 +15,7 @@
       <text>Level two with <italic>italic</italic> and <formula>a+b</formula></text>
       <list>
         <ldiv/>
-        <content>Level three with a </content>
-        <text>
-          <href uri="https://example.com/l"/>
-          link
-        </text>
-        <content> and </content><underline>underline</underline>
+        <text>Level three with a <text><href uri="https://example.com/l"/>link</text> and <underline>underline</underline></text>
       </list>
       <ldiv/>
       Level two again
@@ -36,11 +31,7 @@
       <text>Nested with x<superscript>2</superscript></text>
       <list class="ordered">
         <ldiv/>
-        <content>Third level with </content>
-        <text>
-          <href uri="#formatting"/>
-          a reference
-        </text>
+        <text>Third level with <text><href uri="#formatting"/>a reference</text></text>
       </list>
       <ldiv/>
       Nested second
