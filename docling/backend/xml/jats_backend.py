@@ -649,13 +649,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             doc.add_text(
                 parent=doc.body,
                 text=authors_str,
-                label=DocItemLabel.PARAGRAPH,
+                label=DocItemLabel.TEXT,
             )
         if affiliations_str:
             doc.add_text(
                 parent=doc.body,
                 text=affiliations_str,
-                label=DocItemLabel.PARAGRAPH,
+                label=DocItemLabel.TEXT,
             )
 
         return

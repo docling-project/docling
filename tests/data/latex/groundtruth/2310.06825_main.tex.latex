@@ -85,6 +85,7 @@ is also streamlined for easier integration. Moreover, Mistral\textasciitilde{}7B
 \end{figure}
 
 \begin{table}[h]
+\caption{Model architecture.}
 \begin{tabular}{|l|l|}
 \hline
 \textbf{Parameter} & \textbf{Value} \\ \hline
@@ -99,8 +100,6 @@ is also streamlined for easier integration. Moreover, Mistral\textasciitilde{}7B
 \texttt{vocab_size} & $$32000$$ \\ \hline
 \end{tabular}
 \end{table}
-
-\textbf{Model architecture.}
 
 Mistral\textasciitilde{}7B\textbackslash{}xspaceis based on a transformer architecture [vaswani2017attention]. The main parameters of the architecture are summarized in Table [tab:param]. Compared to Llama\textbackslash{}xspace, it introduces a few changes that we summarize below.
 
@@ -168,6 +167,7 @@ Mistral\textasciitilde{}7B\textbackslash{}xspace & Pretrained & \textbf{60.1\%} 
 \end{figure}
 
 \begin{table}[h]
+\caption{\textbf{Comparison of Chat models.} Mistral\textasciitilde{}7B\textasciitilde{}--\textasciitilde{}Instruct\textbackslash{}xspaceoutperforms all 7B models on MT-Bench, and is comparable to 13B – Chat models.}
 \begin{tabular}{|l|l|l|}
 \hline
 \textbf{Model} & \textbf{Chatbot Arena ELO Rating} & \textbf{MT Bench} \\ \hline
@@ -180,8 +180,6 @@ Vicuna 7B & 997 & 6.17 \\ \hline
 Alpaca 13B & 914 & 4.53 \\ \hline
 \end{tabular}
 \end{table}
-
-\textbf{Comparison of Chat models.} Mistral\textasciitilde{}7B\textasciitilde{}--\textasciitilde{}Instruct\textbackslash{}xspaceoutperforms all 7B models on MT-Bench, and is comparable to 13B – Chat models.
 
 \section{Instruction Finetuning}
 
@@ -200,6 +198,7 @@ We introduce a system prompt (see below) to guide the model to generate answers 
 0.98 Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity.
 
 \begin{table}[h]
+\caption{\textbf{System prompts.} Mean official MT Bench score over 10 iterations with standard deviation for Mistral\textasciitilde{}7B\textasciitilde{}--\textasciitilde{}Instruct\textbackslash{}xspace. For reference, Llama\textbackslash{}xspace2 13B – Chat reports official results of 6.65.}
 \begin{tabular}{|l|l|}
 \hline
 \textbf{Guardrails} & \textbf{MT Bench} \\ \hline
@@ -208,8 +207,6 @@ Llama\textbackslash{}xspace2 system prompt & 6.38 $\pm$ 0.07 \\ \hline
 Mistral system prompt & 6.58 $\pm$ 0.05 \\ \hline
 \end{tabular}
 \end{table}
-
-\textbf{System prompts.} Mean official MT Bench score over 10 iterations with standard deviation for Mistral\textasciitilde{}7B\textasciitilde{}--\textasciitilde{}Instruct\textbackslash{}xspace. For reference, Llama\textbackslash{}xspace2 13B – Chat reports official results of 6.65.
 
 =-1 We use a set of 175 unsafe prompts for evaluating safety. With the recommended system prompt, the model properly declines to answer 100\% of the harmful questions.
 

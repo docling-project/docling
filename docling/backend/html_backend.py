@@ -33,6 +33,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    FloatingItem,
     GraphCell,
     GraphCellLabel,
     GraphData,
@@ -4054,19 +4055,28 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 isinstance(ref.resolve(doc), PictureItem) for ref in added_refs
             )
 
-            # 3. If no image was produced, manually handle the <figcaption>
-            # and link it to the first item (e.g., a table).
+            # 3. If no image was produced, the <figcaption> is the caption of the
+            # first floating item of the figure (for example a table or a code
+            # block). A caption is always in the `captions` of its item: a
+            # figure without one (for example a <video>) gives a text item.
             if not any_image_produced and id(tag) not in self._captioned_figure_ids:
                 caption_tag = tag.find("figcaption", recursive=False)
                 if isinstance(caption_tag, Tag):
-                    # Emit the caption as a standalone item under the current parent
-                    cap_item = self._emit_caption(caption_tag, doc)
-
-                    # Populate the captions list on the TableItem if present
-                    if cap_item is not None and added_refs:
-                        first_item = added_refs[0].resolve(doc)
-                        if isinstance(first_item, TableItem):
-                            first_item.captions.append(cap_item.get_ref())
+                    owner = next(
+                        (
+                            item
+                            for item in (ref.resolve(doc) for ref in added_refs)
+                            if isinstance(item, FloatingItem)
+                        ),
+                        None,
+                    )
+                    cap_item = self._emit_caption(
+                        caption_tag,
+                        doc,
+                        DocItemLabel.CAPTION if owner else DocItemLabel.TEXT,
+                    )
+                    if cap_item is not None and owner is not None:
+                        owner.captions.append(cap_item.get_ref())
 
         elif tag_name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             heading_refs = self._handle_heading(tag, doc)
@@ -5898,9 +5908,15 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return added_refs
 
     def _emit_caption(
-        self, caption_tag: Tag, doc: DoclingDocument
+        self,
+        caption_tag: Tag,
+        doc: DoclingDocument,
+        label: DocItemLabel = DocItemLabel.CAPTION,
     ) -> Optional[TextItem]:
-        """Emit a caption element (<caption> or <figcaption>) as a text item."""
+        """Emit a caption element (<caption> or <figcaption>) as a text item.
+
+        Give `label=DocItemLabel.TEXT` when no floating item owns the caption.
+        """
         cap_list = self._extract_text_and_hyperlink_recursively(
             caption_tag, find_parent_annotation=True
         )
@@ -5915,7 +5931,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             source_tag_id=cap_anno.source_tag_id,
         )
         return doc.add_text(
-            label=DocItemLabel.CAPTION,
+            label=label,
             text=cap_text,
             orig=cap_anno.text,
             content_layer=self.content_layer,

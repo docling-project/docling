@@ -13,6 +13,7 @@ from docling_core.types.doc.document import (
     CodeMetaField,
     DocItemLabel,
     DoclingDocument,
+    FloatingItem,
     Formatting,
     GroupLabel,
     ListItem,
@@ -20,7 +21,13 @@ from docling_core.types.doc.document import (
     PictureMeta,
 )
 
-from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
+from docling.backend.latex.constants import (
+    ENV_CAPTION_SCOPE,
+    ENV_LIST,
+    ENV_MATH,
+    ENV_QUOTE,
+    ENV_THEOREM,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.utils.code_language import detect_code_language
 
@@ -199,19 +206,20 @@ class EnvironmentHandlerMixin:
                         if caption.label == DocItemLabel.CAPTION
                     )
 
-        elif node.envname in ["table", "table*"]:
-            table_start = len(doc.tables)
-            caption_start = len(doc.texts)
-            self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
-            if len(doc.tables) > table_start:
-                doc.tables[table_start].captions.extend(
-                    caption.get_ref()
-                    for caption in doc.texts[caption_start:]
-                    if caption.label == DocItemLabel.CAPTION
-                )
-
         elif node.envname in ["figure", "figure*"]:
             self._process_figure(node, doc, parent, formatting, text_label)
+
+        elif node.envname in ENV_CAPTION_SCOPE:
+            # As in a figure, a picture gets the caption of the environment,
+            # not the placeholder caption with its path.
+            starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
+            previous_suppression = self._suppress_image_path_caption
+            self._suppress_image_path_caption = True
+            try:
+                self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
+            finally:
+                self._suppress_image_path_caption = previous_suppression
+            self._attach_captions(doc, ENV_CAPTION_SCOPE[node.envname], *starts)
 
         elif node.envname == "tikzpicture":
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
@@ -370,8 +378,7 @@ class EnvironmentHandlerMixin:
         figure_group = doc.add_group(
             parent=parent, name="figure", label=GroupLabel.SECTION
         )
-        picture_start = len(doc.pictures)
-        caption_start = len(doc.texts)
+        starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
         previous_suppression = self._suppress_image_path_caption
         self._suppress_image_path_caption = True
         try:
@@ -380,12 +387,35 @@ class EnvironmentHandlerMixin:
             )
         finally:
             self._suppress_image_path_caption = previous_suppression
-        if len(doc.pictures) > picture_start:
-            doc.pictures[picture_start].captions.extend(
-                caption.get_ref()
-                for caption in doc.texts[caption_start:]
-                if caption.label == DocItemLabel.CAPTION
-            )
+        self._attach_captions(doc, "figure", *starts)
+
+    @staticmethod
+    def _attach_captions(
+        doc: DoclingDocument,
+        first_kind: str,
+        picture_start: int,
+        table_start: int,
+        caption_start: int,
+    ) -> None:
+        """Put the new captions of a float in the `captions` of its first item.
+
+        The first picture is the owner in a figure and the first table in a
+        table; with no item of that kind, the first item of the other kind is.
+        A caption that a nested float (a `subfigure` or a `minipage`) attached
+        already stays with its item.
+        """
+        pictures: list[FloatingItem] = list(doc.pictures[picture_start:])
+        tables: list[FloatingItem] = list(doc.tables[table_start:])
+        owners = pictures + tables if first_kind == "figure" else tables + pictures
+        if not owners:
+            return
+        attached = {ref.cref for item in owners for ref in item.captions}
+        owners[0].captions.extend(
+            caption.get_ref()
+            for caption in doc.texts[caption_start:]
+            if caption.label == DocItemLabel.CAPTION
+            and caption.self_ref not in attached
+        )
 
     def _process_list(
         self,

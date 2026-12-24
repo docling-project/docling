@@ -104,11 +104,7 @@ def test_latex_escaped_chars():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    text_items = [
-        t.text
-        for t in doc.texts
-        if t.label == DocItemLabel.TEXT or t.label == DocItemLabel.PARAGRAPH
-    ]
+    text_items = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
     full_text = " ".join(text_items)
 
     # "23%" should be together, not "23" and "%" split
@@ -584,3 +580,47 @@ def test_latex_heading_scan_reads_each_input_file_once(tmp_path, monkeypatch):
     assert len(scans) == 5
     texts = [item.text for item in doc.texts if item.label == DocItemLabel.TEXT]
     assert [texts.count(f"Text {index}.") for index in range(1, 5)] == [2, 4, 8, 16]
+
+
+@pytest.mark.parametrize(
+    ("environment", "body", "owner"),
+    [
+        (
+            "wrapfigure",
+            "\\begin{tabular}{l}a\\\\\\end{tabular}\\captionof{table}{Cap}",
+            "tables",
+        ),
+        ("wraptable", "\\begin{tabular}{l}a\\\\\\end{tabular}\\caption{Cap}", "tables"),
+        (
+            "minipage",
+            "\\includegraphics{missing.png}\\captionof{figure}{Cap}",
+            "pictures",
+        ),
+    ],
+)
+def test_latex_caption_belongs_to_the_item_of_its_float(environment, body, owner):
+    """Each caption of a float environment is in the `captions` of its item.
+
+    A caption outside a float has no item: it is text.
+    """
+    latex = (
+        "\\documentclass{article}\\begin{document}\n"
+        f"\\begin{{{environment}}}{{r}}{{0.3\\textwidth}}\n{body}\n\\end{{{environment}}}\n"
+        "\\captionof{table}{Alone}\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex.encode()),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(
+        in_doc=in_doc, path_or_stream=BytesIO(latex.encode())
+    ).convert()
+
+    caption = next(item for item in doc.texts if item.text == "Cap")
+    items = getattr(doc, owner)
+    assert caption.label == DocItemLabel.CAPTION
+    assert [ref.cref for ref in items[0].captions] == [caption.self_ref]
+    alone = next(item for item in doc.texts if item.text == "Alone")
+    assert alone.label == DocItemLabel.TEXT

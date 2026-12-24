@@ -413,6 +413,15 @@ class LatexDocumentBackend(
             for cell in table.data.table_cells:
                 cell.text = collapse_source_layout_whitespace(cell.text)
 
+        # A caption is always in the `captions` of a picture or table. A caption
+        # without one (for example `\captionof` outside a float) is text.
+        owned = {
+            ref.cref for item in [*doc.pictures, *doc.tables] for ref in item.captions
+        }
+        for item in doc.texts:
+            if item.label == DocItemLabel.CAPTION and item.self_ref not in owned:
+                item.label = DocItemLabel.TEXT
+
         return doc
 
     def _process_nodes(

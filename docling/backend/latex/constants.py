@@ -385,6 +385,26 @@ ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
 
+# Environments whose captions belong to the picture or table in them, with the
+# kind of item that comes first. A `wrapfigure` can hold a table with
+# `\captionof{table}`: the caption goes to the other kind when there is no item
+# of the first kind.
+ENV_CAPTION_SCOPE = {
+    "figure": "figure",
+    "figure*": "figure",
+    "wrapfigure": "figure",
+    "SCfigure": "figure",
+    "sidewaysfigure": "figure",
+    "subfigure": "figure",
+    "minipage": "figure",
+    "table": "table",
+    "table*": "table",
+    "wraptable": "table",
+    "SCtable": "table",
+    "sidewaystable": "table",
+    "subtable": "table",
+}
+
 TABLE_MACROS_RULE = frozenset(
     ["hline", "cline", "toprule", "midrule", "bottomrule", "cmidrule", "specialrule"]
 )

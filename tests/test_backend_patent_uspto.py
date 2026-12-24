@@ -476,7 +476,7 @@ def test_patent_uspto_ice(patents):
         "exiting the fluid chamber to flow through the flow restrictor and the fluid "
         "entering the fluid chamber to bypass the flow restrictor."
     )
-    assert texts[2].label == DocItemLabel.PARAGRAPH
+    assert texts[2].label == DocItemLabel.TEXT
     assert texts[2].parent.cref == "#/body"
     assert isinstance(texts[3], TextItem)
     assert texts[3].text == "FIELD"
@@ -489,7 +489,7 @@ def test_patent_uspto_ice(patents):
         "mounted on a seed planting implement in a manner that provides damping to "
         "one or more components of the seed planting implement."
     )
-    assert texts[4].label == DocItemLabel.PARAGRAPH
+    assert texts[4].label == DocItemLabel.TEXT
     assert texts[4].parent.cref == "#/body"
     assert isinstance(texts[5], TextItem)
     assert texts[5].text == "BACKGROUND"
@@ -506,7 +506,7 @@ def test_patent_uspto_ice(patents):
         "After deposition of the seeds, a packer wheel may pack the soil on top of the"
         " deposited seeds."
     )
-    assert texts[6].label == DocItemLabel.PARAGRAPH
+    assert texts[6].label == DocItemLabel.TEXT
     assert texts[6].parent.cref == "#/body"
     assert isinstance(texts[7], TextItem)
     assert texts[7].text == (
@@ -524,7 +524,7 @@ def test_patent_uspto_ice(patents):
         "implement with excessive down pressure applied to the opener(s), however, "
         "reduces the overall stability of the seed planting implement."
     )
-    assert texts[7].label == DocItemLabel.PARAGRAPH
+    assert texts[7].label == DocItemLabel.TEXT
     assert texts[7].parent.cref == "#/body"
     assert isinstance(texts[8], TextItem)
     assert texts[8].text == (
@@ -532,7 +532,7 @@ def test_patent_uspto_ice(patents):
         "mounted on s seed planting implement to enhance the overall operation of the "
         "implement would be welcomed in the technology."
     )
-    assert texts[8].label == DocItemLabel.PARAGRAPH
+    assert texts[8].label == DocItemLabel.TEXT
     assert texts[8].parent.cref == "#/body"
     assert isinstance(texts[9], TextItem)
     assert texts[9].text == "BRIEF DESCRIPTION"
@@ -547,7 +547,7 @@ def test_patent_uspto_ice(patents):
         "FIG. 1 illustrates a perspective view of one embodiment of a seed planting "
         "implement in accordance with aspects of the present subject matter;"
     )
-    assert texts[17].label == DocItemLabel.PARAGRAPH
+    assert texts[17].label == DocItemLabel.TEXT
     assert texts[17].parent.cref == "#/body"
     assert isinstance(texts[27], TextItem)
     assert texts[27].text == "DETAILED DESCRIPTION"
@@ -566,7 +566,7 @@ def test_patent_uspto_ice(patents):
         "elements with insubstantial differences from the literal language of the "
         "claims."
     )
-    assert texts[57].label == DocItemLabel.PARAGRAPH
+    assert texts[57].label == DocItemLabel.TEXT
     assert texts[57].parent.cref == "#/body"
     assert isinstance(texts[58], TextItem)
     assert texts[58].text == "CLAIMS"
@@ -577,7 +577,7 @@ def test_patent_uspto_ice(patents):
         "19. The system of claim 18, wherein the flow restrictor and the valve are "
         "fluidly coupled in a parallel relationship."
     )
-    assert texts[77].label == DocItemLabel.PARAGRAPH
+    assert texts[77].label == DocItemLabel.TEXT
     assert texts[77].parent.cref == "#/body"
 
     # CHECK application doc number 20180000016 for HTML entities, level 2 headings, tables
@@ -629,7 +629,7 @@ def test_patent_uspto_ice(patents):
         "The present disclosure relates to a light emitting device and a plant "
         "cultivation method."
     )
-    assert texts[7].label == DocItemLabel.PARAGRAPH
+    assert texts[7].label == DocItemLabel.TEXT
     assert texts[7].parent.cref == "#/body"
     assert isinstance(texts[8], TextItem)
     assert texts[8].text == "Description of Related Art"
@@ -640,14 +640,14 @@ def test_patent_uspto_ice(patents):
         "wherein r, s, and t are numbers satisfying 0≦r≦1.0, 0≦s≦1.0, 0<t<1.0, and "
         "r+s+t≦1.0."
     )
-    assert texts[63].label == DocItemLabel.PARAGRAPH
+    assert texts[63].label == DocItemLabel.TEXT
     assert texts[63].parent.cref == "#/body"
     assert isinstance(texts[89], TextItem)
     assert texts[89].text == (
         "Examples of the compound containing Al, Ga, or In specifically include Al₂O₃, "
         "Ga₂O₃, and In₂O₃."
     )
-    assert texts[89].label == DocItemLabel.PARAGRAPH
+    assert texts[89].label == DocItemLabel.TEXT
     assert texts[89].parent.cref == "#/body"
 
     # CHECK application doc number 20110039701 for complex long tables

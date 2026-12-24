@@ -36,6 +36,7 @@ from docling_core.types.doc import (
     CodeItem,
     DocItemLabel,
     DoclingDocument,
+    FloatingItem,
     FormulaItem,
     GroupItem,
     GroupLabel,
@@ -238,6 +239,33 @@ def _backend_convert(
 def _assert_flat(doc: DoclingDocument) -> None:
     """Flattening the document changes nothing: the backend built it flat."""
     flattened_copy(doc, doc.name)
+
+
+def _assert_labels(doc: DoclingDocument) -> None:
+    """Paragraphs have the label `TEXT`, and each caption has an owner.
+
+    No backend gives `PARAGRAPH`. A `CAPTION` is in the `captions` of a picture,
+    table or other floating item; a caption without one is text.
+    """
+    items = [
+        item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer))
+    ]
+    owned = {
+        ref.cref
+        for item in items
+        if isinstance(item, FloatingItem)
+        for ref in item.captions
+    }
+    labels = [(item.self_ref, item.label) for item in items]
+    assert not [ref for ref, label in labels if label == DocItemLabel.PARAGRAPH]
+    assert not [
+        ref
+        for ref, label in labels
+        if label == DocItemLabel.CAPTION and ref not in owned
+    ], "captions without a picture or table"
+    assert all(
+        RefItem(cref=ref).resolve(doc).label == DocItemLabel.CAPTION for ref in owned
+    )
 
 
 def _convert_content(source: str, content: list[Block]) -> DoclingDocument:
@@ -506,6 +534,29 @@ def test_every_declarative_backend_builds_a_flat_document(path: Path):
             raise
         pytest.skip(f"optional dependency is not installed: {error}")
     _assert_flat(doc)
+    _assert_labels(doc)
+
+
+@pytest.mark.parametrize(
+    ("content", "label"),
+    [
+        ("<pre><code>x = 1</code></pre>", DocItemLabel.CAPTION),
+        ('<video src="duck.webm"></video>', DocItemLabel.TEXT),
+    ],
+    ids=["code", "video"],
+)
+def test_html_figcaption_belongs_to_a_floating_item(content: str, label: str):
+    """A figure without an image gives its caption to its first floating item.
+
+    A figure with no floating item (here a video) gives a text item.
+    """
+    html = f"<html><body><figure>{content}<figcaption>Cap</figcaption></figure></body></html>"
+    doc = _backend_convert(
+        DocumentStream(name="figure.html", stream=BytesIO(html.encode()))
+    )
+    caption = next(item for item in doc.texts if item.text == "Cap")
+    assert caption.label == label
+    _assert_labels(doc)
 
 
 # --- Small documents with a tree written by hand ---------------------------------

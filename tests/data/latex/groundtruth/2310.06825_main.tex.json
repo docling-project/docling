@@ -6099,7 +6099,11 @@
       "content_layer": "body",
       "label": "table",
       "prov": [],
-      "captions": [],
+      "captions": [
+        {
+          "$ref": "#/texts/98"
+        }
+      ],
       "references": [],
       "footnotes": [],
       "data": {
@@ -8695,7 +8699,11 @@
       "content_layer": "body",
       "label": "table",
       "prov": [],
-      "captions": [],
+      "captions": [
+        {
+          "$ref": "#/texts/222"
+        }
+      ],
       "references": [],
       "footnotes": [],
       "data": {
@@ -9392,7 +9400,11 @@
       "content_layer": "body",
       "label": "table",
       "prov": [],
-      "captions": [],
+      "captions": [
+        {
+          "$ref": "#/texts/246"
+        }
+      ],
       "references": [],
       "footnotes": [],
       "data": {

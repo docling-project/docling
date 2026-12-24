@@ -575,7 +575,7 @@ class PatentUsptoIce(PatentUspto):
                         level=heading_level,
                     )
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=self.abstract.getvalue(),
                     )
 
@@ -598,7 +598,7 @@ class PatentUsptoIce(PatentUspto):
                 )
                 for text in self.claims:
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=text,
                     )
 
@@ -611,7 +611,7 @@ class PatentUsptoIce(PatentUspto):
                     self.abstract.append(text)
                 else:
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=text,
                     )
                 self.text.clear()
@@ -913,7 +913,7 @@ class PatentUsptoGrantV2(PatentUspto):
                 )
                 for text in self.claims:
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=text,
                     )
 
@@ -926,7 +926,7 @@ class PatentUsptoGrantV2(PatentUspto):
                     level=heading_level,
                 )
                 self.doc.add_text(
-                    label=DocItemLabel.PARAGRAPH,
+                    label=DocItemLabel.TEXT,
                     text=abstract,
                 )
 
@@ -934,7 +934,7 @@ class PatentUsptoGrantV2(PatentUspto):
                 paragraph = self.paragraph.getvalue().strip()
                 if paragraph and self.Element.CLAIM.value not in self.property:
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=paragraph,
                     )
                 elif self.Element.CLAIM.value in self.property:
@@ -1092,13 +1092,13 @@ class PatentUsptoGrantAps(PatentUspto):
                 abst_item.text += " " + value
             else:
                 self.doc.add_text(
-                    label=DocItemLabel.PARAGRAPH,
+                    label=DocItemLabel.TEXT,
                     text=value,
                 )
 
         elif field == self.Field.NUMBER.value and section == self.Section.CLAIMS.value:
             self.doc.add_text(
-                label=DocItemLabel.PARAGRAPH,
+                label=DocItemLabel.TEXT,
                 text="",
             )
 
@@ -1115,7 +1115,7 @@ class PatentUsptoGrantAps(PatentUspto):
             last_claim = self.get_last_text_item()
             if last_claim is None:
                 last_claim = self.doc.add_text(
-                    label=DocItemLabel.PARAGRAPH,
+                    label=DocItemLabel.TEXT,
                     text="",
                 )
 
@@ -1144,7 +1144,7 @@ class PatentUsptoGrantAps(PatentUspto):
             self.Section.DRAWINGS.value,
         ):
             self.doc.add_text(
-                label=DocItemLabel.PARAGRAPH,
+                label=DocItemLabel.TEXT,
                 text=value,
             )
 
@@ -1409,7 +1409,7 @@ class PatentUsptoAppV1(PatentUspto):
                         level=heading_level,
                     )
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=self.abstract.getvalue(),
                     )
                     self.abstract.clear()
@@ -1434,7 +1434,7 @@ class PatentUsptoAppV1(PatentUspto):
                 )
                 for text in self.claims:
                     self.doc.add_text(
-                        label=DocItemLabel.PARAGRAPH,
+                        label=DocItemLabel.TEXT,
                         text=text,
                     )
 
@@ -1453,7 +1453,7 @@ class PatentUsptoAppV1(PatentUspto):
                         )
                     else:
                         self.doc.add_text(
-                            label=DocItemLabel.PARAGRAPH,
+                            label=DocItemLabel.TEXT,
                             text=text,
                         )
                 self.text.clear()

@@ -349,9 +349,9 @@ def test_latex_figure_caption_keeps_inline_formula(
 
 def test_latex_captionof_keeps_inline_formula():
     source = (
-        rb"\documentclass{article}\begin{document}"
-        rb"\captionof{table}{Result $x$}"
-        rb"\end{document}"
+        rb"\documentclass{article}\begin{document}\begin{minipage}{0.5\textwidth}"
+        rb"\begin{tabular}{l}a\\\end{tabular}\captionof{table}{Result $x$}"
+        rb"\end{minipage}\end{document}"
     )
     stream = BytesIO(source)
     in_doc = InputDocument(

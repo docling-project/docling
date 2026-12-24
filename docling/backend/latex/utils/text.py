@@ -65,9 +65,7 @@ except ImportError:
 _BLANK_LINES_PATTERN = re.compile(r"\n\s*\n")
 
 # Labels of body text that can become the text, or go on the line, of a list item.
-_ITEM_TEXT_LABELS = frozenset(
-    [DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.LIST_ITEM]
-)
+_ITEM_TEXT_LABELS = frozenset([DocItemLabel.TEXT, DocItemLabel.LIST_ITEM])
 
 
 def _link_target(target: str | None) -> AnyUrl | Path | None:

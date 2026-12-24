@@ -320,7 +320,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
           attached to the floating item via its `caption` parameter, so it
           participates in the standard caption relationship.
         * All other targets (lists, paragraphs, ...): the block title is
-          emitted as a bold `PARAGRAPH` `TextItem` inserted
+          emitted as a bold `TEXT` `TextItem` inserted
           immediately before the element it precedes.  This preserves
           reading order while acknowledging that non-floating items (e.g.
           `GroupItem`) have no caption slot.

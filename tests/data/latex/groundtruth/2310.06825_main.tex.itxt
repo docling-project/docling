@@ -54,6 +54,7 @@ item-0 at level 0: unspecified: group _root_
         item-51 at level 4: formula: k \times W
         item-52 at level 4: text:  tokens.
   item-53 at level 1: table with [10x2]
+    item-53 at level 2: caption: Model architecture.
     item-54 at level 2: unspecified: group group
       item-55 at level 3: text: Parameter
     item-56 at level 2: unspecified: group group
@@ -269,6 +270,7 @@ item-0 at level 0: unspecified: group _root_
         item-261 at level 4: text: Results on MMLU, commonsense rea ... B\xspaceand Llama\xspace2 (7B/13B/70B)
         item-262 at level 4: text: . Mistral~7B\xspacelargely outpe ...  amount of knowledge it can compress).
   item-263 at level 1: table with [8x3]
+    item-263 at level 2: caption: 
     item-264 at level 2: unspecified: group group
       item-265 at level 3: text: Model
     item-266 at level 2: unspecified: group group
@@ -297,6 +299,7 @@ item-0 at level 0: unspecified: group _root_
   item-289 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
   item-290 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
   item-291 at level 1: table with [4x2]
+    item-291 at level 2: caption: 
     item-292 at level 2: unspecified: group group
       item-293 at level 3: text: Guardrails
     item-294 at level 2: unspecified: group group
