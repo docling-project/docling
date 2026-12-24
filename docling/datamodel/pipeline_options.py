@@ -484,6 +484,19 @@ class RapidOcrOptions(OcrOptions):
             description="Enable verbose logging output from RapidOCR for debugging purposes."
         ),
     ] = False
+    num_workers: Annotated[
+        int,
+        Field(
+            ge=1,
+            description=(
+                "Number of pages of one document that RapidOCR reads at the same time on the CPU. Each worker "
+                "has its own RapidOCR reader, so memory use grows with this value. The workers share "
+                "`accelerator_options.num_threads`, with at least one inference thread each. With more than one "
+                "worker, each worker takes one page at a time and `ocr_batch_size` is not used. Ignored on CUDA. "
+                "Only used by `StandardPdfPipeline` (threaded mode)."
+            ),
+        ),
+    ] = 1
     det_model_path: Annotated[
         str | None,
         Field(
@@ -2785,9 +2798,9 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             description=(
                 "Maximum number of pages of one document that are inside the threaded pipeline at the same time. "
                 "Each page holds its rendered image until the last stage, so this bounds peak memory independently "
-                "of the document length. When not set, twice the largest of `ocr_batch_size`, `layout_batch_size` "
-                "and `table_batch_size` is used, at least 8, so each stage can fill a batch. A value below the largest batch "
-                "size makes stages run partial batches. Only used by `StandardPdfPipeline` (threaded mode)."
+                "of the document length. When not set, twice the largest of `ocr_batch_size`, `layout_batch_size`, "
+                "`table_batch_size` and the number of OCR workers is used, at least 8, so each stage can fill a batch. "
+                "A value below the largest batch size makes stages run partial batches. Only used by `StandardPdfPipeline` (threaded mode)."
             ),
         ),
     ] = None

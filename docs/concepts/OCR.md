@@ -305,6 +305,28 @@ from docling.datamodel.pipeline_options import RapidOcrOptions
 options = RapidOcrOptions(detect_orientation=True)
 ```
 
+### RapidOCR CPU workers
+
+By default, RapidOCR reads the pages of a document one after the other. On a CPU with free cores,
+set `num_workers` to read several pages at the same time:
+
+```python
+from docling.datamodel.accelerator_options import AcceleratorOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+
+pipeline_options = PdfPipelineOptions(
+    ocr_options=RapidOcrOptions(num_workers=4),
+    accelerator_options=AcceleratorOptions(num_threads=8),
+)
+```
+
+Each worker passes a page on as soon as it is read. The page order in the converted document does
+not change. The workers share `accelerator_options.num_threads`, with at least one inference thread
+each: the example gives each of the 4 workers 2 threads. Each worker has its own RapidOCR reader, so
+memory use grows with the number of workers. The best values depend on the CPU.
+
+`num_workers` applies to the default `StandardPdfPipeline`. It is ignored on CUDA.
+
 
 ## EasyOCR
 
