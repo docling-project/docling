@@ -46,18 +46,18 @@ def test_watermark_only_replaces_its_own_ocr_text(footer: list[str]):
     heading = BoundingRectangle.from_bounding_box(HEADING)
     body = BoundingRectangle.from_bounding_box(BODY)
     footer_line = BoundingRectangle.from_bounding_box(FOOTER)
-    # OCR engines report upright boxes
+    # OCR engines report upright boxes and misread tilted text
     watermark_box = BoundingRectangle.from_bounding_box(WATERMARK.to_bounding_box())
 
     merged = model._merge_ocr_and_pdf_cells(
         ocr_cells=[
             _cell("heading (OCR)", heading, from_ocr=True),
             _cell("body (OCR)", body, from_ocr=True),
-            _cell("DRAFT", watermark_box, from_ocr=True),
+            _cell("DRAFT No.S", watermark_box, from_ocr=True),
         ],
         pdf_cells=[
             _cell("heading (PDF)", heading, from_ocr=False),
-            _cell("DRAFT COPY", WATERMARK, from_ocr=False),
+            _cell("DRAFT No. 5", WATERMARK, from_ocr=False),
             *(_cell(text, footer_line, from_ocr=False) for text in footer),
         ],
         priority=_MergeCellsPriority.PDF_FIRST,
@@ -65,7 +65,7 @@ def test_watermark_only_replaces_its_own_ocr_text(footer: list[str]):
 
     assert [c.text for c in merged] == [
         "heading (PDF)",
-        "DRAFT COPY",
+        "DRAFT No. 5",
         *footer,
         "body (OCR)",
     ]

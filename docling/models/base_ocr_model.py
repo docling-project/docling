@@ -3,6 +3,7 @@
 
 import copy
 import logging
+import re
 from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
@@ -148,11 +149,15 @@ def _covers_same_text(cell: TextCell, other: TextCell) -> bool:
     """Whether a cell covers the text of another one that its bounding box intersects.
 
     The box around diagonal text, e.g. a watermark, takes up much more of the page than
-    the text, so a diagonal cell must also contain the words of the other one.
+    the text, so a diagonal cell must also contain most words of the other one.
     """
     # Up to 10 degrees off level or vertical is skew
-    is_diagonal = 10 < cell.rect.angle_360 % 90 < 80
-    return not is_diagonal or set(other.text.split()) <= set(cell.text.split())
+    if not 10 < cell.rect.angle_360 % 90 < 80:
+        return True
+    # Not all words, because OCR often misreads some in tilted text
+    words = set(re.findall(r"\w+", cell.text))
+    other_words = set(re.findall(r"\w+", other.text))
+    return len(words & other_words) > len(other_words) / 2
 
 
 def _ocr_full_page(options: OcrOptions, page: Page) -> bool:
