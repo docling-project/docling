@@ -43,6 +43,7 @@ from docling_core.types.doc import (
     ListGroup,
     ListItem,
     NodeItem,
+    PictureItem,
     SectionHeaderItem,
     TextItem,
     TitleItem,
@@ -245,7 +246,8 @@ def _assert_labels(doc: DoclingDocument) -> None:
     """Paragraphs have the label `TEXT`, and each caption has an owner.
 
     No backend gives `PARAGRAPH`. A `CAPTION` is in the `captions` of a picture,
-    table or other floating item; a caption without one is text.
+    table or other floating item; an explicit caption without one gets an empty
+    item.
     """
     items = [
         item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer))
@@ -538,24 +540,33 @@ def test_every_declarative_backend_builds_a_flat_document(path: Path):
 
 
 @pytest.mark.parametrize(
-    ("content", "label"),
+    ("content", "owner"),
     [
-        ("<pre><code>x = 1</code></pre>", DocItemLabel.CAPTION),
-        ('<video src="duck.webm"></video>', DocItemLabel.TEXT),
+        ("<pre><code>x = 1</code></pre>", CodeItem),
+        ('<video src="duck.webm"></video>', PictureItem),
     ],
     ids=["code", "video"],
 )
-def test_html_figcaption_belongs_to_a_floating_item(content: str, label: str):
+def test_html_figcaption_belongs_to_a_floating_item(content: str, owner: type):
     """A figure without an image gives its caption to its first floating item.
 
-    A figure with no floating item (here a video) gives a text item.
+    A figure with no floating item (here a video) gets an empty picture, just
+    before the caption, that owns it.
     """
     html = f"<html><body><figure>{content}<figcaption>Cap</figcaption></figure></body></html>"
     doc = _backend_convert(
         DocumentStream(name="figure.html", stream=BytesIO(html.encode()))
     )
     caption = next(item for item in doc.texts if item.text == "Cap")
-    assert caption.label == label
+    assert caption.label == DocItemLabel.CAPTION
+    item = next(
+        item
+        for item, _ in doc.iterate_items()
+        if isinstance(item, FloatingItem) and caption.get_ref() in item.captions
+    )
+    assert isinstance(item, owner)
+    siblings = [ref.cref for ref in doc.body.children]
+    assert siblings.index(item.self_ref) < siblings.index(caption.self_ref)
     _assert_labels(doc)
 
 

@@ -601,7 +601,7 @@ def test_latex_heading_scan_reads_each_input_file_once(tmp_path, monkeypatch):
 def test_latex_caption_belongs_to_the_item_of_its_float(environment, body, owner):
     """Each caption of a float environment is in the `captions` of its item.
 
-    A caption outside a float has no item: it is text.
+    `\\captionof{table}` outside a float gets an empty table that owns it.
     """
     latex = (
         "\\documentclass{article}\\begin{document}\n"
@@ -623,4 +623,6 @@ def test_latex_caption_belongs_to_the_item_of_its_float(environment, body, owner
     assert caption.label == DocItemLabel.CAPTION
     assert [ref.cref for ref in items[0].captions] == [caption.self_ref]
     alone = next(item for item in doc.texts if item.text == "Alone")
-    assert alone.label == DocItemLabel.TEXT
+    assert alone.label == DocItemLabel.CAPTION
+    empty = next(table for table in doc.tables if alone.get_ref() in table.captions)
+    assert empty.data.num_rows == 0

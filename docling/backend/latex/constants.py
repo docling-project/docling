@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from typing import Literal
+
 MACROS_NEWCOMMAND = frozenset(["newcommand", "renewcommand", "providecommand"])
 
 MACROS_METADATA = frozenset(
@@ -386,17 +388,18 @@ ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
 
 # Environments whose captions belong to the picture or table in them, with the
-# kind of item that comes first. A `wrapfigure` can hold a table with
+# kind of item that comes first. A caption with no item gets an empty one of
+# this kind. A `wrapfigure` can hold a table with
 # `\captionof{table}`: the caption goes to the other kind when there is no item
 # of the first kind.
-ENV_CAPTION_SCOPE = {
-    "figure": "figure",
-    "figure*": "figure",
-    "wrapfigure": "figure",
-    "SCfigure": "figure",
-    "sidewaysfigure": "figure",
-    "subfigure": "figure",
-    "minipage": "figure",
+ENV_CAPTION_SCOPE: dict[str, Literal["picture", "table"]] = {
+    "figure": "picture",
+    "figure*": "picture",
+    "wrapfigure": "picture",
+    "SCfigure": "picture",
+    "sidewaysfigure": "picture",
+    "subfigure": "picture",
+    "minipage": "picture",
     "table": "table",
     "table*": "table",
     "wraptable": "table",

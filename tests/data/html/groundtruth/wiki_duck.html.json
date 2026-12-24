@@ -276,6 +276,9 @@
         "$ref": "#/pictures/12"
       },
       {
+        "$ref": "#/pictures/13"
+      },
+      {
         "$ref": "#/texts/519"
       },
       {
@@ -300,7 +303,7 @@
         "$ref": "#/texts/548"
       },
       {
-        "$ref": "#/pictures/13"
+        "$ref": "#/pictures/14"
       },
       {
         "$ref": "#/groups/74"
@@ -318,7 +321,7 @@
         "$ref": "#/texts/607"
       },
       {
-        "$ref": "#/pictures/14"
+        "$ref": "#/pictures/15"
       },
       {
         "$ref": "#/groups/77"
@@ -348,7 +351,7 @@
         "$ref": "#/groups/82"
       },
       {
-        "$ref": "#/pictures/15"
+        "$ref": "#/pictures/16"
       },
       {
         "$ref": "#/groups/83"
@@ -357,7 +360,7 @@
         "$ref": "#/texts/705"
       },
       {
-        "$ref": "#/pictures/16"
+        "$ref": "#/pictures/17"
       },
       {
         "$ref": "#/groups/84"
@@ -6412,7 +6415,7 @@
           "$ref": "#/texts/1408"
         },
         {
-          "$ref": "#/pictures/24"
+          "$ref": "#/pictures/25"
         }
       ],
       "content_layer": "body",
@@ -14227,7 +14230,7 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "text",
+      "label": "caption",
       "prov": [],
       "orig": "Mallard duckling preening",
       "text": "Mallard duckling preening"
@@ -14618,7 +14621,7 @@
     {
       "self_ref": "#/texts/549",
       "parent": {
-        "$ref": "#/pictures/13"
+        "$ref": "#/pictures/14"
       },
       "children": [],
       "content_layer": "body",
@@ -15438,7 +15441,7 @@
     {
       "self_ref": "#/texts/608",
       "parent": {
-        "$ref": "#/pictures/14"
+        "$ref": "#/pictures/15"
       },
       "children": [],
       "content_layer": "body",
@@ -16493,7 +16496,7 @@
     {
       "self_ref": "#/texts/685",
       "parent": {
-        "$ref": "#/pictures/15"
+        "$ref": "#/pictures/16"
       },
       "children": [],
       "content_layer": "body",
@@ -16796,7 +16799,7 @@
     {
       "self_ref": "#/texts/706",
       "parent": {
-        "$ref": "#/pictures/16"
+        "$ref": "#/pictures/17"
       },
       "children": [],
       "content_layer": "body",
@@ -17707,7 +17710,7 @@
       },
       "children": [
         {
-          "$ref": "#/pictures/17"
+          "$ref": "#/pictures/18"
         }
       ],
       "content_layer": "body",
@@ -26500,7 +26503,7 @@
           "$ref": "#/groups/168"
         },
         {
-          "$ref": "#/pictures/18"
+          "$ref": "#/pictures/19"
         }
       ],
       "content_layer": "body",
@@ -26546,7 +26549,7 @@
           "$ref": "#/groups/169"
         },
         {
-          "$ref": "#/pictures/19"
+          "$ref": "#/pictures/20"
         }
       ],
       "content_layer": "body",
@@ -26592,7 +26595,7 @@
           "$ref": "#/groups/170"
         },
         {
-          "$ref": "#/pictures/20"
+          "$ref": "#/pictures/21"
         }
       ],
       "content_layer": "body",
@@ -26638,7 +26641,7 @@
           "$ref": "#/groups/171"
         },
         {
-          "$ref": "#/pictures/21"
+          "$ref": "#/pictures/22"
         }
       ],
       "content_layer": "body",
@@ -26684,7 +26687,7 @@
           "$ref": "#/groups/172"
         },
         {
-          "$ref": "#/pictures/22"
+          "$ref": "#/pictures/23"
         }
       ],
       "content_layer": "body",
@@ -26730,7 +26733,7 @@
           "$ref": "#/groups/173"
         },
         {
-          "$ref": "#/pictures/23"
+          "$ref": "#/pictures/24"
         }
       ],
       "content_layer": "body",
@@ -26981,7 +26984,7 @@
     {
       "self_ref": "#/texts/1409",
       "parent": {
-        "$ref": "#/pictures/24"
+        "$ref": "#/pictures/25"
       },
       "children": [],
       "content_layer": "body",
@@ -27891,7 +27894,7 @@
       },
       "children": [
         {
-          "$ref": "#/pictures/25"
+          "$ref": "#/pictures/26"
         }
       ],
       "content_layer": "furniture",
@@ -27905,7 +27908,7 @@
     {
       "self_ref": "#/texts/1473",
       "parent": {
-        "$ref": "#/pictures/25"
+        "$ref": "#/pictures/26"
       },
       "children": [],
       "content_layer": "furniture",
@@ -27922,7 +27925,7 @@
       },
       "children": [
         {
-          "$ref": "#/pictures/26"
+          "$ref": "#/pictures/27"
         }
       ],
       "content_layer": "furniture",
@@ -27936,7 +27939,7 @@
     {
       "self_ref": "#/texts/1475",
       "parent": {
-        "$ref": "#/pictures/26"
+        "$ref": "#/pictures/27"
       },
       "children": [],
       "content_layer": "furniture",
@@ -28231,17 +28234,13 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/549"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "picture",
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/549"
+          "$ref": "#/texts/519"
         }
       ],
       "references": [],
@@ -28255,7 +28254,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/608"
+          "$ref": "#/texts/549"
         }
       ],
       "content_layer": "body",
@@ -28263,7 +28262,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/608"
+          "$ref": "#/texts/549"
         }
       ],
       "references": [],
@@ -28277,6 +28276,28 @@
       },
       "children": [
         {
+          "$ref": "#/texts/608"
+        }
+      ],
+      "content_layer": "body",
+      "label": "picture",
+      "prov": [],
+      "captions": [
+        {
+          "$ref": "#/texts/608"
+        }
+      ],
+      "references": [],
+      "footnotes": [],
+      "annotations": []
+    },
+    {
+      "self_ref": "#/pictures/16",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
           "$ref": "#/texts/685"
         }
       ],
@@ -28293,7 +28314,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/16",
+      "self_ref": "#/pictures/17",
       "parent": {
         "$ref": "#/body"
       },
@@ -28315,7 +28336,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/17",
+      "self_ref": "#/pictures/18",
       "parent": {
         "$ref": "#/texts/773"
       },
@@ -28329,7 +28350,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/18",
+      "self_ref": "#/pictures/19",
       "parent": {
         "$ref": "#/texts/1376"
       },
@@ -28343,7 +28364,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/19",
+      "self_ref": "#/pictures/20",
       "parent": {
         "$ref": "#/texts/1379"
       },
@@ -28357,7 +28378,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/20",
+      "self_ref": "#/pictures/21",
       "parent": {
         "$ref": "#/texts/1382"
       },
@@ -28371,7 +28392,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/21",
+      "self_ref": "#/pictures/22",
       "parent": {
         "$ref": "#/texts/1385"
       },
@@ -28385,7 +28406,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/22",
+      "self_ref": "#/pictures/23",
       "parent": {
         "$ref": "#/texts/1388"
       },
@@ -28399,7 +28420,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/23",
+      "self_ref": "#/pictures/24",
       "parent": {
         "$ref": "#/texts/1391"
       },
@@ -28413,7 +28434,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/24",
+      "self_ref": "#/pictures/25",
       "parent": {
         "$ref": "#/groups/178"
       },
@@ -28435,7 +28456,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/25",
+      "self_ref": "#/pictures/26",
       "parent": {
         "$ref": "#/texts/1472"
       },
@@ -28457,7 +28478,7 @@
       "annotations": []
     },
     {
-      "self_ref": "#/pictures/26",
+      "self_ref": "#/pictures/27",
       "parent": {
         "$ref": "#/texts/1474"
       },

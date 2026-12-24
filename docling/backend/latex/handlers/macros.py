@@ -40,6 +40,7 @@ from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula, InlinePart
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.backend.utils.captions import CaptionOwnerKind
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
 
@@ -249,6 +250,8 @@ class MacroHandlerMixin:
         _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
         _suppress_image_path_caption: bool
+        _caption_kinds: dict[str, CaptionOwnerKind]
+        _caption_scopes: list[CaptionOwnerKind]
         _expansion_budget: MacroExpansionBudget
         labels: dict[str, bool]
 
@@ -974,6 +977,7 @@ class MacroHandlerMixin:
         argument = node.nodeargd.argnlist[-1]
         if not isinstance(argument, LatexGroupNode):
             return
+        start = len(doc.texts)
         self._process_nodes(
             argument.nodelist,
             doc,
@@ -981,6 +985,20 @@ class MacroHandlerMixin:
             formatting,
             DocItemLabel.CAPTION,
         )
+        # `\captionof{table}` tells the kind of its item; `\caption` has the
+        # kind of the float around it.
+        kind: CaptionOwnerKind = (
+            self._caption_scopes[-1] if self._caption_scopes else "picture"
+        )
+        if node.macroname == "captionof" and len(node.nodeargd.argnlist) > 1:
+            float_type = node.nodeargd.argnlist[0]
+            if float_type is not None and "table" in float_type.latex_verbatim():
+                kind = "table"
+            elif float_type is not None:
+                kind = "picture"
+        for item in doc.texts[start:]:
+            if item.label == DocItemLabel.CAPTION:
+                self._caption_kinds[item.self_ref] = kind
 
     def _extract_macro_arg(self, node: LatexMacroNode) -> str:
         if node.nodeargd and node.nodeargd.argnlist:

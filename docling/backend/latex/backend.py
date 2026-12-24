@@ -28,6 +28,10 @@ from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
+from docling.backend.utils.captions import (
+    CaptionOwnerKind,
+    give_captions_an_owner,
+)
 from docling.datamodel.backend_options import LatexBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -99,6 +103,11 @@ class LatexDocumentBackend(
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
+        # The kind of item that owns a caption (by its self_ref), from
+        # `\\captionof{table}` or the float around the caption. A caption that no
+        # float owns gets an empty item of this kind at the end.
+        self._caption_kinds: dict[str, CaptionOwnerKind] = {}
+        self._caption_scopes: list[CaptionOwnerKind] = []
         self._input_stack: set[str] = set()
         # Parsed nodes of each \input file, so a file is parsed only once.
         self._input_nodes: dict[str, list] = {}
@@ -398,8 +407,7 @@ class LatexDocumentBackend(
 
         return self._normalize_document_text(doc)
 
-    @staticmethod
-    def _normalize_document_text(doc: DoclingDocument) -> DoclingDocument:
+    def _normalize_document_text(self, doc: DoclingDocument) -> DoclingDocument:
         for item in doc.texts:
             if item.content_layer == ContentLayer.FURNITURE or item.label in {
                 DocItemLabel.FORMULA,
@@ -414,13 +422,8 @@ class LatexDocumentBackend(
                 cell.text = collapse_source_layout_whitespace(cell.text)
 
         # A caption is always in the `captions` of a picture or table. A caption
-        # without one (for example `\captionof` outside a float) is text.
-        owned = {
-            ref.cref for item in [*doc.pictures, *doc.tables] for ref in item.captions
-        }
-        for item in doc.texts:
-            if item.label == DocItemLabel.CAPTION and item.self_ref not in owned:
-                item.label = DocItemLabel.TEXT
+        # without one (for example `\captionof` outside a float) gets an empty one.
+        give_captions_an_owner(doc, self._caption_kinds)
 
         return doc
 

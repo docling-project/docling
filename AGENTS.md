@@ -98,6 +98,29 @@ change to a backend.
   the pipeline calls `_hierarchize()`: the content of a section is then under
   its heading. Do not add a backend option for this.
 
+### Labels and captions
+
+- Give a paragraph the label `DocItemLabel.TEXT`. Do not use
+  `DocItemLabel.PARAGRAPH` in a backend.
+- A caption is a `TextItem` with the label `DocItemLabel.CAPTION`. Each caption
+  is in the `captions` of exactly one `FloatingItem` (a `PictureItem`,
+  `TableItem`, `CodeItem`, ...). There is no caption without an owner.
+  - Attach the caption to the item that it describes: give it as `caption=`
+    to `add_picture` or `add_table`, or append its reference to `captions`.
+  - When the source has an explicit caption but no item for it (for example
+    the `<figcaption>` of a `<video>`, or `\captionof{table}` outside a
+    float), add an empty item that owns the caption. Use the kind of item that
+    the source gives (a table for a table caption), else a picture. Use
+    `add_empty_owner` or `give_captions_an_owner` in
+    `docling/backend/utils/captions.py`. The empty item comes just before its
+    caption, in the same container and content layer.
+  - Do not change the label of an explicit caption to `TEXT` to avoid an
+    empty item. Only text that is not a caption in the source (for example an
+    AsciiDoc block title on a paragraph or a list) is not a caption.
+  - In a float with more than one caption or item (for example a figure with
+    subfigures), a nested float keeps its own captions; the outer float takes
+    only the captions that are still without an owner.
+
 ### Tests for the flat structure
 
 `DoclingDocument._flatten()` must be a no-op on the output of every backend
@@ -146,7 +169,8 @@ and pipeline. The pipeline does not flatten, so the tests are the only check.
   writer and a `Format` to the generator. If you add a case, add it to the
   content model: each writer gets it. The test also converts each source in
   `tests/data` with its declarative backend, without the pipeline, and checks
-  that `_flatten()` changes nothing.
+  that `_flatten()` changes nothing, that no item has the label `PARAGRAPH`,
+  and that each caption is in the `captions` of a floating item.
 
 ## Security: input documents are not trusted
 

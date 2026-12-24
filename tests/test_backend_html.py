@@ -1190,15 +1190,14 @@ def test_text_directly_inside_figure_is_kept(figure: str, expected: list[str]):
     backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(html))
     doc = backend.convert()
 
-    # A figure without a picture or other floating item has no owner for its
-    # <figcaption>: it is a text item after the content of the figure.
     body_texts = [t.text for t in doc.texts if t.label != DocItemLabel.CAPTION]
-    assert body_texts == [
-        "Title",
-        *expected,
-        *(["cap"] if "figcaption" in figure else []),
-    ]
-    assert not [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert body_texts == ["Title", *expected]
+    # The <figcaption> is emitted once, as a caption. A figure without a picture
+    # or other floating item gets an empty picture that owns it.
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [t.text for t in captions] == (["cap"] if "figcaption" in figure else [])
+    for caption in captions:
+        assert [p for p in doc.pictures if caption.get_ref() in p.captions]
 
 
 @pytest.mark.parametrize(

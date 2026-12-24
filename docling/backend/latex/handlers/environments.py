@@ -29,6 +29,7 @@ from docling.backend.latex.constants import (
     ENV_THEOREM,
 )
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.backend.utils.captions import CaptionOwnerKind
 from docling.utils.code_language import detect_code_language
 
 if TYPE_CHECKING:
@@ -89,6 +90,7 @@ class EnvironmentHandlerMixin:
         _tikz_futures: list[Future[Any]]
         _tikz_untrusted_warned: bool
         _suppress_image_path_caption: bool
+        _caption_scopes: list[CaptionOwnerKind]
         _input_stack: set[str]
         _enumerate_depth: int
         _enumerate_resume_value: int
@@ -215,10 +217,12 @@ class EnvironmentHandlerMixin:
             starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
             previous_suppression = self._suppress_image_path_caption
             self._suppress_image_path_caption = True
+            self._caption_scopes.append(ENV_CAPTION_SCOPE[node.envname])
             try:
                 self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
             finally:
                 self._suppress_image_path_caption = previous_suppression
+                self._caption_scopes.pop()
             self._attach_captions(doc, ENV_CAPTION_SCOPE[node.envname], *starts)
 
         elif node.envname == "tikzpicture":
@@ -381,18 +385,20 @@ class EnvironmentHandlerMixin:
         starts = (len(doc.pictures), len(doc.tables), len(doc.texts))
         previous_suppression = self._suppress_image_path_caption
         self._suppress_image_path_caption = True
+        self._caption_scopes.append("picture")
         try:
             self._process_nodes(
                 node.nodelist, doc, figure_group, formatting, text_label
             )
         finally:
             self._suppress_image_path_caption = previous_suppression
-        self._attach_captions(doc, "figure", *starts)
+            self._caption_scopes.pop()
+        self._attach_captions(doc, "picture", *starts)
 
     @staticmethod
     def _attach_captions(
         doc: DoclingDocument,
-        first_kind: str,
+        first_kind: CaptionOwnerKind,
         picture_start: int,
         table_start: int,
         caption_start: int,
@@ -406,7 +412,7 @@ class EnvironmentHandlerMixin:
         """
         pictures: list[FloatingItem] = list(doc.pictures[picture_start:])
         tables: list[FloatingItem] = list(doc.tables[table_start:])
-        owners = pictures + tables if first_kind == "figure" else tables + pictures
+        owners = pictures + tables if first_kind == "picture" else tables + pictures
         if not owners:
             return
         attached = {ref.cref for item in owners for ref in item.captions}
