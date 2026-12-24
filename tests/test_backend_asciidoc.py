@@ -1693,3 +1693,60 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # The shorthand, with and without link text.
+        ("See <<anchors>>.", [("See ", None), ("anchors", "#anchors"), (".", None)]),
+        (
+            "See <<anchors,how anchors work>>.",
+            [("See ", None), ("how anchors work", "#anchors"), (".", None)],
+        ),
+        # A natural cross reference names a section title, which is kept as text.
+        (
+            "Refer to <<Internal Cross References>>.",
+            [("Refer to Internal Cross References.", None)],
+        ),
+        # The shorthand names an ID of this document even when it has a dot,
+        # unless a document part comes before a fragment.
+        ("<<a.b,Dot id>>", [("Dot id", "#a.b")]),
+        ("<<other.adoc#sec,Other>>", [("Other", "other.adoc#sec")]),
+        # The inline xref macro.
+        ("xref:anchors[Anchors]", [("Anchors", "#anchors")]),
+        ("xref:#anchors[]", [("anchors", "#anchors")]),
+        ("xref:other.adoc#sec[Other]", [("Other", "other.adoc#sec")]),
+        # Another document without a fragment: the text stays, without markup.
+        ("See xref:other.adoc[Other].", [("See Other.", None)]),
+        # An escaped shorthand stays as written.
+        ("\\<<anchors>>", [("\\<<anchors>>", None)]),
+        # "<<" and ">>" separated by spaces are not a cross reference.
+        ("a << b >> c", [("a << b >> c", None)]),
+        # Monospace text is literal.
+        ("`<<anchors>>`", [("<<anchors>>", None)]),
+    ],
+)
+def test_cross_references(source: str, expected: list[tuple[str, str | None]]) -> None:
+    # Cross references used to stay in the text as literal markup, such as
+    # "<<anchors,how anchors work>>".
+    doc = _convert_adoc(source.encode())
+    items = [
+        (item.text, str(item.hyperlink) if item.hyperlink is not None else None)
+        for item in doc.texts
+    ]
+    assert items == expected
+
+
+def test_cross_reference_text_keeps_formatting() -> None:
+    doc = _convert_adoc(b"<<anchors,*bold* text>>\n")
+    runs = [(item.text, str(item.hyperlink)) for item in doc.texts]
+    assert runs == [("bold", "#anchors"), (" text", "#anchors")]
+    assert doc.texts[0].formatting is not None and doc.texts[0].formatting.bold
+
+
+def test_many_unclosed_cross_references_stay_linear() -> None:
+    # Each "<<" without a closing ">>" must not rescan the rest of the line.
+    source = ("<<a," * 20000).encode()
+    doc = _convert_within(source)
+    assert doc.texts

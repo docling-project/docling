@@ -122,6 +122,13 @@ _INLINE_FORMAT_RE: Final = re.compile(
     rf"|{_URL_START}(?P<bare_url>{_URL_SCHEME}[^\s\[\]<]*[^\s,.?!\[\]<)])"
     r"|(?<![\w\\])(?:link|(?P<mailto>mailto)):"
     rf"(?P<macro_target>[^:\s\[][^\s\[]*)\[(?P<macro_text>{_LINK_ATTRS})\]"
+    # Cross references: the shorthand <<id>> / <<id,text>>, and the inline
+    # xref:id[text] macro. Neither target nor text holds < or >, and the target
+    # does not start with whitespace, so "a << b >> c" stays text.
+    r"|(?<!\\)<<(?P<xs_target>[^\s<>,][^<>,]*?)"
+    r"(?:,(?P<xs_text>[^<>]*?))?>>"
+    r"|(?<![\w\\])xref:(?P<xm_target>[^:\s\[][^\s\[]*)"
+    rf"\[(?P<xm_text>{_LINK_ATTRS})\]"
     r"|``(?P<umono>.+?)``"
     r"|\*\*(?P<ubold>.+?)\*\*"
     r"|__(?P<uitalic>.+?)__"
@@ -1078,11 +1085,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             return []
         text = AsciiDocBackend._join_lines(text_data)
         runs = AsciiDocBackend._parse_inline(text, bold=bold)
+        joined = "".join(run.text for run in runs)
         if not any(
             run.bold != bold or run.italic or run.code or run.hyperlink for run in runs
         ):
+            # A cross reference without a link address still loses its markup,
+            # so the joined runs can differ from the source text.
             doc.add_text(
-                text="".join(run.text for run in runs) if bold else text,
+                text=joined if bold or joined != text else text,
                 label=DocItemLabel.PARAGRAPH,
                 parent=parent,
                 formatting=Formatting(bold=True) if bold else None,
@@ -1159,7 +1169,13 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 elif link_text is None:
                     # No link text: the target itself is shown, as written.
                     shown = match.group("macro_target") or target
-                    runs.append(_InlineRun(shown, bold, italic, hyperlink=target))
+                    if (
+                        xref := match.group("xs_target") or match.group("xm_target")
+                    ) is not None:
+                        # A cross reference without text shows its target, as
+                        # written but without a leading "#".
+                        shown = xref.strip().removeprefix("#")
+                    runs.append(_InlineRun(shown or "", bold, italic, hyperlink=target))
                     # Blank brackets have no link text, but their whitespace stays.
                     blank = match.group("url_text") or match.group("macro_text") or ""
                     if blank.isspace():
@@ -1187,7 +1203,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return runs
 
     @staticmethod
-    def _match_link(match: re.Match[str]) -> tuple[str, str | None] | None:
+    def _match_link(match: re.Match[str]) -> tuple[str | None, str | None] | None:
         """Return the target and the link text of a link match.
 
         The link text is None when the link has none, and then Asciidoctor
@@ -1201,7 +1217,38 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if match.group("mailto"):
                 target = f"mailto:{target}"
             return target, AsciiDocBackend._link_text(match.group("macro_text"))
+        if (target := match.group("xs_target")) is not None:
+            # The shorthand always names an ID of this document, even with a dot.
+            text = (match.group("xs_text") or "").strip()
+            return AsciiDocBackend._xref_address(
+                target.strip(), other_document=False
+            ), (text or None)
+        if (target := match.group("xm_target")) is not None:
+            # In the macro, a dot in the target names another document.
+            return AsciiDocBackend._xref_address(
+                target, other_document="." in target.split("#", 1)[0]
+            ), AsciiDocBackend._link_text(match.group("xm_text"))
         return None
+
+    @staticmethod
+    def _xref_address(target: str, other_document: bool) -> str | None:
+        """Return the link address of a cross reference target.
+
+        An ID of this document becomes a fragment, ``#id``, as in the HTML that
+        Asciidoctor writes. A target with a document part keeps that part, e.g.
+        ``other.adoc#id``. A natural cross reference, whose target is a section
+        title with spaces, gets no address, and neither does one that names
+        another document without a fragment: its address depends on the output
+        format and on include files this backend does not read.
+        """
+        if any(ch.isspace() for ch in target):
+            return None
+        if other_document:
+            return target if "#" in target else None
+        if "#" in target and not target.startswith("#"):
+            # A document part before the fragment, as in <<other.adoc#id>>.
+            return target
+        return target if target.startswith("#") else f"#{target}"
 
     @staticmethod
     def _link_text(attributes: str) -> str | None:
