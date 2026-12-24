@@ -10,6 +10,7 @@ repository's per-file line limit.
 import pytest
 from docling_core.types.doc import DoclingDocument, ListItem
 from docx import Document
+from docx.opc.package import OpcPackage
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
@@ -71,6 +72,36 @@ _LETTERED_LEVEL = (
     '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/>'
     '<w:lvlText w:val="%1)"/></w:lvl>'
 )
+
+
+def test_repeated_list_items_do_not_repeat_package_walks(tmp_path, monkeypatch):
+    """More items at the same level advance the marker without more package scans."""
+    walks = 0
+    iter_parts = OpcPackage.iter_parts
+
+    def count_walks(package):
+        nonlocal walks
+        walks += 1
+        return iter_parts(package)
+
+    monkeypatch.setattr(OpcPackage, "iter_parts", count_walks)
+    single = _numbering_instances_docx(
+        {91: '<w:startOverride w:val="5"/>'}, [("five", 91)]
+    )
+    assert _list_markers(_convert_docx(single, tmp_path)) == [("five", "5.")]
+    single_walks = walks
+
+    # The same numId in another document has its own level definition.
+    walks = 0
+    multiple = _numbering_instances_docx(
+        {91: '<w:startOverride w:val="2"/>'}, [("two", 91), ("three", 91), ("four", 91)]
+    )
+    assert _list_markers(_convert_docx(multiple, tmp_path)) == [
+        ("two", "2."),
+        ("three", "3."),
+        ("four", "4."),
+    ]
+    assert walks == single_walks
 
 
 def test_start_override_sets_the_start_of_a_numbering_instance(tmp_path):
