@@ -236,6 +236,9 @@ def prepare_api_request_options(
         }
     )
     owned_params.pop("chat_template_kwargs", None)
+    # As in the API VLM engine: max_completion_tokens excludes max_tokens.
+    if "max_completion_tokens" in owned_params:
+        owned_params.pop("max_tokens", None)
     return owned_params, chat
 
 

@@ -569,6 +569,27 @@ def test_named_api_prompt_only_omits_vllm_options(extraction_http, engine_type):
     assert post.call_count == 1
 
 
+@pytest.mark.parametrize("owner", ["params", "api_defaults"])
+def test_max_completion_tokens_replaces_max_tokens(extraction_http, owner):
+    """OpenAI reasoning models reject a request that contains `max_tokens`."""
+    from docling.datamodel.extraction import TextContentItem
+    from docling.models.extraction.prompt_utils import prepare_legacy_target
+
+    post, _ = extraction_http
+    model = _api_model(**{owner: {"max_completion_tokens": 256}})
+    next(
+        iter(
+            model.process(
+                [[TextContentItem(text="text")]],
+                prepare_legacy_target("{}", model.model_spec),
+            )
+        )
+    )
+    payload = post.call_args.kwargs["json"]
+    assert payload["max_completion_tokens"] == 256
+    assert "max_tokens" not in payload
+
+
 @pytest.mark.parametrize(
     "text,reason,stop",
     [
