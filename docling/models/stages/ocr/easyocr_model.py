@@ -363,6 +363,19 @@ class EasyOcrModel(BaseOcrModel):
                             for ix, line in enumerate(result)
                             if line[2] >= self.options.confidence_threshold
                         ]
+                        dropped = len(result) - len(cells)
+                        if dropped:
+                            _log.warning(
+                                "EasyOCR dropped %d of %d recognized line(s) "
+                                "with confidence below "
+                                "confidence_threshold=%s. Lower "
+                                "confidence_threshold to keep them; some "
+                                "languages (e.g. Devanagari) score "
+                                "systematically lower than English.",
+                                dropped,
+                                len(result),
+                                self.options.confidence_threshold,
+                            )
                         all_ocr_cells.extend(cells)
 
                     # Post-process the cells
