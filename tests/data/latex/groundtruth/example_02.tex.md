@@ -1,6 +1,6 @@
 ## Math Examples
 
-Inline math:  $E = mc^2$
+Inline math: $E = mc^2$
 
 Display math:
 
@@ -18,7 +18,6 @@ Sample table
 | - | - | - |
 | Alice | 25 | Boston |
 | Bob | 30 | Seattle |
-|  |  |  |
 
 ## References
 

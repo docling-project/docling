@@ -3,6 +3,8 @@
 
 import csv
 import logging
+import re
+import threading
 import warnings
 from collections.abc import Callable
 from io import BytesIO, StringIO
@@ -20,10 +22,66 @@ from docling.utils.text_decoding import decode_text
 
 _log = logging.getLogger(__name__)
 
-# Characters of the file handed to csv.Sniffer when the first line alone
-# cannot be sniffed.
 _SNIFF_SAMPLE_SIZE: Final[int] = 4096
+"""Number of characters handed to csv.Sniffer when the first line cannot be sniffed."""
+
 _DELIMITERS: Final[str] = ",;\t|:"
+"""Candidate delimiters handed to csv.Sniffer.
+
+A `sep=` hint is not limited to them.
+"""
+
+_SEP_LINE: Final[re.Pattern[str]] = re.compile(r"sep=(.)[ \t]*", re.IGNORECASE)
+"""Pattern for the first line that names the delimiter, as Excel writes it.
+
+The line is `sep=<char>`, which Excel reads as the delimiter and does not show.
+The keyword is case-insensitive: real files use both `sep=;` and `SEP=;`.
+Trailing spaces or tabs are allowed after the character.
+"""
+
+_BASE_DIALECT: Final[type[csv.Dialect]] = csv.excel
+"""Dialect the backend starts from.
+
+The `sep=` hint subclasses it, and it is the fallback when the delimiter cannot
+be detected.
+"""
+
+_MAX_FIELD_SIZE: Final[int] = 2**31 - 1
+"""Field size limit applied while a file is parsed.
+
+`csv.reader` rejects fields over 131072 characters by default. The limit is a C
+long, which has 32 bits on Windows, so `sys.maxsize` would overflow.
+"""
+
+_FIELD_SIZE_LIMIT_LOCK: Final[threading.Lock] = threading.Lock()
+"""Serializes changes to the process-wide csv field size limit."""
+
+
+def _parse_sep_hint(line: str) -> Optional[str]:
+    """Return the delimiter named by an Excel `sep=` first line, if valid.
+
+    A letter, a digit, the quote character and control characters other than
+    the tab do not name a separator, so such a line is not a hint and stays a
+    data row.
+    """
+    match = _SEP_LINE.fullmatch(line.rstrip("\r\n"))
+    if match is None:
+        return None
+    char = match.group(1)
+    if char.isalnum() or char == _BASE_DIALECT.quotechar:
+        return None
+    if not (char.isprintable() or char == "\t"):
+        return None
+    return char
+
+
+def _sep_dialect(delimiter: str) -> type[csv.Dialect]:
+    """Return `_BASE_DIALECT` with the delimiter named by a `sep=` hint."""
+    attrs = {"delimiter": delimiter}
+    return cast(
+        type[csv.Dialect],
+        type("_SepDialect", (_BASE_DIALECT,), attrs),  # ty: ignore[unsupported-dynamic-base]
+    )
 
 
 def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialect]:
@@ -45,7 +103,16 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
         # Only trust the first-line dialect if it also parses a complete record.
         next(csv.reader([head], dialect=dialect, doublequote=True, strict=True))
     except csv.Error:
-        return csv.Sniffer().sniff(read_sample(), _DELIMITERS)
+        sample = read_sample()
+        dialect = csv.Sniffer().sniff(sample, _DELIMITERS)
+        # URLs and times make `:` look consistent in a single-column file, so
+        # only accept it if it also splits the header record. That record can
+        # span several lines, so checking the first line is not enough.
+        if dialect.delimiter == ":":
+            header = next(csv.reader(StringIO(sample), dialect, doublequote=True))
+            if len(header) < 2:
+                raise csv.Error("the sniffed ':' does not split the header")
+        return dialect
 
     # A line holding more than one candidate delimiter is ambiguous on its own:
     # the sniffer then picks the first one in its preference order, e.g. `,`
@@ -176,6 +243,11 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
         head = self.content.readline()
         while head in ("\n", "\r\n", "\r"):
             head = self.content.readline()
+        data_start = 0
+        sep = _parse_sep_hint(head)
+        if sep is not None:
+            data_start = self.content.tell()
+            head = self.content.readline()
         sample_start = self.content.tell() - len(head)
 
         def read_sample() -> str:
@@ -183,33 +255,38 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
             return self.content.read(_SNIFF_SAMPLE_SIZE)
 
         try:
-            dialect: type[csv.Dialect] = _sniff_dialect(head, read_sample)
-            if dialect.delimiter not in _DELIMITERS:
-                raise RuntimeError(
-                    f"Cannot convert csv with unknown delimiter {dialect.delimiter}."
-                )
+            dialect: type[csv.Dialect]
+            if sep is not None:
+                dialect = _sep_dialect(sep)
             else:
-                _log.info(f'Parsing CSV with delimiter: "{dialect.delimiter}"')
+                dialect = _sniff_dialect(head, read_sample)
+            _log.info(f'Parsing CSV with delimiter: "{dialect.delimiter}"')
         except csv.Error as e:
             # Fall back to comma (e.g. single-column or insufficient data to detect).
             _log.info(
                 f"Could not detect delimiter ({e}), using default comma delimiter"
             )
-            dialect = csv.excel
+            dialect = _BASE_DIALECT
 
-        self.content.seek(0)
-        try:
-            result = csv.reader(
-                self.content,
-                dialect=dialect,
-                doublequote=True,
-                strict=True,
-            )
-            self.csv_data = list(result)
-        except csv.Error as e:
-            raise DocumentLoadError(
-                f"CsvDocumentBackend could not parse document with hash {self.document_hash}."
-            ) from e
+        self.content.seek(data_start)
+        # The limit is process-wide, so the lock stops concurrent conversions
+        # from restoring it while another one is parsing.
+        with _FIELD_SIZE_LIMIT_LOCK:
+            previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
+            try:
+                result = csv.reader(
+                    self.content,
+                    dialect=dialect,
+                    doublequote=True,
+                    strict=True,
+                )
+                self.csv_data = list(result)
+            except csv.Error as e:
+                raise DocumentLoadError(
+                    f"CsvDocumentBackend could not parse document with hash {self.document_hash}."
+                ) from e
+            finally:
+                csv.field_size_limit(previous_limit)
 
         # csv.reader yields [] for blank lines; ["", ...] for empty-field rows like ",,".
         # Filtering on truthiness keeps the latter and drops the former.

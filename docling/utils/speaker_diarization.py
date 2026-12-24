@@ -10,9 +10,13 @@ Assigns speaker labels to transcript segments by:
 4. Mapping each transcript segment to the dominant speaker in its time window
 """
 
+import importlib.metadata
+import importlib.util
 import logging
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -23,8 +27,6 @@ _MIN_SPEAKERS = 2
 """Minimum number of speakers to consider in clustering."""
 _MAX_SPEAKERS = 8
 """Maximum number of speakers to consider in clustering."""
-_SAME_SPEAKER_SIMILARITY = 0.85
-"""Centroid cosine similarity above which all clusters are one voice; silhouette alone cannot tell one voice from two on 1.5 s windows."""
 _WINDOW_STEP = 0.5
 """Window step in seconds; 0.5 provides fine-grained speaker boundary detection without excessive computational overhead."""
 
@@ -54,14 +56,12 @@ def _estimate_num_speakers(embeddings: np.ndarray) -> int:
         embeddings: Per-window speaker embeddings.
 
     Returns:
-        The speaker count with the highest silhouette score, or 1 when even the
-        least similar pair of its cluster centroids exceeds
-        _SAME_SPEAKER_SIMILARITY.
+        The speaker count with the highest silhouette score.
     """
     from sklearn.cluster import AgglomerativeClustering  # type: ignore[import-untyped]
     from sklearn.metrics import silhouette_score  # type: ignore[import-untyped]
 
-    best_n, best_score, best_labels = _MIN_SPEAKERS, -1.0, None
+    best_n, best_score = _MIN_SPEAKERS, -1.0
     for n in range(_MIN_SPEAKERS, min(_MAX_SPEAKERS + 1, len(embeddings))):
         labels = AgglomerativeClustering(n_clusters=n).fit_predict(embeddings)
         if len(set(labels)) < 2:
@@ -71,19 +71,37 @@ def _estimate_num_speakers(embeddings: np.ndarray) -> int:
         if score > best_score:
             best_score = score
             best_n = n
-            best_labels = labels
-    if best_labels is not None:
-        centroids = np.array(
-            [embeddings[best_labels == k].mean(axis=0) for k in range(best_n)]
-        )
-        centroids /= np.linalg.norm(centroids, axis=1, keepdims=True)
-        # The diagonal is 1, so the minimum is the least similar pair.
-        min_similarity = float((centroids @ centroids.T).min())
-        _log.debug("N=%d min centroid similarity=%.4f", best_n, min_similarity)
-        if min_similarity > _SAME_SPEAKER_SIMILARITY:
-            best_n = 1
     _log.info("Estimated %d speakers (silhouette=%.4f)", best_n, best_score)
     return best_n
+
+
+def _import_webrtcvad() -> None:
+    """Import ``webrtcvad`` before ``resemblyzer`` imports it.
+
+    ``resemblyzer`` imports ``webrtcvad`` 2.0.10, which reads its own version
+    with ``pkg_resources``. setuptools 82 and later no longer ship
+    ``pkg_resources``, so that import fails and diarization is disabled,
+    although every dependency is installed. When ``pkg_resources`` is missing,
+    import ``webrtcvad`` with a minimal stand-in that answers
+    ``get_distribution()`` from ``importlib.metadata``. The stand-in is removed
+    after the import, so no other package sees it.
+
+    Raises:
+        ImportError: If ``webrtcvad`` is not installed.
+    """
+    if "webrtcvad" in sys.modules or importlib.util.find_spec("pkg_resources"):
+        return
+
+    def get_distribution(name: str) -> SimpleNamespace:
+        return SimpleNamespace(version=importlib.metadata.version(name))
+
+    stand_in = ModuleType("pkg_resources")
+    stand_in.__dict__["get_distribution"] = get_distribution
+    sys.modules["pkg_resources"] = stand_in
+    try:
+        import webrtcvad
+    finally:
+        del sys.modules["pkg_resources"]
 
 
 def diarize(
@@ -110,6 +128,8 @@ def diarize(
     try:
         import librosa
         import soundfile as sf
+
+        _import_webrtcvad()
         from resemblyzer import VoiceEncoder
         from resemblyzer.audio import (
             audio_norm_target_dBFS,

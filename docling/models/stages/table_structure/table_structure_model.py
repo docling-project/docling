@@ -26,10 +26,15 @@ from docling.datamodel.pipeline_options import (
 )
 from docling.datamodel.settings import settings
 from docling.datamodel.spatial import BoundingBoxSpatialIndex
-from docling.models.base_table_model import BaseTableStructureModel
+from docling.models.base_table_model import (
+    BaseTableStructureModel,
+    degenerate_structure_reason,
+    keep_table_text_as_child,
+)
 from docling.models.utils.hf_model_download import download_hf_model
 from docling.utils.accelerator_utils import decide_device
 from docling.utils.profiling import TimeRecorder
+from docling.utils.text_normalization import normalize_extracted_text
 
 _log = logging.getLogger(__name__)
 
@@ -58,16 +63,22 @@ def _words_and_ocr_cells(
     merge with the native text. Without them, a table with a few native words
     (e.g. a scanned form with filled-in fields) loses all its OCR text.
 
-    - A native word under a surviving OCR line is dropped, as the merge
+    - A native cell under a surviving OCR line is dropped, as the merge
       dropped its line.
+    - A native line with no covering native word (e.g. from backends such as
+      PyPdfiumDocumentBackend that only emit textline cells) is kept unless
+      covered by a surviving OCR line.
     - An OCR engine may also report word cells (e.g. third-party OCR plugins).
-      An OCR word on a kept native word is dropped, as the merge rejected its
+      An OCR word on kept native text is dropped, as the merge rejected its
       line there. The other OCR words replace the OCR line they sit in.
     """
+    native_lines = [c for c in cluster_cells if not c.from_ocr]
     ocr_lines = [c for c in cluster_cells if c.from_ocr]
-    native_words = _uncovered([w for w in word_cells if not w.from_ocr], ocr_lines)
-    ocr_words = _uncovered([w for w in word_cells if w.from_ocr], native_words)
-    return native_words + ocr_words + _uncovered(ocr_lines, ocr_words)
+    non_empty_words = [w for w in word_cells if w.text.strip()]
+    native_words = _uncovered([w for w in non_empty_words if not w.from_ocr], ocr_lines)
+    native_cells = native_words + _uncovered(native_lines, [*native_words, *ocr_lines])
+    ocr_words = _uncovered([w for w in non_empty_words if w.from_ocr], native_cells)
+    return native_cells + ocr_words + _uncovered(ocr_lines, ocr_words)
 
 
 class TableStructureModel(BaseTableStructureModel):
@@ -305,6 +316,20 @@ class TableStructureModel(BaseTableStructureModel):
                                     "bbox": new_cell.rect.to_bounding_box().model_dump(),
                                 }
                             )
+                    if self.do_cell_matching and not tokens:
+                        # Cell matching makes cells only from tokens. Without
+                        # tokens, the table is empty, thus do not decode it.
+                        keep_table_text_as_child(table_cluster, page)
+                        table_prediction.table_map[table_cluster.id] = Table(
+                            otsl_seq=[],
+                            table_cells=[],
+                            id=table_cluster.id,
+                            page_no=page.page_no,
+                            cluster=table_cluster,
+                            label=table_cluster.label,
+                        )
+                        continue
+
                     page_input["tokens"] = tokens
 
                     tf_output = self.tf_predictor.multi_table_predict(
@@ -323,6 +348,7 @@ class TableStructureModel(BaseTableStructureModel):
                         tc = TableCell.model_validate(element)
                         if tc.bbox is not None:
                             tc.bbox = tc.bbox.scaled(1 / self.scale)
+                        tc.text = normalize_extracted_text(tc.text)
                         table_cells.append(tc)
 
                     assert "predict_details" in table_out
@@ -335,6 +361,23 @@ class TableStructureModel(BaseTableStructureModel):
                         .get("prediction", {})
                         .get("rs_seq", [])
                     )
+
+                    reason = degenerate_structure_reason(
+                        otsl_seq, self.tm_config["predict"]["max_steps"]
+                    )
+                    if reason is not None:
+                        _log.warning(
+                            "Discarding the %dx%d structure predicted for table "
+                            "%d on page %d because %s; its text is kept as a "
+                            "single cell.",
+                            num_rows,
+                            num_cols,
+                            table_cluster.id,
+                            page.page_no,
+                            reason,
+                        )
+                        num_rows, num_cols, table_cells = 0, 0, []
+                        keep_table_text_as_child(table_cluster, page)
 
                     tbl = Table(
                         otsl_seq=otsl_seq,

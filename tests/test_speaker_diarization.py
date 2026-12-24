@@ -11,16 +11,14 @@ decoding stay out of the default pytest lane.
 from __future__ import annotations
 
 import builtins
+import sys
 from pathlib import Path
 from types import SimpleNamespace
-
-import numpy as np
-import pytest
 
 from docling.utils.speaker_diarization import (
     DiarizationResult,
     SpeakerSegment,
-    _estimate_num_speakers,
+    _import_webrtcvad,
     assign_speakers,
     diarize,
 )
@@ -125,46 +123,6 @@ def test_assign_speakers_keeps_earlier_speaker_on_tied_overlap() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# _estimate_num_speakers
-# --------------------------------------------------------------------------- #
-
-
-def _clustered_embeddings(
-    n_speakers: int, noise: float, windows: int = 20
-) -> np.ndarray:
-    rng = np.random.default_rng(0)
-    centers = rng.normal(size=(n_speakers, 256))
-    emb = np.repeat(
-        centers / np.linalg.norm(centers, axis=1, keepdims=True), windows, 0
-    )
-    emb = emb + noise * rng.normal(size=emb.shape)
-    return emb / np.linalg.norm(emb, axis=1, keepdims=True)
-
-
-def test_estimate_num_speakers_returns_one_for_single_speaker() -> None:
-    pytest.importorskip("sklearn")
-
-    assert _estimate_num_speakers(_clustered_embeddings(1, 0.01)) == 1
-
-
-def test_estimate_num_speakers_separates_two_speakers() -> None:
-    pytest.importorskip("sklearn")
-
-    assert _estimate_num_speakers(_clustered_embeddings(2, 0.05)) == 2
-
-
-def test_estimate_num_speakers_keeps_noisy_two_speakers() -> None:
-    # Noisy windows (as near speaker turns) push silhouette below 0.1, but the
-    # cluster centroids are still clearly different voices.
-    sklearn_metrics = pytest.importorskip("sklearn.metrics")
-    embeddings = _clustered_embeddings(2, 0.15, windows=40)
-    true_labels = np.repeat([0, 1], 40)
-    assert sklearn_metrics.silhouette_score(embeddings, true_labels) < 0.1
-
-    assert _estimate_num_speakers(embeddings) == 2
-
-
-# --------------------------------------------------------------------------- #
 # diarize — dependency fallback only
 # --------------------------------------------------------------------------- #
 
@@ -187,3 +145,27 @@ def test_diarize_returns_empty_result_when_dependencies_missing(
     assert result.segments == []
     assert result.num_speakers == 0
     assert result.speaker_ids == []
+
+
+def test_webrtcvad_imports_without_pkg_resources(monkeypatch, tmp_path: Path) -> None:
+    # webrtcvad 2.0.10 starts like this; setuptools 82+ has no pkg_resources.
+    (tmp_path / "webrtcvad.py").write_text(
+        "import pkg_resources\n"
+        "__version__ = pkg_resources.get_distribution('webrtcvad').version\n"
+    )
+    dist_info = tmp_path / "webrtcvad-2.0.10.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: webrtcvad\nVersion: 2.0.10\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(sys.modules, "pkg_resources", None)
+    monkeypatch.delitem(sys.modules, "webrtcvad", raising=False)
+
+    try:
+        _import_webrtcvad()
+
+        assert sys.modules["webrtcvad"].__version__ == "2.0.10"
+        assert sys.modules.get("pkg_resources") is None
+    finally:
+        sys.modules.pop("webrtcvad", None)

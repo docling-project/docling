@@ -4,11 +4,13 @@
 """Tests for section-header level inference in the PDF/image pipeline."""
 
 from types import SimpleNamespace
+from unicodedata import normalize
 
 import pytest
 from docling_core.types.doc import (
     BoundingBox,
     CoordOrigin,
+    DocItemLabel,
     DoclingDocument,
     ProvenanceItem,
 )
@@ -21,19 +23,28 @@ from docling_core.types.doc.page import (
     PdfTextCell,
     SegmentedPdfPage,
 )
+from pydantic import ValidationError
 
+from docling.datamodel.base_models import Cluster, LayoutPrediction, Page
 from docling.datamodel.pipeline_options import HeadingHierarchyOptions
 from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
     HeadingHierarchyModel,
     _infer_from_numbering,
+    _match_score,
     _parse_marker,
     _strip_marker,
 )
+from docling.models.stages.heading_hierarchy.numbering_lexicon import KeywordLexicon
+
+
+def _lexicon(options: HeadingHierarchyOptions) -> KeywordLexicon:
+    return KeywordLexicon(options.numbering_keywords, options.numbering_number_words)
 
 
 def _levels(texts: list[str], **opts) -> dict[int, int]:
     headings = [SimpleNamespace(text=t) for t in texts]
-    return _infer_from_numbering(headings, HeadingHierarchyOptions(**opts))
+    options = HeadingHierarchyOptions(**opts)
+    return _infer_from_numbering(headings, options, _lexicon(options))
 
 
 def test_roman_sections_outrank_arabic_subsections():
@@ -169,6 +180,28 @@ def test_keyword_part_and_article():
     assert _parse_marker("Article 1 - Scope").family == "article"
     assert _parse_marker("Section 2").family == "article"
     assert _parse_marker("§ 1.2 Liability").family == "article"
+    assert _parse_marker("Part One.").family == "part"
+    assert _parse_marker("CHAPTER ONE").family == "chapter"
+    assert _parse_marker("ARTICLE FIRST").family == "article"
+    assert _parse_marker("Rule 12(b) Motions").family == "article"
+    assert _parse_marker("Appendix A1").family == "article"
+    assert _parse_marker("APPENDIX").family == "article"
+    assert _parse_marker("Annex: Glossary").family == "article"
+    assert _parse_marker("Appendix \u2013 Data Tables").family == "article"
+
+
+def test_keyword_followed_by_a_word_is_not_a_marker():
+    """A keyword used as an ordinary word must not outrank the real numbering."""
+    assert _parse_marker("Rule Definition") is None
+    assert _parse_marker("Part-Year Method") is None
+    assert _parse_marker("Title Insurance") is None
+    assert _parse_marker("Book Review") is None
+    assert _parse_marker("Chapter Summary") is None
+    assert _parse_marker("Section Overview") is None
+    assert _parse_marker("Schedule of Fees") is None
+
+    levels = _levels(["1. Overview", "Rule Definition", "2. Rules", "2.1 Syntax"])
+    assert levels == {0: 1, 2: 1, 3: 2}
 
 
 def test_keyword_division_and_subdivision():
@@ -287,6 +320,158 @@ def test_omitted_scheme_family_ranks_lowest():
         numbering_schemes=["arabic", "roman_u"],
     )
     assert levels == {0: 2, 1: 1}
+
+
+def test_keywords_of_another_language():
+    """Headings that differ only in the language of their keywords get the same levels."""
+    expected = {0: 1, 1: 2, 2: 2, 3: 1, 4: 2, 5: 2}
+    english = [
+        "Chapter 1",
+        "Article 1",
+        "Article 2",
+        "Chapter 2",
+        "Article 3",
+        "Article 4",
+    ]
+    polish = ["Rozdział 1", "Art. 1", "Art. 2", "Rozdział 2", "Art. 3", "Art. 4"]
+
+    assert _levels(english) == expected
+    assert _levels(polish) == {}
+    keywords = {"chapter": ["rozdział"], "article": ["art.", "artykuł"]}
+    assert _levels(polish, numbering_keywords=keywords) == expected
+
+    doc = DoclingDocument(name="t")
+    for text in polish:
+        doc.add_heading(text=text)
+    options = HeadingHierarchyOptions(use_style=False, numbering_keywords=keywords)
+    HeadingHierarchyModel(options=options).assign_heading_levels(doc)
+    assert [heading.level for heading in doc.texts] == [1, 2, 2, 1, 2, 2]
+
+
+def test_added_keywords_follow_the_rules_of_the_built_in_ones():
+    lexicon = _lexicon(
+        HeadingHierarchyOptions(
+            numbering_keywords={
+                "chapter": ["rozdział", "capítulo"],
+                "article": ["art.", "załącznik"],
+                "division": ["oddział"],
+            }
+        )
+    )
+
+    def family(text: str) -> str | None:
+        marker = _parse_marker(text, lexicon)
+        return None if marker is None else marker.family
+
+    assert family("ROZDZIAŁ I") == "chapter"
+    assert family("Capi\u0301tulo II") == "chapter"  # accent as a combining character
+    assert family("Art. 5") == "article"
+    assert family("Art.5") == "article"
+    assert family("Załącznik") == "article"
+    assert family("Załącznik: wzór wniosku") == "article"
+    assert family("Oddział 2") == "division"
+    assert family("Chapter 1") == "chapter"
+
+    # The added words are ordinary words too.
+    assert family("Art. Deco influences") is None
+    assert family("Rozdział ogólny") is None
+    assert family("Rozdziały 1") is None
+    # A word in "division" needs an enumerator, as "Division" does.
+    assert family("Oddział") is None
+    assert family("Oddział Kardiologii") is None
+
+    # Bookmark matching strips the added markers as well.
+    assert _strip_marker("Rozdział 1 Przepisy ogólne", lexicon) == "Przepisy ogólne"
+    assert _match_score("Rozdział 1 Cel", "Cel") < 0.8
+    assert _match_score("Rozdział 1 Cel", "Cel", lexicon) == pytest.approx(1.0)
+
+
+def test_decomposed_keyword_marker_strips_like_composed():
+    """A keyword written with a combining accent (NFD) strips like its NFC twin.
+
+    The lexicon pattern is compiled from NFC spellings, so the bookmark path
+    must normalize before matching the prefix; otherwise the same heading
+    matches a child bookmark in one normalization form and not the other.
+    """
+    lexicon = _lexicon(
+        HeadingHierarchyOptions(numbering_keywords={"chapter": ["étage"]})
+    )
+    for form in ("NFC", "NFD"):
+        heading = normalize(form, "Étage II Tax")
+        assert lexicon.strip_marker(heading) == "Tax"
+        assert _match_score(heading, "Tax", lexicon) == pytest.approx(1.0)
+    # A marker-free heading compares equal across normalization forms too.
+    assert _match_score(
+        normalize("NFC", "Café"), normalize("NFD", "Café")
+    ) == pytest.approx(1.0)
+
+
+def test_new_keyword_families_take_their_place_from_numbering_schemes():
+    # A Polish code has more keyword levels than the five built-in families.
+    levels = _levels(
+        [
+            "Tytuł I",
+            "Dział I",
+            "Rozdział 1",
+            "Oddział 1",
+            "Art. 1",
+            "Art. 2",
+            "Dział II",
+        ],
+        numbering_keywords={
+            "tytul": ["tytuł"],
+            "dzial": ["dział"],
+            "rozdzial": ["rozdział"],
+            "oddzial": ["oddział"],
+            "article": ["art."],
+        },
+        numbering_schemes=["tytul", "dzial", "rozdzial", "oddzial", "article"],
+    )
+    assert levels == {0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 5, 6: 2}
+
+
+def test_keyword_option_moves_a_built_in_word():
+    # In EU acts a Section holds Articles, but "section" is built into the article family.
+    texts = ["Section 1", "Article 1", "Article 2", "Section 2"]
+    assert _levels(texts) == {0: 1, 1: 1, 2: 1, 3: 1}
+
+    levels = _levels(
+        texts,
+        numbering_keywords={"section": ["section"]},
+        numbering_schemes=["part", "chapter", "section", "article"],
+    )
+    assert levels == {0: 1, 1: 2, 2: 2, 3: 1}
+
+
+def test_number_words_of_another_language():
+    texts = ["DZIAŁ PIERWSZY", "1. Zakres", "DZIAŁ DRUGI"]
+    keywords = {"part": ["dział"]}
+    assert _levels(texts, numbering_keywords=keywords) == {1: 1}
+
+    levels = _levels(
+        texts,
+        numbering_keywords=keywords,
+        numbering_number_words=["pierwszy", "drugi"],
+    )
+    assert levels == {0: 1, 1: 2, 2: 1}
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"numbering_keywords": {"tytul": ["tytuł"]}}, "numbering_schemes"),
+        ({"numbering_keywords": {"arabic": ["nr"]}}, "numeral scheme"),
+        ({"numbering_keywords": {"chapter": [" "]}}, "empty word"),
+        (
+            {"numbering_keywords": {"part": ["Dział"], "chapter": ["DZIAŁ"]}},
+            "in the families",
+        ),
+        ({"numbering_number_words": [""]}, "empty word"),
+    ],
+)
+def test_keyword_options_are_validated(options, message):
+    with pytest.raises(ValidationError, match=message):
+        HeadingHierarchyOptions(**options)
 
 
 def test_max_level_clamping_on_document():
@@ -605,3 +790,146 @@ def test_font_names_without_styling_rank_by_size_only():
     )
 
     assert levels == [1, 2, 2]
+
+
+def _numbered_and_styled_levels(rows) -> list[int]:
+    """Level of each heading from ``(text, height)`` rows, with numbering and style both on."""
+    doc = DoclingDocument(name="t")
+    cells = []
+    for i, (text, height) in enumerate(rows):
+        top = 40 * i
+        doc.add_heading(
+            text=text,
+            prov=ProvenanceItem(
+                page_no=1,
+                charspan=(0, len(text)),
+                bbox=_bbox(100, top, 500, top + height),
+            ),
+        )
+        cells.append(_cell(text, 100, top, 500, top + height))
+
+    HeadingHierarchyModel(
+        options=HeadingHierarchyOptions(enabled=True)
+    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+    return [heading.level for heading in doc.texts]
+
+
+def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_one():
+    # The example of #5790: the title of a sub-document whose numbering restarts. Style alone
+    # ranks it 3rd, the same value as the numbering level of the Arabic sections, so it used to
+    # become their sibling instead of their parent.
+    levels = _numbered_and_styled_levels(
+        [
+            ("PART 2", 24),
+            ("II. General Terms", 18),
+            ("12. Governing Law", 12),
+            ("Supplementary Terms for Product X", 15),
+            ("1. Scope", 12),
+            ("2. Exclusions", 12),
+            ("3. Claims", 12),
+        ]
+    )
+
+    assert levels == [1, 2, 3, 2, 3, 3, 3]
+
+
+def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
+    # "References" has the style of the numbered sections, so it is their peer and not a child
+    # of "2. Results". The title is more prominent than every numbered heading and takes the
+    # top level, so the numbered headings keep their levels.
+    levels = _numbered_and_styled_levels(
+        [
+            ("A Study of Heading Levels", 24),
+            ("1. Introduction", 16),
+            ("1.1 Background", 12),
+            ("2. Results", 16),
+            ("References", 16),
+            ("Notation", 10),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1, 1, 3]
+
+
+def test_unnumbered_heading_with_the_style_of_the_top_level_does_not_shift_numbering():
+    # With uniform styling the unnumbered heading is a peer of the top numbering level. Placing
+    # it above would make every numbered section a child of "Recitals".
+    levels = _numbered_and_styled_levels(
+        [
+            ("Recitals", 12),
+            ("1. Definitions", 12),
+            ("1.1 Scope", 12),
+            ("2. Term", 12),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1]
+
+
+def test_one_numbered_heading_does_not_set_the_scale_for_the_unnumbered_ones():
+    # "U.S." reads as the alpha marker "U.". If that one heading anchored the scale, every more
+    # prominent heading would collapse onto its level and the style hierarchy would be lost.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Who Must File", 20),
+            ("Filing Requirements", 16),
+            ("U.S. Citizens Living Abroad", 12),
+            ("Deceased Persons", 12),
+        ]
+    )
+
+    assert [levels[0], levels[1], levels[3]] == [1, 2, 3]
+
+
+def _finished_page(cells, clusters) -> Page:
+    page = Page(page_no=1, parsed_page=_segmented_page(cells))
+    page.predictions.layout = LayoutPrediction(
+        clusters=[
+            Cluster(id=i, label=label, bbox=_bbox(*box))
+            for i, (label, box) in enumerate(clusters)
+        ]
+    )
+    return page
+
+
+def test_retain_parsed_lines_keeps_only_heading_and_list_item_lines():
+    page = _finished_page(
+        [
+            _cell("1. Overview", 100, 50, 300, 70, font_name="Helvetica-Bold"),
+            _cell("Body text that the style signal never reads.", 100, 80, 500, 92),
+            _cell("(a) a list item", 120, 100, 300, 112),
+        ],
+        [
+            (DocItemLabel.SECTION_HEADER, (100, 50, 300, 70)),
+            (DocItemLabel.TEXT, (100, 80, 500, 92)),
+            (DocItemLabel.LIST_ITEM, (120, 100, 300, 112)),
+        ],
+    )
+    model = HeadingHierarchyModel(options=HeadingHierarchyOptions(enabled=True))
+
+    retained = model.retain_parsed_lines(page)
+
+    assert retained is not None
+    assert [cell.text for cell in retained.textline_cells] == [
+        "1. Overview",
+        "(a) a list item",
+    ]
+    assert retained.textline_cells[0].font_name == "Helvetica-Bold"
+    assert retained.dimension == page.parsed_page.dimension
+    assert retained.word_cells == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        HeadingHierarchyOptions(enabled=False),
+        HeadingHierarchyOptions(enabled=True, use_style=False),
+    ],
+)
+def test_retain_parsed_lines_keeps_nothing_without_the_style_signal(options):
+    page = _finished_page(
+        [_cell("1. Overview", 100, 50, 300, 70)],
+        [(DocItemLabel.SECTION_HEADER, (100, 50, 300, 70))],
+    )
+
+    assert HeadingHierarchyModel(options=options).retain_parsed_lines(page) is None
