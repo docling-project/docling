@@ -77,6 +77,41 @@ _HIDDEN_TAGS = frozenset(
     {"categorytree", "includeonly", "references", "script", "style", "templatedata"}
 )
 _LINK_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "mailto", "tel"})
+# Range words of Template:Convert, mapped to the text shown between two values.
+_CONVERT_RANGES = {
+    "-": "\u2013",
+    "\u2013": "\u2013",
+    "to": " to ",
+    "to(-)": " to ",
+    "to about": " to about ",
+    "and": " and ",
+    "and(-)": " and ",
+    "or": " or ",
+    ",": ", ",
+    ", and": ", and ",
+    ", or": ", or ",
+    "by": " by ",
+    "by(x)": " by ",
+    "x": " \u00d7 ",
+    "\u00d7": " \u00d7 ",
+    "xx": " \u00d7 ",
+    "*": "\u00d7",
+    "/": " / ",
+    "+": " + ",
+    "+/-": " ± ",
+    "±": " ± ",
+}
+# Smaller units that may follow a unit, as in {{convert|6|ft|2|in|m}}.
+_CONVERT_SUBUNITS = {
+    "ch": frozenset({"ft", "li", "yd"}),
+    "chain": frozenset({"ft", "li", "yd"}),
+    "foot": frozenset({"in"}),
+    "ft": frozenset({"in"}),
+    "lb": frozenset({"oz"}),
+    "mi": frozenset({"ch", "chain", "ft", "furlong", "yd"}),
+    "st": frozenset({"lb"}),
+    "yd": frozenset({"ft"}),
+}
 _MAGIC_WORDS = (
     "__NOTOC__",
     "__FORCETOC__",
@@ -256,6 +291,29 @@ def _is_infobox(name: str) -> bool:
             "subspeciesbox",
         }
     )
+
+
+def _convert_input(values: Sequence[str]) -> str:
+    """Return the measurement given to a convert template, without converting it.
+
+    The positional parameters start with a value, or with several values joined
+    by range words, followed by the input unit and any smaller unit pairs.
+    """
+    pieces = list(values[:1])
+    index = 1
+    while index + 1 < len(values) and values[index] in _CONVERT_RANGES:
+        pieces += [_CONVERT_RANGES[values[index]], values[index + 1]]
+        index += 2
+    if index < len(values):
+        unit = values[index]
+        pieces += [" ", unit]
+        while index + 2 < len(values) and values[index + 2] in _CONVERT_SUBUNITS.get(
+            unit, ()
+        ):
+            unit = values[index + 2]
+            pieces += [" ", values[index + 1], " ", unit]
+            index += 2
+    return "".join(pieces).strip()
 
 
 def _is_block(node: Syntax) -> bool:
@@ -642,7 +700,7 @@ class _Renderer:
         if name in {"ubl", "unbulleted list", "plainlist", "hlist"}:
             return "; ".join(value for value in positional if value)
         if name in {"convert", "cvt"}:
-            return " ".join(value for value in positional[:2] if value)
+            return _convert_input(positional)
         if name in {
             "birth date",
             "birth date and age",
