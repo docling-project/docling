@@ -144,9 +144,15 @@ def is_invisible(cell: TextCell) -> bool:
     )
 
 
-def _is_diagonal(cell: TextCell) -> bool:
-    """Whether a cell is neither level nor vertical, allowing 10 degrees of skew."""
-    return 10 < cell.rect.angle_360 % 90 < 80
+def _covers_same_text(cell: TextCell, other: TextCell) -> bool:
+    """Whether a cell covers the text of another one that its bounding box intersects.
+
+    The box around diagonal text, e.g. a watermark, takes up much more of the page than
+    the text, so a diagonal cell must also contain the words of the other one.
+    """
+    # Up to 10 degrees off level or vertical is skew
+    is_diagonal = 10 < cell.rect.angle_360 % 90 < 80
+    return not is_diagonal or set(other.text.split()) <= set(cell.text.split())
 
 
 def _ocr_full_page(options: OcrOptions, page: Page) -> bool:
@@ -746,14 +752,11 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     ) -> list[TextCell]:
         r"""
         Keep every prioritized cell, plus the secondary cells that overlap none of them.
-        Diagonal cells, e.g. a watermark, do not count as an overlap: their bounding box
-        covers much more of the page than their text.
         """
         idx = BoundingBoxSpatialIndex()
 
         # The R-tree bbox intersection is a weak criterion but it works.
         merged_cells = list(prioritized_cells)
-        prioritized_cells = [c for c in prioritized_cells if not _is_diagonal(c)]
 
         if len(prioritized_cells) <= len(secondary_cells):
             # Index the (smaller) prioritized cells; keep each secondary cell that
@@ -762,7 +765,8 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 idx.insert(i, cell.rect.to_bounding_box())
             for cell in secondary_cells:
                 overlaps = any(
-                    True for _ in idx.intersection(cell.rect.to_bounding_box())
+                    _covers_same_text(prioritized_cells[i], cell)
+                    for i in idx.intersection(cell.rect.to_bounding_box())
                 )
                 if not overlaps:
                     merged_cells.append(cell)
@@ -773,7 +777,11 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 idx.insert(i, cell.rect.to_bounding_box())
             overlapping_ids: set[int] = set()
             for cell in prioritized_cells:
-                overlapping_ids.update(idx.intersection(cell.rect.to_bounding_box()))
+                overlapping_ids.update(
+                    i
+                    for i in idx.intersection(cell.rect.to_bounding_box())
+                    if _covers_same_text(cell, secondary_cells[i])
+                )
             merged_cells.extend(
                 cell
                 for i, cell in enumerate(secondary_cells)

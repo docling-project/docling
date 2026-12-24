@@ -3,6 +3,7 @@
 
 """A diagonal watermark in the text layer must not displace the OCR text it crosses."""
 
+import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import BoundingRectangle, TextCell
 
@@ -13,6 +14,7 @@ from docling.models.stages.ocr.tesseract_ocr_cli_model import TesseractOcrCliMod
 
 HEADING = BoundingBox(l=40, t=20, r=260, b=35, coord_origin=CoordOrigin.TOPLEFT)
 BODY = BoundingBox(l=40, t=70, r=260, b=80, coord_origin=CoordOrigin.TOPLEFT)
+FOOTER = BoundingBox(l=40, t=280, r=260, b=290, coord_origin=CoordOrigin.TOPLEFT)
 
 # Runs at 45 degrees across the page, below the heading and through the body line
 WATERMARK = BoundingRectangle(
@@ -32,7 +34,9 @@ def _cell(text: str, rect: BoundingRectangle, from_ocr: bool) -> TextCell:
     return TextCell(index=0, text=text, orig=text, rect=rect, from_ocr=from_ocr)
 
 
-def test_watermark_does_not_displace_ocr_text():
+# The merge takes another path when the PDF cells outnumber the OCR cells
+@pytest.mark.parametrize("footer", [[], ["page 1", "of 2"]])
+def test_watermark_only_replaces_its_own_ocr_text(footer: list[str]):
     model = TesseractOcrCliModel(
         enabled=False,
         artifacts_path=None,
@@ -41,18 +45,27 @@ def test_watermark_does_not_displace_ocr_text():
     )
     heading = BoundingRectangle.from_bounding_box(HEADING)
     body = BoundingRectangle.from_bounding_box(BODY)
+    footer_line = BoundingRectangle.from_bounding_box(FOOTER)
+    # OCR engines report upright boxes
+    watermark_box = BoundingRectangle.from_bounding_box(WATERMARK.to_bounding_box())
 
     merged = model._merge_ocr_and_pdf_cells(
         ocr_cells=[
             _cell("heading (OCR)", heading, from_ocr=True),
             _cell("body (OCR)", body, from_ocr=True),
+            _cell("DRAFT", watermark_box, from_ocr=True),
         ],
         pdf_cells=[
             _cell("heading (PDF)", heading, from_ocr=False),
-            _cell("DRAFT", WATERMARK, from_ocr=False),
+            _cell("DRAFT COPY", WATERMARK, from_ocr=False),
+            *(_cell(text, footer_line, from_ocr=False) for text in footer),
         ],
         priority=_MergeCellsPriority.PDF_FIRST,
     )
 
-    # Upright PDF text still replaces the OCR reading of the same line
-    assert [c.text for c in merged] == ["heading (PDF)", "DRAFT", "body (OCR)"]
+    assert [c.text for c in merged] == [
+        "heading (PDF)",
+        "DRAFT COPY",
+        *footer,
+        "body (OCR)",
+    ]
