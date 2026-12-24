@@ -42,7 +42,8 @@ _UTF8_DAMAGE_THRESHOLD: float = 0.5
 
 _SET_ENCODING_HINT = (
     "Set the `encoding` backend option (for example "
-    '`MarkdownBackendOptions(encoding="shift_jis")`) to decode it explicitly.'
+    '`MarkdownBackendOptions(encoding="shift_jis")`), or `--text-encoding` on the '
+    "command line, to decode it explicitly."
 )
 
 
