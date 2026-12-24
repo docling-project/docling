@@ -1088,6 +1088,34 @@ def test_latex_text_symbol_macros_in_custom_macro_argument():
     ]
 
 
+def test_latex_quote_and_unit_symbol_macros():
+    """Test \\texttimes, \\textmu, the quote macros and \\slash keep their characters."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    A 3\texttimes4 grid, 5\textmu g \textpm{} 1, \textonehalf{} dose, a\textperiodcentered b.
+    See \textsection 2 and \textparagraph{} 3 for read\slash write access.
+    \textquotedblleft Yes\textquotedblright{} and \textquoteleft no\textquoteright,
+    \guillemotleft oui\guillemotright, \guillemetleft si\guillemetright,
+    \quotedblbase ja, \quotesinglbase nein.
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "A 3\u00d74 grid, 5\u00b5g ± 1, ½ dose, a·b. See §2 and ¶ 3 for read/write access. "
+        "\u201cYes\u201d and \u2018no\u2019, «oui», «si», \u201eja, \u201anein."
+    ]
+
+
 def test_latex_accent_macro():
     """Test accent macros (\\'{e}, \\`{a}) are converted to Unicode characters."""
     latex_content = rb"""
