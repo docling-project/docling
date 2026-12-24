@@ -122,10 +122,7 @@ class TableStructureModelV2(BaseTableStructureModel):
             progress=progress,
         )
 
-    # FIXME: this method is here to test the quality and performance of the
-    # bare TableFormer model on crops of tables in the ground-truth. In the near
-    # future, we expect this method to be used in `predict_tables`!
-    def _do_prediction_on_image_to_table(
+    def predict_table_crop(
         self,
         *,
         table_image: Image.Image,  # table image cropped out of the page
@@ -133,6 +130,7 @@ class TableStructureModelV2(BaseTableStructureModel):
         page_no: int,
         textcell_overlap: float = 0.3,
     ) -> Table:
+        """Predict the grid of one crop; return cell boxes in the cluster's page coordinates."""
         # Convert to PIL and preprocess
         pil_image = table_image.convert("RGB")
         image_tensor = self.transform(pil_image).unsqueeze(0).to(self.device)
