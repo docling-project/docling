@@ -400,6 +400,10 @@ docling --pipeline native --from pdf FILE
 docling --pipeline native --from pdf --parser-threads 8 FILE
 ```
 
+You can also pass `backend_options` to `NativePdfFormatOption`, for example
+`PdfBackendOptions(password=...)` for a protected PDF. The fields that you set
+replace the values from the pipeline options, and the other fields keep them.
+
 If the backend ends before returning all requested pages, the native pipeline
 logs a warning and records an error for each missing page. If any pages were
 converted, the result is `PARTIAL_SUCCESS`. If none were converted, the result
