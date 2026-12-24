@@ -672,6 +672,44 @@ def test_epub_internal_link_rewrite_leaves_text_alone(tmp_path: Path):
     assert hyperlinks == ["#note2"]
 
 
+def test_epub_comments_and_cdata_do_not_lose_text(tmp_path: Path):
+    """Comments and CDATA sections are read as the XML constructs they are.
+
+    A commented-out </body> used to end the chapter early, a commented-out
+    <body> used to start it early, and the text of a CDATA section, which is
+    common for code listings, was dropped.
+    """
+    names = ["chapter1.xhtml", "chapter2.xhtml"]
+    bodies = [
+        "<p>Before.</p><!-- old end: </body> --><p>After.</p>",
+        "<pre><code><![CDATA[if (a < b && c) { <!-- kept --> }]]></code></pre>"
+        "<p>Write <![CDATA[</body>]]> last.</p>"
+        "<p>End.</p>",
+    ]
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "cdata.epub", hrefs=names, names=names, bodies=bodies
+    )
+
+    doc = get_converter().convert(epub_path, raises_on_error=True).document
+
+    assert [item.text for item in doc.texts] == [
+        "Before.",
+        "After.",
+        "if (a < b && c) { <!-- kept --> }",
+        "Write </body> last.",
+        "End.",
+    ]
+
+
+def test_epub_commented_out_body_is_not_the_content():
+    """A <body> tag inside a comment does not start the content."""
+    xhtml = "<html><!-- <body>draft</body> --><body><p>Final.</p></body></html>"
+
+    resolved = EpubDocumentBackend._resolve_comments_and_cdata(xhtml)
+
+    assert resolved == "<html><body><p>Final.</p></body></html>"
+
+
 def test_epub_image_source_rewrite_leaves_text_alone(tmp_path: Path):
     """Only an image src of the markup is resolved inside the archive.
 
