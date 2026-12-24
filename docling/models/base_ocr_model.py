@@ -144,6 +144,11 @@ def is_invisible(cell: TextCell) -> bool:
     )
 
 
+def _is_diagonal(cell: TextCell) -> bool:
+    """Whether a cell is neither level nor vertical, allowing 10 degrees of skew."""
+    return 10 < cell.rect.angle_360 % 90 < 80
+
+
 def _ocr_full_page(options: OcrOptions, page: Page) -> bool:
     """Whether a page is OCR'd in full and its PDF cells dropped.
 
@@ -741,11 +746,14 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     ) -> list[TextCell]:
         r"""
         Keep every prioritized cell, plus the secondary cells that overlap none of them.
+        Diagonal cells, e.g. a watermark, do not count as an overlap: their bounding box
+        covers much more of the page than their text.
         """
         idx = BoundingBoxSpatialIndex()
 
         # The R-tree bbox intersection is a weak criterion but it works.
         merged_cells = list(prioritized_cells)
+        prioritized_cells = [c for c in prioritized_cells if not _is_diagonal(c)]
 
         if len(prioritized_cells) <= len(secondary_cells):
             # Index the (smaller) prioritized cells; keep each secondary cell that
