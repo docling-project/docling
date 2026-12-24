@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -22,6 +23,7 @@ from docling.backend.latex.constants import (
     MACROS_COLOR,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_HEADING,
     MACROS_IGNORED,
     MACROS_INLINE_VERBATIM,
@@ -47,9 +49,12 @@ if TYPE_CHECKING:
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
         LatexCharsNode,
+        LatexCommentNode,
         LatexEnvironmentNode,
         LatexGroupNode,
         LatexMacroNode,
+        LatexMathNode,
+        LatexSpecialsNode,
         LatexWalker,
         LatexWalkerParseError,
     )
@@ -141,6 +146,72 @@ def _strip_latex_comments(text: str) -> str:
     return "".join(parts)
 
 
+def _optional_argument_default(argnlist: list) -> str | None:
+    if len(argnlist) < 5:
+        return None
+    optional_arg = argnlist[3]
+    if optional_arg is None:
+        return None
+    raw = optional_arg.latex_verbatim()
+    if len(raw) < 2 or raw[0] != "[" or raw[-1] != "]":
+        return None
+    return raw[1:-1]
+
+
+@dataclass
+class _OptionalBracketScan:
+    """Bracket matches in one sibling list, for optional macro arguments.
+
+    Positions count the characters after the bracket, so they stay valid when
+    the text before a bracket is consumed. After a stop, a later pass
+    continues from the first node not yet scanned.
+    """
+
+    owner: list
+    closers: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
+    open_brackets: list[tuple[int, int]] = field(default_factory=list)
+    next_node: int = 0
+    stopped: bool = False
+
+
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split ``text`` at ``separator`` outside braces and escaped characters."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            current.append(text[index : index + 2])
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        if char == separator and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    parts.append("".join(current))
+    return parts
+
+
+def _strip_outer_braces(text: str) -> str:
+    text = text.strip()
+    while (
+        len(text) >= 2
+        and text.startswith("{")
+        and text.endswith("}")
+        and _latex_group_end(text, 0, "{", "}") == len(text)
+    ):
+        text = text[1:-1].strip()
+    return text
+
+
 def _simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
     cursor = _skip_latex_space(text, cursor)
     if command == "newif":
@@ -170,6 +241,9 @@ class MacroHandlerMixin:
         _input_stack: set[str]
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _custom_macro_opt_defaults: dict[str, str]
+        _active_macro_expansions: set[str]
+        _glossary_entries: dict[str, dict[str, str]]
         _masked_macro_spans: list[tuple[int, int]]
         _suppress_image_path_caption: bool
         _expansion_budget: MacroExpansionBudget
@@ -283,6 +357,7 @@ class MacroHandlerMixin:
                     match.group(2)
                 )
                 self._custom_macro_num_args[match.group(1)] = 0
+                self._custom_macro_opt_defaults.pop(match.group(1), None)
             for name, expansion in self._custom_macros.items():
                 body = expansion.strip()
                 if self._custom_macro_num_args.get(
@@ -404,18 +479,162 @@ class MacroHandlerMixin:
                             macro_def = def_arg.latex_verbatim().strip("{} ")
 
                         if macro_name:
+                            num_args = self._parse_custom_macro_num_args(num_args_arg)
                             self._custom_macros[macro_name] = _strip_latex_comments(
                                 macro_def
                             )
-                            self._custom_macro_num_args[macro_name] = (
-                                self._parse_custom_macro_num_args(num_args_arg)
-                            )
+                            self._custom_macro_num_args[macro_name] = num_args
+                            optional_default = _optional_argument_default(argnlist)
+                            if num_args > 0 and optional_default is not None:
+                                self._custom_macro_opt_defaults[macro_name] = (
+                                    optional_default
+                                )
+                            else:
+                                self._custom_macro_opt_defaults.pop(macro_name, None)
                             _log.debug(
                                 f"Registered custom macro: \\{macro_name} -> '{macro_def}'"
                             )
 
             for child_nodes in iter_child_nodelists(node):
                 self._extract_custom_macros(child_nodes, depth + 1)
+
+    def _extract_glossary_entries(self, nodes, depth: int = 0) -> None:
+        """Read glossaries definitions so reference macros can print their text."""
+        if nodes is None or depth > 10:
+            return
+        for node in nodes:
+            if isinstance(node, LatexMacroNode):
+                if node.macroname == "newacronym":
+                    self._register_acronym(node)
+                elif node.macroname == "newglossaryentry":
+                    self._register_glossary_entry(node)
+            for child_nodes in iter_child_nodelists(node):
+                self._extract_glossary_entries(child_nodes, depth + 1)
+
+    def _register_acronym(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 3:
+            return
+        key_arg, short_arg, long_arg = args[-3], args[-2], args[-1]
+        if not all(
+            isinstance(arg, LatexGroupNode) for arg in (key_arg, short_arg, long_arg)
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        short = self._nodes_to_text(short_arg.nodelist or []).strip()
+        long = self._nodes_to_text(long_arg.nodelist or []).strip()
+        option_groups = [arg for arg in args[:-3] if isinstance(arg, LatexGroupNode)]
+        options = (
+            self._parse_glossary_options(option_groups[-1]) if option_groups else {}
+        )
+
+        shortplural = options.get("shortplural") or f"{short}s"
+        longplural = options.get("longplural") or f"{long}s"
+        first = options.get("first") or f"{long} ({short})"
+        firstplural = options.get("firstplural") or f"{longplural} ({shortplural})"
+        self._glossary_entries[key] = {
+            "kind": "acronym",
+            "key": key,
+            "short": short,
+            "shortplural": shortplural,
+            "long": long,
+            "longplural": longplural,
+            "name": options.get("name") or short,
+            "text": options.get("text") or short,
+            "plural": options.get("plural") or shortplural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or long,
+            "descriptionplural": options.get("descriptionplural") or f"{long}s",
+            "symbol": options.get("symbol") or "",
+            "full": f"{long} ({short})",
+            "fullplural": f"{longplural} ({shortplural})",
+        }
+
+    def _register_glossary_entry(self, node: LatexMacroNode) -> None:
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) < 2:
+            return
+        key_arg, options_arg = args[-2], args[-1]
+        if not isinstance(key_arg, LatexGroupNode) or not isinstance(
+            options_arg, LatexGroupNode
+        ):
+            return
+        key = self._nodes_to_text(key_arg.nodelist or []).strip()
+        if not key:
+            return
+        options = self._parse_glossary_options(options_arg)
+
+        name = options.get("name") or key
+        plural = options.get("plural") or f"{name}s"
+        text = options.get("text") or name
+        first = options.get("first") or text
+        firstplural = options.get("firstplural") or plural
+        self._glossary_entries[key] = {
+            "kind": "entry",
+            "key": key,
+            "name": name,
+            "text": text,
+            "plural": plural,
+            "first": first,
+            "firstplural": firstplural,
+            "description": options.get("description") or "",
+            "descriptionplural": options.get("descriptionplural") or "",
+            "symbol": options.get("symbol") or "",
+            "short": options.get("short") or text,
+            "shortplural": options.get("shortplural") or plural,
+            "long": options.get("long") or name,
+            "longplural": options.get("longplural") or plural,
+            "full": options.get("full") or name,
+            "fullplural": options.get("fullplural") or plural,
+        }
+
+    def _parse_glossary_options(self, group: LatexGroupNode) -> dict[str, str]:
+        raw = group.latex_verbatim().strip()
+        if (
+            raw.startswith("[")
+            and raw.endswith("]")
+            and _latex_group_end(raw, 0, "[", "]") == len(raw)
+        ):
+            raw = raw[1:-1]
+        else:
+            raw = _strip_outer_braces(raw)
+        options: dict[str, str] = {}
+        for part in _split_top_level(raw, ","):
+            key, separator, value = part.partition("=")
+            key = key.strip()
+            if not separator or not key:
+                continue
+            value = _strip_outer_braces(value)
+            options[key] = self._parse_latex_fragment_to_text(value).strip()
+        return options
+
+    def _glossary_macro_to_text(self, node: LatexMacroNode) -> str | None:
+        field_macro = MACROS_GLOSSARY_FIELDS.get(node.macroname)
+        if field_macro is None:
+            return None
+        field, case_transform = field_macro
+        key = self._extract_macro_arg(node)
+        entry = self._glossary_entries.get(key)
+        if entry is None:
+            return key
+        text = entry.get(field)
+        if text is None:
+            text = entry.get("text") or entry.get("name") or key
+        if case_transform == "first":
+            return text[:1].upper() + text[1:]
+        if case_transform == "upper":
+            return text.upper()
+        return text
+
+    def _link_or_glossary_text(self, node: LatexMacroNode) -> str:
+        if node.macroname == "href":
+            return self._href_link_text(node)
+        if node.macroname == "url":
+            return self._extract_macro_arg(node)
+        return self._glossary_macro_to_text(node) or ""
 
     def _process_item_macro_inline(
         self,
@@ -523,21 +742,18 @@ class MacroHandlerMixin:
                     if node.latex_verbatim()[-1].isspace():
                         text_buffer.append(" ")
                     return consumed
-                if self._custom_macro_num_args.get(node.macroname, 0) > 0:
-                    text_buffer.append(self._parse_latex_fragment_to_text(expansion))
-                else:
-                    text_buffer.append(expansion)
+                text_buffer.append(
+                    self._parse_custom_macro_expansion(node.macroname, expansion)
+                )
             return consumed
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                text_buffer.append(f"[{ref_arg}]")
-        elif node.macroname in ("url", "href"):
-            link_text = (
-                self._href_link_text(node)
-                if node.macroname == "href"
-                else self._extract_macro_arg(node)
-            )
+            citation = self._citation_text(node)
+            if citation:
+                text_buffer.append(citation)
+        elif node.macroname in ("url", "href") or node.macroname in (
+            MACROS_GLOSSARY_FIELDS
+        ):
+            link_text = self._link_or_glossary_text(node)
             if link_text:
                 text_buffer.append(link_text)
         elif node.macroname in MACROS_COLOR:
@@ -618,10 +834,9 @@ class MacroHandlerMixin:
                     )
 
         elif node.macroname in MACROS_CITATION:
-            ref_arg = self._extract_macro_arg(node)
-            if ref_arg:
-                ref_text = f"[{ref_arg}]"
-                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=ref_text)
+            citation = self._citation_text(node)
+            if citation:
+                doc.add_text(parent=parent, label=DocItemLabel.REFERENCE, text=citation)
 
         elif node.macroname == "url":
             url_text = self._extract_macro_arg(node)
@@ -800,6 +1015,32 @@ class MacroHandlerMixin:
                 return arg.latex_verbatim().strip("{} ")
         return ""
 
+    def _citation_text(self, node: LatexMacroNode) -> str:
+        """``[key]`` for a citation or reference, with the notes of ``\\cite``.
+
+        ``\\cite[chap. 2]{key}`` gives ``[key, chap. 2]``. With two optional
+        arguments, as in ``\\citep[see][p. 3]{key}``, the first is the note
+        before the key: ``[see key, p. 3]``. This is the order of natbib and
+        biblatex. An empty note is left out.
+        """
+        key = self._extract_macro_arg(node)
+        if not key:
+            return ""
+        notes = [
+            self._nodes_to_text(arg.nodelist).strip()
+            for arg in (node.nodeargd.argnlist[:-1] if node.nodeargd else [])
+            if isinstance(arg, LatexGroupNode) and arg.delimiters == ("[", "]")
+        ]
+        prenote, postnote = "", ""
+        if len(notes) == 1:
+            postnote = notes[0]
+        elif len(notes) >= 2:
+            prenote, postnote = notes[0], notes[1]
+        text = f"{prenote} {key}" if prenote else key
+        if postnote:
+            text = f"{text}, {postnote}"
+        return f"[{text}]"
+
     def _extract_macro_arg_by_index(self, node: LatexMacroNode, index: int) -> str:
         if node.nodeargd and node.nodeargd.argnlist:
             if 0 <= index < len(node.nodeargd.argnlist):
@@ -914,7 +1155,11 @@ class MacroHandlerMixin:
                 continue
 
             if isinstance(next_node, LatexGroupNode):
-                arg_values.append(self._nodes_to_text(next_node.nodelist or []))
+                # The expansion is parsed again as LaTeX, so the argument is
+                # substituted as written: as text, \% would start a comment.
+                arg_values.append(
+                    "".join(n.latex_verbatim() for n in next_node.nodelist or [])
+                )
                 consumed += 1
                 continue
 
@@ -943,6 +1188,86 @@ class MacroHandlerMixin:
             return None
         return expansion
 
+    def _parse_custom_macro_expansion(self, macro_name: str, expansion: str) -> str:
+        if self._custom_macro_num_args.get(macro_name, 0) > 0:
+            return self._parse_latex_fragment_to_text(expansion)
+        if macro_name in self._active_macro_expansions:
+            return expansion
+        if len(self._active_macro_expansions) >= 100:
+            return expansion
+        self._active_macro_expansions.add(macro_name)
+        try:
+            if self._expansion_budget.is_exhausted():
+                return expansion
+            try:
+                parsed_nodes, _, _ = LatexWalker(
+                    expansion,
+                    tolerant_parsing=True,
+                    latex_context=LATEX_CONTEXT_DB,
+                ).get_latex_nodes()
+            except LatexWalkerParseError:
+                return expansion
+            return self._custom_expansion_nodes_to_text(parsed_nodes)
+        finally:
+            self._active_macro_expansions.discard(macro_name)
+
+    def _custom_expansion_nodes_to_text(self, nodes) -> str:
+        """Render a zero-argument macro definition without dropping unknown parts.
+
+        Commands known to the backend, such as spacing, formatting and nested
+        document macros, are processed. Unknown commands and special characters
+        stay as written so a definition that uses an external package macro does
+        not lose text.
+        """
+        text_parts: list[str] = []
+        idx = 0
+        while idx < len(nodes):
+            node = nodes[idx]
+            consumed = 0
+            if isinstance(node, LatexCharsNode):
+                text_parts.append(node.chars)
+            elif isinstance(node, LatexSpecialsNode):
+                text_parts.append(node.latex_verbatim())
+            elif isinstance(node, LatexGroupNode):
+                text_parts.append(
+                    self._custom_expansion_nodes_to_text(node.nodelist or [])
+                )
+            elif isinstance(node, LatexMacroNode):
+                if node.macroname in self._custom_macros:
+                    macro_expansion, consumed = self._expand_custom_macro_invocation(
+                        node, nodes, idx + 1
+                    )
+                    text_parts.append(
+                        self._parse_custom_macro_expansion(
+                            node.macroname, macro_expansion
+                        )
+                    )
+                else:
+                    text, consumed = self._macro_node_to_text(node, nodes, idx + 1)
+                    if text:
+                        text_parts.append(text)
+                    elif (
+                        node.macroname not in MACROS_SPACING
+                        and node.macroname not in MACROS_IGNORED
+                    ):
+                        text_parts.append(node.latex_verbatim())
+            elif isinstance(node, LatexMathNode):
+                text_parts.append(self._expand_macros(node.latex_verbatim()))
+            elif isinstance(node, LatexEnvironmentNode):
+                if node.envname in ["equation", "align", "gather"]:
+                    text_parts.append(node.latex_verbatim())
+                else:
+                    text_parts.append(
+                        self._custom_expansion_nodes_to_text(node.nodelist or [])
+                    )
+            idx += 1 + consumed
+
+        result = "".join(text_parts)
+        result = re.sub(r" +", " ", result)
+        result = re.sub(r"\n\n+", "\n\n", result)
+        # Keep edge whitespace when the expansion is inserted into surrounding text.
+        return result
+
     def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str:
         # Past the budget, the fragment is kept as written: parsing it again
         # would expand its macros again.
@@ -958,6 +1283,124 @@ class MacroHandlerMixin:
 
         return self._nodes_to_text(parsed_nodes)
 
+    def _optional_bracket_scan(self, siblings: list) -> _OptionalBracketScan:
+        """Return the bracket matches of the sibling list, scanning each node once.
+
+        Each node is scanned one time for the list, so all lookups together
+        take time linear in the size of the list. The scan checks the parse
+        timeout at each node. After a stop it keeps its state, and a later
+        lookup continues from the first node not yet scanned.
+        """
+        scans = self.__dict__.setdefault("_optional_bracket_scans", {})
+        scan = scans.get(id(siblings))
+        if scan is None or scan.owner is not siblings:
+            scan = scans[id(siblings)] = _OptionalBracketScan(siblings)
+        budget = self._expansion_budget
+        while scan.next_node < len(siblings):
+            if budget.is_stopped():
+                scan.stopped = True
+                return scan
+            node_index = scan.next_node
+            scan.next_node += 1
+            node = siblings[node_index]
+            if not isinstance(node, LatexCharsNode):
+                # Brackets inside a group or a macro argument do not count.
+                continue
+            chars = node.chars
+            length = len(chars)
+            for position, char in enumerate(chars):
+                if char == "[":
+                    scan.open_brackets.append((node_index, length - position))
+                elif char == "]" and scan.open_brackets:
+                    scan.closers[scan.open_brackets.pop()] = (
+                        node_index,
+                        length - position - 1,
+                    )
+        scan.stopped = False
+        return scan
+
+    def _parse_optional_call(
+        self, siblings: list, next_index: int
+    ) -> tuple[str, int, str] | None:
+        """Read a bracket value that follows a macro call, across sibling nodes.
+
+        Return the value as LaTeX source, the index of the node that holds the
+        closing bracket and the text after it in that node, or None when no
+        terminated bracket value follows. Whitespace and comments between the
+        call and the opening bracket are skipped. Brackets nest, and a closing
+        bracket inside a braced group does not close the value.
+        """
+        index = next_index
+        while index < len(siblings):
+            node = siblings[index]
+            if isinstance(node, LatexCommentNode) or (
+                isinstance(node, LatexCharsNode) and not node.chars.strip()
+            ):
+                index += 1
+                continue
+            break
+        if index >= len(siblings) or not isinstance(siblings[index], LatexCharsNode):
+            return None
+        first = siblings[index].chars
+        open_at = len(first) - len(first.lstrip())
+        if first[open_at] != "[":
+            return None
+
+        scan = self._optional_bracket_scan(siblings)
+        close = scan.closers.get((index, len(first) - open_at))
+        if close is None or scan.stopped:
+            return None
+        close_index, after_close = close
+
+        if close_index == index:
+            parts = [first[open_at : len(first) - after_close - 1]]
+        else:
+            parts = [first[open_at:]]
+            for node in siblings[index + 1 : close_index]:
+                parts.append(
+                    node.chars
+                    if isinstance(node, LatexCharsNode)
+                    else node.latex_verbatim()
+                )
+            last = siblings[close_index]
+            parts.append(last.chars[: len(last.chars) - after_close - 1])
+        value = "".join(parts)[1:]
+        closing_chars = siblings[close_index].chars
+        return value, close_index, closing_chars[len(closing_chars) - after_close :]
+
+    def _optional_macro_call_args(
+        self,
+        macro_name: str,
+        siblings: list,
+        next_index: int,
+        expected_arg_count: int,
+    ) -> tuple[list[str], int, LatexCharsNode | None, str] | None:
+        parsed = self._parse_optional_call(siblings, next_index)
+        chars_node: LatexCharsNode | None = None
+        saved_chars = ""
+        if parsed is None:
+            value = self._custom_macro_opt_defaults[macro_name]
+            node_index = next_index
+        else:
+            # Nodes up to the one that holds the closing ``]`` are consumed;
+            # that node keeps only the text after the ``]``.
+            value, node_index, remainder = parsed
+            chars_node = siblings[node_index]
+            saved_chars = chars_node.chars
+            chars_node.chars = remainder
+
+        skipped = node_index - next_index
+        braced_needed = expected_arg_count - 1
+        arg_values, braced_consumed = self._extract_custom_macro_invocation_args(
+            siblings, node_index, braced_needed
+        )
+        consumed = skipped + braced_consumed
+        if len(arg_values) < braced_needed:
+            if chars_node is not None:
+                chars_node.chars = saved_chars
+            return None
+        return [value, *arg_values], consumed, chars_node, saved_chars
+
     def _expand_custom_macro_invocation(
         self, node: LatexMacroNode, siblings: list, next_index: int
     ) -> tuple[str, int]:
@@ -970,11 +1413,54 @@ class MacroHandlerMixin:
         expected_arg_count = self._custom_macro_num_args.get(node.macroname, 0)
         arg_values: list[str] = []
         consumed = 0
-        if expected_arg_count > 0:
-            arg_values, consumed = self._extract_custom_macro_invocation_args(
-                siblings, next_index, expected_arg_count
+        node_args = (node.nodeargd.argnlist or []) if node.nodeargd else []
+        chars_node: LatexCharsNode | None = None
+        saved_chars = ""
+        used_optional = False
+        if expected_arg_count > 0 and node.macroname in self._custom_macro_opt_defaults:
+            if node_args:
+                # A known macro, such as a redefined heading, may already
+                # have its optional argument attached to the invocation.
+                parsed_optional = next(
+                    (
+                        arg
+                        for arg in node_args
+                        if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "["
+                    ),
+                    None,
+                )
+                default = self._custom_macro_opt_defaults[node.macroname]
+                arg_values.append(
+                    parsed_optional.latex_verbatim()[1:-1]
+                    if parsed_optional is not None
+                    else default
+                )
+            else:
+                optional_args = self._optional_macro_call_args(
+                    node.macroname, siblings, next_index, expected_arg_count
+                )
+                if optional_args is not None:
+                    arg_values, consumed, chars_node, saved_chars = optional_args
+                    used_optional = True
+        if not used_optional and expected_arg_count > 0:
+            # The parser attaches braced arguments of known macros to the
+            # invocation. Read them before any arguments in the siblings.
+            parsed_args = [
+                arg
+                for arg in node_args
+                if isinstance(arg, LatexGroupNode) and arg.delimiters[0] == "{"
+            ]
+            parsed_values, _ = self._extract_custom_macro_invocation_args(
+                parsed_args, 0, expected_arg_count - len(arg_values)
             )
+            arg_values += parsed_values
+            more_values, consumed = self._extract_custom_macro_invocation_args(
+                siblings, next_index, expected_arg_count - len(arg_values)
+            )
+            arg_values += more_values
         if expected_arg_count <= 0 or len(arg_values) < expected_arg_count:
+            if chars_node is not None:
+                chars_node.chars = saved_chars
             definition = self._custom_macros[node.macroname]
             if not budget.spend(len(definition)):
                 return node.latex_verbatim(), 0
@@ -983,10 +1469,11 @@ class MacroHandlerMixin:
         expansion = self._render_custom_macro_expansion(
             node.macroname, arg_values, budget.remaining_chars()
         )
-        if expansion is None:
-            budget.exceed()
-            return node.latex_verbatim(), 0
-        if not budget.spend(len(expansion)):
+        if expansion is None or not budget.spend(len(expansion)):
+            if chars_node is not None:
+                chars_node.chars = saved_chars
+            if expansion is None:
+                budget.exceed()
             return node.latex_verbatim(), 0
         return expansion, consumed
 

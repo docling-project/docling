@@ -24,7 +24,13 @@ MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
 MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
 
-MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"])
+MACROS_CITATION_VARIANTS = frozenset(
+    ["citealt", "citeauthor", "citeyear", "pageref", "autoref", "cref", "Cref", "vref"]
+)
+
+MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"]) | (
+    MACROS_CITATION_VARIANTS
+)
 
 MACROS_COLOR = frozenset(["color", "definecolor", "colorlet"])
 
@@ -151,6 +157,24 @@ MACROS_IGNORED = frozenset(
         "hyphenation",
         "overfullrule",
         "protect",
+        # Drawing commands. Their arguments are lengths and column ranges, not
+        # text. pylatexenc only drops them when the argument spec is known.
+        "cline",
+        "cmidrule",
+        "toprule",
+        "midrule",
+        "bottomrule",
+        "specialrule",
+        "rule",
+        # Table colors, dropped for the same reason.
+        "cellcolor",
+        "rowcolor",
+        "rowcolors",
+        "arrayrulecolor",
+        "doublerulesepcolor",
+        "index",
+        "newacronym",
+        "newglossaryentry",
     ]
 )
 
@@ -161,6 +185,70 @@ MACROS_ACCENTS = frozenset(
 # Text-mode letters typed as macros without an argument, e.g. \o (ø), \ss (ß).
 MACROS_LETTERS = frozenset(
     ["o", "O", "l", "L", "i", "j", "ss", "aa", "AA", "ae", "AE", "oe", "OE"]
+)
+
+# Text-mode symbols typed as macros without an argument, e.g. \S (§), \ldots (…).
+# latex2text drops several of these, so they are listed here. \textbullet is
+# left out: a list item's \item[\textbullet] label stands for the default marker.
+MACROS_TEXT_SYMBOLS: dict[str, str] = {
+    "ldots": "…",
+    "dots": "…",
+    "textellipsis": "…",
+    "S": "§",
+    "P": "¶",
+    "textbackslash": "\\",
+    "textasciitilde": "~",
+    "textasciicircum": "^",
+    "textless": "<",
+    "textgreater": ">",
+    "textbar": "|",
+    "textunderscore": "_",
+    "textbraceleft": "{",
+    "textbraceright": "}",
+    "textdollar": "$",
+    "copyright": "©",
+    "textcopyright": "©",
+    "textregistered": "®",
+    "texttrademark": "™",
+    "pounds": "£",
+    "textsterling": "£",
+    "euro": "€",
+    "texteuro": "€",
+    "dag": "†",
+    "ddag": "‡",
+    "textdagger": "†",
+    "textdaggerdbl": "‡",
+    "textendash": "\u2013",
+    "textemdash": "\u2014",
+    "textdegree": "°",
+    "TeX": "TeX",
+    "LaTeX": "LaTeX",
+    "LaTeXe": "LaTeX2e",
+}
+
+# These macros start a new paragraph, so text on each side must not join.
+MACROS_PARAGRAPH_BREAK = frozenset(
+    [
+        "par",
+        "newpage",
+        "clearpage",
+        "cleardoublepage",
+    ]
+)
+
+# These macros take the place of a space between two words, even when the
+# source has no space after the macro name.
+MACROS_WORD_SEPARATOR = frozenset(
+    [
+        "linebreak",
+        "\\",
+        "quad",
+        "qquad",
+        "enspace",
+        "enskip",
+        "thinspace",
+        "hspace",
+    ]
 )
 
 MACROS_SPACING = frozenset(
@@ -292,3 +380,50 @@ TABLE_MACROS_IGNORE = frozenset(
         "endlastfoot",
     ]
 )
+
+MACROS_GLOSSARY_FIELDS: dict[str, tuple[str, str]] = {
+    "gls": ("first", "none"),
+    "glspl": ("firstplural", "none"),
+    "Gls": ("first", "first"),
+    "Glspl": ("firstplural", "first"),
+    "GLS": ("first", "upper"),
+    "GLSpl": ("firstplural", "upper"),
+    "glsfirst": ("first", "none"),
+    "glsfirstpl": ("firstplural", "none"),
+    "Glsfirst": ("first", "first"),
+    "Glsfirstpl": ("firstplural", "first"),
+    "GLSfirst": ("first", "upper"),
+    "GLSfirstpl": ("firstplural", "upper"),
+    "acrshort": ("short", "none"),
+    "acrshortpl": ("shortplural", "none"),
+    "Acrshort": ("short", "first"),
+    "Acrshortpl": ("shortplural", "first"),
+    "ACRshort": ("short", "upper"),
+    "ACRshortpl": ("shortplural", "upper"),
+    "acrlong": ("long", "none"),
+    "acrlongpl": ("longplural", "none"),
+    "Acrlong": ("long", "first"),
+    "Acrlongpl": ("longplural", "first"),
+    "ACRlong": ("long", "upper"),
+    "ACRlongpl": ("longplural", "upper"),
+    "acrfull": ("full", "none"),
+    "acrfullpl": ("fullplural", "none"),
+    "Acrfull": ("full", "first"),
+    "Acrfullpl": ("fullplural", "first"),
+    "ACRfull": ("full", "upper"),
+    "ACRfullpl": ("fullplural", "upper"),
+    "glsentrytext": ("text", "none"),
+    "glsentryname": ("name", "none"),
+    "glsentryplural": ("plural", "none"),
+    "glsentryfirst": ("first", "none"),
+    "glsentryfirstplural": ("firstplural", "none"),
+    "glsentrydesc": ("description", "none"),
+    "glsentrydescplural": ("descriptionplural", "none"),
+    "glsentrysymbol": ("symbol", "none"),
+    "glsentryshort": ("short", "none"),
+    "glsentryshortplural": ("shortplural", "none"),
+    "glsentrylong": ("long", "none"),
+    "glsentrylongplural": ("longplural", "none"),
+    "glsentryfull": ("full", "none"),
+    "glsentryfullpl": ("fullplural", "none"),
+}

@@ -4,15 +4,17 @@
 import re
 from io import BytesIO
 
+import pytest
 from docling_core.types.doc import ContentLayer, DocItemLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
+from docling.document_converter import DocumentConverter
 
 
 def test_latex_subparagraph_heading():
-    """Test \\subparagraph emits heading level 5"""
+    """Test \\paragraph and \\subparagraph emit heading levels 4 and 5"""
     latex_content = b"""
     \\documentclass{article}
     \\begin{document}
@@ -32,11 +34,85 @@ def test_latex_subparagraph_heading():
     doc = backend.convert()
 
     headers = [t for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
-    assert any("Subpara Level" in h.text for h in headers)
+    assert [(h.text, h.level) for h in headers] == [
+        ("Para Level", 4),
+        ("Subpara Level", 5),
+    ]
 
     md = doc.export_to_markdown()
     assert "Content A" in md
     assert "Content B" in md
+
+
+def _body_items(latex_content: bytes) -> list[tuple[str, int | None, str]]:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    return [
+        (item.label.value, getattr(item, "level", None), item.text)
+        for item in doc.texts
+        if item.content_layer == ContentLayer.BODY
+    ]
+
+
+def test_latex_paragraph_and_part_starred_and_short_title():
+    """Test starred \\paragraph and \\part, and an optional short title, give headings"""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \part*{Unnumbered Part}
+    \part[Short]{Long Part}
+    \paragraph*{Unnumbered Para} Text A.
+    \paragraph[Short]{Long Para} Text B.
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("section_header", 1, "Unnumbered Part"),
+        ("section_header", 1, "Long Part"),
+        ("section_header", 4, "Unnumbered Para"),
+        ("text", None, "Text A."),
+        ("section_header", 4, "Long Para"),
+        ("text", None, "Text B."),
+    ]
+
+
+def test_latex_redefined_paragraph_and_part_keep_their_arguments():
+    """Test a document's own \\paragraph and \\part expand with their arguments"""
+    latex_content = rb"""
+    \documentclass{article}
+    \renewcommand{\paragraph}[1]{#1}
+    \renewcommand{\part}[1]{Part: #1.}
+    \begin{document}
+    \paragraph{Keep me} Body.
+
+    \part{Keep me too}
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("text", None, "Keep me Body."),
+        ("text", None, "Part: Keep me too."),
+    ]
+
+
+def test_latex_redefined_paragraph_keeps_optional_argument():
+    latex_content = rb"""
+    \documentclass{article}
+    \renewcommand{\paragraph}[2][Default]{#1: #2.}
+    \begin{document}
+    \paragraph[Custom]{First}
+
+    \paragraph{Second}
+    \end{document}
+    """
+    assert _body_items(latex_content) == [
+        ("text", None, "Custom: First."),
+        ("text", None, "Default: Second."),
+    ]
 
 
 def test_latex_bibliography():
@@ -145,6 +221,67 @@ def test_latex_citations():
     assert "[eq:main]" in md
 
 
+def test_latex_reference_macros_use_brackets(tmp_path):
+    """Reference and citation variants mark the key like \\ref and \\cite."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    See \ref{sec:m}, \pageref{sec:m}, \autoref{sec:m}, \cref{sec:m},
+    \Cref{sec:m} and \vref{sec:m}.
+    As \cite{knuth84}, \citealt{knuth84}, \citeauthor{knuth84} and
+    \citeyear{knuth84} show.
+    \end{document}
+    """
+    latex_path = tmp_path / "refs.tex"
+    latex_path.write_bytes(latex_content)
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    md = doc.export_to_markdown()
+    assert md == (
+        "See [sec:m], [sec:m], [sec:m], [sec:m], [sec:m] and [sec:m]. "
+        "As [knuth84], [knuth84], [knuth84] and [knuth84] show."
+    )
+
+
+def test_latex_starred_reference_macros_use_labels(tmp_path):
+    latex_path = tmp_path / "starred-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \pageref*{p:1}, \autoref*{eq:2}, \cref*{sec:a,sec:b}, \Cref*{sec:c}, "
+        rb"\vref*{tab:t} and \vref{tab:u}."
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert doc.export_to_markdown() == (
+        "See [p:1], [eq:2], [sec:a,sec:b], [sec:c], [tab:t] and [tab:u]."
+    )
+
+
+def test_latex_reference_variants_in_table_and_nested_text(tmp_path):
+    latex_path = tmp_path / "nested-refs.tex"
+    latex_path.write_bytes(
+        rb"\documentclass{article}\begin{document}"
+        rb"See \textbf{\textit{\autoref*{eq:nested}}}."
+        rb"\begin{tabular}{ll} \cref{sec:cell} & \citeauthor{author} \\ \end{tabular}"
+        rb"\end{document}"
+    )
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.LATEX])
+    doc = converter.convert(latex_path).document
+
+    assert "[eq:nested]" in doc.export_to_markdown()
+    assert len(doc.tables) == 1
+    assert [cell.text.strip() for cell in doc.tables[0].data.table_cells] == [
+        "[sec:cell]",
+        "[author]",
+    ]
+
+
 def test_latex_citet_macro():
     """Test citet macro (textual citation)"""
     latex_content = b"""
@@ -244,3 +381,129 @@ def test_latex_nested_formatting_macros():
 
         leaked = re.findall(r"\\[a-zA-Z]+", all_text)
         assert not leaked, f"[{description}] leaked raw LaTeX commands: {leaked}"
+
+
+def _convert_latex_body(body: bytes, preamble: bytes = b""):
+    latex_content = (
+        b"\\documentclass{article}\n\\usepackage{makeidx}\n\\makeindex\n"
+        + preamble
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert()
+
+
+@pytest.mark.parametrize(
+    ("description", "body", "expected"),
+    [
+        (
+            "paragraph",
+            b"Cats\\index{cat} are animals\\index{animal!cat}.",
+            ["Cats are animals."],
+        ),
+        (
+            "optional index name",
+            b"Knuth\\index[names]{Knuth, Donald} wrote it.",
+            ["Knuth wrote it."],
+        ),
+        (
+            "entry with formatting and a cross-reference",
+            b"Markup\\index{markup!\\textbf{bold}|see{style}} text.",
+            ["Markup text."],
+        ),
+        (
+            "heading",
+            b"\\section{Cats\\index{cat}}\nBody.",
+            ["Cats", "Body."],
+        ),
+        (
+            "list item",
+            b"\\begin{itemize}\\item Cats\\index{cat} purr.\\end{itemize}",
+            ["Cats purr."],
+        ),
+        (
+            "caption",
+            b"\\begin{figure}\\caption{A cat\\index{cat} photo.}\\end{figure}",
+            ["A cat photo."],
+        ),
+        (
+            "formatting macro",
+            b"See \\emph{cats\\index{cat}} here.",
+            ["See cats here."],
+        ),
+        (
+            "footnote",
+            b"Text\\footnote{Note\\index{note} here.} more.",
+            ["Text", "Note here.", "more."],
+        ),
+        (
+            "printed index",
+            b"Body.\n\\printindex",
+            ["Body."],
+        ),
+    ],
+)
+def test_latex_index_entries_are_not_body_text(
+    description: str, body: bytes, expected: list[str]
+):
+    doc = _convert_latex_body(body)
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == expected, f"[{description}] got: {texts!r}"
+
+
+def test_latex_index_entries_are_not_table_cell_text():
+    doc = _convert_latex_body(
+        b"\\begin{tabular}{ll}Cat\\index{cat} & Dog\\index{dog}\\\\ \\end{tabular}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Cat", "Dog"]
+
+
+def test_latex_glossary_macros_use_newacronym_entries():
+    doc = _convert_latex_body(
+        b"The \\gls{pdf} file. Later, \\acrshort{pdf} and \\acrlong{pdf}.",
+        preamble=b"\\newacronym{pdf}{PDF}{Portable Document Format}",
+    )
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "The Portable Document Format (PDF) file. "
+        "Later, PDF and Portable Document Format."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"\\gls{cat}", "cat"),
+        (b"\\glspl{cat}", "cats"),
+        (b"\\Gls{cat}", "Cat"),
+        (b"\\GLS{cat}", "CAT"),
+        (b"\\acrlongpl{pdf}", "Portable Document Formats"),
+        (b"\\acrfull{pdf}", "Portable Document Format (PDF)"),
+        (b"\\acrfullpl{pdf}", "Portable Document Formats (PDFs)"),
+        (b"\\glsentrytext{cat}", "cat"),
+        (b"\\glsentrydesc{cat}", "a small animal"),
+    ],
+)
+def test_latex_glossary_macros_use_newglossaryentry_fields(body: bytes, expected: str):
+    preamble = (
+        b"\\newacronym[longplural={Portable Document Formats},"
+        b"shortplural={PDFs}]{pdf}{PDF}{Portable Document Format}\n"
+        b"\\newglossaryentry{cat}{name={cat},description={a small animal},"
+        b"plural={cats}}"
+    )
+    doc = _convert_latex_body(body, preamble=preamble)
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [expected]

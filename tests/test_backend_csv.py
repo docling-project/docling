@@ -421,6 +421,14 @@ def test_utf8_bom_is_not_part_of_the_first_cell(tmp_path):
         ("Sep=;\nName;Price\nApple;1,50\n", ["Name", "Price", "Apple", "1,50"]),
         ("sep=,\r\nName,Price\r\nApple,1.50\r\n", ["Name", "Price", "Apple", "1.50"]),
         ("sep=\t\nName\tPrice\nApple\t1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        ("sep=^\nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        ("sep=^ \nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        ("sep=^\t\nName^Price\nApple^1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        ("sep= \nName Price\nApple 1.50\n", ["Name", "Price", "Apple", "1.50"]),
+        (
+            "sep=^\nName^Price\nApple, Inc.^1,50\n",
+            ["Name", "Price", "Apple, Inc.", "1,50"],
+        ),
         ("\ufeffsep=|\nName|Price\nApple|1.50\n", ["Name", "Price", "Apple", "1.50"]),
         ("\ufeffSEP=|\nName|Price\nApple|1.50\n", ["Name", "Price", "Apple", "1.50"]),
     ],
@@ -431,13 +439,67 @@ def test_excel_sep_line_sets_the_delimiter(csv_text, expected):
     Excel writes and reads this line, typically for files whose values contain
     the delimiter the sniffer would otherwise pick, such as decimal commas.
     The keyword matches in any letter case, so `SEP=;` is the same instruction
-    as `sep=;` and is not kept as a header row.
+    as `sep=;` and is not kept as a header row. The hint is not limited to the
+    candidates the sniffer uses, so a custom delimiter such as `^` or a space
+    is accepted too. Spaces or tabs after the character are ignored.
     """
     conv_result = get_converter().convert(
         DocumentStream(name="sep.csv", stream=BytesIO(csv_text.encode())),
         raises_on_error=True,
     )
     cells = conv_result.document.tables[0].data.table_cells
+    assert [cell.text for cell in cells] == expected
+
+
+@pytest.mark.parametrize(
+    "csv_text, expected",
+    [
+        (
+            "sep=a\nName,Price\nApple,1.50\n",
+            ["sep=a", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            "sep=1\nName,Price\nApple,1.50\n",
+            ["sep=1", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            'sep="\nName,Price\nApple,1.50\n',
+            ['sep="', "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            # A form feed, not a NUL: Python 3.10 rejects a NUL in any CSV line.
+            "sep=\x0c\nName,Price\nApple,1.50\n",
+            ["sep=\x0c", "Name", "Price", "Apple", "1.50"],
+        ),
+        (
+            "sep=##\nName##Price\nApple##1.50\n",
+            ["sep=##", "Name##Price", "Apple##1.50"],
+        ),
+        ("sep=^ x\nName^Price\nApple^1.50\n", ["sep=^ x", "Name^Price", "Apple^1.50"]),
+    ],
+    ids=[
+        "letter",
+        "digit",
+        "quote_character",
+        "control_character",
+        "two_characters",
+        "junk_after_character",
+    ],
+)
+def test_sep_line_that_is_not_a_hint(csv_text: str, expected: list[str]) -> None:
+    """A first line that does not name one usable separator stays a data row.
+
+    A letter or a digit would split every field, `csv.reader` rejects the quote
+    character as a delimiter, a control character other than the tab does not
+    separate fields, and a hint names exactly one character. Such a line is far
+    more likely data than a malformed hint, so it is kept as a row.
+    """
+    conv_result = get_converter().convert(
+        DocumentStream(name="sep.csv", stream=BytesIO(csv_text.encode())),
+        raises_on_error=True,
+    )
+    cells = conv_result.document.tables[0].data.table_cells
+
     assert [cell.text for cell in cells] == expected
 
 
@@ -651,3 +713,44 @@ def test_field_over_default_csv_limit_is_kept():
     assert (table.num_rows, table.num_cols) == (3, 2)
     assert table.table_cells[3].text == long_text
     assert csv.field_size_limit() == limit_before
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("url", "https://example.com/page"),
+        ("time", "10:30"),
+        ("timestamp", "2026-11-01T10:30:00"),
+    ],
+)
+def test_colon_in_single_column_values_is_not_a_delimiter(header, value):
+    # csv.Sniffer only accepts a delimiter missing from the header if enough
+    # rows contain it: at least 22 here on Python 3.11. Use 30 to be safe.
+    rows = [header, *[value] * 30]
+
+    result = get_converter().convert(
+        DocumentStream(name="single.csv", stream=BytesIO("\n".join(rows).encode()))
+    )
+
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (31, 1)
+    assert [cell.text for cell in table.table_cells] == rows
+    assert result.document.export_to_markdown().count(value) == 30
+
+
+def test_colon_delimiter_after_quoted_multiline_header_field():
+    """The first physical line has no colon, but the header record does."""
+    payload = '"full\nname":uid\n' + "".join(f"user{i}:{i}\n" for i in range(30))
+
+    result = get_converter().convert(
+        DocumentStream(name="colon.csv", stream=BytesIO(payload.encode()))
+    )
+
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (31, 2)
+    assert [cell.text for cell in table.table_cells[:4]] == [
+        "full\nname",
+        "uid",
+        "user0",
+        "0",
+    ]

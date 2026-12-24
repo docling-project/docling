@@ -18,14 +18,19 @@ from docling_core.types.doc.document import (
 from docling.backend.latex.constants import (
     MACROS_ACCENTS,
     MACROS_CITATION,
+    MACROS_CITATION_VARIANTS,
     MACROS_COLOR_INLINE,
     MACROS_ESCAPED,
+    MACROS_GLOSSARY_FIELDS,
     MACROS_IGNORED,
     MACROS_LETTERS,
+    MACROS_PARAGRAPH_BREAK,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
+    MACROS_TEXT_SYMBOLS,
+    MACROS_WORD_SEPARATOR,
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
@@ -62,6 +67,12 @@ _BRACED_GROUP = r"\{(?:[^{}]|\{[^{}]*\})*\}"
 # A [...] optional argument whose braced values may contain brackets,
 # as in [caption={A [b] c}].
 _OPTIONAL_ARGUMENT = rf"\[(?:[^\[\]{{}}]|{_BRACED_GROUP})*\]"
+# A listings dialect that names another language than its base language.
+_LISTINGS_DIALECT_LANGUAGES = {
+    ("sharp", "c"): "c#",
+    ("objective", "c"): "objective-c",
+    ("visual", "basic"): "vb",
+}
 
 
 def iter_child_nodelists(node: Any) -> Iterator[list]:
@@ -80,6 +91,7 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
         def _process_nodes(
@@ -97,6 +109,10 @@ class TextHelperMixin:
             self, node: Any, siblings: list, next_index: int
         ) -> tuple[str, int]: ...
         def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
+        def _parse_custom_macro_expansion(
+            self, macro_name: str, expansion: str
+        ) -> str: ...
+        def _glossary_macro_to_text(self, node: Any) -> str | None: ...
 
     def _add_text(
         self,
@@ -244,16 +260,36 @@ class TextHelperMixin:
         if isinstance(item, ListItem):
             self._list_item_lines.pop(item.self_ref, None)
 
-    def _char_macro_to_text(self, node: LatexMacroNode) -> str | None:
-        """Return the Unicode text of an accent or letter macro.
+    @staticmethod
+    def _specials_to_text(node: LatexSpecialsNode) -> str:
+        """Return the text of a tie or ligature such as ``~``, ``--`` or ``````.
 
-        ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ`` and ``\\ss`` gives ``ß``.
+        A tie is a space, as in the metadata handler; the others become the
+        characters they typeset: en and em dashes, curly quotes, inverted ! and ?.
+        ``&`` separates table cells, which the table parser handles, so it gives
+        no text.
+        """
+        if node.specials_chars == "&":
+            return ""
+        if node.specials_chars == "~":
+            return " "
+        return LatexNodes2Text().nodelist_to_text([node])
+
+    def _char_macro_to_text(self, node: LatexMacroNode) -> str | None:
+        """Return the Unicode text of an accent, letter, symbol or separator macro.
+
+        ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß`` and
+        ``\\S`` gives ``§``.
         ``None`` means the node is not one of these: another macro, or a name
         the document redefines.
         """
         name = node.macroname
         if name in self._custom_macros:
             return None
+        if name in MACROS_PARAGRAPH_BREAK:
+            return "\n\n"
+        if name in MACROS_WORD_SEPARATOR:
+            return " "
         if name in MACROS_ACCENTS:
             args = node.nodeargd.argnlist if node.nodeargd else []
             arg = next((a for a in args if a is not None), None)
@@ -263,6 +299,8 @@ class TextHelperMixin:
                 text = LatexNodes2Text().nodelist_to_text([node])
         elif name in MACROS_LETTERS:
             text = LatexNodes2Text().nodelist_to_text([node])
+        elif name in MACROS_TEXT_SYMBOLS:
+            text = MACROS_TEXT_SYMBOLS[name]
         else:
             return None
         # \~{} and \^{} are the usual way to typeset a literal ~ or ^, which
@@ -409,6 +447,9 @@ class TextHelperMixin:
                 )
             elif isinstance(node, LatexMathNode):
                 self._process_math_node(node, doc, parent, text_buffer, flush_fn)
+            elif isinstance(node, LatexSpecialsNode):
+                if text := self._specials_to_text(node):
+                    text_buffer.append(text)
             elif isinstance(node, LatexEnvironmentNode) and node.envname == "math":
                 math_text = self._clean_math(node.latex_verbatim(), node.envname)
                 if math_text:
@@ -476,12 +517,63 @@ class TextHelperMixin:
             return re.sub(r"\A(?:[ \t]*\r?\n)+", "", match.group(1)).rstrip()
         return latex_str
 
+    @staticmethod
+    def _code_environment_language(latex_str: str, env_name: str) -> str | None:
+        """Return the language that a code environment declares, if any.
+
+        minted names it in its mandatory argument. lstlisting names it in the
+        ``language`` key of its optional argument, with an optional dialect, as
+        in ``language={[Sharp]C}``.
+        """
+        name = re.escape(env_name)
+        match = re.search(
+            rf"\\begin\{{{name}\}}(?P<options>{_OPTIONAL_ARGUMENT})?"
+            rf"(?P<language>{_BRACED_GROUP})?",
+            latex_str,
+        )
+        if match is None:
+            return None
+        if env_name == "minted":
+            language = match.group("language")
+            return language[1:-1].strip() if language else None
+        if env_name != "lstlisting" or not match.group("options"):
+            return None
+
+        # Split the key=value list at the commas outside braces.
+        options = match.group("options")[1:-1]
+        value: str | None = None
+        depth = 0
+        start = 0
+        for index, char in enumerate(options + ","):
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth = max(depth - 1, 0)
+            elif char == "," and depth == 0:
+                key, sep, item = options[start:index].partition("=")
+                if sep and key.strip() == "language":
+                    value = item.strip()
+                start = index + 1
+        if value is None:
+            return None
+        if value.startswith("{") and value.endswith("}"):
+            value = value[1:-1].strip()
+        dialect = re.fullmatch(r"\[([^\]]*)\](.*)", value, re.DOTALL)
+        if dialect is None:
+            return value
+        base = dialect.group(2).strip()
+        return _LISTINGS_DIALECT_LANGUAGES.get(
+            (dialect.group(1).strip().lower(), base.lower()), base
+        )
+
     def _item_term(self, node: LatexMacroNode) -> str:
         """Return the text of the ``\\item[...]`` term, or ``""`` if it has none."""
         if node.nodeargd and node.nodeargd.argnlist:
             arg = node.nodeargd.argnlist[0]
             if isinstance(arg, LatexGroupNode):
-                return self._nodes_to_text(arg.nodelist).strip()
+                term = self._nodes_to_text(arg.nodelist).strip()
+                # \item[--] and \item[---] set a dash bullet, not a term.
+                return "" if term in ("\N{EN DASH}", "\N{EM DASH}") else term
         return ""
 
     def _macro_node_to_text(
@@ -505,10 +597,15 @@ class TextHelperMixin:
                 if isinstance(text_arg, LatexGroupNode):
                     return (self._nodes_to_text(text_arg.nodelist), consumed)
             return ("", consumed)
+        if node.macroname in MACROS_CITATION_VARIANTS:
+            label = self._extract_macro_arg(node)
+            return (f"[{label}]" if label else "", consumed)
         if node.macroname in MACROS_CITATION:
             return (node.latex_verbatim(), consumed)
         if node.macroname == "href":
             return (self._href_link_text(node), consumed)
+        if node.macroname in MACROS_GLOSSARY_FIELDS:
+            return (self._glossary_macro_to_text(node) or "", consumed)
         if node.macroname == "\\":
             return ("\n", consumed)
         if node.macroname in ["~"]:
@@ -522,9 +619,10 @@ class TextHelperMixin:
             expansion, consumed = self._expand_custom_macro_invocation(
                 node, siblings, next_index
             )
-            if self._custom_macro_num_args.get(node.macroname, 0) > 0:
-                return (self._parse_latex_fragment_to_text(expansion), consumed)
-            return (expansion, consumed)
+            return (
+                self._parse_custom_macro_expansion(node.macroname, expansion),
+                consumed,
+            )
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []
@@ -564,6 +662,8 @@ class TextHelperMixin:
                 )
                 if text:
                     text_parts.append(text)
+            elif isinstance(node, LatexSpecialsNode):
+                text_parts.append(self._specials_to_text(node))
             elif isinstance(node, LatexMathNode):
                 text_parts.append(self._expand_macros(node.latex_verbatim()))
             elif isinstance(node, LatexEnvironmentNode):

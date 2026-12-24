@@ -1011,7 +1011,10 @@ GRANITE_DOCLING_MODEL_SPEC_BASE = {
 # mlx-vlm supports the architecture from 0.8.1 and loads the Transformers
 # checkpoint directly, so MLX uses the same repository. The MLX override makes
 # auto-inline select MLX on Apple Silicon. With an older mlx-vlm, auto-inline
-# uses Transformers.
+# uses Transformers. On MLX, the multi-token prediction (MTP) heads of the
+# checkpoint draft tokens for speculative decoding. The model verifies them, so
+# greedy output changes only where two tokens are almost equally likely. An
+# mlx-vlm without the Granite Docling MTP drafter decodes without it.
 # The presets use the coarse connector path. fine_route=True selects the
 # 4x-token fine connector path (the 500M model; the 2B model has no fine path):
 # as extra_processor_kwargs for Transformers, MLX and in-process vLLM, and as
@@ -1055,7 +1058,10 @@ def _granite_docling_v2_model_spec_base(
             VlmEngineType.API,
         },
         "engine_overrides": {
-            VlmEngineType.MLX: EngineModelConfig(min_engine_version="0.8.1"),
+            VlmEngineType.MLX: EngineModelConfig(
+                min_engine_version="0.8.1",
+                extra_config={"mlx_mtp_drafter": True},
+            ),
             VlmEngineType.TRANSFORMERS: EngineModelConfig(
                 torch_dtype="bfloat16",
                 min_engine_version="5.23.0",

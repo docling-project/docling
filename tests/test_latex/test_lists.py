@@ -305,7 +305,7 @@ def test_latex_enumerate_item_starting_with_paragraph_break(item: bytes):
     first, second = (child.resolve(doc) for child in outer.children)
     assert (first.text, second.text) == ("First", "Second")
     assert [child.resolve(doc).text for child in first.children] == ["Continuation"]
-    assert doc.export_to_markdown() == "1. First\nContinuation\n2. Second"
+    assert doc.export_to_markdown() == "1. First\n\n   Continuation\n\n2. Second"
 
 
 @pytest.mark.parametrize(
@@ -357,12 +357,12 @@ def test_latex_enumerate_item_starting_with_formula(item: bytes, formula: str):
         (
             rb"\item \[x=1\] \begin{itemize}\item In\end{itemize} After",
             [GroupLabel.INLINE, GroupLabel.LIST, DocItemLabel.TEXT],
-            "1. $x=1$\n    - In\nAfter\n2. Second",
+            "1. $x=1$\n\n   - In\n\n   After\n\n2. Second",
         ),
         (
             rb"\item \[x=1\]\footnote{Note.} First",
             [GroupLabel.INLINE, DocItemLabel.FOOTNOTE],
-            "1. $x=1$ First\nNote.\n2. Second",
+            "1. $x=1$ First\n\n   Note.\n\n2. Second",
         ),
     ],
     ids=["nested_list", "footnote"],
@@ -711,3 +711,108 @@ def test_latex_list_items_from_input_file(tmp_path):
     assert [t.text for t in list_items] == ["Paper A", "Paper B", "Paper C", "Paper D"]
     assert all(t.enumerated for t in list_items)
     assert "4. Paper D" in doc.export_to_markdown()
+
+
+def _convert_latex(body: bytes) -> DoclingDocument:
+    latex_content = (
+        rb"\documentclass{article}\usepackage{enumitem}\begin{document}"
+        + body
+        + rb"\end{document}"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert()
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            rb"""
+            \begin{enumerate}[start=7]
+            \item Seven
+            \item Eight
+            \end{enumerate}
+            """,
+            "7. Seven\n8. Eight",
+            id="enumitem-start",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \item One
+            \item Two
+            \begin{enumerate}
+            \item Nested
+            \end{enumerate}
+            \end{enumerate}
+            Between the lists.
+            \begin{enumerate}[resume]
+            \item Three
+            \end{enumerate}
+            """,
+            "1. One\n2. Two\n    1. Nested\n\nBetween the lists.\n\n3. Three",
+            id="enumitem-resume",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \setcounter{enumi}{4}
+            \item Five
+            \item Six
+            \setcounter{enumi}{9}
+            \item Ten
+            \end{enumerate}
+            """,
+            "5. Five\n6. Six\n10. Ten",
+            id="setcounter",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \item Outer
+            \begin{enumerate}
+            \setcounter{enumii}{2}
+            \item Third
+            \end{enumerate}
+            \end{enumerate}
+            """,
+            "1. Outer\n    3. Third",
+            id="setcounter-nested-level",
+        ),
+    ],
+)
+def test_latex_enumerate_number_follows_the_counter(body, expected):
+    """An enumerate numbers its items from the counter that LaTeX prints.
+
+    enumitem's ``start`` and ``resume`` and ``\\setcounter`` on the counter
+    of the list level set the number of the next item.
+    """
+    doc = _convert_latex(body)
+
+    assert doc.export_to_markdown() == expected
+
+
+def test_latex_enumerate_counting_from_one_keeps_empty_markers():
+    """A list that counts from 1 is numbered by position, without markers.
+
+    A ``\\setcounter`` of another level's counter does not change the list.
+    """
+    doc = _convert_latex(
+        rb"""
+        \begin{enumerate}
+        \setcounter{enumii}{5}
+        \item One
+        \item Two
+        \end{enumerate}
+        """
+    )
+
+    list_items = [t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM]
+    assert [(t.text, t.marker) for t in list_items] == [("One", ""), ("Two", "")]
+    assert doc.export_to_markdown() == "1. One\n2. Two"

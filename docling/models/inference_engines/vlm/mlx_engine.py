@@ -115,6 +115,8 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
         # MLX types are complex and external, using Any with type: ignore
         self.vlm_model: Any = None
         self.density_router_model: GraniteDoclingModel | None = None
+        self.draft_model: Any = None
+        self.draft_kind: str | None = None
         self.processor: Any = None
         self.config: Any = None
         self.apply_chat_template: Any = None
@@ -219,10 +221,35 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
             del language_model.lm_head
         self.config = load_config(artifacts_path)
         self.density_router_model = _density_router_model(self.vlm_model)
+        if self.model_config and self.model_config.extra_config.get(
+            "mlx_mtp_drafter", False
+        ):
+            self._load_mtp_drafter(artifacts_path, repo_id)
         load_time = time.monotonic() - start_time
 
         _log.info(
             f"Loaded MLX model {repo_id} (revision: {revision}) in {load_time:.2f} sec."
+        )
+
+    def _load_mtp_drafter(self, artifacts_path: Path, repo_id: str) -> None:
+        """Load the multi-token prediction heads of the checkpoint as a drafter.
+
+        The model verifies each draft token, so greedy output does not change.
+        """
+        from mlx_vlm.speculative.drafters import load_drafter
+        from mlx_vlm.speculative.drafters.mtp_split import get_mtp_splitter
+
+        # Without a splitter for this model, load_drafter would load the full
+        # model as the drafter.
+        if get_mtp_splitter(source_config=self.config) is None:
+            _log.info(
+                "The installed mlx-vlm cannot load the MTP heads of %s. "
+                "Update mlx-vlm for faster decoding.",
+                repo_id,
+            )
+            return
+        self.draft_model, self.draft_kind = load_drafter(
+            str(artifacts_path), kind="mtp"
         )
 
     def predict_batch(self, input_batch: List[VlmEngineInput]) -> List[VlmEngineOutput]:
@@ -322,6 +349,14 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
                         exclude_none=True,
                     )
                 )
+                # Speculative decoding skips the logits processors, so a
+                # repetition penalty turns it off.
+                if (
+                    self.draft_model is not None
+                    and "repetition_penalty" not in generation_kwargs
+                ):
+                    generation_kwargs["draft_model"] = self.draft_model
+                    generation_kwargs["draft_kind"] = self.draft_kind
 
                 # Use stream_generate for proper stop string handling
                 for token in self.stream_generate(
@@ -442,6 +477,7 @@ class MlxVlmEngine(BaseVlmEngine, HuggingFaceModelDownloadMixin):
     def cleanup(self) -> None:
         """Clean up model resources."""
         self.density_router_model = None
+        self.draft_model = None
         if self.vlm_model is not None:
             del self.vlm_model
             self.vlm_model = None

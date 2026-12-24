@@ -14,7 +14,7 @@ import unicodedata
 import warnings
 from collections.abc import Iterator
 from copy import deepcopy
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
@@ -73,6 +73,8 @@ from docling.backend.utils.archive_limits import (
 )
 from docling.backend.utils.charts import (
     MAX_CHART_TABLE_CELLS,
+    build_category_levels,
+    build_chart_grid,
     build_chart_table,
     datetime_to_iso,
 )
@@ -151,6 +153,14 @@ _EXCEL_DATE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
     r'"[^"]*"|\\.|am/pm|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|[ :/.,-]',
     re.IGNORECASE,
 )
+# An elapsed-time format such as ``[h]:mm:ss``: a bracketed total, then the
+# remaining minutes and seconds, with separators and quoted or escaped literals.
+_EXCEL_ELAPSED_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
+    r'"[^"]*"|\\.|\[(?:h+|m+|s+)\]|mm?|ss?|[ :/.,-]',
+    re.IGNORECASE,
+)
+_ELAPSED_UNIT_ORDER: Final[str] = "hms"
+_ELAPSED_UNIT_SECONDS: Final[dict[str, int]] = {"h": 3600, "m": 60, "s": 1}
 
 
 # A ``[$<symbol>-<locale id>]`` currency tag, e.g. ``[$€-407]`` or ``[$₹-4009]``.
@@ -162,6 +172,18 @@ _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
 # section parser to reject unless the section is literal-only.
 _SECTION_LAYOUT_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r'"[^"]*"|\\.|_.|\*.')
 _LITERAL_ONLY_SECTION_RE: Final[re.Pattern[str]] = re.compile(r'(?:"[^"]*"|\\.|[ ?])*')
+_SECTION_LITERAL_RE: Final[re.Pattern[str]] = re.compile(r'"([^"]*)"|\\(.)')
+# A number with fixed decimals between literals, e.g. ``"AED" #,##0.00`` or
+# ``0.0% "p.a."``. Excel also shows the characters in the last class of each
+# side without quotes.
+_NUMBER_WITH_TEXT_SECTION_RE: Final[re.Pattern[str]] = re.compile(
+    r'(?P<prefix>(?:"[^"]*"|\\.|[$€£¥ (+-])*)'
+    r"(?P<number>#,##0|0)(?:\.(?P<decimals>0{1,15}))?"
+    r'(?P<suffix>(?:"[^"]*"|\\.|[$€£¥% )-])*)'
+)
+# Office does not accept a longer number format, but a crafted file can declare
+# one. Its text would be repeated in each cell that uses it.
+_MAX_NUMBER_FORMAT_CHARS: Final[int] = 255
 
 
 # openpyxl's table of built-in formats lost the section separators of id 44
@@ -193,7 +215,9 @@ def _strip_section_layout(section: str) -> str:
         token = match.group(0)
         if token.startswith("_"):
             return ""
-        if token.startswith("*"):
+        # An escaped space is a space. Without this, strip() would cut a trailing
+        # one in half and leave its backslash.
+        if token.startswith("*") or token == r"\ ":
             return " "
         return token
 
@@ -202,11 +226,8 @@ def _strip_section_layout(section: str) -> str:
 
 def _literal_section_text(section: str) -> str:
     """Text of a section made only of quoted/escaped literals, e.g. ``"$" "-"``."""
-    text = re.sub(
-        r'"([^"]*)"|\\(.)',
-        lambda m: m.group(1) if m.group(1) is not None else m.group(2),
-        section.replace("?", ""),
-    )
+    # Keep quoted and escaped literals; drop bare "?" digit placeholders.
+    text = re.sub(r'"([^"]*)"|\\(.)|\?', r"\1\2", section)
     return " ".join(text.split())
 
 
@@ -224,14 +245,19 @@ def _displayed_cell_text(cell: Cell | MergedCell) -> str:
 
 
 def _format_excel_value(value: Any, number_format: str) -> str:
-    """Apply well-known Excel formats; leave custom formats as ``str(value)``."""
+    """Apply supported Excel formats; leave other formats as ``str(value)``."""
     if isinstance(value, bool):
         return str(value)
     if isinstance(value, str):
         return value
 
-    if number_format.lower() in _GENERAL_NUMBER_FORMATS:
+    if (
+        len(number_format) > _MAX_NUMBER_FORMAT_CHARS
+        or number_format.lower() in _GENERAL_NUMBER_FORMATS
+    ):
         return str(value)
+    if isinstance(value, timedelta):
+        return _format_excel_elapsed(value, number_format)
     if isinstance(value, (datetime, date, time)):
         return _format_excel_date(value, number_format)
     if isinstance(value, (int, float)):
@@ -274,6 +300,15 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         return ""
     if _LITERAL_ONLY_SECTION_RE.fullmatch(section):
         return _literal_section_text(section)
+    with_text = _format_number_with_text(
+        value, section, negative=value < 0 and section_index == 0
+    )
+    if with_text is not None:
+        # ``0" kg";[Red]0" kg"`` marks a negative value only with the color, which
+        # is not in the text. Keep the value, which has its sign.
+        if section_index == 1 and section == _strip_section_layout(sections[0]):
+            return str(value)
+        return with_text
     if any(
         re.search(r"[0#.,%]", literal) for literal in re.findall(r'"([^"]*)"', section)
     ):
@@ -303,8 +338,60 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         context.prec = max(28, amount.adjusted() + decimals + 2)
         rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     grouping = "," if "," in match.group("number") else ""
-    sign = "-" if value < 0 and section_index == 0 else ""
+    # Excel shows no minus sign for a negative value that is rounded to zero.
+    sign = "-" if value < 0 and section_index == 0 and rounded else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+
+
+def _format_number_with_text(
+    value: int | float, section: str, *, negative: bool
+) -> str | None:
+    """Apply a number section that shows text beside the number.
+
+    Currency codes (``[$AED] #,##0.00``), currency signs that contain letters
+    (``#,##0.00 "zł"``) and units (``0.0" kg"``) are only in the number format.
+    Without them, 5,000 AED and 5,000 USD have the same cell text.
+
+    Returns:
+        The displayed text, or None if the section has no such text or has a
+        code that is not supported.
+    """
+    match = _NUMBER_WITH_TEXT_SECTION_RE.fullmatch(section)
+    if match is None:
+        return None
+    literals = "".join(
+        quoted or escaped for quoted, escaped in _SECTION_LITERAL_RE.findall(section)
+    )
+    # Spaces, signs and brackets alone are number layout, and the caller handles
+    # single currency signs.
+    if all(
+        char.isspace() or char in "()-" or unicodedata.category(char) == "Sc"
+        for char in literals
+    ):
+        return None
+    prefix = _SECTION_LITERAL_RE.sub(r"\1\2", match.group("prefix"))
+    suffix = _SECTION_LITERAL_RE.sub(r"\1\2", match.group("suffix"))
+    # Digits next to the number would change it: ``"$0"0.00`` shows 12.5 as
+    # ``$012.50``. A period after a letter is safe, as in ``Rs.5,000``.
+    if re.search(r"(?:\d[.,]?|(?:^|\W)[.,])$", prefix) or re.match(r"[.,]?\d", suffix):
+        return None
+    amount = Decimal(str(abs(value)))
+    if not amount.is_finite():
+        return None
+    percent_signs = _SECTION_LITERAL_RE.sub("", match.group("suffix")).count("%")
+    if percent_signs > 1:
+        return None
+    decimals = len(match.group("decimals") or "")
+    # The local context keeps the result independent of the caller's precision.
+    with localcontext() as context:
+        context.prec = max(28, amount.adjusted() + decimals + 4)
+        if percent_signs:
+            amount *= 100
+        rounded = amount.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    grouping = "," if "," in match.group("number") else ""
+    sign = "-" if negative and rounded else ""
+    text = f"{sign}{prefix}{rounded:{grouping}.{decimals}f}{suffix}"
+    return " ".join(text.split())
 
 
 def _format_excel_date(value: Any, fmt: str) -> str:
@@ -382,6 +469,48 @@ def _format_excel_date(value: Any, fmt: str) -> str:
                     "dddd": "%A",
                 }[token]
                 rendered.append(dt.strftime(directive))
+    return "".join(rendered)
+
+
+def _format_excel_elapsed(value: timedelta, fmt: str) -> str:
+    """Render an elapsed-time format such as ``[h]:mm:ss`` as Excel displays it.
+
+    openpyxl loads a cell with an elapsed-time format as a ``timedelta``, whose
+    ``str()`` (``1 day, 2:30:00``) is neither the workbook text nor its value.
+    The bracketed unit shows the whole duration in that unit, so 26.5 hours
+    under ``[h]:mm`` is ``26:30``. Each following ``m`` or ``s`` shows what
+    remains of the larger unit, and the number of letters sets the minimum
+    number of digits. As in Excel without a fractional-second code, the
+    duration is rounded to whole seconds first.
+
+    Negative durations keep ``str(value)``: Excel shows ``#####`` for them in
+    the default 1900 date system. So do formats with any other code, such as
+    fractional seconds, several sections, colors or a unit out of order.
+    """
+    parts = _EXCEL_ELAPSED_TOKEN_RE.findall(fmt)
+    if "".join(parts) != fmt or value < timedelta(0):
+        return str(value)
+    units = [part.lower() for part in parts if part[0] == "[" or part[0].isalpha()]
+    if not units or not units[0].startswith("["):
+        return str(value)
+    smaller_units = _ELAPSED_UNIT_ORDER[_ELAPSED_UNIT_ORDER.index(units[0][1]) + 1 :]
+    following = "".join(unit[0] for unit in units[1:])
+    if following != smaller_units[: len(following)]:
+        return str(value)
+
+    remaining = (value // timedelta(microseconds=1) + 500_000) // 1_000_000
+    rendered: list[str] = []
+    for part in parts:
+        if part.startswith('"'):
+            rendered.append(part[1:-1])
+        elif part.startswith("\\"):
+            rendered.append(part[1:])
+        elif part[0] == "[" or part[0].isalpha():
+            token = part.strip("[]").lower()
+            amount, remaining = divmod(remaining, _ELAPSED_UNIT_SECONDS[token[0]])
+            rendered.append(str(amount).zfill(len(token)))
+        else:
+            rendered.append(part)
     return "".join(rendered)
 
 
@@ -2834,9 +2963,22 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             return None
         column_cells = max(1, MAX_CHART_TABLE_CELLS // (1 + len(plot_series)))
 
+        category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         for plot, series in plot_series:
+            if series.cat is not None and series.cat.multiLvlStrRef is not None:
+                cache = series.cat.multiLvlStrRef.multiLvlStrCache
+                if cache is not None:
+                    category_levels = build_category_levels(
+                        [
+                            {point.idx: point.v or "" for point in lvl.pt}
+                            for lvl in cache.lvl
+                        ],
+                        column_cells,
+                    )
+                    corner = self._category_axis_title(plot)
+                    break
             cat_ref = self._ref_formula(series.cat) or self._ref_formula(series.xVal)
             if cat_ref:
                 categories = self._resolve_reference(cat_ref, column_cells)
@@ -2861,6 +3003,14 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 name = ""
             columns.append((name, values))
 
+        if category_levels:
+            return build_chart_grid(
+                [
+                    (corner if idx == 0 else "", level)
+                    for idx, level in enumerate(category_levels)
+                ],
+                columns,
+            )
         return build_chart_table(categories, columns, corner)
 
     @staticmethod

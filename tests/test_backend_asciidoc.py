@@ -373,6 +373,62 @@ def test_source_listing_block_becomes_code_item() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
+    # A listing block opens on four or more hyphens and a literal block on four
+    # or more dots, so a valid marker is not always exactly four characters
+    # long. Only "----" and "...." opened a block, so a longer marker stayed in
+    # the body as a paragraph and its code became prose.
+    src = b"[source,python]\n-----\nx = 1\n-----\n\n.....\nraw\n.....\n"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="long-delimiter.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1", "raw"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    # no marker or attribute text may leak into the body
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
+    # A title underlined by hyphens (within one character of its length) is a
+    # level-1 section in Asciidoctor, not a listing delimiter. Read as a
+    # listing, the underline turned the rest of the document into code. An
+    # underline two characters off, a title inside a delimited block, and a
+    # title on the second line of a paragraph stay as Asciidoctor reads them.
+    src = (
+        b"[[install]]\nInstall\n-------\n\nRun the installer.\n\n"
+        b"Usage\n-----\nCall the tool.\n\n"
+        b"Note\n------\nraw\n------\n\n"
+        b"====\nInside\n------\nx\n------\n====\n\n"
+        b"Para line\nTitle\n-----\ny\n-----\n"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.ASCIIDOC,
+        backend=AsciiDocBackend,
+        filename="setext.adoc",
+    )
+    doc = in_doc._backend.convert()
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Install"),
+        (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.SECTION_HEADER, "Usage"),
+        (DocItemLabel.PARAGRAPH, "Call the tool."),
+        (DocItemLabel.PARAGRAPH, "Note"),
+        (DocItemLabel.CODE, "raw"),
+        (DocItemLabel.PARAGRAPH, "Inside"),
+        (DocItemLabel.CODE, "x"),
+        (DocItemLabel.PARAGRAPH, "Para line Title"),
+        (DocItemLabel.CODE, "y"),
+    ]
+
+
 def test_listing_block_without_language_stays_code() -> None:
     doc = _convert_adoc(b"----\nplain listing\n----\n")
     code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
@@ -571,6 +627,86 @@ def test_nested_bullet_list_keeps_items_nested_and_in_order() -> None:
         "    - banana bread\n"
         "- cherry"
     )
+
+
+def test_wrapped_line_stays_in_its_list_item() -> None:
+    # A line right below a list item is more of the text of that item. It used
+    # to close the list: the items after it started a new list, numbered from 1
+    # again, and the line became a paragraph under the next item.
+    source = b""". Download the archive
+for your platform
+.. Unpack it
+   into an empty folder
+. Run the installer +
+as an administrator
+// A comment does not end the text of the item.
+and wait
+
+Done.
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == [
+        "Download the archive for your platform",
+        "Unpack it into an empty folder",
+        "Run the installer\nas an administrator and wait",
+    ]
+    download, unpack, run = list_items
+    assert unpack.parent.resolve(doc).parent == download.get_ref()
+    assert run.parent == download.parent
+    body_texts = [
+        item.text for item in doc.texts if item.content_layer == ContentLayer.BODY
+    ]
+    assert body_texts[3:] == ["Done."]
+
+
+def test_wrapped_text_of_a_list_item_ends_at_a_blank_line_or_a_block() -> None:
+    source = b"""* apple
+
+Not in the list.
+
+* banana
++
+----
+code
+----
+* cherry
+== Section
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == ["apple", "banana", "cherry"]
+    paragraph = next(item for item in doc.texts if item.text == "Not in the list.")
+    assert paragraph.parent == doc.body.get_ref()
+    code = next(item for item in doc.texts if isinstance(item, CodeItem))
+    assert code.parent == list_items[1].get_ref()
+    assert [item.text for item in doc.texts if item.label == "section_header"] == [
+        "Section"
+    ]
+
+
+@pytest.mark.parametrize("delimiter", ["====", "****", "____", "--", "++++"])
+def test_delimited_block_ends_the_text_of_a_list_item(delimiter: str) -> None:
+    # The opening delimiter of a block is not passed on as a line, so the text
+    # of the block was read as more of the item text, and so was the text of
+    # a paragraph right above a block.
+    source = f"""* apple
+{delimiter}
+Block text
+{delimiter}
+
+A paragraph
+{delimiter}
+More block text
+{delimiter}
+""".encode()
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == ["apple"]
+    assert "Block text" not in list_items[0].text
+    body_texts = [item.text for item in doc.texts if not isinstance(item, ListItem)]
+    assert "A paragraph" in body_texts
+    assert "A paragraph More block text" not in body_texts
 
 
 def test_text_after_a_nested_list_is_not_part_of_the_list() -> None:
@@ -1603,6 +1739,13 @@ def test_attribute_references_in_headings_lists_tables_and_captions() -> None:
         "Widget",
     ]
     assert not any("{product}" in text for text in texts)
+
+
+def test_attribute_references_in_wrapped_list_item_text_are_replaced() -> None:
+    src = b":product: Docling\n\n* Install\n{product} first\n* Run it\n"
+    doc = _convert_adoc(src)
+
+    assert [item.text for item in doc.texts] == ["Install Docling first", "Run it"]
 
 
 def test_attribute_entries_set_and_unset_attributes_in_order() -> None:

@@ -39,6 +39,7 @@ try:  # pragma: no cover - import-time guard
         LatexGroupNode,
         LatexMacroNode,
         LatexMathNode,
+        LatexSpecialsNode,
         LatexWalker,
     )
     from pylatexenc.macrospec import MacroSpec
@@ -88,12 +89,19 @@ class LatexDocumentBackend(
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
+        self._custom_macro_opt_defaults: dict[str, str] = {}
+        self._active_macro_expansions: set[str] = set()
+        self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
+        # Nesting level of the enumerate being read, and the number of the last
+        # item of the last enumerate, which enumitem's `resume` continues.
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
         self._tectonic_engine: TectonicEngine | None = None
         self._tikz_executor: concurrent.futures.ThreadPoolExecutor | None = None
         self._tikz_futures: list[concurrent.futures.Future] = []
@@ -170,6 +178,7 @@ class LatexDocumentBackend(
 
         try:
             self._extract_custom_macros(nodes)
+            self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
             doc_node = self._find_document_env(nodes)
@@ -230,6 +239,8 @@ class LatexDocumentBackend(
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
         self._expansion_budget = self._new_expansion_budget()
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
 
         if timeout is None:
             return self._normalize_document_text(self._do_parse_and_process(doc))
@@ -398,6 +409,10 @@ class LatexDocumentBackend(
 
                 elif isinstance(node, InlineFormula):
                     text_buffer.append(node)
+
+                elif isinstance(node, LatexSpecialsNode):
+                    if text := self._specials_to_text(node):
+                        text_buffer.append(text)
 
                 elif isinstance(node, LatexMacroNode):
                     inline_args = self._inline_math_argument_nodes(node)

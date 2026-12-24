@@ -76,76 +76,10 @@ from docling.cli.model_table import (
     vlm_rows,
 )
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-from docling.datamodel.asr_model_specs import (
-    ADDITIONAL_ASR_PRESETS,
-    GRANITE_4_0_1B_SPEECH,
-    GRANITE_SPEECH_4_1_2B_PLUS_MLX_AUDIO,
-    GRANITE_SPEECH_4_1_2B_PLUS_TRANSFORMERS,
-    GRANITE_SPEECH_5_0_2B_MLX_AUDIO,
-    GRANITE_SPEECH_5_0_2B_TRANSFORMERS,
-    GRANITE_SPEECH_5_0_470M_TURBOCTC_MLX_AUDIO,
-    GRANITE_SPEECH_5_0_470M_TURBOCTC_TRANSFORMERS,
-    NEMOTRON_3_5_ASR_STREAMING_MLX_AUDIO,
-    NEMOTRON_3_5_ASR_STREAMING_PRESET,
-    NEMOTRON_3_5_ASR_STREAMING_TRANSFORMERS,
-    NEMOTRON_SPEECH_STREAMING_EN_0_6B_MLX_AUDIO,
-    NEMOTRON_SPEECH_STREAMING_EN_0_6B_TRANSFORMERS,
-    PARAKEET_CTC_1_1B_MLX_AUDIO,
-    PARAKEET_CTC_1_1B_TRANSFORMERS,
-    WHISPER_BASE,
-    WHISPER_BASE_EN_NATIVE,
-    WHISPER_BASE_EN_S2T,
-    WHISPER_BASE_MLX,
-    WHISPER_BASE_MLX_WHISPER,
-    WHISPER_BASE_NATIVE,
-    WHISPER_BASE_S2T,
-    WHISPER_BASE_TRANSFORMERS,
-    WHISPER_DISTIL_LARGE_V3_5_NATIVE,
-    WHISPER_DISTIL_LARGE_V3_5_S2T,
-    WHISPER_DISTIL_LARGE_V3_NATIVE,
-    WHISPER_DISTIL_LARGE_V3_S2T,
-    WHISPER_DISTIL_MEDIUM_EN_NATIVE,
-    WHISPER_DISTIL_MEDIUM_EN_S2T,
-    WHISPER_DISTIL_SMALL_EN_NATIVE,
-    WHISPER_DISTIL_SMALL_EN_S2T,
-    WHISPER_LARGE,
-    WHISPER_LARGE_MLX,
-    WHISPER_LARGE_MLX_WHISPER,
-    WHISPER_LARGE_NATIVE,
-    WHISPER_LARGE_TRANSFORMERS,
-    WHISPER_LARGE_V3_S2T,
-    WHISPER_LARGE_V3_TURBO_S2T,
-    WHISPER_MEDIUM,
-    WHISPER_MEDIUM_EN_NATIVE,
-    WHISPER_MEDIUM_EN_S2T,
-    WHISPER_MEDIUM_MLX,
-    WHISPER_MEDIUM_MLX_WHISPER,
-    WHISPER_MEDIUM_NATIVE,
-    WHISPER_MEDIUM_S2T,
-    WHISPER_MEDIUM_TRANSFORMERS,
-    WHISPER_SMALL,
-    WHISPER_SMALL_EN_NATIVE,
-    WHISPER_SMALL_EN_S2T,
-    WHISPER_SMALL_MLX,
-    WHISPER_SMALL_MLX_WHISPER,
-    WHISPER_SMALL_NATIVE,
-    WHISPER_SMALL_S2T,
-    WHISPER_SMALL_TRANSFORMERS,
-    WHISPER_TINY,
-    WHISPER_TINY_EN_NATIVE,
-    WHISPER_TINY_EN_S2T,
-    WHISPER_TINY_MLX,
-    WHISPER_TINY_MLX_AUDIO,
-    WHISPER_TINY_MLX_WHISPER,
-    WHISPER_TINY_NATIVE,
-    WHISPER_TINY_S2T,
-    WHISPER_TINY_TRANSFORMERS,
-    WHISPER_TURBO,
-    WHISPER_TURBO_MLX,
-    WHISPER_TURBO_MLX_WHISPER,
-    WHISPER_TURBO_NATIVE,
-    WHISPER_TURBO_TRANSFORMERS,
-    AsrModelType,
+from docling.datamodel.asr_model_specs import AsrModelType
+from docling.datamodel.asr_preset_registry import (
+    _CLI_ASR_PRESETS,
+    _resolve_asr_preset,
 )
 from docling.datamodel.backend_options import (
     EpubBackendOptions,
@@ -203,6 +137,7 @@ from docling.datamodel.vlm_engine_options import (
     VllmVlmEngineOptions,
 )
 from docling.datamodel.vlm_prompts import DocLangTask
+from docling.utils.mediawiki_input import is_mediawiki_xml_file
 from docling.utils.profiling import ProfilingItem
 from docling.utils.progress import ProgressPrinter
 
@@ -385,8 +320,14 @@ def _iter_input_paths_from_directory(
 ) -> Iterable[Path]:
     seen_paths: set[Path] = set()
     for path in sorted(local_path.rglob("*")):
-        if not path.is_file() or not any(
+        if not path.is_file():
+            continue
+        if not any(
             _name_matches_format(path.name, fmt) for fmt in from_formats
+        ) and not (
+            InputFormat.MEDIAWIKI in from_formats
+            and path.suffix.lower() == ".xml"
+            and is_mediawiki_xml_file(path)
         ):
             continue
         if _is_office_lock_file(path):
@@ -492,83 +433,12 @@ def _resolve_asr_options(
     Shared mapping so both audio and (later) video CLI setup resolve
     ASR presets the same way.
     """
-    if asr_model == AsrModelType.NEMOTRON_3_5_ASR_STREAMING:
-        return NEMOTRON_3_5_ASR_STREAMING_PRESET.to_auto_options(device)
-    if asr_model.value in ADDITIONAL_ASR_PRESETS:
-        return ADDITIONAL_ASR_PRESETS[asr_model.value].to_auto_options(device)
-    mapping: dict[AsrModelType, InlineAsrOptions] = {
-        AsrModelType.GRANITE_4_0_1B_SPEECH: GRANITE_4_0_1B_SPEECH,
-        AsrModelType.WHISPER_TINY: WHISPER_TINY,
-        AsrModelType.WHISPER_SMALL: WHISPER_SMALL,
-        AsrModelType.WHISPER_MEDIUM: WHISPER_MEDIUM,
-        AsrModelType.WHISPER_BASE: WHISPER_BASE,
-        AsrModelType.WHISPER_LARGE: WHISPER_LARGE,
-        AsrModelType.WHISPER_TURBO: WHISPER_TURBO,
-        AsrModelType.WHISPER_TINY_TRANSFORMERS: WHISPER_TINY_TRANSFORMERS,
-        AsrModelType.WHISPER_BASE_TRANSFORMERS: WHISPER_BASE_TRANSFORMERS,
-        AsrModelType.WHISPER_SMALL_TRANSFORMERS: WHISPER_SMALL_TRANSFORMERS,
-        AsrModelType.WHISPER_MEDIUM_TRANSFORMERS: WHISPER_MEDIUM_TRANSFORMERS,
-        AsrModelType.WHISPER_LARGE_TRANSFORMERS: WHISPER_LARGE_TRANSFORMERS,
-        AsrModelType.WHISPER_TURBO_TRANSFORMERS: WHISPER_TURBO_TRANSFORMERS,
-        AsrModelType.WHISPER_TINY_MLX: WHISPER_TINY_MLX,
-        AsrModelType.WHISPER_SMALL_MLX: WHISPER_SMALL_MLX,
-        AsrModelType.WHISPER_MEDIUM_MLX: WHISPER_MEDIUM_MLX,
-        AsrModelType.WHISPER_BASE_MLX: WHISPER_BASE_MLX,
-        AsrModelType.WHISPER_LARGE_MLX: WHISPER_LARGE_MLX,
-        AsrModelType.WHISPER_TURBO_MLX: WHISPER_TURBO_MLX,
-        AsrModelType.WHISPER_TINY_MLX_WHISPER: WHISPER_TINY_MLX_WHISPER,
-        AsrModelType.WHISPER_SMALL_MLX_WHISPER: WHISPER_SMALL_MLX_WHISPER,
-        AsrModelType.WHISPER_MEDIUM_MLX_WHISPER: WHISPER_MEDIUM_MLX_WHISPER,
-        AsrModelType.WHISPER_BASE_MLX_WHISPER: WHISPER_BASE_MLX_WHISPER,
-        AsrModelType.WHISPER_LARGE_MLX_WHISPER: WHISPER_LARGE_MLX_WHISPER,
-        AsrModelType.WHISPER_TURBO_MLX_WHISPER: WHISPER_TURBO_MLX_WHISPER,
-        AsrModelType.WHISPER_TINY_MLX_AUDIO: WHISPER_TINY_MLX_AUDIO,
-        AsrModelType.GRANITE_SPEECH_4_1_2B_PLUS_MLX_AUDIO: GRANITE_SPEECH_4_1_2B_PLUS_MLX_AUDIO,
-        AsrModelType.GRANITE_SPEECH_4_1_2B_PLUS_TRANSFORMERS: GRANITE_SPEECH_4_1_2B_PLUS_TRANSFORMERS,
-        AsrModelType.GRANITE_SPEECH_5_0_2B_MLX_AUDIO: GRANITE_SPEECH_5_0_2B_MLX_AUDIO,
-        AsrModelType.GRANITE_SPEECH_5_0_470M_TURBOCTC_MLX_AUDIO: GRANITE_SPEECH_5_0_470M_TURBOCTC_MLX_AUDIO,
-        AsrModelType.NEMOTRON_3_5_ASR_STREAMING_MLX_AUDIO: NEMOTRON_3_5_ASR_STREAMING_MLX_AUDIO,
-        AsrModelType.NEMOTRON_SPEECH_STREAMING_EN_0_6B_MLX_AUDIO: NEMOTRON_SPEECH_STREAMING_EN_0_6B_MLX_AUDIO,
-        AsrModelType.PARAKEET_CTC_1_1B_MLX_AUDIO: PARAKEET_CTC_1_1B_MLX_AUDIO,
-        AsrModelType.GRANITE_SPEECH_5_0_2B_TRANSFORMERS: GRANITE_SPEECH_5_0_2B_TRANSFORMERS,
-        AsrModelType.GRANITE_SPEECH_5_0_470M_TURBOCTC_TRANSFORMERS: GRANITE_SPEECH_5_0_470M_TURBOCTC_TRANSFORMERS,
-        AsrModelType.NEMOTRON_3_5_ASR_STREAMING_TRANSFORMERS: NEMOTRON_3_5_ASR_STREAMING_TRANSFORMERS,
-        AsrModelType.NEMOTRON_SPEECH_STREAMING_EN_0_6B_TRANSFORMERS: NEMOTRON_SPEECH_STREAMING_EN_0_6B_TRANSFORMERS,
-        AsrModelType.PARAKEET_CTC_1_1B_TRANSFORMERS: PARAKEET_CTC_1_1B_TRANSFORMERS,
-        AsrModelType.WHISPER_TINY_NATIVE: WHISPER_TINY_NATIVE,
-        AsrModelType.WHISPER_SMALL_NATIVE: WHISPER_SMALL_NATIVE,
-        AsrModelType.WHISPER_MEDIUM_NATIVE: WHISPER_MEDIUM_NATIVE,
-        AsrModelType.WHISPER_BASE_NATIVE: WHISPER_BASE_NATIVE,
-        AsrModelType.WHISPER_LARGE_NATIVE: WHISPER_LARGE_NATIVE,
-        AsrModelType.WHISPER_TURBO_NATIVE: WHISPER_TURBO_NATIVE,
-        AsrModelType.WHISPER_TINY_EN_NATIVE: WHISPER_TINY_EN_NATIVE,
-        AsrModelType.WHISPER_BASE_EN_NATIVE: WHISPER_BASE_EN_NATIVE,
-        AsrModelType.WHISPER_SMALL_EN_NATIVE: WHISPER_SMALL_EN_NATIVE,
-        AsrModelType.WHISPER_MEDIUM_EN_NATIVE: WHISPER_MEDIUM_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_SMALL_EN_NATIVE: WHISPER_DISTIL_SMALL_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_MEDIUM_EN_NATIVE: WHISPER_DISTIL_MEDIUM_EN_NATIVE,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_NATIVE: WHISPER_DISTIL_LARGE_V3_NATIVE,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_5_NATIVE: WHISPER_DISTIL_LARGE_V3_5_NATIVE,
-        AsrModelType.WHISPER_TINY_S2T: WHISPER_TINY_S2T,
-        AsrModelType.WHISPER_TINY_EN_S2T: WHISPER_TINY_EN_S2T,
-        AsrModelType.WHISPER_BASE_S2T: WHISPER_BASE_S2T,
-        AsrModelType.WHISPER_BASE_EN_S2T: WHISPER_BASE_EN_S2T,
-        AsrModelType.WHISPER_SMALL_S2T: WHISPER_SMALL_S2T,
-        AsrModelType.WHISPER_SMALL_EN_S2T: WHISPER_SMALL_EN_S2T,
-        AsrModelType.WHISPER_DISTIL_SMALL_EN_S2T: WHISPER_DISTIL_SMALL_EN_S2T,
-        AsrModelType.WHISPER_MEDIUM_S2T: WHISPER_MEDIUM_S2T,
-        AsrModelType.WHISPER_MEDIUM_EN_S2T: WHISPER_MEDIUM_EN_S2T,
-        AsrModelType.WHISPER_DISTIL_MEDIUM_EN_S2T: WHISPER_DISTIL_MEDIUM_EN_S2T,
-        AsrModelType.WHISPER_LARGE_V3_S2T: WHISPER_LARGE_V3_S2T,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_S2T: WHISPER_DISTIL_LARGE_V3_S2T,
-        AsrModelType.WHISPER_DISTIL_LARGE_V3_5_S2T: WHISPER_DISTIL_LARGE_V3_5_S2T,
-        AsrModelType.WHISPER_LARGE_V3_TURBO_S2T: WHISPER_LARGE_V3_TURBO_S2T,
-    }
     try:
-        return mapping[asr_model]
+        entry = _CLI_ASR_PRESETS[asr_model]
     except KeyError:
         _log.error(f"{asr_model} is not known")
         raise ValueError(f"{asr_model} is not known")
+    return _resolve_asr_preset(entry, device)
 
 
 def _cli_asr_options(
@@ -1719,6 +1589,7 @@ def convert(  # noqa: C901
         IWorkPagesFormatOption,
         LatexFormatOption,
         MarkdownFormatOption,
+        MediaWikiFormatOption,
         NativePdfFormatOption,
         OdpFormatOption,
         OdsFormatOption,
@@ -2211,6 +2082,9 @@ def convert(  # noqa: C901
                     else None,
                 ),
                 InputFormat.MD: MarkdownFormatOption(
+                    pipeline_options=simple_format_option
+                ),
+                InputFormat.MEDIAWIKI: MediaWikiFormatOption(
                     pipeline_options=simple_format_option
                 ),
                 InputFormat.LATEX: LatexFormatOption(
