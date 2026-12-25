@@ -68,7 +68,7 @@ from docling.backend.utils.charts import (
     read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
-from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
+from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TABLES
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import FormatToMimeType
 from docling.datamodel.document import InputDocument, InputFormat
@@ -326,30 +326,31 @@ _ANY_TEXTBOX_XPATH: Final = etree.XPath(
 )
 """Any text box or shape text content."""
 
-_SYMBOL_FONT: Final[str] = "symbol"
+
+def _symbol_font_table(font_name: str | None) -> dict[int, str] | None:
+    """Return the Unicode table of a symbol font, or None for any other font."""
+    return SYMBOL_FONT_TABLES.get((font_name or "").strip().lower())
 
 
-def _is_symbol_font(font_name: str | None) -> bool:
-    """Return True if ``font_name`` resolves to the Symbol font."""
-    return (font_name or "").strip().lower() == _SYMBOL_FONT
-
-
-def _map_symbol_font_char(char: str) -> str:
-    """Map a Symbol font code point to Unicode.
+def _map_symbol_font_char(char: str, table: dict[int, str]) -> str:
+    """Map a symbol font code point to Unicode.
 
     Word stores the font byte either as is or shifted to ``U+F000``-``U+F0FF``.
-    Characters without a mapping are kept unchanged.
+    A plain no-break space and characters without a mapping are kept unchanged.
 
     Args:
         char: The character or single code point to map.
+        table: The Unicode table of the font, keyed by the font byte.
 
     Returns:
         The mapped Unicode character string, or the input character if unmapped.
     """
+    if char == "\u00a0":
+        return char
     code = ord(char)
     if 0xF000 <= code <= 0xF0FF:
         code -= 0xF000
-    return SYMBOL_FONT_TO_UNICODE.get(code, char)
+    return table.get(code, char)
 
 
 def _get_sym_text(sym: BaseOxmlElement) -> str:
@@ -365,16 +366,15 @@ def _get_sym_text(sym: BaseOxmlElement) -> str:
         char = chr(int(sym.get(f"{_W_NS_CLARK}char", ""), 16))
     except ValueError:
         return ""
-    if _is_symbol_font(sym.get(f"{_W_NS_CLARK}font")):
-        return _map_symbol_font_char(char)
-    return char
+    table = _symbol_font_table(sym.get(f"{_W_NS_CLARK}font"))
+    return char if table is None else _map_symbol_font_char(char, table)
 
 
 def _get_run_text(run: Run) -> str:
     """Return the text of a run, including its ``w:sym`` characters.
 
     python-docx ``Run.text`` skips ``w:sym``, so these characters are lost.
-    Text set in the Symbol font is mapped to Unicode.
+    Text set in a symbol font is mapped to Unicode.
 
     Args:
         run: The docx Run object.
@@ -382,13 +382,13 @@ def _get_run_text(run: Run) -> str:
     Returns:
         The full extracted text of the run including symbols.
     """
-    symbol_font = _is_symbol_font(run.font.name)
+    table = _symbol_font_table(run.font.name)
     parts: list[str] = []
     for child in _RUN_TEXT_XPATH(run._r):
         if child.tag == f"{_W_NS_CLARK}sym":
             parts.append(_get_sym_text(child))
-        elif symbol_font and child.tag == f"{_W_NS_CLARK}t":
-            parts.append("".join(map(_map_symbol_font_char, str(child))))
+        elif table is not None and child.tag == f"{_W_NS_CLARK}t":
+            parts.append("".join(_map_symbol_font_char(c, table) for c in str(child)))
         else:
             parts.append(str(child))
     return "".join(parts)
