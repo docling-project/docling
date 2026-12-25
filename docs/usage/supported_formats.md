@@ -38,6 +38,10 @@ unless the backend's `encoding` option is set. If the bytes are not valid in the
 BOM-detected encoding, conversion fails with an error that names the encoding
 and retains the decoder error as its cause.
 
+A SubRip (`.srt`) cue starts at its timing line, so a missing or extra blank
+line loses no text. A line that holds only a number right before a timing line
+is read as the cue number, also when it is the last line of the cue before it.
+
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
 
