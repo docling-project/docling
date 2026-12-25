@@ -85,11 +85,37 @@ def _dest_top_pdf(dest: pdfium.PdfDest) -> tuple[int | None, float | None]:
 
     Either element may be ``None`` when the destination does not encode it.
     """
+    # lazy import (see module docstring)
+    import pypdfium2.raw as pdfium_c
+
     page_index = dest.get_index()
     mode, pos = dest.get_view()
     idx = _view_top_index().get(mode)
-    y_pdf = pos[idx] if idx is not None and idx < len(pos) else None
-    return page_index, y_pdf
+    if idx is None or idx >= len(pos):
+        return page_index, None
+    if mode == pdfium_c.PDFDEST_VIEW_XYZ and not _xyz_has_top(dest):
+        # ``[page /XYZ left null zoom]`` keeps the current top. ``get_view`` reports
+        # the null as 0, which would place the target at the bottom of the page.
+        return page_index, None
+    return page_index, pos[idx]
+
+
+def _xyz_has_top(dest: pdfium.PdfDest) -> bool:
+    """Whether an ``XYZ`` destination states its top rather than leaving it ``null``."""
+    # lazy import (see module docstring)
+    import pypdfium2.raw as pdfium_c
+
+    has_x, has_y, has_zoom = (
+        pdfium_c.FPDF_BOOL(),
+        pdfium_c.FPDF_BOOL(),
+        pdfium_c.FPDF_BOOL(),
+    )
+    x, y, zoom = pdfium_c.FS_FLOAT(), pdfium_c.FS_FLOAT(), pdfium_c.FS_FLOAT()
+    if not pdfium_c.FPDFDest_GetLocationInPage(
+        dest.raw, has_x, has_y, has_zoom, x, y, zoom
+    ):
+        return False
+    return bool(has_y.value)
 
 
 def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineItem]:
