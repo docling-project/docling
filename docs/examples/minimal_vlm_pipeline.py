@@ -40,7 +40,7 @@ source = "https://arxiv.org/pdf/2501.17887"
 
 ###### EXAMPLE 1: USING DEFAULT SETTINGS (SIMPLEST)
 # - No configuration needed
-# - Uses default VLM model (GraniteDocling)
+# - Uses the default VLM preset (`granite_docling_v2_500m`)
 # - Auto-selects the best runtime for your platform
 
 converter = DocumentConverter(
@@ -57,8 +57,8 @@ print(doc.export_to_markdown())
 
 
 ###### EXAMPLE 2: USING PRESETS (RECOMMENDED)
-# - Uses the "granite_docling" preset explicitly
-# - Same as default but more explicit and configurable
+# - Uses the "granite_docling" preset (258M, DocTags) explicitly
+# - Shows how to pick a preset other than the default
 # - Auto-selects the best runtime for your platform (Transformers by default)
 
 vlm_options = VlmConvertOptions.from_preset("granite_docling")
