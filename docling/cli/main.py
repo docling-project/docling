@@ -40,14 +40,32 @@ except ImportError as e:
     print("     pip install typer rich\n", file=sys.stderr)
     sys.exit(1)
 
+from docling_core.transforms.serializer.base import (
+    BaseDocSerializer,
+    SerializationResult,
+)
+from docling_core.transforms.serializer.common import create_ser_result
 from docling_core.transforms.serializer.html import (
     HTMLDocSerializer,
     HTMLOutputStyle,
     HTMLParams,
 )
 from docling_core.transforms.serializer.latex import LaTeXDocSerializer
+from docling_core.transforms.serializer.markdown import (
+    MarkdownDocSerializer,
+    MarkdownParams,
+    MarkdownTableSerializer,
+)
 from docling_core.transforms.visualizer.layout_visualizer import LayoutVisualizer
-from docling_core.types.doc import ImageRefMode
+from docling_core.types.doc import (
+    CaptionPlacement,
+    DoclingDocument,
+    ImageRefMode,
+    PictureItem,
+    RichTableCell,
+    TableItem,
+    TextItem,
+)
 from docling_core.utils.file import resolve_source_to_path
 from pydantic import SecretStr, TypeAdapter, ValidationError
 from rich.console import Console
@@ -581,6 +599,93 @@ def _archive_source(conv_res: ConversionResult) -> Path | None:
     return None
 
 
+@dataclass
+class _DiagramTableSerializer(MarkdownTableSerializer):
+    html: HTMLDocSerializer
+
+    def serialize(
+        self,
+        *,
+        item: TableItem,
+        doc_serializer: BaseDocSerializer,
+        doc: DoclingDocument,
+        **kwargs: Any,
+    ) -> SerializationResult:
+        if not any(
+            isinstance(cell, RichTableCell)
+            and isinstance(cell.ref.resolve(doc), PictureItem)
+            for cell in item.data.table_cells
+        ):
+            return super().serialize(
+                item=item, doc_serializer=doc_serializer, doc=doc, **kwargs
+            )
+        # Keep captions and footnotes in Markdown so their inline math stays editable.
+        body = item.model_copy(update={"captions": [], "footnotes": []})
+        parts = [
+            doc_serializer.serialize_captions(item=item, **kwargs),
+            self.html.serialize(item=body, visited=kwargs.get("visited")),
+            doc_serializer.serialize_footnotes(item=item, **kwargs),
+        ]
+        parts[1].text = re.sub(
+            r'<figure>(<img src="data:image/[^"]+">)</figure>', r"\1", parts[1].text
+        )
+        if item.prov and item.captions:
+            cap = item.captions[0].resolve(doc)
+            region = item.prov[0]
+            if (
+                isinstance(cap, TextItem)
+                and cap.prov
+                and cap.prov[0].page_no == region.page_no
+            ):
+                height = doc.pages[region.page_no].size.height
+                if (
+                    cap.prov[0].bbox.to_top_left_origin(height).t
+                    >= region.bbox.to_top_left_origin(height).b
+                ):
+                    parts[0], parts[1] = parts[1], parts[0]
+        return create_ser_result(
+            text="\n\n".join(part.text for part in parts if part.text),
+            span_source=parts,
+        )
+
+
+def _save_markdown(
+    conv_res: ConversionResult, filename: Path, mode: ImageRefMode, native_first: bool
+) -> None:
+    document = conv_res.document
+    doclang_pdf = conv_res.input.format == InputFormat.PDF and (
+        native_first
+        or any(
+            page.predictions.vlm_response is not None
+            and "<doclang" in page.predictions.vlm_response.text
+            for page in conv_res.pages
+        )
+    )
+    if doclang_pdf and mode != ImageRefMode.REFERENCED:
+        html = HTMLDocSerializer(
+            doc=document, params=HTMLParams(image_mode=mode, prettify=False)
+        )
+        serializer = MarkdownDocSerializer(
+            doc=document,
+            params=MarkdownParams(
+                image_mode=mode,
+                include_picture_classification=False,
+                caption_placement=CaptionPlacement.LAYOUT,
+            ),
+            table_serializer=_DiagramTableSerializer(html=html),
+        )
+        filename.write_text(serializer.serialize().text, encoding="utf-8")
+    elif doclang_pdf:
+        document.save_as_markdown(
+            filename=filename,
+            image_mode=mode,
+            include_picture_classification=False,
+            caption_placement=CaptionPlacement.LAYOUT,
+        )
+    else:
+        document.save_as_markdown(filename=filename, image_mode=mode)
+
+
 def export_documents(
     conv_results: Iterable[ConversionResult],
     output_dir: Path,
@@ -606,6 +711,7 @@ def export_documents(
     chunk_tokenizer: str = "sentence-transformers/all-MiniLM-L6-v2",
     debug_vlm_native_output: bool = False,
     output_file: Path | None = None,
+    native_first: bool = False,
 ) -> ExportSummary:
     """Export the conversion results and count the documents per outcome.
 
@@ -719,9 +825,7 @@ def export_documents(
             if export_md:
                 fname = output_file or output_dir / f"{doc_filename}.md"
                 _log.info(f"writing Markdown output to {fname}")
-                conv_res.document.save_as_markdown(
-                    filename=fname, image_mode=image_export_mode
-                )
+                _save_markdown(conv_res, fname, image_export_mode, native_first)
                 if _is_empty_output(fname):
                     error_message = (
                         "Markdown export produced empty output for "
@@ -1024,6 +1128,20 @@ def convert(  # noqa: C901
             ),
         ),
     ] = None,
+    doclang_hybrid: Annotated[
+        bool,
+        typer.Option(
+            "--doclang-hybrid",
+            help="Reconcile full-page DocLang using visible PDF text and targeted formula crops.",
+        ),
+    ] = False,
+    doclang_native_first: Annotated[
+        bool,
+        typer.Option(
+            "--doclang-native-first",
+            help="Read PDF text directly and recognize mathematical regions with Granite Docling v2 500M.",
+        ),
+    ] = False,
     trust_remote_code: Annotated[
         bool,
         typer.Option(
@@ -1665,11 +1783,24 @@ def convert(  # noqa: C901
     requested_from_formats = from_formats
     from_formats = _expand_from_formats(from_formats)
 
+    if doclang_native_first:
+        if (
+            doclang_tasks is not None
+            or doclang_hybrid
+            or vlm_model not in (None, "granite_docling_v2_500m")
+        ):
+            raise typer.BadParameter(
+                "Native-first mode uses granite_docling_v2_500m and requires full PDF input without task filters or hybrid mode.",
+                param_hint="--doclang-native-first",
+            )
+        vlm_model = "granite_docling_v2_500m"
     pipeline = _resolve_pipeline(pipeline, vlm_model)
     parsed_doclang_tasks = (
         _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
     )
-    if parsed_doclang_tasks is not None and pipeline != ProcessingPipeline.VLM:
+    if (
+        parsed_doclang_tasks is not None or doclang_hybrid
+    ) and pipeline != ProcessingPipeline.VLM:
         raise typer.BadParameter(
             "--doclang-tasks needs a doclang --vlm-model, such as "
             "granite_docling_v2_2b.",
@@ -2164,12 +2295,10 @@ def convert(  # noqa: C901
             # Use the new preset system
             try:
                 if (
-                    parsed_doclang_tasks is not None
-                    and VlmConvertOptions.get_preset(
-                        vlm_model
-                    ).model_spec.response_format
-                    != ResponseFormat.DOCLANG
-                ):
+                    parsed_doclang_tasks is not None or doclang_hybrid
+                ) and VlmConvertOptions.get_preset(
+                    vlm_model
+                ).model_spec.response_format != ResponseFormat.DOCLANG:
                     raise typer.BadParameter(
                         f"--vlm-model {vlm_model} does not use the doclang format. "
                         "Use a doclang preset, such as granite_docling_v2_2b.",
@@ -2177,7 +2306,11 @@ def convert(  # noqa: C901
                     )
                 pipeline_options.vlm_options = VlmConvertOptions.from_preset(
                     vlm_model,
-                    doclang=DocLangOptions(tasks=parsed_doclang_tasks),
+                    doclang=DocLangOptions(
+                        tasks=parsed_doclang_tasks,
+                        hybrid=doclang_hybrid,
+                        native_first=doclang_native_first,
+                    ),
                 )
                 if vlm_max_new_tokens is not None:
                     pipeline_options.vlm_options.model_spec.max_new_tokens = (
@@ -2350,6 +2483,7 @@ def convert(  # noqa: C901
                 chunk_max_tokens=chunk_max_tokens,
                 chunk_tokenizer=chunk_tokenizer,
                 debug_vlm_native_output=debug_vlm_native_output,
+                native_first=doclang_native_first,
                 output_file=output_file,
                 keep_source=keep_source,
             )
