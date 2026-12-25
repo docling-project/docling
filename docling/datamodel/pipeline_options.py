@@ -976,6 +976,7 @@ class PictureDescriptionApiOptions(PictureDescriptionBaseOptions):
                 "service."
             ),
             examples=[{"Authorization": "Bearer TOKEN"}],
+            repr=False,
         ),
     ] = {}
     params: Annotated[

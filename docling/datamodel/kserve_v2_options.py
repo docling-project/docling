@@ -51,6 +51,7 @@ class KserveV2OptionsMixin(BaseModel):
     headers: Dict[str, str] = Field(
         default_factory=dict,
         description="Optional HTTP headers for authentication/routing when transport='http'.",
+        repr=False,
     )
 
     grpc_metadata: Dict[str, str] = Field(
@@ -59,6 +60,7 @@ class KserveV2OptionsMixin(BaseModel):
             "Optional gRPC metadata for authentication/routing when transport='grpc'. "
             "No HTTP headers are reused in gRPC mode."
         ),
+        repr=False,
     )
 
     grpc_use_tls: bool = Field(

@@ -406,6 +406,7 @@ class ApiVlmOptions(BaseVlmOptions):
                 "authentication or custom headers required by your API service."
             ),
             examples=[{"Authorization": "Bearer TOKEN"}],
+            repr=False,
         ),
     ] = {}
     params: Annotated[
