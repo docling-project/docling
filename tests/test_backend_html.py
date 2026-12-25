@@ -87,6 +87,63 @@ def test_html_math_span_uses_tex_attribute():
     assert doc.export_to_markdown() == "Before $E=mc^2$ after.\n\nVisible text."
 
 
+_MATHML = (
+    "<math><semantics><mrow><msup><mi>E</mi><mn>2</mn></msup><mo>=</mo><mi>m</mi>"
+    "</mrow>{annotation}</semantics></math>"
+)
+_MATHML_WITH_TEX = _MATHML.format(
+    annotation='<annotation encoding="application/x-tex">E^2=m</annotation>'
+)
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        pytest.param(
+            f"<p>Let {_MATHML_WITH_TEX} hold.</p>", "Let $E^2=m$ hold.", id="arxiv"
+        ),
+        pytest.param(
+            f'<p>Let <span class="katex"><span class="katex-mathml">{_MATHML_WITH_TEX}'
+            '</span><span class="katex-html" aria-hidden="true">E2=m</span></span>'
+            " hold.</p>",
+            "Let $E^2=m$ hold.",
+            id="katex",
+        ),
+        pytest.param(f"<div>{_MATHML_WITH_TEX}</div>", "$$E^2=m$$", id="block"),
+        pytest.param(
+            "<p>Let "
+            + _MATHML_WITH_TEX.replace(
+                "</semantics>",
+                '<annotation encoding="StarMath 5.0">E^2=m</annotation></semantics>',
+            )
+            + " hold.</p>",
+            "Let $E^2=m$ hold.",
+            id="second-annotation",
+        ),
+    ],
+)
+def test_html_mathml_uses_tex_annotation(html: str, expected: str):
+    doc = _convert_html(html.encode())
+
+    (formula,) = [item for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formula.text == "E^2=m"
+    assert doc.export_to_markdown() == expected
+
+
+def test_html_mathml_tex_annotation_in_table_cell():
+    doc = _convert_html(
+        f"<table><tr><td>eq</td><td>{_MATHML_WITH_TEX}</td></tr></table>".encode()
+    )
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == ["eq", "E^2=m"]
+
+
+def test_html_mathml_without_tex_annotation_keeps_its_symbols():
+    doc = _convert_html(f"<p>Let {_MATHML.format(annotation='')} hold.</p>".encode())
+
+    assert doc.export_to_markdown() == "Let E2=m hold."
+
+
 def test_html_list_figure_keeps_caption_with_its_picture():
     doc = _convert_html(
         b'<ul><li>item <figure><img src="test.png"><figcaption>cap</figcaption>'

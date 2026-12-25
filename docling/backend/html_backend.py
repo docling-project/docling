@@ -1169,6 +1169,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             q.insert(0, NavigableString(open_mark))
             q.append(NavigableString(close_mark))
 
+        # MathML can carry its TeX source next to the rendered symbols, e.g. in
+        # KaTeX and LaTeXML output. Keep only the source, as a math span. With
+        # `:only-child`, the annotation describes the whole formula.
+        for annotation in content.select(
+            'math > semantics:only-child > annotation[encoding="application/x-tex"]'
+        ):
+            formula = annotation.find_parent("math")
+            tex = annotation.get_text().strip()
+            if formula is not None and tex:
+                formula.name = "span"
+                formula["data-math-tex"] = tex
+                formula.string = tex
+
         # Furniture before the first heading rule, except for headers in tables and lists
         self._render_visibility_cache.clear()
         header = None
