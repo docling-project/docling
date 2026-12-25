@@ -2082,13 +2082,31 @@ def test_preformatted_hyperlinks_keep_run_whitespace():
     assert str(code_items[1].hyperlink) == "https://example.com/docs"
 
 
-def test_preformatted_inherited_hyperlink_is_kept():
+@pytest.mark.parametrize(
+    ("inner_html", "expected"),
+    [
+        ("<pre>read()</pre>", "read()"),
+        (
+            "<pre>\n    if ok:\n        read()\n</pre>",
+            "    if ok:\n        read()",
+        ),
+        (
+            "<div><pre><code>a = 1</code>\n<code>    b = 2</code></pre></div>",
+            "a = 1\n    b = 2",
+        ),
+        (
+            "<pre>def f():<br>    return 1</pre>",
+            "def f():\n    return 1",
+        ),
+    ],
+)
+def test_preformatted_inherited_hyperlink_is_kept(inner_html: str, expected: str):
     doc = _convert_html(
-        b"<html><body><a href='https://example.com/docs'><pre>read()</pre></a></body></html>"
+        f"<html><body><a href='https://example.com/docs'>{inner_html}</a></body></html>".encode()
     )
 
     code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
-    assert [item.text for item in code_items] == ["read()"]
+    assert [item.text for item in code_items] == [expected]
     assert str(code_items[0].hyperlink) == "https://example.com/docs"
 
 

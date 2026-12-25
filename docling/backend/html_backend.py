@@ -2824,7 +2824,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     with self._use_format(format_tags):
                         with self._use_hyperlink(this_parent):
                             return self._extract_text_and_hyperlink_recursively(
-                                item, ignore_list
+                                item, ignore_list, keep_newlines=keep_newlines
                             )
                 this_parent = this_parent.parent
 
