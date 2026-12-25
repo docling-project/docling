@@ -148,8 +148,10 @@ def test_api_vlm_engine_preserves_user_params_exclusivity(
     assert "model" not in captured_api_call
 
 
+@pytest.mark.parametrize("response_prefix", [None, "<doclang>"])
 def test_api_vlm_engine_forwards_a_failed_request_as_inference_error(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
+    response_prefix: str | None,
 ) -> None:
     """The engine must not turn a failed call back into a plain empty output:
     stop_reason and the reason travel on to the prediction (#4009)."""
@@ -159,7 +161,7 @@ def test_api_vlm_engine_forwards_a_failed_request_as_inference_error(
             "",
             0,
             VlmStopReason.INFERENCE_ERROR,
-            error="HTTP 400: unsupported parameter",
+            error="HTTP 404: model not found",
         )
 
     monkeypatch.setattr(
@@ -171,11 +173,32 @@ def test_api_vlm_engine_forwards_a_failed_request_as_inference_error(
         options=ApiVlmEngineOptions(engine_type=VlmEngineType.API_OPENAI, url=_API_URL),
     )
 
-    (output,) = engine.predict_batch([_make_input()])
+    (output,) = engine.predict_batch([_make_input(response_prefix=response_prefix)])
 
     assert output.text == ""
     assert output.stop_reason == VlmStopReason.INFERENCE_ERROR
-    assert output.metadata["error"] == "HTTP 400: unsupported parameter"
+    assert output.metadata["error"] == "HTTP 404: model not found"
+
+
+def test_api_vlm_engine_keeps_the_prefix_when_the_model_stops_immediately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _completed_api_image_request(**kwargs) -> ApiImageRequestResult:
+        return ApiImageRequestResult("", 0, VlmStopReason.END_OF_SEQUENCE)
+
+    monkeypatch.setattr(
+        "docling.models.inference_engines.vlm.api_openai_compatible_engine.api_image_request",
+        _completed_api_image_request,
+    )
+    engine = ApiVlmEngine(
+        enable_remote_services=True,
+        options=ApiVlmEngineOptions(engine_type=VlmEngineType.API_OPENAI, url=_API_URL),
+    )
+
+    (output,) = engine.predict_batch([_make_input(response_prefix="<doclang>")])
+
+    assert output.text == "<doclang>"
+    assert output.stop_reason == VlmStopReason.END_OF_SEQUENCE
 
 
 @pytest.mark.parametrize(
