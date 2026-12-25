@@ -350,12 +350,22 @@ class LayoutPostprocessor:
         ]
 
         nested_clusters = table_clusters + picture_clusters
+        # Tables claim their regions first. A picture that contains a table, or sits
+        # inside one, must not take the same text regions as children too: the text
+        # would then be emitted twice, once by the table and once by the picture.
+        table_child_ids: set[int] = set()
         for cluster in nested_clusters:
             children = [
                 regular
                 for regular in self.regular_clusters
                 if regular.bbox.intersection_over_self(cluster.bbox) > 0.8
+                and (
+                    cluster.label in self.TABLE_TYPES
+                    or regular.id not in table_child_ids
+                )
             ]
+            if cluster.label in self.TABLE_TYPES:
+                table_child_ids.update(regular.id for regular in children)
             self._set_cluster_children(cluster, children)
 
         parent_by_child_id = {}
