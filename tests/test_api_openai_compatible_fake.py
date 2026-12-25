@@ -598,6 +598,10 @@ def test_engine_keeps_logprobs_when_a_stopper_aborts_the_stream(api, image):
     ]
 
 
+# 64 characters, the longest unit the default TailRepetitionStopper looks for.
+_LONG_UNIT = r" \frac { \partial u } { \partial x } & = \lambda _ { 10 } u , \\"
+
+
 class _ClosingTagStopper(GenerationStopper):
     """Stops when the model closes the document: a valid end of the output."""
 
@@ -624,6 +628,13 @@ class _ClosingTagStopper(GenerationStopper):
             "<doctag>abababab",
             VlmStopReason.STOP_SEQUENCE,
             id="repetition-cut",
+        ),
+        pytest.param(
+            TailRepetitionStopper(),
+            ["<formula>"] + [_LONG_UNIT] * 100,
+            "<formula>" + _LONG_UNIT * 16,
+            VlmStopReason.STOP_SEQUENCE,
+            id="long-unit-repetition-cut",
         ),
     ],
 )
