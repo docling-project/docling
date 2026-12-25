@@ -12,7 +12,7 @@ from docling.datamodel.service.responses import PublicFailureInfo
 
 class CallbackSpec(BaseModel):
     url: AnyUrl
-    headers: dict[str, str] = {}
+    headers: Annotated[dict[str, str], Field(repr=False)] = {}
     ca_cert: str = ""
 
 

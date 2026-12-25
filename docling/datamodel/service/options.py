@@ -125,7 +125,8 @@ class PictureDescriptionApi(BaseModel):
     headers: Annotated[
         dict[str, str],
         Field(
-            description="Headers used for calling the API endpoint. For example, it could include authentication headers."
+            description="Headers used for calling the API endpoint. For example, it could include authentication headers.",
+            repr=False,
         ),
     ] = {}
     params: Annotated[
@@ -253,7 +254,8 @@ class VlmModelApi(BaseModel):
     headers: Annotated[
         dict[str, str],
         Field(
-            description="Headers used for calling the API endpoint. For example, it could include authentication headers."
+            description="Headers used for calling the API endpoint. For example, it could include authentication headers.",
+            repr=False,
         ),
     ] = {}
     params: Annotated[
