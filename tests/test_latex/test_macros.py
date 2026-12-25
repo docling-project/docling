@@ -1423,6 +1423,20 @@ def test_latex_input_file_redefines_builtin_macro(tmp_path):
     assert doc.export_to_markdown() == "The CLIP model has a ViT$x$ encoder."
 
 
+def test_latex_input_file_redefines_siunitx_macro(tmp_path):
+    """A siunitx name that an \\input file redefines takes only its own arguments."""
+    (tmp_path / "macros.tex").write_text("\\newcommand{\\SI}[1]{Section S#1}\n")
+    main_file = tmp_path / "main.tex"
+    main_file.write_text(
+        "\\documentclass{article}\n\\input{macros}\n\\begin{document}\n"
+        "See \\SI{2}{kept} end.\n\\end{document}\n"
+    )
+
+    doc = DocumentConverter().convert(main_file).document
+
+    assert doc.export_to_markdown() == "See Section S2kept end."
+
+
 @pytest.mark.parametrize(
     "definition",
     [
