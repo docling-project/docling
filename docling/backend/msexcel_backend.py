@@ -460,6 +460,8 @@ def _format_excel_date(value: Any, fmt: str) -> str:
                     return str(value)
                 rendered.append(dt.strftime("%B")[:1])
             else:
+                if isinstance(value, time) and token in ("mmm", "mmmm"):
+                    return str(value)
                 directive = {
                     "yyyy": "%Y",
                     "yy": "%y",
