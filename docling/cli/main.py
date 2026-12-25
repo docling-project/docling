@@ -138,6 +138,7 @@ from docling.datamodel.vlm_engine_options import (
 )
 from docling.datamodel.vlm_prompts import DocLangTask
 from docling.utils.mediawiki_input import is_mediawiki_xml_file
+from docling.utils.pdf_markdown_links import restore_pdf_markdown_links
 from docling.utils.profiling import ProfilingItem
 from docling.utils.progress import ProgressPrinter
 
@@ -581,6 +582,21 @@ def _archive_source(conv_res: ConversionResult) -> Path | None:
     return None
 
 
+def _restore_doclang_pdf_markdown_links(
+    conv_res: ConversionResult, filename: Path
+) -> None:
+    if conv_res.input.format != InputFormat.PDF or not any(
+        page.predictions.vlm_response is not None
+        and "<doclang" in page.predictions.vlm_response.text
+        for page in conv_res.pages
+    ):
+        return
+    markdown = filename.read_text(encoding="utf-8")
+    linked = restore_pdf_markdown_links(Path(conv_res.input.file), markdown)
+    if linked != markdown:
+        filename.write_text(linked, encoding="utf-8")
+
+
 def export_documents(
     conv_results: Iterable[ConversionResult],
     output_dir: Path,
@@ -722,6 +738,7 @@ def export_documents(
                 conv_res.document.save_as_markdown(
                     filename=fname, image_mode=image_export_mode
                 )
+                _restore_doclang_pdf_markdown_links(conv_res, fname)
                 if _is_empty_output(fname):
                     error_message = (
                         "Markdown export produced empty output for "
