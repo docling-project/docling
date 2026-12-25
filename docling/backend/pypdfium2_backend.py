@@ -254,6 +254,12 @@ if TYPE_CHECKING:
 _LINE_FINAL_HYPHEN_TEXT = {0x02: "-", 0xFFFE: "-"}
 _LINE_FINAL_HYPHEN_UNITS = {code: ord("-") for code in _LINE_FINAL_HYPHEN_TEXT}
 
+# The dots of a table-of-contents leader: full stop, middle dot, ellipsis character.
+_LEADER_DOTS = frozenset(".\u00b7\u2026")
+# Prose sets an ellipsis as three full stops, or four at the end of a sentence, and
+# Chinese as two ellipsis characters. Fewer dots than this may be punctuation.
+_MIN_LEADER_DOTS = 5
+
 _log = logging.getLogger(__name__)
 
 
@@ -266,6 +272,12 @@ _PYPDFIUM2_MAJOR_VERSION = int(version("pypdfium2").split(".")[0])
 _INVISIBLE_TEXT_RENDER_MODES = frozenset(
     {pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE, pdfium_c.FPDF_TEXTRENDERMODE_CLIP}
 )
+
+
+def _is_dot_leader(text: str) -> bool:
+    """Whether a text run is only a row of leader dots, set solid or spaced."""
+    dots = "".join(text.split())
+    return len(dots) >= _MIN_LEADER_DOTS and _LEADER_DOTS.issuperset(dots)
 
 
 @dataclass(frozen=True)
@@ -522,7 +534,11 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                     # Gap on either side: a run set left of the previous one
                     # (right-to-left text) must not merge across a wide gap.
                     gap = max(bbox.l - prev_bbox.r, prev_bbox.l - bbox.r)
-                    if gap <= avg_height * horizontal_threshold_factor:
+                    # A dot leader separates a title from its page number, however
+                    # close they are set.
+                    if gap <= avg_height * horizontal_threshold_factor and (
+                        _is_dot_leader(prev_cell.text) == _is_dot_leader(cell.text)
+                    ):
                         current_group.append(cell)
                     else:
                         merged.append(merge_group(current_group))
