@@ -15,6 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
+from docling.utils.layout_columns import split_column_clusters
 
 _log = logging.getLogger(__name__)
 
@@ -291,6 +292,15 @@ class LayoutPostprocessor:
 
             clusters = self._adjust_cluster_bboxes(clusters)
             clusters = self._remove_overlapping_clusters(clusters, "regular")
+
+        if not self.options.skip_cell_assignment:
+            # One region over two columns of lines reads across the gutter.
+            next_id = 1 + max(
+                (c.id for c in [*self.all_clusters, *clusters]), default=0
+            )
+            clusters, self.page._column_gutters = split_column_clusters(
+                clusters, self.cells, next_id
+            )
 
         return clusters
 

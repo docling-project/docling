@@ -313,6 +313,10 @@ doc_converter = DocumentConverter(
 The option uses visible vector geometry exposed by the PDF backend. Separator
 geometry affects ordering only and is not added to the resulting document.
 
+The option does not control column gutters. When the layout stage splits one
+region over two columns of text into one region per column, the reading order
+always keeps the two columns apart, also when this option is off.
+
 The same option is available from the CLI. Use `--no-reading-order-separators`
 to disable it. `--output-file` selects an exact destination when converting one
 input to one output format:

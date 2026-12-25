@@ -2695,7 +2695,9 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             description=(
                 "Use visible horizontal and vertical PDF rules as structural signals "
                 "for rule-based reading order. This only affects PDF backends that "
-                "expose visible shape geometry."
+                "expose visible shape geometry. It does not control the column gutters "
+                "that layout postprocessing records when it splits one region over two "
+                "columns of text: those always keep the columns apart."
             )
         ),
     ] = True
