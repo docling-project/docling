@@ -3016,3 +3016,130 @@ def test_odt_table_cell_is_rich_only_when_more_than_plain_text(tmp_path: Path):
     assert [run.text for run in runs] == ["H", "2", "O"]
     assert runs[1].formatting.script == Script.SUB
     assert "H<sub>2</sub>O" in document.export_to_html()
+
+
+@pytest.mark.parametrize("block", ["heading", "list_item", "nested_list_item"])
+def test_odt_pictures_in_headings_and_list_items_are_kept(tmp_path: Path, block: str):
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (8, 8), "blue").save(image_path)
+    source = OdfDocument("text")
+    source.body.clear()
+    frame = Frame.image_frame(source.add_file(str(image_path)), size=("1cm", "1cm"))
+    paragraph = Header(1, "Step") if block == "heading" else Paragraph("Step")
+    paragraph.append(frame)
+    if block == "heading":
+        source.body.append(paragraph)
+    else:
+        item = ListItem()
+        item.append(paragraph)
+        odf_list = OdfList()
+        odf_list.append(item)
+        if block == "nested_list_item":
+            outer_item = ListItem("Outer")
+            outer_item.append(odf_list)
+            odf_list = OdfList()
+            odf_list.append(outer_item)
+        source.body.append(odf_list)
+
+    document = _convert_odt_source(source, tmp_path / "pictures.odt")
+
+    assert len(document.pictures) == 1
+    assert document.pictures[0].image is not None
+    if block != "heading":
+        owner = document.pictures[0].parent.resolve(document)
+        assert owner.label == DocItemLabel.LIST_ITEM
+        assert owner.text == "Step"
+    markdown = document.export_to_markdown()
+    assert markdown.index("Step") < markdown.index("<!-- image -->")
+
+
+@pytest.mark.parametrize("with_nested_list", [False, True])
+def test_odt_picture_in_list_item_without_text_is_kept(
+    tmp_path: Path, with_nested_list: bool
+):
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (8, 8), "blue").save(image_path)
+    source = OdfDocument("text")
+    source.body.clear()
+    paragraph = Paragraph()
+    paragraph.append(
+        Frame.image_frame(source.add_file(str(image_path)), size=("1cm", "1cm"))
+    )
+    item = ListItem()
+    item.append(paragraph)
+    if with_nested_list:
+        nested_list = OdfList()
+        nested_list.append(ListItem("Inner"))
+        item.append(nested_list)
+    odf_list = OdfList()
+    odf_list.append(item)
+    source.body.append(odf_list)
+
+    document = _convert_odt_source(source, tmp_path / "picture_only.odt")
+
+    assert len(document.pictures) == 1
+    assert document.pictures[0].image is not None
+    owner = document.pictures[0].parent.resolve(document)
+    assert owner.label == DocItemLabel.LIST_ITEM
+    assert owner.text == ""
+    expected = ["", "Inner"] if with_nested_list else [""]
+    assert [text.text for text in document.texts] == expected
+
+
+def test_odp_list_item_picture_is_not_added_twice(tmp_path: Path):
+    """ODP already takes the pictures of a text box from its frame."""
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (8, 8), "blue").save(image_path)
+    source = OdfDocument("presentation")
+    source.body.clear()
+    paragraph = Paragraph("Step")
+    paragraph.append(
+        Frame.image_frame(source.add_file(str(image_path)), size=("1cm", "1cm"))
+    )
+    item = ListItem()
+    item.append(paragraph)
+    odf_list = OdfList()
+    odf_list.append(item)
+    textbox = Element.from_tag("<draw:frame><draw:text-box/></draw:frame>")
+    textbox.get_element("draw:text-box").append(odf_list)
+    page = DrawPage("page1", name="Slide")
+    page.append(textbox)
+    source.body.append(page)
+    path = tmp_path / "list_picture.odp"
+    source.save(str(path))
+
+    document = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path)
+
+    assert len(document.document.pictures) == 1
+
+
+@pytest.mark.parametrize("block", ["paragraph", "heading", "list_item"])
+def test_odp_table_cell_picture_is_not_added_twice(tmp_path: Path, block: str):
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (8, 8), "blue").save(image_path)
+    source = OdfDocument("presentation")
+    source.body.clear()
+    content = Header(1, "Step") if block == "heading" else Paragraph("Step")
+    content.append(
+        Frame.image_frame(source.add_file(str(image_path)), size=("1cm", "1cm"))
+    )
+    if block == "list_item":
+        item = ListItem()
+        item.append(content)
+        content = OdfList()
+        content.append(item)
+    frame = Element.from_tag(
+        "<draw:frame><table:table><table:table-column/><table:table-row>"
+        '<table:table-cell office:value-type="string"/>'
+        "</table:table-row></table:table></draw:frame>"
+    )
+    frame.get_element("descendant::table:table-cell").append(content)
+    page = DrawPage("page1", name="Slide")
+    page.append(frame)
+    source.body.append(page)
+    path = tmp_path / "table_picture.odp"
+    source.save(str(path))
+
+    document = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path)
+
+    assert len(document.document.pictures) == 1
