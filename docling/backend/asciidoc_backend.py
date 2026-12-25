@@ -125,7 +125,7 @@ _INLINE_FORMAT_RE: Final = re.compile(
     # Cross references: the shorthand <<id>> / <<id,text>>, and the inline
     # xref:id[text] macro. Neither target nor text holds < or >, and the target
     # does not start with whitespace, so "a << b >> c" stays text.
-    r"|(?<!\\)<<(?P<xs_target>[^\s<>,][^<>,]*?)"
+    r"|(?<![\w\\])<<(?P<xs_target>[^\s<>,][^<>,]*?)"
     r"(?:,(?P<xs_text>[^<>]*?))?>>"
     r"|(?<![\w\\])xref:(?P<xm_target>[^:\s\[][^\s\[]*)"
     rf"\[(?P<xm_text>{_LINK_ATTRS})\]"
@@ -1177,7 +1177,12 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         shown = xref.strip().removeprefix("#")
                     runs.append(_InlineRun(shown or "", bold, italic, hyperlink=target))
                     # Blank brackets have no link text, but their whitespace stays.
-                    blank = match.group("url_text") or match.group("macro_text") or ""
+                    blank = (
+                        match.group("url_text")
+                        or match.group("macro_text")
+                        or match.group("xm_text")
+                        or ""
+                    )
                     if blank.isspace():
                         runs.append(_InlineRun(blank, bold, italic))
                 else:

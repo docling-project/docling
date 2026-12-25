@@ -1721,8 +1721,14 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         ("See xref:other.adoc[Other].", [("See Other.", None)]),
         # An escaped shorthand stays as written.
         ("\\<<anchors>>", [("\\<<anchors>>", None)]),
-        # "<<" and ">>" separated by spaces are not a cross reference.
+        # "<<" and ">>" separated by spaces or after a word character stay text.
         ("a << b >> c", [("a << b >> c", None)]),
+        ("if x<<y and z>>w then ok", [("if x<<y and z>>w then ok", None)]),
+        # Whitespace-only xref brackets preserve their whitespace like link:.
+        (
+            "xref:anchors[   ]next",
+            [("anchors", "#anchors"), ("   ", None), ("next", None)],
+        ),
         # Monospace text is literal.
         ("`<<anchors>>`", [("<<anchors>>", None)]),
     ],
