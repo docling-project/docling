@@ -1371,6 +1371,10 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 if not isinstance(html_cell, Tag):
                     continue
 
+                # Like <br> in an HTML cell: without it, `61.2<break/>60` reads "61.260".
+                for line_break in html_cell("break"):
+                    line_break.replace_with(NavigableString("\n"))
+
                 # Walk the runs first: the plain text below replaces the formulas.
                 segments = JatsDocumentBackend._trim_segment_edges(
                     JatsDocumentBackend._walk_table_cell(html_cell)
