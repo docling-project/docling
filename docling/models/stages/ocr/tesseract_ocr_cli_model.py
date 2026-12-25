@@ -10,15 +10,20 @@ import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
-from subprocess import DEVNULL, PIPE, Popen
-from typing import List, Optional, Tuple, Type
+from subprocess import DEVNULL, PIPE
+from typing import Final, List, Optional, Tuple, Type
 
 import pandas as pd
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import TextCell
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.datamodel.base_models import Page
+from docling.datamodel.base_models import (
+    DoclingComponentType,
+    ErrorItem,
+    FailureCategory,
+    Page,
+)
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.pipeline_options import (
     OcrOptions,
@@ -44,6 +49,14 @@ from docling.utils.profiling import TimeRecorder
 _log = logging.getLogger(__name__)
 
 _POINTS_PER_INCH = 72.0
+
+TESSERACT_TIMEOUT_S: Final[int] = 300
+"""Maximum seconds to wait for a single call of the ``tesseract`` program.
+
+Without this, a call that does not end blocks the calling thread forever. A call
+reads one page region and normally takes seconds. The limit leaves room for a
+large page, several languages, and a busy machine.
+"""
 
 # Regex for valid Tesseract language identifiers (e.g. "eng", "script/Latin", "eng+deu")
 _VALID_LANG_RE = re.compile(r"^[a-zA-Z0-9_/][a-zA-Z0-9_/+-]*$")
@@ -179,15 +192,22 @@ class TesseractOcrCliModel(BaseOcrModel):
 
         cmd = [self._safe_tesseract_cmd, "--version"]
 
-        proc = Popen(cmd, stdout=PIPE, stderr=PIPE, shell=False)
-        stdout, stderr = proc.communicate()
-
-        proc.wait()
+        output = subprocess.run(
+            cmd,
+            capture_output=True,
+            stdin=DEVNULL,
+            check=False,
+            shell=False,
+            timeout=TESSERACT_TIMEOUT_S,
+        )
 
         # HACK: Windows versions of Tesseract output the version to stdout, Linux versions
         # to stderr, so check both.
         version_line = (
-            (stdout.decode("utf8").strip() or stderr.decode("utf8").strip())
+            (
+                output.stdout.decode("utf8").strip()
+                or output.stderr.decode("utf8").strip()
+            )
             .split("\n")[0]
             .strip()
         )
@@ -231,7 +251,13 @@ class TesseractOcrCliModel(BaseOcrModel):
         _log.info("command: {}".format(" ".join(cmd)))
 
         output = subprocess.run(
-            cmd, stdout=PIPE, stderr=DEVNULL, stdin=DEVNULL, check=True, shell=False
+            cmd,
+            stdout=PIPE,
+            stderr=DEVNULL,
+            stdin=DEVNULL,
+            check=True,
+            shell=False,
+            timeout=TESSERACT_TIMEOUT_S,
         )
 
         # _log.info(output)
@@ -277,7 +303,12 @@ class TesseractOcrCliModel(BaseOcrModel):
         ]
         _log.info("command: {}".format(" ".join(cmd)))
         output = subprocess.run(
-            cmd, capture_output=True, stdin=DEVNULL, check=True, shell=False
+            cmd,
+            capture_output=True,
+            stdin=DEVNULL,
+            check=True,
+            shell=False,
+            timeout=TESSERACT_TIMEOUT_S,
         )
         decoded_data = output.stdout.decode("utf-8")
         df_detected = pd.read_csv(
@@ -315,11 +346,38 @@ class TesseractOcrCliModel(BaseOcrModel):
         cmd = [self._safe_tesseract_cmd, "--list-langs"]
         _log.info("command: {}".format(" ".join(cmd)))
         output = subprocess.run(
-            cmd, stdout=PIPE, stderr=DEVNULL, stdin=DEVNULL, check=True, shell=False
+            cmd,
+            stdout=PIPE,
+            stderr=DEVNULL,
+            stdin=DEVNULL,
+            check=True,
+            shell=False,
+            timeout=TESSERACT_TIMEOUT_S,
         )
         decoded_data = output.stdout.decode("utf-8")
         df_list = pd.read_csv(io.StringIO(decoded_data), header=None)
         self._tesseract_vocabulary = tesseract_vocabulary(df_list[0].tolist()[1:])
+
+    def _report_timeout(
+        self, conv_res: ConversionResult, page: Page, what: str
+    ) -> None:
+        r"""
+        Keep the page, but tell the caller that its text can be incomplete
+        """
+        message = (
+            f"Tesseract {what} stopped after its time limit of {TESSERACT_TIMEOUT_S}s"
+        )
+        _log.error("%s (doc %s, page: %s)", message, conv_res.input.file, page.page_no)
+        conv_res.errors.append(
+            ErrorItem(
+                component_type=DoclingComponentType.MODEL,
+                module_name=type(self).__name__,
+                error_message=message,
+                # Not TIMEOUT: that category skips the enrichment of the full document.
+                category=FailureCategory.INFERENCE_FAILURE,
+                page_no=page.page_no,
+            )
+        )
 
     def __call__(
         self, conv_res: ConversionResult, page_batch: Iterable[Page]
@@ -371,6 +429,12 @@ class TesseractOcrCliModel(BaseOcrModel):
                                 # to OCR in the hope OCR will succeed while OSD failed
                                 if self._auto_script:
                                     continue
+                            except subprocess.TimeoutExpired:
+                                self._report_timeout(
+                                    conv_res, page, "orientation and script detection"
+                                )
+                                if self._auto_script:
+                                    continue
                             if doc_orientation != 0:
                                 high_res_image = high_res_image.rotate(
                                     -doc_orientation, expand=True
@@ -388,6 +452,9 @@ class TesseractOcrCliModel(BaseOcrModel):
                                     image_file,
                                     exc.stderr,
                                 )
+                                continue
+                            except subprocess.TimeoutExpired:
+                                self._report_timeout(conv_res, page, "text recognition")
                                 continue
                         finally:
                             if os.path.exists(fname):
