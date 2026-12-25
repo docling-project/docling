@@ -201,10 +201,12 @@ The following table shows all processing stages in Docling, their model families
 
 | Model | Inference Engine | Supported Devices |
 |-------|------------------|-------------------|
-| All layout models | Transformers | CPU, CUDA, MPS, XPU |
+| All layout models | Transformers | CPU, CUDA, MPS, XPU, Vulkan |
 
 **Note:** Layout models run through `AutoModelForObjectDetection`, reading their label map
 from the model repository's own `config.json`. Only `docling-layout-heron` also supports ONNXRuntime.
+
+**Vulkan:** the `vulkan` device needs the [torchvulkan](https://github.com/zainsharief/torchvulkan) package (`pip install torchvulkan`), which runs PyTorch on any GPU with a Vulkan driver. `auto` only selects Vulkan for models that list it.
 
 **Deprecated:** `LayoutOptions` and `docling-layout-v2` are superseded by
 `LayoutObjectDetectionOptions`. `LayoutOptions` still works — it is translated onto the
