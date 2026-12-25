@@ -89,6 +89,7 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
             self.device = decide_device(
                 engine_options.device or accelerator_options.device,
                 supported_devices=self.model_spec.supported_devices,
+                accelerator_options=accelerator_options,
             )
             _log.debug(
                 f"Available device for extraction VLM ({self.prompt_style.value}): "

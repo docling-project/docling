@@ -145,6 +145,7 @@ class OnnxRuntimeObjectDetectionEngine(HfObjectDetectionEngineBase):
         device = decide_device(
             self._accelerator_options.device,
             supported_devices=[AcceleratorDevice.CPU, AcceleratorDevice.CUDA],
+            accelerator_options=self._accelerator_options,
         )
 
         if device.startswith("cuda"):

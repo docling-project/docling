@@ -35,7 +35,7 @@ def _capture_params(
     monkeypatch.setattr(rapidocr, "RapidOCR", FakeRapidOCR)
     monkeypatch.setattr(
         "docling.models.stages.ocr.rapid_ocr_model.decide_device",
-        lambda device: resolved_device,
+        lambda *args, **kwargs: resolved_device,
     )
     monkeypatch.setattr(
         "docling.models.stages.ocr.rapid_ocr_model.download_url_with_progress",
