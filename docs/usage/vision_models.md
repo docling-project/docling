@@ -77,6 +77,54 @@ This preset loads the same official
 `ibm-granite/granite-vision-4.1-4b` repository. In Python, use
 `ChartExtractionVlmEngineOptions.from_preset("granite_vision_v4_mlx")`.
 
+## Hybrid DocLang conversion
+
+For PDFs with a visible digital text layer, use hybrid conversion to reconcile
+the full-page Granite Docling result with native text and PDF bookmarks. Docling
+rescans display formulas that disagree with the PDF text. It also rescans regions
+with malformed inline formulas or incomplete piecewise functions in lists.
+Docling accepts replacement formulas only when their symbols match the PDF text.
+In a damaged paragraph, unmatched symbols can appear as plain text. Check the
+PDF for details such as the position of a subscript or an arrow label.
+
+When exporting pictures, the hybrid pipeline also uses the layout model and
+visible vector shapes to expand clipped crops and split clearly labeled vertical
+subfigures. Corrected crops are rendered at 216 DPI. Install the `models-local`
+extra for this picture refinement.
+
+```bash
+docling convert paper.pdf --vlm-model granite_docling_v2_500m --doclang-hybrid
+```
+
+The SDK equivalent is `DocLangOptions(hybrid=True)` in `VlmConvertOptions`.
+Hybrid conversion requires the full-page prompt and adds inference for formula crops.
+
+## Native-first DocLang conversion
+
+For digital PDFs, use the PDF text layer for prose and the local Granite Docling
+v2 500M model for math. Install the `models-local` and `models-vlm-inline` extras.
+
+```bash
+docling convert paper.pdf --doclang-native-first --to md --image-export-mode embedded
+```
+
+The SDK equivalent is `VlmConvertOptions.from_preset("granite_docling_v2_500m",
+doclang=DocLangOptions(native_first=True))`. Use this mode on its own. It requires
+the full set of DocLang tasks.
+
+Docling uses the layout detector to locate text, formulas, and pictures. It reads
+simple scripts from glyph positions and sends complex math lines and display
+crops to the 500M model. If the projected text of a display formula disagrees
+with the PDF, picture exports preserve the formula as a crop.
+Text-only output keeps the PDF text. Pages with detected
+tables or an unreliable text layer use full-page conversion.
+
+With embedded images, the CLI writes ruled tables that contain diagrams as
+HTML inside the Markdown file. It uses PDF borders to recover merged cells,
+keeps ordinary labels as text, and renders drawings at 216 DPI. If the grid
+is incomplete, Docling keeps the model's table. The SDK stores the pictures
+in `RichTableCell` references when `generate_picture_images=True`.
+
 ## Available local models
 
 By default, the vision-language models are running locally.
