@@ -646,3 +646,19 @@ def test_xbrl_web_cache_maps_url_inside_cache_dir(tmp_path):
         cache_dir / "https" / "example.com" / "taxonomy" / "common" / "types.xsd"
     )
     assert web_cache.refused == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "HTTP://example.com/taxonomy/entry.xsd",
+        "HTTPS://example.com/taxonomy/entry.xsd",
+        "HtTpS://example.com/taxonomy/entry.xsd",
+    ],
+)
+def test_xbrl_web_cache_accepts_case_insensitive_remote_schemes(tmp_path, url):
+    cache_dir = tmp_path / "cache"
+    web_cache = _offline_web_cache(cache_dir)
+
+    assert web_cache._refusal_reason(url, url) is None
+    assert web_cache.refused == []
