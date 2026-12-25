@@ -1452,3 +1452,27 @@ def test_msg_to_rfc822_keeps_attachment_metadata_without_payload():
     for payload in meaningful:
         assert payload not in rfc822
         assert b64encode(payload) not in flat
+
+
+def test_email_skips_calendar_part_with_none_payload():
+    """A calendar part whose get_payload(decode=True) returns None must not crash."""
+    from email.message import Message
+    from unittest.mock import patch
+
+    message = _invitation_email("Meeting", "See you there.")
+    message.add_alternative(
+        _INVITATION_ICS, subtype="calendar", params={"method": "REQUEST"}
+    )
+
+    real_get_payload = Message.get_payload
+
+    def fake_get_payload(self, i=None, decode=False):
+        if decode and self.get_content_type() == "text/calendar":
+            return None
+        return real_get_payload(self, i=i, decode=decode)
+
+    with patch.object(Message, "get_payload", fake_get_payload):
+        markdown = _convert_email(message).export_to_markdown()
+
+    assert "See you there." in markdown
+    assert "### Calendar" not in markdown
