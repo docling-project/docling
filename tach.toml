@@ -53,6 +53,7 @@ depends_on = [
   "docling.exceptions",
   "docling.utils",
   "docling.utils.image_utils",
+  "docling.utils.oxr_utils",
 ]
 
 [[modules]]
@@ -194,6 +195,11 @@ depends_on = ["docling.backend", "docling.datamodel", "docling.utils"]
 path = "docling.utils.pdf_char_geometry"
 layer = "core"
 depends_on = ["docling.backend", "docling.utils"]
+
+[[modules]]
+path = "docling.utils.oxr_utils"
+layer = "core"
+depends_on = ["docling.backend", "docling.datamodel", "docling.utils"]
 
 [[modules]]
 path = "docling.utils"

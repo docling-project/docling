@@ -79,6 +79,10 @@ from docling.datamodel.base_models import (
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import DocumentLimits
 from docling.exceptions import DocumentLoadError
+from docling.utils.input_format_detection import (
+    input_format_from_name,
+    json_input_format,
+)
 from docling.utils.mediawiki_input import is_wikitext_name, probe_mediawiki_input
 from docling.utils.pdf_outline import _PdfOutlineItem
 from docling.utils.profiling import ProfilingItem
@@ -1005,10 +1009,8 @@ class _DocumentConversionInput(BaseModel):
         obj_ext: Optional[str] = None
 
         if isinstance(obj, Path):
-            if _DocumentConversionInput._has_doclang_extension(obj.name):
-                return InputFormat.XML_DOCLANG
-            if _DocumentConversionInput._has_dclx_extension(obj.name):
-                return InputFormat.DCLX
+            if (named_format := input_format_from_name(obj.name)) is not None:
+                return named_format
             # Lower-cased so that an upper-case extension (NOTES.VTT, page.HTML)
             # maps to its format the same way it does for a DocumentStream.
             obj_ext = obj.suffix[1:].lower() if obj.suffix else ""
@@ -1024,6 +1026,7 @@ class _DocumentConversionInput(BaseModel):
                 mime is not None
                 and mime.lower()
                 in {
+                    "application/json",
                     "application/octet-stream",
                     "application/xml",
                     "application/xhtml+xml",
@@ -1044,10 +1047,8 @@ class _DocumentConversionInput(BaseModel):
                         mime = office_mime
 
         elif isinstance(obj, DocumentStream):
-            if _DocumentConversionInput._has_doclang_extension(obj.name):
-                return InputFormat.XML_DOCLANG
-            if _DocumentConversionInput._has_dclx_extension(obj.name):
-                return InputFormat.DCLX
+            if (named_format := input_format_from_name(obj.name)) is not None:
+                return named_format
             # Sniff the head of the document, not whatever follows the current
             # position: the backends read a stream from its start, and a stream
             # that was just written or already converted is left at its end.
@@ -1130,15 +1131,6 @@ class _DocumentConversionInput(BaseModel):
         return mime
 
     @staticmethod
-    def _has_doclang_extension(name: str) -> bool:
-        lower_name = name.lower()
-        return lower_name.endswith((".dclg", ".dclg.xml"))
-
-    @staticmethod
-    def _has_dclx_extension(name: str) -> bool:
-        return name.lower().endswith(".dclx")
-
-    @staticmethod
     def _detect_office_mime_from_zip(
         source: Union[Path, BytesIO],
     ) -> Optional[str]:
@@ -1204,6 +1196,9 @@ class _DocumentConversionInput(BaseModel):
     ) -> Optional[InputFormat]:
         """Guess the input format of a document by checking part of its content."""
         input_format: Optional[InputFormat] = None
+
+        if mime == "application/json":
+            return json_input_format(content, formats)
 
         if mime in {"application/xml", "application/xhtml+xml"}:
             # ``content`` is a truncated head of the document (see _guess_format),
