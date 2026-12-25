@@ -3,12 +3,14 @@
 
 import logging
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
 import numpy as np
 from docling_core.types.doc import BoundingBox, DocItemLabel
+from docling_core.types.doc.page import TextCell
 from pydantic import AnyUrl, BaseModel, ValidationError
 
 from docling.datamodel.base_models import (
@@ -39,6 +41,25 @@ from docling.utils.text_normalization import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+def _is_wide_text(char: str) -> bool:
+    """Keep fullwidth punctuation, but preserve word spaces for Latin and Hangul."""
+    width = unicodedata.east_asian_width(char)
+    if width == "F":
+        return unicodedata.category(char).startswith("P")
+    return (
+        width == "W"
+        and unicodedata.category(char)[0] in {"L", "N", "P"}
+        and not unicodedata.name(char, "").startswith("HANGUL")
+    )
+
+
+def _same_row(first: TextCell, second: TextCell) -> bool:
+    """Allow small baseline differences between cells on the same row."""
+    left = first.rect.to_bounding_box()
+    right = second.rect.to_bounding_box()
+    return left.overlaps_vertically_with_iou(right, iou=0.5)
 
 
 class PageAssembleOptions(BaseModel):
@@ -96,11 +117,17 @@ class PageAssembleModel(BasePageModel):
         except ValidationError:
             return Path(best_uri)
 
-    def sanitize_text(self, lines: List[str]) -> str:
+    def sanitize_text(
+        self, lines: List[str], *, cells: list[TextCell] | None = None
+    ) -> str:
         """Join the text lines of a cluster into a single normalized string.
 
-        Lines are joined with a space, except across a hyphen that splits a
-        word over the line break ("algo-" / "rithms"), which is dropped so
+        Wrapped Chinese and Japanese text joins without a space when both
+        boundary characters are wide text. When matching cells are available,
+        keep the space between separate cells on the same row.
+
+        Other lines are joined with a space, except across a hyphen that
+        splits a word over the line break ("algo-" / "rithms"), which is dropped so
         that the two halves close up. A hyphen only splits a word when it is
         attached to the word it splits; one that follows whitespace is a
         literal character -- a separator dash, a bullet marker, or a wrapped
@@ -154,6 +181,14 @@ class PageAssembleModel(BasePageModel):
                     lines[ix] = prev_line[:-1]
                 elif not hyphen_attached_to_word:
                     lines[ix] += " "
+            elif (
+                prev_line
+                and line
+                and _is_wide_text(prev_line[-1])
+                and _is_wide_text(line[0])
+                and (cells is None or not _same_row(cells[ix], cells[ix + 1]))
+            ):
+                continue
             else:
                 lines[ix] += " "
 
@@ -184,7 +219,12 @@ class PageAssembleModel(BasePageModel):
                     for cluster in page.predictions.layout.clusters:
                         # _log.info("Cluster label seen:", cluster.label)
                         if cluster.label in TEXT_ELEM_LABELS:
-                            text = self.sanitize_text(cell_text_lines(cluster.cells))
+                            cells = cluster.cells
+                            lines = cell_text_lines(cells)
+                            if len(lines) != len(cells):
+                                # Keep positions aligned when blank cells were skipped.
+                                cells = [cell for cell in cells if cell.text.strip()]
+                            text = self.sanitize_text(lines, cells=cells)
                             hyperlink = self._match_hyperlink(cluster.bbox, page)
                             # A paragraph that inlines AcroForm widgets carries a
                             # single keyed field item; attach it so it materializes
