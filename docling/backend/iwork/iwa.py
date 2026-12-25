@@ -112,6 +112,19 @@ def read_fields(buf: bytes) -> FieldMap:
     return fields
 
 
+def safe_fields(payload: bytes) -> FieldMap:
+    """Decode a message, treating an unreadable one as empty.
+
+    The table archives carry sub-messages this reader has no need to understand,
+    some of which use wire types the fields it does want never use. Failing the
+    whole document over one of them would be wrong.
+    """
+    try:
+        return read_fields(payload)
+    except DocumentLoadError:
+        return {}
+
+
 def read_reference(buf: bytes) -> int | None:
     """Read a ``TSP.Reference``, whose only field is the target object id."""
     target = read_fields(buf).get(1, [None])[0]

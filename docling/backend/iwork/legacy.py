@@ -13,7 +13,7 @@ each app's module with only the elements its own namespace adds.
 import logging
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import NamedTuple, TypeVar
 from xml.etree.ElementTree import Element
 
@@ -44,6 +44,7 @@ from docling.backend.iwork.content import (
     format_number,
     trim,
 )
+from docling.backend.iwork.merges import Merge, merge_spans
 from docling.exceptions import DocumentLoadError
 
 _log = logging.getLogger(__name__)
@@ -230,8 +231,16 @@ SPANNED_CELL = f"{{{SF_NAMESPACE}}}s"
 """The cell elements a datasource is built from.
 
 Anything else there — ``sf:g`` for an empty cell — holds no value of its own and
-only takes up its place in the row.
+only takes up its place in the row. ``sf:s`` stands where a merge has swallowed a
+cell.
 """
+
+SF_ATTR_CELL_STEP = f"{{{SF_NAMESPACE}}}ct"
+SF_ATTR_ROW_SPAN = f"{{{SF_NAMESPACE}}}row-span"
+SF_ATTR_COL_SPAN = f"{{{SF_NAMESPACE}}}col-span"
+
+GRID_STRIDE = 256
+"""How many columns apart ``sf:ct`` counts two cells in the same column of two rows."""
 
 SF_ATTR_VALUE = f"{{{SF_NAMESPACE}}}v"
 SF_ATTR_CELL_DATE = f"{{{SF_NAMESPACE}}}cell-date"
@@ -298,14 +307,80 @@ def parse_index(
         ) from exc
 
 
+class GridCell(NamedTuple):
+    """One cell of an '09 datasource, put back onto its grid."""
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+    element: Element
+
+
+def legacy_grid_cells(
+    datasource: Element, num_rows: int, num_cols: int
+) -> list[GridCell]:
+    """Put the flat cell list of an '09 table back onto its grid.
+
+    The datasource holds the stored cells in row-major order, and leaves out the
+    cells of a sparse row. ``sf:ct`` on a cell says how far it sits from the cell
+    before it, counted on a grid of 256 columns. A cell without it sits right
+    behind the one before it.
+
+    Args:
+        datasource: The ``sf:datasource`` element of the table.
+        num_rows: How many rows the grid declares.
+        num_cols: How many columns the grid declares.
+
+    Returns:
+        The stored cells in document order, without the placeholders of cells
+        that a merge has swallowed.
+    """
+    placed = list(_placed_elements(datasource, num_rows, num_cols))
+    spans = merge_spans(
+        (
+            Merge(
+                row,
+                col,
+                int_attr(element, SF_ATTR_ROW_SPAN) or 1,
+                int_attr(element, SF_ATTR_COL_SPAN) or 1,
+            )
+            for row, col, element in placed
+        ),
+        num_rows,
+        num_cols,
+    )
+    return [
+        GridCell(row, col, *spans.get((row, col), (1, 1)), element)
+        for row, col, element in placed
+    ]
+
+
+def _placed_elements(
+    datasource: Element, num_rows: int, num_cols: int
+) -> Iterator[tuple[int, int, Element]]:
+    """Walk a datasource, yielding the row and the column of each stored cell."""
+    row = col = 0
+    for index, element in enumerate(datasource):
+        step = int_attr(element, SF_ATTR_CELL_STEP)
+        if step is not None:
+            rows_down, col = divmod(col + step, GRID_STRIDE)
+            row += rows_down
+        elif index:
+            col += 1
+            if col >= num_cols:
+                row, col = row + 1, 0
+        if element.tag == SPANNED_CELL:
+            continue
+        if 0 <= row < num_rows and col < num_cols:
+            yield row, col, element
+
+
 def legacy_table(model: Element) -> TableData | None:
     """Build table data from one ``sf:tabular-model`` of an '09 document.
 
-    Cells are stored flat in ``sf:datasource``, in row-major order, so the grid
-    dimensions on ``sf:grid`` are what give them their positions. The datasource
-    holds one element per cell of the grid, named for what the cell holds:
-    ``sf:t`` for text, ``sf:n`` for a number, and so on. A cell with no value still
-    takes its place, or everything after it shifts along a column.
+    The datasource holds one element per stored cell, named for what the cell
+    holds: ``sf:t`` for text, ``sf:n`` for a number, and so on.
 
     Args:
         model: An ``sf:tabular-model`` element.
@@ -327,23 +402,21 @@ def legacy_table(model: Element) -> TableData | None:
     if source is None:
         return None
 
-    values = [clean(legacy_cell_value(cell) or "").strip() for cell in source]
-    if not any(values):
-        return None
-
-    cells: list[TableCell] = []
-    for index, text in enumerate(values[: num_cols * num_rows]):
-        row, col = divmod(index, num_cols)
-        cells.append(
-            TableCell(
-                text=text,
-                start_row_offset_idx=row,
-                end_row_offset_idx=row + 1,
-                start_col_offset_idx=col,
-                end_col_offset_idx=col + 1,
-                column_header=row < header_rows,
-            )
+    cells = [
+        TableCell(
+            text=clean(legacy_cell_value(cell.element) or "").strip(),
+            row_span=cell.row_span,
+            col_span=cell.col_span,
+            start_row_offset_idx=cell.row,
+            end_row_offset_idx=cell.row + cell.row_span,
+            start_col_offset_idx=cell.col,
+            end_col_offset_idx=cell.col + cell.col_span,
+            column_header=cell.row < header_rows,
         )
+        for cell in legacy_grid_cells(source, num_rows, num_cols)
+    ]
+    if not any(cell.text for cell in cells):
+        return None
 
     return TableData(num_rows=num_rows, num_cols=num_cols, table_cells=cells)
 
