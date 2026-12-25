@@ -18,10 +18,10 @@
 - a. First item of the open list
 - b. Second item of the open list
 
-## 1 Numbered outline heading
+## 2 Numbered outline heading
 
-- c. Item under the numbered heading
-- d. Second item under the numbered heading
+- a. Item under the numbered heading
+- b. Second item under the numbered heading
 
 ### Closing section
 
