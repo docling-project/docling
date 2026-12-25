@@ -177,6 +177,15 @@ def test_omml_unicode_macros_preserve_balanced_braces(
         ),
         pytest.param("§+¶+¥", r"\S + \P + \yen", id="other-symbols"),
         pytest.param("a\u2013b\u00d7c^2", r"a-b\times c^2", id="existing-math"),
+        pytest.param("𝜆+𝛿=𝜋", r"\lambda + \delta = \pi", id="italic-greek"),
+        pytest.param(
+            "𝛥+𝛺+𝜕", r"\Delta + \Omega + \partial", id="italic-greek-capitals"
+        ),
+        pytest.param(
+            "𝜀+𝜖+𝜑+𝜙",
+            r"\varepsilon + \epsilon + \varphi + \phi",
+            id="italic-greek-variants",
+        ),
         pytest.param("™", r"\text{ \texttrademark }", id="text-fallback"),
     ],
 )
