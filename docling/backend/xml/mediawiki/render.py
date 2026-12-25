@@ -19,6 +19,30 @@ from docling.exceptions import DocumentLoadError
 _LIST_CONTAINER = {"*": "ul", "#": "ol", ";": "dl", ":": "dl"}
 _LIST_ITEM = {"*": "li", "#": "li", ";": "dt", ":": "dd"}
 _EMPHASIS_ALIASES = {"strong": "b", "em": "i"}
+
+# ISO 639-1 language codes. MediaWiki shows a link such as [[de:Seite]] or
+# [[zh-yue:...]] in the list of other languages, not in the article text.
+# Other interwiki prefixes ([[wikt:...]], [[w:...]], [[WP:...]]) stay links.
+_LANGUAGE_CODES = frozenset(
+    (
+        "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce "
+        "ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr "
+        "fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is "
+        "it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln "
+        "lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv "
+        "ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk "
+        "sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw "
+        "ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu"
+    ).split()
+)
+_LANGUAGE_PREFIX_RE = re.compile(r"(?P<code>[a-z]{2})(?:-[a-z0-9]+)*")
+
+
+def _is_language_link(namespace: str) -> bool:
+    match = _LANGUAGE_PREFIX_RE.fullmatch(namespace.strip().lower())
+    return match is not None and match.group("code") in _LANGUAGE_CODES
+
+
 _BLOCK_TAGS = frozenset(
     {
         "blockquote",
@@ -680,7 +704,7 @@ class _Renderer:
         target, *label = _split(nodes, tokens.WikilinkSeparator)
         title = _plain(target).strip()
         namespace, colon, local_title = title.partition(":")
-        if colon and namespace.lower() == "category":
+        if colon and (namespace.lower() == "category" or _is_language_link(namespace)):
             return ""
         if colon and namespace.lower() in {"file", "image"}:
             caption_nodes: Sequence[Node] = ()
