@@ -660,6 +660,29 @@ Done.
     assert body_texts[3:] == ["Done."]
 
 
+def test_dot_leading_wrapped_lines_stay_in_paragraphs_and_list_items() -> None:
+    doc = _convert_adoc(
+        b"Our services are written in\n"
+        b".NET and deployed on Linux.\n"
+        b"They restart nightly.\n\n"
+        b"* Check the\n"
+        b".env file before deployment.\n"
+    )
+
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [item.text for item in list_items] == [
+        "Check the .env file before deployment."
+    ]
+    paragraphs = [
+        item.text
+        for item in doc.texts
+        if item.label == DocItemLabel.PARAGRAPH and not isinstance(item, ListItem)
+    ]
+    assert paragraphs == [
+        "Our services are written in .NET and deployed on Linux. They restart nightly."
+    ]
+
+
 def test_wrapped_text_of_a_list_item_ends_at_a_blank_line_or_a_block() -> None:
     source = b"""* apple
 
@@ -1427,10 +1450,10 @@ def test_block_title_blank_line_separates_paragraphs() -> None:
 
 
 def test_text_before_block_title_is_not_merged_with_text_after() -> None:
-    # Plain text followed by a block title and more text on the next line:
-    # the pre-title paragraph must be emitted before the title, not merged
-    # with the paragraph that follows the blank line after the title.
-    src = b"text1\n.Caption\ntext2\n\ntext3\n"
+    # A blank line separates the preceding paragraph from a block title. The
+    # pre-title paragraph must be emitted before the title, not merged with
+    # the paragraph that follows the title.
+    src = b"text1\n\n.Caption\ntext2\n\ntext3\n"
     in_doc = InputDocument(
         path_or_stream=BytesIO(src),
         format=InputFormat.ASCIIDOC,
