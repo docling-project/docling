@@ -1424,8 +1424,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "s\\left\\{max\\right\\}= A \\times B",
-      "text": "s\\left\\{max\\right\\}= A \\times B"
+      "orig": "s{}_{+}\\tau \\left\\{max\\right\\}= A \\times B",
+      "text": "s{}_{+}\\tau \\left\\{max\\right\\}= A \\times B"
     },
     {
       "self_ref": "#/texts/81",
