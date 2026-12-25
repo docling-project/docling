@@ -522,11 +522,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 list_continuation = False
 
             # Caption
-            elif (
-                self._is_caption(line)
-                and len(caption_data) == 0
-                and not text_data
-            ):
+            elif self._is_caption(line) and len(caption_data) == 0 and not text_data:
                 item = self._parse_caption(line)
                 caption_data.append(item["text"])
 
