@@ -35,6 +35,7 @@ from docling.models.base_model import BasePageModel
 from docling.utils.profiling import TimeRecorder
 from docling.utils.text_normalization import (
     cell_text_lines,
+    hyphenated_compounds,
     normalize_extracted_text,
 )
 
@@ -96,7 +97,11 @@ class PageAssembleModel(BasePageModel):
         except ValidationError:
             return Path(best_uri)
 
-    def sanitize_text(self, lines: List[str]) -> str:
+    def sanitize_text(
+        self,
+        lines: List[str],
+        compounds: frozenset[tuple[str, str]] = frozenset(),
+    ) -> str:
         """Join the text lines of a cluster into a single normalized string.
 
         Lines are joined with a space, except across a hyphen that splits a
@@ -111,7 +116,8 @@ class PageAssembleModel(BasePageModel):
         ("6-methyl-" / "5-hepten-2-one"), or after an uppercase abbreviation
         when the continuation is lowercase ("DNA-" / "binding"), or after an
         all-lowercase word when the continuation opens on an uppercase letter
-        ("non-" / "Hodgkin"). There the hyphen belongs to the word.
+        ("non-" / "Hodgkin"). There the hyphen belongs to the word, as it does
+        between two words listed in `compounds` ("well-" / "developed").
 
         The joined text is then normalized: a few typographic characters are
         replaced by ASCII equivalents and ligatures are expanded.
@@ -150,6 +156,8 @@ class PageAssembleModel(BasePageModel):
                     and not line_words[0][0].isdigit()
                     and not hyphen_after_uppercase_abbrev
                     and not hyphen_before_capitalized_word
+                    and (prev_words[-1].casefold(), line_words[0].casefold())
+                    not in compounds
                 ):
                     lines[ix] = prev_line[:-1]
                 elif not hyphen_attached_to_word:
@@ -162,6 +170,24 @@ class PageAssembleModel(BasePageModel):
         sanitized_text = normalize_extracted_text(sanitized_text)
 
         return sanitized_text.strip()  # Strip any leading or trailing whitespace
+
+    def restore_compound_hyphens(self, elements: Iterable[PageElement]) -> None:
+        """Put back line-end hyphens of words that the document hyphenates elsewhere.
+
+        Pages are assembled one at a time, so this can only be decided once the
+        elements of all pages are known.
+        """
+        text_lines = [
+            (element, cell_text_lines(element.cluster.cells))
+            for element in elements
+            if isinstance(element, TextElement)
+        ]
+        compounds = hyphenated_compounds(
+            line for _, lines in text_lines for line in lines
+        )
+        for element, lines in text_lines:
+            if any(line.endswith("-") for line in lines[:-1]):
+                element.text = self.sanitize_text(lines, compounds)
 
     def __call__(
         self, conv_res: ConversionResult, page_batch: Iterable[Page]

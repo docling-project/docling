@@ -5,6 +5,7 @@
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable
 
 from docling_core.types.doc.page import TextCell
@@ -61,6 +62,24 @@ def cell_text_lines(cells: Iterable[TextCell]) -> list[str]:
         for cell in cells
         if len(cell.text.strip()) > 0
     ]
+
+
+def hyphenated_compounds(lines: Iterable[str]) -> frozenset[tuple[str, str]]:
+    """Return the word pairs that the lines write with a hyphen between them.
+
+    Only a hyphen inside a line counts, as one at its end may be a line break. A pair
+    that is written as one word at least as often is left out. Both words are casefolded,
+    which also expands ligatures.
+    """
+    words: Counter[str] = Counter()
+    pairs: Counter[tuple[str, str]] = Counter()
+    for line in lines:
+        folded = line.casefold()
+        words.update(re.findall(r"\w+", folded))
+        pairs.update(re.findall(r"(\w+)-(?=(\w+))", folded))
+    return frozenset(
+        pair for pair, count in pairs.items() if count > words["".join(pair)]
+    )
 
 
 def normalize_arabic_presentation_forms(text: str) -> str:

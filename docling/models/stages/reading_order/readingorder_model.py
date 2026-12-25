@@ -61,6 +61,7 @@ from docling.utils.form_fields import text_slots, without_whitespace
 from docling.utils.profiling import ProfilingScope, TimeRecorder
 from docling.utils.text_normalization import (
     cell_text_lines,
+    hyphenated_compounds,
     normalize_extracted_text,
 )
 
@@ -631,6 +632,12 @@ class ReadingOrderModel:
         id_to_elem = {
             self._element_ref(elem): elem for elem in conv_res.assembled.elements
         }
+        compounds = hyphenated_compounds(
+            line
+            for elem in conv_res.assembled.elements
+            if isinstance(elem, TextElement)
+            for line in cell_text_lines(elem.cluster.cells)
+        )
         ro_elements = [
             rel for siblings in ordered_siblings.values() for rel in siblings
         ]
@@ -785,7 +792,7 @@ class ReadingOrderModel:
                         for merged_cid in el_merges_mapping.get(rel.cid, []):
                             merged_elem = id_to_elem[cid_to_rels[merged_cid].ref.cref]
                             self._merge_elements(
-                                element, merged_elem, new_item, page_height
+                                element, merged_elem, new_item, page_height, compounds
                             )
 
                 elif isinstance(element, Table):
@@ -1057,7 +1064,14 @@ class ReadingOrderModel:
             )
         return new_item, current_list
 
-    def _merge_elements(self, element, merged_elem, new_item, page_height):
+    def _merge_elements(
+        self,
+        element,
+        merged_elem,
+        new_item,
+        page_height,
+        compounds: frozenset[tuple[str, str]] = frozenset(),
+    ):
         assert isinstance(merged_elem, type(element)), (
             "Merged element must be of same type as element."
         )
@@ -1077,11 +1091,14 @@ class ReadingOrderModel:
         # A hyphen no hyphenation rule could have placed -- after a
         # single-character token, before a digit, or after an uppercase
         # abbreviation with a lowercase continuation -- belongs to the word.
+        # So does one in a compound that the document writes elsewhere.
         token = token_before_hyphen.group(1) if token_before_hyphen else ""
+        next_token = re.split(r"\W", continuation_text, maxsplit=1)[0]
         hyphen_belongs_to_word = token_before_hyphen is not None and (
             len(token) == 1
             or continuation_text[:1].isdigit()
             or (token[-1].isupper() and continuation_text[:1].islower())
+            or (token.casefold(), next_token.casefold()) in compounds
         )
         if new_item.text.endswith("\u00ad") or (
             new_item.text.endswith("-")
