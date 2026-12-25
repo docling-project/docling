@@ -7,15 +7,16 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from docling_core.types.doc import BoundingBox, Size
+from docling_core.types.doc import BoundingBox, DocItemLabel, Size
 from docling_core.types.doc.page import (
     BoundingRectangle,
     PdfHyperlink,
     SegmentedPdfPage,
+    TextCell,
 )
 from pydantic import AnyUrl
 
-from docling.datamodel.base_models import Page
+from docling.datamodel.base_models import Cluster, LayoutPrediction, Page
 from docling.models.stages.page_assemble.page_assemble_model import (
     PageAssembleModel,
     PageAssembleOptions,
@@ -381,3 +382,113 @@ class TestSanitizeTextArabicPresentationForms:
     def test_mixed_arabic_and_latin(self, model):
         """Only the Arabic run is folded; surrounding Latin is untouched."""
         assert model.sanitize_text(["2024 ﻣﺎﺮﺱ x²"]) == "2024 مارس x²"
+
+
+_CHAR_W = 6.0
+
+
+def _cell(index: int, indent: int, text: str, top: float) -> TextCell:
+    left = 90 + indent * _CHAR_W
+    bbox = BoundingBox(l=left, t=top, r=left + len(text.strip()) * _CHAR_W, b=top + 10)
+    return TextCell(
+        index=index,
+        rect=BoundingRectangle.from_bounding_box(bbox),
+        text=text,
+        orig=text,
+        from_ocr=False,
+    )
+
+
+def _assemble(model: PageAssembleModel, label: DocItemLabel, cells: list) -> str:
+    cluster = Cluster(
+        id=1,
+        label=label,
+        bbox=BoundingBox(l=90, t=100, r=400, b=300),
+        cells=cells,
+    )
+    page = Page(page_no=1, size=Size(width=612, height=792))
+    page.predictions.layout = LayoutPrediction(clusters=[cluster])
+    page._backend = MagicMock()
+    page._backend.is_valid.return_value = True
+    list(model(MagicMock(), [page]))
+    return page.assembled.elements[0].text
+
+
+class TestCodeClusterAssembly:
+    """CODE clusters keep line breaks and indentation (issue #6234)."""
+
+    def test_multiline_code_keeps_breaks_and_indentation(self, model):
+        lines = [
+            (0, "int sum_array(const int *arr, int n) {"),
+            (4, "int total = 0;"),
+            (4, "for (int i = 0; i < n; i++) {"),
+            (8, "total += arr[i];"),
+            (4, "}"),
+            (4, "return total;"),
+            (0, "}"),
+        ]
+        cells = [
+            _cell(i, indent, text, top=100 + i * 13)
+            for i, (indent, text) in enumerate(lines)
+        ]
+        assert _assemble(model, DocItemLabel.CODE, cells) == (
+            "int sum_array(const int *arr, int n) {\n"
+            "    int total = 0;\n"
+            "    for (int i = 0; i < n; i++) {\n"
+            "        total += arr[i];\n"
+            "    }\n"
+            "    return total;\n"
+            "}"
+        )
+
+    def test_single_line_code_is_unchanged(self, model):
+        cells = [_cell(0, 0, "print('hello')", top=100)]
+        assert _assemble(model, DocItemLabel.CODE, cells) == "print('hello')"
+
+    def test_explicit_leading_whitespace_is_kept(self, model):
+        # Extraction kept the spaces in the text; geometry starts at the
+        # margin for both lines, so the explicit indent must survive.
+        cells = [
+            _cell(0, 0, "def f():", top=100),
+            _cell(1, 0, "    return 1", top=113),
+        ]
+        assert _assemble(model, DocItemLabel.CODE, cells) == "def f():\n    return 1"
+
+    def test_same_line_fragments_are_joined(self, model):
+        # Syntax-highlighted spans of one visual line arrive as two cells
+        # with overlapping vertical extents.
+        cells = [
+            _cell(0, 0, "return", top=100),
+            _cell(1, 7, "total", top=100),
+            _cell(2, 0, "}", top=113),
+        ]
+        assert _assemble(model, DocItemLabel.CODE, cells) == "return total\n}"
+
+    def test_blank_line_is_reinserted(self, model):
+        cells = [
+            _cell(0, 0, "x = 1", top=100),
+            _cell(1, 0, "y = 2", top=139),
+        ]
+        assert _assemble(model, DocItemLabel.CODE, cells) == "x = 1\n\ny = 2"
+
+    def test_empty_code_cluster(self, model):
+        assert _assemble(model, DocItemLabel.CODE, []) == ""
+        cells = [_cell(0, 0, "   ", top=100)]
+        assert _assemble(model, DocItemLabel.CODE, cells) == ""
+
+    def test_text_cluster_still_joins_into_paragraph(self, model):
+        cells = [
+            _cell(0, 0, "The following function", top=100),
+            _cell(1, 0, "computes the sum.", top=113),
+        ]
+        assert (
+            _assemble(model, DocItemLabel.TEXT, cells)
+            == "The following function computes the sum."
+        )
+
+    def test_formula_cluster_is_unchanged(self, model):
+        cells = [
+            _cell(0, 0, "a ^ { 2 }", top=100),
+            _cell(1, 0, "+ 8 = 12", top=113),
+        ]
+        assert _assemble(model, DocItemLabel.FORMULA, cells) == "a ^ { 2 } + 8 = 12"

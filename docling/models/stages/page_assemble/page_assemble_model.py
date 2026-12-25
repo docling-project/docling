@@ -34,6 +34,7 @@ from docling.models.base_layout_model import (
 from docling.models.base_model import BasePageModel
 from docling.utils.profiling import TimeRecorder
 from docling.utils.text_normalization import (
+    assemble_code_text,
     cell_text_lines,
     normalize_extracted_text,
 )
@@ -184,7 +185,15 @@ class PageAssembleModel(BasePageModel):
                     for cluster in page.predictions.layout.clusters:
                         # _log.info("Cluster label seen:", cluster.label)
                         if cluster.label in TEXT_ELEM_LABELS:
-                            text = self.sanitize_text(cell_text_lines(cluster.cells))
+                            if cluster.label == DocItemLabel.CODE:
+                                # Code/verbatim lines must keep their line
+                                # breaks and indentation; joining them into
+                                # a paragraph destroys the content.
+                                text = assemble_code_text(cluster.cells)
+                            else:
+                                text = self.sanitize_text(
+                                    cell_text_lines(cluster.cells)
+                                )
                             hyperlink = self._match_hyperlink(cluster.bbox, page)
                             # A paragraph that inlines AcroForm widgets carries a
                             # single keyed field item; attach it so it materializes
