@@ -6,7 +6,11 @@ import json
 import warnings
 from typing import Annotated, Any, Literal, Optional, Union
 
-from docling_core.types.doc import ImageRefMode, PictureClassificationLabel
+from docling_core.types.doc import (
+    FormattingFallbackMode,
+    ImageRefMode,
+    PictureClassificationLabel,
+)
 from pydantic import (
     AnyUrl,
     BaseModel,
@@ -538,6 +542,20 @@ class ConvertDocumentsOptions(BaseModel):
         ),
     ] = HeadingHierarchyOptions()
 
+    do_pdf_script_position: Annotated[
+        bool,
+        Field(
+            description=(
+                "If enabled, superscript and subscript text (footnote markers, "
+                "ordinals, units such as m², chemical formulas) is recovered from the "
+                "glyph size and baseline for PDF inputs processed by the standard "
+                "pipeline and marked with formatting.script. When disabled, raised and "
+                "lowered text stays plain. Boolean. Optional, defaults to false."
+            ),
+            examples=[False],
+        ),
+    ] = False
+
     include_images: Annotated[
         bool,
         Field(
@@ -588,6 +606,18 @@ class ConvertDocumentsOptions(BaseModel):
             examples=[False],
         ),
     ] = False
+
+    md_formatting_fallback_mode: Annotated[
+        FormattingFallbackMode,
+        Field(
+            description=(
+                "How to render formatting that has no Markdown syntax (underline, "
+                "subscript, superscript) in the markdown output: drop it (`none`, "
+                "default) or write HTML tags such as `<sup>` and `<sub>` (`html`)."
+            ),
+            examples=[FormattingFallbackMode.NONE, FormattingFallbackMode.HTML],
+        ),
+    ] = FormattingFallbackMode.NONE
 
     chunking_options: Annotated[
         Optional[ChunkingOptionType],

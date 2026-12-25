@@ -490,7 +490,11 @@ an inline group of runs that the item holds.
 
 The runs keep a space beside a script only where the PDF shows a gap, so that "On the 21 st of
 June" becomes `21<sup>st</sup> of June`. Markdown and plain text have no script marks, so they
-give "21st of June".
+give "21st of June", unless the Markdown export is called with
+`formatting_fallback_mode=FormattingFallbackMode.HTML`, which keeps the `<sup>` and `<sub>` tags.
+
+Through docling-serve, set `do_pdf_script_position` to enable the recovery and
+`md_formatting_fallback_mode: "html"` to keep the marks in the `md` output.
 
 
 ### Use embedded PDF images for picture items

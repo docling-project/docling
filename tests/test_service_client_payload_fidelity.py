@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from docling_core.types.doc import FormattingFallbackMode
 from pydantic import AnyUrl, BaseModel
 
 from docling.datamodel.base_models import ConversionStatus
@@ -246,6 +247,21 @@ def test_pipeline_is_only_sent_when_set(client, recorder, pipeline, expected):
     )
 
     assert _submitted_options(recorder).get("pipeline") == expected
+
+
+def test_script_position_and_markdown_fallback_reach_the_server(client, recorder):
+    client.submit(
+        SOURCE,
+        options=ConvertDocumentsOptions(
+            do_pdf_script_position=True,
+            md_formatting_fallback_mode=FormattingFallbackMode.HTML,
+        ),
+        target=InBodyTarget(),
+    )
+
+    submitted = _submitted_options(recorder)
+    assert submitted["do_pdf_script_position"] is True
+    assert submitted["md_formatting_fallback_mode"] == "html"
 
 
 # -- the file-upload route uses a different encoder ----------------------
