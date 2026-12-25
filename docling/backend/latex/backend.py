@@ -22,6 +22,7 @@ from docling.backend.latex.handlers.macros import (
 )
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
+from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
@@ -112,7 +113,7 @@ class LatexDocumentBackend(
         self._tikz_futures: list[concurrent.futures.Future] = []
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
-        self.latex_text = decode_latex_content(self.path_or_stream)
+        self.latex_text = drop_false_branches(decode_latex_content(self.path_or_stream))
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
