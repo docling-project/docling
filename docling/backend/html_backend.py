@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import codecs
 import logging
 import math
 import ntpath
@@ -88,7 +89,7 @@ _BS4_AVAILABLE: bool = False
 _BS4_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     from bs4 import BeautifulSoup, NavigableString, PageElement, Tag
-    from bs4.dammit import EncodingDetector
+    from bs4.dammit import EncodingDetector, UnicodeDammit
     from bs4.element import PreformattedString
 
     _BS4_AVAILABLE = True
@@ -171,8 +172,52 @@ def _q_quotation_marks(q: Tag) -> _QuotationMarks:
     return _Q_QUOTATION_MARKS_EN
 
 
+# East Asian encodings and the extension that browsers use to read them, by Python
+# codec name (https://encoding.spec.whatwg.org/#names-and-labels). The last entries
+# are labels that Python does not know. Big5 is not here: Python's `big5hkscs` and
+# `cp950` codecs each read some Big5 characters differently.
+_ENCODING_EXTENSIONS: Final[dict[str, str]] = {
+    "euc_kr": "cp949",
+    "shift_jis": "cp932",
+    "gb2312": "gb18030",
+    "gbk": "gb18030",
+    "windows-949": "cp949",
+    "windows-31j": "cp932",
+    "x-gbk": "gb18030",
+}
+
+
+def _can_decode(markup: bytes, encoding: str) -> bool:
+    try:
+        markup.decode(encoding)
+    except (LookupError, UnicodeDecodeError):
+        return False
+    return True
+
+
+def _find_encoding_extension(markup: bytes, declared: str) -> Optional[str]:
+    """Return the extension of the declared encoding if the bytes need it.
+
+    A page can declare "euc-kr" and use characters that only Windows-949 has.
+    Python's `euc_kr` codec rejects the whole page then, and BeautifulSoup asks a
+    statistical detector, which can pick an unrelated encoding. Bytes that the
+    declared encoding can decode do not need the extension. Bytes that are valid
+    UTF-8 do not get it: the declaration is probably out of date, and the extension
+    can decode some UTF-8 text without an error, as other characters.
+    """
+    codec = UnicodeDammit.CHARSET_ALIASES.get(declared, declared)
+    try:
+        codec = codecs.lookup(codec).name
+    except (LookupError, ValueError):  # ValueError: the label holds a NUL byte
+        pass
+    extension = _ENCODING_EXTENSIONS.get(codec)
+    if extension is None or _can_decode(markup, codec) or _can_decode(markup, "utf-8"):
+        return None
+    return extension
+
+
 def _parse_html(markup: bytes) -> BeautifulSoup:
-    """Parse HTML, reading bytes that declare no encoding as UTF-8 when they are UTF-8.
+    """Parse HTML, helping BeautifulSoup where it would guess the encoding wrongly.
 
     When the bytes declare no encoding (no ``<meta charset>``), BeautifulSoup asks
     a statistical detector first and tries UTF-8 last. On short text the detector
@@ -180,18 +225,15 @@ def _parse_html(markup: bytes) -> BeautifulSoup:
     the likely encoding of such a page. Bytes that are not valid UTF-8 still go to
     the detector. So do bytes with a NUL byte, such as UTF-16 text, which can be
     valid UTF-8 only by accident.
+
+    When the bytes declare an encoding, see `_find_encoding_extension`.
     """
     encoding: Optional[str] = None
-    if (
-        b"\x00" not in markup
-        and EncodingDetector.find_declared_encoding(markup, is_html=True) is None
-    ):
-        try:
-            markup.decode("utf-8")
-        except UnicodeDecodeError:
-            pass
-        else:
-            encoding = "utf-8"
+    declared = EncodingDetector.find_declared_encoding(markup, is_html=True)
+    if declared is not None:
+        encoding = _find_encoding_extension(markup, declared)
+    elif b"\x00" not in markup and _can_decode(markup, "utf-8"):
+        encoding = "utf-8"
     return BeautifulSoup(markup, "html.parser", from_encoding=encoding)
 
 
