@@ -195,6 +195,7 @@ nav:
       - "Kotaemon": integrations/kotaemon.md
       - "OpenContracts": integrations/opencontracts.md
       - "Open WebUI": integrations/openwebui.md
+      - "PageCleave": integrations/pagecleave.md
       - "Quarkus": integrations/quarkus.md
       - "Vectara": integrations/vectara.md
   - Reference:
