@@ -1213,6 +1213,33 @@ def test_email_backend_lists_attachments_when_enabled():
     )
 
 
+def test_email_backend_labels_unnamed_attachments_by_position():
+    """An attachment part with no filename gets a stable positional label.
+
+    mail-parser invents a random ten-letter filename for such a part, so the
+    listing used to change on every run and show a ".txt" name for e.g. a PDF.
+    """
+    message = EmailMessage()
+    message["Subject"] = "Unnamed attachments"
+    message["From"] = "Alice Example <alice@example.com>"
+    message["To"] = "bob@example.com"
+    message.set_content("See attached.")
+    message.add_attachment(b"a", maintype="application", subtype="pdf")
+    message.add_attachment(b"b", maintype="application", subtype="pdf")
+
+    first = _convert_email(
+        message, EmailBackendOptions(list_attachments=True)
+    ).export_to_markdown()
+    second = _convert_email(
+        message, EmailBackendOptions(list_attachments=True)
+    ).export_to_markdown()
+
+    assert "- attachment-1 (application/pdf)" in first
+    assert "- attachment-2 (application/pdf)" in first
+    assert "attachment-3" not in first
+    assert first == second
+
+
 def test_msg_backend_lists_attachments_when_enabled():
     in_path = Path("tests/data/email/sources/msg_with_attachment.msg")
     in_doc = InputDocument(

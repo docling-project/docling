@@ -71,6 +71,11 @@ _log = logging.getLogger(__name__)
 # RFC 5322 3.2.3 specials, minus "." which parses back unquoted and is common
 # in real names. A rendered display name holding any of these is quoted.
 _ADDRESS_SPECIALS = re.compile(r'[][()<>@,:;"\\]')
+# mail-parser gives an attachment part without a filename a random name of ten
+# lowercase letters ending in ".txt" (disposition "attachment") or ".rtf"
+# (RTF parts). The name changes on every run and hides the real content type,
+# so it is treated as unnamed here.
+_MAILPARSER_SYNTHETIC_FILENAME = re.compile(r"[a-z]{10}\.(?:txt|rtf)")
 _ADDRESS_ESCAPES = re.compile(r'[\\"]')
 
 # OLE2 / Compound File Binary signature that prefixes every Outlook .msg file.
@@ -845,6 +850,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         labels: list[str] = []
         for index, attachment in enumerate(self.mail.attachments or []):
             filename = self._header_safe(attachment.get("filename") or "")
+            if _MAILPARSER_SYNTHETIC_FILENAME.fullmatch(filename):
+                filename = ""
             if not filename:
                 filename = f"attachment-{index + 1}"
             content_type = self._header_safe(attachment.get("mail_content_type") or "")
