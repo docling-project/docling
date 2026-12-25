@@ -311,3 +311,34 @@ def test_chart_category_levels(tmp_path: Path, depth: int):
         ]
     )
     assert _grid(_only_chart(path)) == expected
+
+
+def _multiline_title(*lines: str) -> Title:
+    from openpyxl.chart.text import RichText
+    from openpyxl.drawing.text import Paragraph, RegularTextRun
+
+    paragraphs = [Paragraph(r=[RegularTextRun(t=line)]) for line in lines]
+    return Title(tx=Text(rich=RichText(p=paragraphs)))
+
+
+def test_multiline_chart_and_axis_titles_keep_their_lines_apart(tmp_path: Path):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Region", "Revenue"])
+    sheet.append(["North", 10])
+    chart = BarChart()
+    chart.add_data(
+        Reference(sheet, min_col=2, min_row=1, max_row=2), titles_from_data=True
+    )
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=2))
+    chart.title = _multiline_title("Sales by region", "(EUR millions)")
+    chart.x_axis.title = _multiline_title("Sales", "region")
+    sheet.add_chart(chart, "D1")
+    path = tmp_path / "multiline_title.xlsx"
+    workbook.save(path)
+
+    document = get_converter().convert(path).document
+
+    picture = next(item for item in document.pictures)
+    assert picture.caption_text(document) == "Sales by region\n(EUR millions)"
+    assert picture.meta.tabular_chart.chart_data.table_cells[0].text == "Sales region"

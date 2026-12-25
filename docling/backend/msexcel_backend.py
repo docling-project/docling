@@ -2886,10 +2886,10 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         """
         if isinstance(plot, (PieChart, PieChart3D, DoughnutChart, ProjectedPieChart)):
             return ""
-        return cls._title_text(plot.x_axis.title) or ""
+        return cls._title_text(plot.x_axis.title, separator=" ") or ""
 
     @staticmethod
-    def _title_text(title: Title | str | None) -> str | None:
+    def _title_text(title: Title | str | None, separator: str = "\n") -> str | None:
         """Extract the plain text of an openpyxl chart or axis title, if any.
 
         A title is stored as DrawingML rich text: a Title object whose
@@ -2918,10 +2918,15 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         if tx.strRef is not None and tx.strRef.strCache is not None:
             runs = [point.v for point in tx.strRef.strCache.pt if point.v]
         elif tx.rich is not None:
+            # Each paragraph is one line of the title. Keep the lines apart, as
+            # the PPTX backend does: a line break in a chart title, a space in
+            # an axis title.
             for paragraph in tx.rich.p:
-                for run in paragraph.r or []:
-                    if run.t:
-                        runs.append(run.t)
+                line = "".join(run.t for run in paragraph.r or [] if run.t)
+                if line:
+                    runs.append(line)
+            text = separator.join(runs).strip()
+            return text or None
         text = "".join(runs).strip()
         return text or None
 
