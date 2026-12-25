@@ -88,7 +88,7 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
-from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
+from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TABLES
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
@@ -260,7 +260,7 @@ def _iter_paragraph_elements(element: etree._Element) -> Iterator[etree._Element
 
 
 def _run_text(run: etree._Element) -> str:
-    """Return the text of an ``a:r`` or ``a:fld`` with Symbol font characters mapped.
+    """Return the text of an ``a:r`` or ``a:fld`` with symbol font characters mapped.
 
     PowerPoint stores a character inserted from a symbol font as a private-use
     code point (U+F000-U+F0FF) and draws it in the ``a:sym`` font of the run.
@@ -270,18 +270,19 @@ def _run_text(run: etree._Element) -> str:
         return ""
     text = text_element.text
     sym = run.find(f"{qn('a:rPr')}/{qn('a:sym')}")
-    if sym is None or sym.get("typeface", "").strip().lower() != "symbol":
+    if sym is None:
+        return text
+    table = SYMBOL_FONT_TABLES.get(sym.get("typeface", "").strip().lower())
+    if table is None:
         return text
     return "".join(
-        SYMBOL_FONT_TO_UNICODE.get(ord(char) - 0xF000, char)
-        if 0xF000 <= ord(char) <= 0xF0FF
-        else char
+        table.get(ord(char) - 0xF000, char) if 0xF000 <= ord(char) <= 0xF0FF else char
         for char in text
     )
 
 
 def _text_frame_text(text_frame) -> str:
-    """Return ``text_frame.text`` with the Symbol font characters in Unicode."""
+    """Return ``text_frame.text`` with the symbol font characters in Unicode."""
     return "\n".join(
         "".join(
             child.text if isinstance(child, CT_TextLineBreak) else _run_text(child)
