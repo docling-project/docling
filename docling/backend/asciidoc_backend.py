@@ -27,6 +27,7 @@ from docling_core.types.doc import (
 from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.asciidoc_footnotes import AsciiDocFootnotes
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
@@ -284,6 +285,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
           `GroupItem`) have no caption slot.
         """
 
+        footnotes = AsciiDocFootnotes()
         in_list = False
         in_table = False
         in_delimited_table = False
@@ -333,7 +335,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 item_text_open = item_text_open and isinstance(block, _CommentBlock)
                 continue
 
-            line = block
+            line = footnotes.replace(block)
             stripped_line = line.strip()
             # A line right below a list item is more of its text, not a paragraph.
             item_text_open = item_text_open and self._wrap_item(last_list_item, line)
@@ -570,7 +572,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             self._flush_caption_as_paragraph(
                 doc, caption_data, self._get_current_parent(parents)
             )
-
+        footnotes.add_to(doc, self._parse_inline)
         return doc
 
     @staticmethod
