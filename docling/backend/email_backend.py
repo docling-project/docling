@@ -371,6 +371,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             self.is_msg = raw.startswith(_MSG_MAGIC)
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
+            # A byte-order mark before the first header hides the whole header block.
+            raw = raw.removeprefix(codecs.BOM_UTF8)
             self.mail = mailparser.parse_from_bytes(raw)
 
             self.valid = self.mail is not None
