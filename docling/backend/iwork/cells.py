@@ -26,6 +26,7 @@ there.
 
 import struct
 from decimal import Decimal
+from functools import lru_cache
 from typing import NamedTuple
 
 from docling.backend.iwork.content import (
@@ -66,6 +67,26 @@ class Cell(NamedTuple):
     number: Decimal | float | None = None
     style: int | None = None
     comment: int | None = None
+
+
+class CellLayout(NamedTuple):
+    """Where a version 5 cell keeps its values, counted from the start of the cell.
+
+    An offset is None when the cell does not carry that value. ``size`` covers the
+    header and every value, including those this reader steps over.
+
+    ``double`` is where a double or a span of seconds is. A cell that carries one of
+    them next to a decimal shows that one, and a cell that carries both a rich text
+    and a string shows the rich text.
+    """
+
+    size: int
+    decimal: int | None
+    double: int | None
+    string: int | None
+    rich_text: int | None
+    style: int | None
+    comment: int | None
 
 
 TST_TABLE_INFO = 6000
@@ -192,6 +213,9 @@ find the comment. Nothing after the comment is wanted, so the walk stops there.
 DECIMAL128_BIAS = 6176
 """Amount subtracted from a decimal128's stored exponent to get the real one."""
 
+DECIMAL128_COEFFICIENT_MASK = (1 << 113) - 1
+"""The low bits of a decimal128 that hold its coefficient."""
+
 
 def iwa_cell_text(storage: bytes, start: int, values: CellValues) -> str | None:
     """Read what one packed cell shows, or None when it shows nothing.
@@ -292,35 +316,58 @@ def iwa_legacy_cell(storage: bytes, start: int, values: CellValues) -> Cell | No
 
 def iwa_current_cell(storage: bytes, start: int, values: CellValues) -> Cell | None:
     """Decode a version 5 cell, whose bitmask says which fields follow."""
-    cell_type = storage[start + 1]
-    flags = read_uint32(storage, start + CELL_FLAGS_OFFSET)
+    layout = cell_layout(read_uint32(storage, start + CELL_FLAGS_OFFSET))
+    if start + layout.size > len(storage):
+        return None
 
-    offset = start + CELL_VALUES_OFFSET
-    decoded = Cell(cell_type)
+    number: Decimal | float | None = None
+    if layout.double is not None:
+        number = read_double(storage, start + layout.double)
+    elif layout.decimal is not None:
+        number = read_decimal128(storage, start + layout.decimal)
+
+    text = None
+    if layout.rich_text is not None:
+        text = values.rich_text.get(read_uint32(storage, start + layout.rich_text))
+    elif layout.string is not None:
+        text = values.strings.get(read_uint32(storage, start + layout.string))
+
+    style = comment = None
+    if layout.style is not None:
+        style = read_uint32(storage, start + layout.style)
+    if layout.comment is not None:
+        comment = read_uint32(storage, start + layout.comment)
+    return Cell(storage[start + 1], text, number, style, comment)
+
+
+@lru_cache(maxsize=1024)
+def cell_layout(flags: int) -> CellLayout:
+    """Work out where a version 5 cell with these flags keeps its values.
+
+    The cells of a table share a handful of flag combinations, so the layout of each
+    one is kept instead of being worked out again for every cell.
+
+    Args:
+        flags: The cell's bitmask.
+
+    Returns:
+        The offsets of the values this reader wants, and the size of the cell.
+    """
+    offsets: dict[int, int] = {}
+    size = CELL_VALUES_OFFSET
     for flag, width in CELL_VALUE_WIDTHS:
-        if not flags & flag:
-            continue
-        if offset + width > len(storage):
-            return None
-        if flag == CELL_FLAG_DECIMAL:
-            decoded = decoded._replace(number=read_decimal128(storage, offset))
-        elif flag in (CELL_FLAG_DOUBLE, CELL_FLAG_SECONDS):
-            decoded = decoded._replace(number=read_double(storage, offset))
-        elif flag == CELL_FLAG_STRING:
-            decoded = decoded._replace(
-                text=values.strings.get(read_uint32(storage, offset))
-            )
-        elif flag == CELL_FLAG_RICH_TEXT:
-            decoded = decoded._replace(
-                text=values.rich_text.get(read_uint32(storage, offset))
-            )
-        elif flag == CELL_FLAG_CELL_STYLE:
-            decoded = decoded._replace(style=read_uint32(storage, offset))
-        elif flag == CELL_FLAG_COMMENT:
-            decoded = decoded._replace(comment=read_uint32(storage, offset))
-        offset += width
-
-    return decoded
+        if flags & flag:
+            offsets[flag] = size
+            size += width
+    return CellLayout(
+        size=size,
+        decimal=offsets.get(CELL_FLAG_DECIMAL),
+        double=offsets.get(CELL_FLAG_SECONDS, offsets.get(CELL_FLAG_DOUBLE)),
+        string=offsets.get(CELL_FLAG_STRING),
+        rich_text=offsets.get(CELL_FLAG_RICH_TEXT),
+        style=offsets.get(CELL_FLAG_CELL_STYLE),
+        comment=offsets.get(CELL_FLAG_COMMENT),
+    )
 
 
 def read_double(buffer: bytes, at: int) -> float | None:
@@ -352,9 +399,7 @@ def read_decimal128(buffer: bytes, at: int) -> Decimal | None:
         return None
 
     exponent = (((field[15] & 0x7F) << 7) | (field[14] >> 1)) - DECIMAL128_BIAS
-    coefficient = field[14] & 0x1
-    for byte in reversed(field[:14]):
-        coefficient = coefficient * 256 + byte
+    coefficient = int.from_bytes(field, "little") & DECIMAL128_COEFFICIENT_MASK
     if field[15] & 0x80:
         coefficient = -coefficient
     # Scaling decodes an implied decimal point rather than an arithmetic result.
