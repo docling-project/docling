@@ -493,6 +493,40 @@ June" becomes `21<sup>st</sup> of June`. Markdown and plain text have no script 
 give "21st of June".
 
 
+### Recover bold, italic and underline in PDFs
+
+By default, text from a PDF comes out plain. Docling can mark bold, italic and underlined runs
+with `formatting.bold`, `formatting.italic` and `formatting.underline`, which the Markdown
+export renders as `**bold**` and `*italic*`, and the HTML export as `<strong>`, `<em>` and
+`<u>`:
+
+```python
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import (
+    PdfPipelineOptions,
+    TextStyleOptions,
+)
+from docling.document_converter import DocumentConverter, PdfFormatOption
+
+pipeline_options = PdfPipelineOptions()
+pipeline_options.text_style_options = TextStyleOptions(enabled=True)
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+    }
+)
+```
+
+Bold and italic come from the font name (`Arial,Bold`), the font's italic flag and angle, and
+the synthetic styles word processors draw: fill and stroke for bold, a slanted text matrix for
+italic. An underline is a thin line drawn just under the words, starting and ending on them;
+table borders are not underlines.
+
+A text item holding styled text keeps its place, and its text moves into an inline group of
+runs that the item holds. An item changes only when every character of its text matches the
+PDF, so the text itself never changes. OCR text and image input stay plain.
+
 ### Use embedded PDF images for picture items
 
 The standard PDF pipeline normally creates `PictureItem` images by cropping
