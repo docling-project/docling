@@ -144,6 +144,10 @@ class TesseractOcrModel(BaseOcrModel):
                 lang="osd", psm=tesserocr.PSM.OSD_ONLY, **tesserocr_kwargs
             )
             self._reader_RIL = tesserocr.RIL
+            self._reader_PSM = tesserocr.PSM
+            # Mode for finding the lines on a page; each line is then read
+            # with PSM.SINGLE_LINE.
+            self._page_psm = self._reader.GetPageSegMode()
 
     def supported_ocr_languages(self) -> OcrLanguageSupport:
         return installed_tesseract_languages(self._tesseract_vocabulary)
@@ -247,10 +251,17 @@ class TesseractOcrModel(BaseOcrModel):
                                     )
                                 local_reader = self._script_readers[lang]
 
+                        # Find the lines with the page segmentation mode, then
+                        # read each line box as a single line. Read with the page
+                        # mode, a thin strip is segmented again as if it were a
+                        # page, which can return no text for the line or drop its
+                        # first words.
+                        local_reader.SetPageSegMode(self._page_psm)
                         local_reader.SetImage(high_res_image)
                         boxes = local_reader.GetComponentImages(
                             self._reader_RIL.TEXTLINE, True
                         )
+                        local_reader.SetPageSegMode(self._reader_PSM.SINGLE_LINE)
 
                         cells = []
                         for ix, (im, box, _, _) in enumerate(boxes):
