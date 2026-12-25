@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE ep-patent-document PUBLIC "-//EPO//EP PATENT DOCUMENT 1.7//EN" "ep-patent-document-v1-7.dtd">
+<ep-patent-document id="EP00000000B1" file="EP00000000NWB1.xml" lang="de" country="EP" doc-number="0000000" kind="B1" date-publ="20260101" status="n" dtd-version="ep-patent-document-v1-7">
+<SDOBI lang="de"><B000><eptags><B001EP>ATBECHDE</B001EP></eptags></B000><B100><B110>0000000</B110><B130>B1</B130><B190>EP</B190></B100><B500><B540><B541>de</B541><B542>FLASCHENÖFFNER</B542><B541>en</B541><B542>BOTTLE OPENER</B542><B541>fr</B541><B542>OUVRE-BOUTEILLE</B542></B540></B500></SDOBI>
+<abstract id="abst" lang="de"><p id="pa01" num="0001">Ein Flaschenöffner mit einem Magneten.<img id="iaf01" file="imgaf001.tif" wi="10" he="10" img-content="drawing" img-format="tif"/></p></abstract>
+<description id="desc" lang="de"><!-- EPO <DP n="1"> -->
+<heading id="h0001"><b>Technisches Gebiet</b></heading>
+<p id="p0001" num="0001">Die Erfindung betrifft einen Flaschenöffner, siehe <figref idref="f0001">Fig. 1</figref>.<!-- EPO <DP n="2"> --> Er ist aus <patcit id="pcit0001" dnum="EP0000001A1"><text>EP 0 000 001 A1</text></patcit> bekannt.</p>
+<p id="p0002" num="0002">Der Griff besteht aus
+<ul id="ul0001" list-style="none" compact="compact">
+<li>Stahl mit 7,8 g/cm<sup>3</sup>, oder</li>
+<li><img id="iaf02" file="imgaf002.tif" wi="10" he="10" img-content="drawing" img-format="tif"/></li>
+<li>einem Verbund aus
+<ol id="ol0001" ol-style=""><li>(a) Al<sub>2</sub>O<sub>3</sub> und</li><li>(b) Harz.</li></ol>in dieser Reihenfolge.</li>
+</ul>Beide Stoffe sind magnetisierbar.</p>
+<heading id="h0002"><b>Versuche</b></heading>
+<p id="p0003" num="0003">
+<tables id="tabl0001" num="0001"><table frame="all"><title>Tabelle 1</title><tgroup align="left" colsep="1" rowsep="1" cols="3"><colspec colnum="1" colname="col1" colwidth="20mm"/><colspec colnum="2" colname="col2" colwidth="20mm"/><colspec colnum="3" colname="col3" colwidth="20mm"/><thead><row><entry namest="col1" nameend="col1" morerows="1" align="center" valign="top">Stoff</entry><entry namest="col2" nameend="col3" align="center" valign="top">Haltekraft</entry></row><row><entry namest="col2" nameend="col2" align="center" valign="top">trocken</entry><entry namest="col3" nameend="col3" align="center" valign="top">nass</entry></row></thead><tbody><row><entry namest="col1" nameend="col1" align="left">Stahl</entry><entry namest="col2" nameend="col2" align="left">12 N</entry><entry namest="col3" nameend="col3" align="left">11 N</entry></row><row><entry namest="col1" nameend="col1" align="left">Verbund</entry><entry namest="col3" nameend="col3" align="left">9 N</entry></row></tbody></tgroup></table></tables>
+<tables id="tabl0002" num="0002"><table frame="all"><tgroup cols="2"><colspec colnum="1" colname="col1"/><colspec colnum="2" colname="col2"/><tbody><row><entry morerows="1">Griff</entry><entry>kurz</entry></row><row><entry>lang</entry></row></tbody></tgroup></table></tables></p>
+<p id="p0004" num="0004">Es gilt <maths id="math0001" num="(1)"><img id="ib0001" file="imgb0001.tif" wi="10" he="10" img-content="math" img-format="tif"/><math><mi>F</mi></math></maths> für die Kraft.<br/>Weitere<?page 3?> Vorteile:
+<dl id="dl0001"><dt>10</dt><dd>Griff</dd><dt>11</dt><dt>12</dt><dd>Magnet</dd><dt>13</dt></dl></p>
+</description>
+<claims id="claims01" lang="de"><claim id="c-de-01-0001" num="0001"><claim-text>Flaschenöffner, aufweisend:
+<claim-text>einen Griff (10); und</claim-text>
+<claim-text>einen Magneten (12).</claim-text></claim-text></claim><claim id="c-de-01-0002" num="0002"><claim-text>Flaschenöffner nach Anspruch 1, wobei der Griff aus Stahl besteht.</claim-text></claim></claims>
+<claims id="claims02" lang="en"><claim id="c-en-01-0001" num="0001"><claim-text>A bottle opener comprising:<claim-text>a handle (10); and</claim-text><claim-text>a magnet (12).</claim-text></claim-text></claim><claim id="c-en-01-0002" num="0002"><claim-text>The bottle opener of claim 1, wherein the handle is made of steel.</claim-text></claim></claims>
+<claims id="claims03" lang="en" claim-type="Claims for the following Contracting State(s): ES, GR"><claim id="c-en-03-0001" num="0001"><claim-text>A method of opening a bottle with a magnet (12).</claim-text></claim></claims>
+<amended-claims id="aclaims" lang="en" amend-claim-type="PCT"><heading id="ach0001"><b>Amended claims under Art. 19.1 PCT</b></heading><claim id="ac-en-01-0001" num=""><claim-text><b>1.</b> (amended) A bottle opener comprising a handle (10) and two magnets (12).</claim-text></claim><amended-claims-statement id="asclaims" lang="en"><claims-statement><p id="pas0001" num="">Claim 1 names a second magnet.</p></claims-statement></amended-claims-statement></amended-claims>
+<drawings id="draw" lang="de"><figure id="f0001" num="1"><img id="if0001" file="imgf0001.tif" wi="100" he="100" img-content="drawing" img-format="tif"/></figure></drawings>
+<ep-reference-list id="ref-list"><heading id="ref-h0001"><b>REFERENCES CITED IN THE DESCRIPTION</b></heading><p id="ref-p0002" num=""><ul id="ref-ul0001" list-style="bullet"><li><patcit id="ref-pcit0001" dnum="EP0000001A1"><document-id><country>EP</country><doc-number>0000001</doc-number><kind>A1</kind><date>20000101</date></document-id></patcit><crossref idref="pcit0001">[0001]</crossref></li><li><nplcit id="ref-ncit0001" npl-type="s"><article><author><name>M. MUSTER</name></author><atl>Magnets in the kitchen</atl><serial><sertitle>Journal of Openers</sertitle><pubdate><sdate>20010000</sdate></pubdate><vid>7</vid></serial></article></nplcit><crossref idref="ncit0001">[0002]</crossref></li></ul></p></ep-reference-list>
+</ep-patent-document>

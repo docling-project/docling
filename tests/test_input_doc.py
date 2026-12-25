@@ -911,6 +911,12 @@ def test_guess_format(tmp_path):
     )
     assert dci._guess_format(stream) == InputFormat.XML_USPTO
 
+    # Valid XML EPO patent
+    doc_path = Path("./tests/data/epo/sources/ep_synthetic_b1.xml")
+    stream = DocumentStream(name=doc_path.name, stream=BytesIO(doc_path.read_bytes()))
+    assert dci._guess_format(stream) == InputFormat.XML_EPO
+    assert dci._guess_format(doc_path) == InputFormat.XML_EPO
+
     # Valid XML JATS
     buf = BytesIO(Path("./tests/data/jats/sources/elife-56337.xml").open("rb").read())
     stream = DocumentStream(name="elife-56337.xml", stream=buf)
