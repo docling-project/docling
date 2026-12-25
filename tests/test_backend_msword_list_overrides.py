@@ -205,3 +205,52 @@ def test_level_without_start_starts_at_zero(tmp_path):
         ("five", "5."),
         ("six", "6."),
     ]
+
+
+def test_nested_level_without_start_restarts_at_zero(tmp_path):
+    """A nested level without w:start restarts at 0 under each parent item.
+
+    Level 0 starts at 1 and level 1 omits w:start, so the child items under
+    both parent items are numbered 0 and 1 (ECMA-376 Part 1, 17.9.25),
+    not 1 and 2 after the first parent advances.
+    """
+    document = Document()
+    numbering = document.part.numbering_part.element
+    numbering.find(qn("w:num")).addprevious(
+        parse_xml(
+            f'<w:abstractNum {nsdecls("w")} w:abstractNumId="91">'
+            '<w:lvl w:ilvl="0"><w:start w:val="1"/>'
+            '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>'
+            '<w:lvl w:ilvl="1">'
+            '<w:numFmt w:val="decimal"/><w:lvlText w:val="%2."/></w:lvl>'
+            "</w:abstractNum>"
+        )
+    )
+    num = parse_xml(
+        f'<w:num {nsdecls("w")} w:numId="98">'
+        '<w:abstractNumId w:val="91"/></w:num>'
+    )
+    numbering.append(num)
+    for text, ilvl in [
+        ("parent one", 0),
+        ("child zero", 1),
+        ("child one", 1),
+        ("parent two", 0),
+        ("child zero again", 1),
+        ("child one again", 1),
+    ]:
+        paragraph = document.add_paragraph(text)
+        num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        num_pr.get_or_add_ilvl().val = ilvl
+        num_pr.get_or_add_numId().val = 98
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _list_markers(doc) == [
+        ("parent one", "1."),
+        ("child zero", "0."),
+        ("child one", "1."),
+        ("parent two", "2."),
+        ("child zero again", "0."),
+        ("child one again", "1."),
+    ]
