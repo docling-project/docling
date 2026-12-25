@@ -61,9 +61,11 @@ pipeline options to hold the media file in the track, and `do_media_conversion=T
 to also transcribe it (`--keep-media` and `--convert-media` on the CLI)
 (see [Video and audio in slides](processing_audio_media.md#video-and-audio-in-slides)).
 
-Email conversion prefers non-empty plain-text bodies. When it uses an HTML body,
-text in `<footer>` elements is retained in the furniture content layer. Default
-Markdown exports omit this layer; include `ContentLayer.FURNITURE` in
+Email conversion prefers non-empty plain-text bodies to their HTML alternatives. An
+HTML part without a plain-text alternative is kept, also when the message has other
+plain-text parts, such as a mailing list footer. When it uses an HTML body, text in
+`<footer>` elements is retained in the furniture content layer. Default Markdown
+exports omit this layer; include `ContentLayer.FURNITURE` in
 `included_content_layers` to export it.
 
 Email conversion also reads the calendar parts of a message, such as meeting

@@ -112,6 +112,21 @@ class _BodyParagraph:
     content_layer: ContentLayer
 
 
+@dataclass(frozen=True)
+class _TextPart:
+    """A part that mailparser adds to ``text_plain`` or ``text_html``.
+
+    Attributes:
+        is_html: Whether the part is HTML.
+        delsp: ``None`` for fixed text, otherwise whether the part has ``delsp=yes``.
+        scopes: The containers in which non-blank plain text replaces HTML.
+    """
+
+    is_html: bool
+    delsp: bool | None
+    scopes: tuple[Message, ...]
+
+
 def _get_param(part: Message, name: str) -> str:
     """Return a lowercase content-type parameter, also when RFC 2231 encoded.
 
@@ -125,11 +140,11 @@ def _get_param(part: Message, name: str) -> str:
     return collapse_rfc2231_value(part.get_param(name, "")).lower()
 
 
-def _is_plain_text_body(part: Message, inside_attachment: bool) -> bool:
-    """Tell whether mailparser adds a ``text/plain`` part to ``text_plain``.
+def _is_text_body(part: Message, inside_attachment: bool) -> bool:
+    """Tell whether mailparser adds a text part to ``text_plain`` or ``text_html``.
 
     Args:
-        part: The ``text/plain`` part.
+        part: The ``text/plain`` or ``text/html`` part.
         inside_attachment: Whether an enclosing part is an attachment.
 
     Returns:
@@ -141,25 +156,29 @@ def _is_plain_text_body(part: Message, inside_attachment: bool) -> bool:
     return disposition != "attachment"
 
 
-def _get_plain_text_flows(message: Message) -> list[bool | None]:
-    """Describe the flow of each plain-text body part, in the order of ``text_plain``.
+def _get_text_parts(message: Message) -> list[_TextPart]:
+    """Describe the plain-text and HTML body parts, in the order of the message.
 
     A part is a body part when it has content and mailparser adds it to
-    ``text_plain``: it is not an attachment and it is not a named part inside an
-    attachment container.
+    ``text_plain`` or ``text_html``: it is not an attachment and it is not a named
+    part inside an attachment container.
+
+    Plain text replaces the HTML of the same ``multipart/alternative``. The HTML
+    inside an attachment is replaced by any plain text of the message.
 
     Args:
         message: The parsed message.
 
     Returns:
-        One value per part: ``None`` for fixed text, otherwise whether the part
-        has ``delsp=yes``.
+        One description per part.
     """
-    flows: list[bool | None] = []
+    parts: list[_TextPart] = []
     attachment_descendants: set[Message] = set()
+    alternatives: dict[Message, tuple[Message, ...]] = {}
     for part in message.walk():
         inside_attachment = part in attachment_descendants
         children = part.get_payload()
+        scopes = alternatives.get(part, ())
         if isinstance(children, list):
             disposition = part.get_content_disposition()
             if (
@@ -170,18 +189,26 @@ def _get_plain_text_flows(message: Message) -> list[bool | None]:
                 attachment_descendants.update(
                     child for child in children if isinstance(child, Message)
                 )
+            if part.get_content_type() == "multipart/alternative":
+                scopes = (*scopes, part)
+            alternatives.update(
+                (child, scopes) for child in children if isinstance(child, Message)
+            )
             continue
+        is_html = part.get_content_type() == "text/html"
         if (
-            part.get_content_type() != "text/plain"
-            or not _is_plain_text_body(part, inside_attachment)
+            part.get_content_type() not in ("text/plain", "text/html")
+            or not _is_text_body(part, inside_attachment)
             or not part.get_payload(decode=True)
         ):
             continue
-        if _get_param(part, "format") == "flowed":
-            flows.append(_get_param(part, "delsp") == "yes")
-        else:
-            flows.append(None)
-    return flows
+        delsp = None
+        if not is_html and _get_param(part, "format") == "flowed":
+            delsp = _get_param(part, "delsp") == "yes"
+        if inside_attachment or not is_html:
+            scopes = (*scopes, message)
+        parts.append(_TextPart(is_html=is_html, delsp=delsp, scopes=scopes))
+    return parts
 
 
 def _unflow(text: str, delsp: bool) -> str:
@@ -776,32 +803,43 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
     ) -> list[_BodyParagraph]:
         assert self.mail is not None
 
+        # mailparser keeps only the decoded text of each part, so the description
+        # of a part is found by its position. Without a match, any plain text
+        # replaces all HTML and the text is kept as is.
+        text_plain, text_html = self.mail.text_plain, self.mail.text_html
+        parts = _get_text_parts(self.mail.message)
+        html_count = sum(part.is_html for part in parts)
+        if (len(parts) - html_count, html_count) != (len(text_plain), len(text_html)):
+            scopes = (self.mail.message,)
+            parts = [_TextPart(False, None, scopes)] * len(text_plain)
+            parts += [_TextPart(True, None, scopes)] * len(text_html)
+        plain_texts, html_texts = iter(text_plain), iter(text_html)
+        body = [
+            (part, next(html_texts if part.is_html else plain_texts)) for part in parts
+        ]
+
         # A part being present does not mean it holds a paragraph. A
         # multipart/alternative message can carry a blank or whitespace-only
         # text/plain part beside a real text/html one, which many senders
-        # generate automatically. Only return once a part has actually
-        # produced text, or the fallbacks below never run and the message
-        # renders with no body at all.
-        if self.mail.text_plain:
-            # mailparser keeps only the decoded text of each part, so the flow of a
-            # part is found by its position. Without a match, the text is kept as is.
-            flows = _get_plain_text_flows(self.mail.message)
-            if len(flows) != len(self.mail.text_plain):
-                flows = [None] * len(self.mail.text_plain)
-            paragraphs: list[_BodyParagraph] = []
-            for raw_text, delsp in zip(self.mail.text_plain, flows):
-                text = raw_text if delsp is None else _unflow(raw_text, delsp)
+        # generate automatically. Only plain text that is not blank replaces
+        # HTML, or the message renders with no body at all.
+        plain_scopes = {
+            scope
+            for part, text in body
+            if not part.is_html and text.strip()
+            for scope in part.scopes
+        }
+        paragraphs: list[_BodyParagraph] = []
+        for part, text in body:
+            if not part.is_html:
+                if part.delsp is not None:
+                    text = _unflow(text, part.delsp)
                 paragraphs.extend(
                     _BodyParagraph(text=paragraph, content_layer=ContentLayer.BODY)
                     for paragraph in self._split_paragraphs(text)
                 )
-            if paragraphs:
-                return paragraphs
-
-        if self.mail.text_html:
-            paragraphs = []
-            for part in self.mail.text_html:
-                html_doc = self._convert_html_part(part)
+            elif plain_scopes.isdisjoint(part.scopes):
+                html_doc = self._convert_html_part(text)
                 # Export each layer separately so furniture remains available
                 # without becoming part of the email's default body export.
                 for content_layer in (ContentLayer.BODY, ContentLayer.FURNITURE):
@@ -815,8 +853,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
                         _BodyParagraph(text=paragraph, content_layer=content_layer)
                         for paragraph in self._split_paragraphs(markdown)
                     )
-            if paragraphs:
-                return paragraphs
+        if paragraphs:
+            return paragraphs
 
         return [
             _BodyParagraph(text=paragraph, content_layer=ContentLayer.BODY)
