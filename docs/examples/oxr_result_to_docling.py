@@ -77,7 +77,14 @@ _SAMPLE_RESULT = {
 
 
 def _write_sample(directory: Path) -> Path:
-    """Write the built-in OXR result next to the caller's output."""
+    """Write the built-in OXR sample result into ``directory``.
+
+    Args:
+        directory: Directory that receives the generated ``sample.oxr.json``.
+
+    Returns:
+        The path of the written sample JSON file.
+    """
     path = directory / "sample.oxr.json"
     path.write_text(json.dumps(_SAMPLE_RESULT, indent=2), encoding="utf-8")
     return path

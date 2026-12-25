@@ -36,6 +36,7 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
         path_or_stream: Union[BytesIO, Path],
         options: Optional[BackendOptions] = None,
     ) -> None:
+        """Convert the OXR payload and store the document or the failure."""
         super().__init__(in_doc, path_or_stream, options)
 
         # Store the converted document or the conversion error in a mutually
@@ -48,17 +49,20 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
 
     @override
     def is_valid(self) -> bool:
+        """Return whether the OXR payload was converted into a document."""
         return isinstance(self._doc_or_err, DoclingDocument)
 
     @classmethod
     @override
     def supports_pagination(cls) -> bool:
+        """Return whether the backend exposes one page at a time."""
         # The declarative document already holds every page.
         return False
 
     @classmethod
     @override
     def supported_formats(cls) -> set[InputFormat]:
+        """Return the input formats that this backend accepts."""
         return {InputFormat.OXR}
 
     def _get_doc_or_err(self) -> Union[DoclingDocument, Exception]:

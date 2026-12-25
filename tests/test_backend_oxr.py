@@ -32,6 +32,7 @@ def oxr_path(tmp_path: Path) -> Path:
 
 
 def test_oxr_suffix_selects_the_oxr_format(oxr_path: Path) -> None:
+    """Verify that the .oxr.json suffix selects the OXR input format."""
     result = DocumentConverter().convert(oxr_path)
 
     assert result.status == ConversionStatus.SUCCESS
@@ -42,6 +43,7 @@ def test_oxr_suffix_selects_the_oxr_format(oxr_path: Path) -> None:
 def test_plain_json_with_oxr_markers_selects_the_oxr_format(
     tmp_path: Path, oxr_path: Path
 ) -> None:
+    """Verify that OXR content markers select the OXR input format."""
     target = tmp_path / "result.json"
     target.write_bytes(oxr_path.read_bytes())
 
@@ -52,6 +54,7 @@ def test_plain_json_with_oxr_markers_selects_the_oxr_format(
 
 
 def test_oxr_stream_name_selects_the_oxr_format(oxr_path: Path) -> None:
+    """Verify that an OXR stream name selects the OXR input format."""
     stream = DocumentStream(
         name="result.oxr.json", stream=BytesIO(oxr_path.read_bytes())
     )
@@ -65,6 +68,7 @@ def test_oxr_stream_name_selects_the_oxr_format(oxr_path: Path) -> None:
 def test_plain_docling_json_is_still_docling_json(
     tmp_path: Path, oxr_path: Path
 ) -> None:
+    """Verify that a Docling JSON document keeps the Docling input format."""
     document = DocumentConverter().convert(oxr_path).document
     target = tmp_path / "docling.json"
     document.save_as_json(target)
@@ -78,6 +82,7 @@ def test_plain_docling_json_is_still_docling_json(
 def test_invalid_oxr_json_reports_a_conversion_failure(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Verify that invalid OXR JSON reports a conversion failure."""
     target = tmp_path / "broken.oxr.json"
     target.write_text(
         json.dumps(
@@ -98,6 +103,7 @@ def test_invalid_oxr_json_reports_a_conversion_failure(
 def test_oxr_format_option_enables_local_pictures(
     tmp_path: Path, oxr_path: Path
 ) -> None:
+    """Verify that the OXR format option enables local pictures."""
     target = tmp_path / "doc.oxr.json"
     target.write_bytes(oxr_path.read_bytes())
     images = tmp_path / "imgs"

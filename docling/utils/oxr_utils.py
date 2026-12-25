@@ -105,6 +105,7 @@ class _OxrBlock(BaseModel):
     @field_validator("type")
     @classmethod
     def _validate_type(cls, value: str) -> str:
+        """Strip the region type and reject an empty value."""
         value = value.strip()
         if not value:
             raise ValueError("type must not be empty")
@@ -324,7 +325,7 @@ def _code_text(markdown: str) -> str:
     """Return the code body of a fenced block while keeping its indentation."""
     match = _CODE_FENCE.match(markdown.strip())
     if match is None:
-        return markdown.strip()
+        return markdown.strip("\r\n")
     return re.sub(r"(?:\n[ \t]*)+$", "", match.group("body"))
 
 
@@ -400,14 +401,15 @@ def _add_table(doc: DoclingDocument, block: _OxrBlock, prov: ProvenanceItem) -> 
     content = block.content.strip()
     if not content:
         return False
+    if block.format == "markdown" or content.startswith("|"):
+        if _add_markdown_table(doc, content, prov):
+            return True
     if block.format == "html" or "<table" in content.casefold():
         try:
             return _add_html_table(doc, content, prov) is not None
         except ValueError as exc:
             _log.warning("OXR HTML table could not be parsed: %s", exc)
             return False
-    if block.format == "markdown" or content.startswith("|"):
-        return _add_markdown_table(doc, content, prov)
     return False
 
 
