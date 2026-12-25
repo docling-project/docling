@@ -11,7 +11,9 @@ Contract:
 * Each note is an empty FOOTNOTE item whose children are inline FOOTNOTE/FORMULA
   runs, also for a single plain, styled, or linked run. The runs keep the source
   whitespace between them, so their texts concatenate to the note text.
-* A bare p under table-wrap-foot and article-level fn-group handling stay unchanged.
+* Each nonempty p directly under table-wrap-foot is a note of its own, handled the
+  same way.
+* Article-level fn-group handling stays unchanged.
 
 All XML below is original synthetic content.
 """
@@ -581,15 +583,33 @@ def test_existing_fn_group_output_is_unchanged():
     ]
 
 
-def test_bare_paragraph_in_table_wrap_foot_is_unchanged():
-    foot = "<p>Bare foot paragraph.</p>"
+def test_table_wrap_foot_paragraphs_are_notes_in_source_order():
+    foot = (
+        "<p>CI, <italic>confidence</italic> interval.</p>"
+        '<fn id="t1fn1"><label>a</label><p>Adjusted for age.</p></fn>'
+        "<p> </p>"
+        "<p>Source: synthetic registry.</p>"
+    )
     doc = _convert(_table_wrap("t1", "Table 1", "Bare.", "Alpha", foot))
 
     table = doc.tables[0]
-    assert table.footnotes == []
-    assert _all_footnote_texts(doc) == []
-    # Current behavior drops bare table-wrap-foot paragraphs; keep it that way.
-    assert all("Bare foot paragraph." not in t.text for t in doc.texts)
+    notes = _footnotes(doc, table)
+    for note in notes:
+        _assert_wrapper(table, note)
+    assert [_note_text(doc, note) for note in notes] == [
+        "CI, confidence interval.",
+        "a Adjusted for age.",
+        "Source: synthetic registry.",
+    ]
+    italic = [r for r in _runs(doc, notes[0]) if r.formatting and r.formatting.italic]
+    assert [r.text for r in italic] == ["confidence"]
+    _assert_ordered(
+        doc.export_to_markdown(),
+        "Alpha",
+        "confidence",
+        "Adjusted for age.",
+        "Source: synthetic registry.",
+    )
 
 
 def test_json_roundtrip_preserves_footnote_refs_and_runs():
