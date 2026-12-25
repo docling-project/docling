@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 import re
+import threading
+import time
 from io import BytesIO
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -249,7 +251,13 @@ def test_latex_heading_levels():
     doc = backend.convert()
 
     headers = [t for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
-    assert len(headers) >= 3
+    assert [h.text for h in headers] == [
+        "Part One",
+        "Chapter One",
+        "Section One",
+        "Subsection One",
+        "Subsubsection One",
+    ]
 
 
 def test_latex_section_heading_and_title_keep_inline_formulas():
@@ -441,6 +449,97 @@ This is \\myterm and the value is \\myvalue.
     assert "special term" in md and "42" in md
 
 
+def test_latex_zero_argument_macro_expands_commands_to_text():
+    """A zero-argument macro definition is read as LaTeX, not as raw text."""
+    latex_content = rb"""\documentclass{article}
+\def\ee{\vspace*{1mm}}
+\newcommand{\gap}{\hfill\medskip}
+\newcommand{\wrapped}{\gap}
+\begin{document}
+First claim. \ee
+Second claim. \gap
+Third claim. \wrapped
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    md = doc.export_to_markdown()
+    assert md == "First claim. Second claim. Third claim."
+    for command in (r"\vspace", r"\hfill", r"\medskip"):
+        assert command not in md
+
+
+@pytest.mark.parametrize(
+    ("definitions", "body", "expected"),
+    [
+        (rb"\newcommand{\sep}{ and }", rb"A\sep B", "A and B"),
+        (rb"\def\leadword{ and}", rb"A\leadword{} B", "A and B"),
+        (rb"\def\trailword{and }", rb"A \trailword B", "A and B"),
+        (
+            rb"\newcommand{\sep}{ and }" rb"\newcommand{\wrapped}{{\sep}}",
+            rb"A\wrapped B",
+            "A and B",
+        ),
+        (rb"\newcommand{\joiner}{-}", rb"A\joiner B", "A-B"),
+    ],
+)
+def test_latex_zero_argument_macro_preserves_body_spacing(
+    definitions: bytes, body: bytes, expected: str
+) -> None:
+    latex_content = (
+        b"\\documentclass{article}\n"
+        + definitions
+        + b"\n\\begin{document}\n"
+        + body
+        + b"\n\\end{document}\n"
+    )
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert doc.export_to_markdown() == expected
+
+
+def test_latex_long_run_of_sibling_macros():
+    """A long run of sibling macros keeps every custom macro argument and text."""
+    count = 3000
+    run = r"\pair{a} {b} \textbf{w} " * count
+    latex_content = (
+        "\\documentclass{article}\n"
+        "\\newcommand{\\pair}[2]{#1-#2}\n"
+        "\\begin{document}\n"
+        f"\\section{{{run}}}\n"
+        f"{run}\n"
+        "\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    expected = " ".join(["a-b w"] * count)
+    headings = [t.text for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
+    paragraphs = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
+    assert headings == [expected]
+    assert paragraphs[-1] == expected
+
+
 def extract_macro_name_old(raw_string):
     """The OLD buggy implementation"""
     # This was the original broken code
@@ -556,7 +655,7 @@ def test_debug_macro_extraction():
     from io import BytesIO
 
     from docling.backend.latex_backend import LatexDocumentBackend
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling.datamodel.document import InputDocument
 
     latex_content = b"""\\documentclass{article}
@@ -599,12 +698,11 @@ This is \\myterm and the value is \\myvalue.
 
 def test_latex_href_macro():
     """Test \\href{url}{display} emits a markdown-style link."""
-    latex_content = rb"""
-    \documentclass{article}
-    \begin{document}
-    Visit \href{https://example.com}{Example Site} for more.
-    \end{document}
-    """
+    latex_content = rb"""\documentclass{article}
+\begin{document}
+Visit \href{https://example.com}{Example Site} for more.
+\end{document}
+"""
     in_doc = InputDocument(
         path_or_stream=BytesIO(latex_content),
         format=InputFormat.LATEX,
@@ -614,9 +712,41 @@ def test_latex_href_macro():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    md = doc.export_to_markdown()
-    assert "Example Site" in md
-    assert "https://example.com" in md
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "Visit [Example Site](https://example.com) for more."
+    ]
+
+
+def test_latex_href_keeps_text_together():
+    """\\href stays inside its paragraph, list item or heading, takes an optional
+    argument, and keeps the URL as written."""
+    latex_content = rb"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\section{About \href{https://example.com}{us}}
+Go \href[pdfnewwindow=true]{https://example.com/my_page#top}{there} now.
+\begin{itemize}
+\item See \href{https://example.com}{the site} here
+\end{itemize}
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    # each link stays in place and its item keeps its kind
+    assert [
+        (t.label, t.text) for t in doc.texts if t.content_layer == ContentLayer.BODY
+    ] == [
+        (DocItemLabel.SECTION_HEADER, "About [us](https://example.com)"),
+        (DocItemLabel.TEXT, "Go [there](https://example.com/my_page#top) now."),
+        (DocItemLabel.LIST_ITEM, "See [the site](https://example.com) here"),
+    ]
 
 
 def test_latex_textcolor_macro():
@@ -643,6 +773,154 @@ def test_latex_textcolor_macro():
     # Color names should not leak into output
     assert "red" not in md
     assert "yellow" not in md
+
+
+def _latex_body_texts(latex_content: str) -> list[str]:
+    data = latex_content.encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(data),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(data))
+    doc = backend.convert()
+    return [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY]
+
+
+def test_latex_newcommand_optional_argument():
+    """Use the default of a macro's first argument, or a plain [value]."""
+    texts = _latex_body_texts(
+        r"""\documentclass{article}
+\newcommand{\greet}[2][Hello]{#1, #2!}
+\newcommand{\one}[1][def]{<#1>}
+\newcommand{\pair}[2]{#1-#2}
+\newcommand{\emgreet}[2][\textbf{Hi}]{#1, #2!}
+\begin{document}
+\greet{World} and \greet[Hi]{There}.
+
+\greet{X} [1]
+
+\greet [Hi] {There}
+
+\one[Y]. \one.
+
+\greet[]{Z}
+
+\pair{A}{B} [1]
+
+\emgreet{World}
+
+\section{\greet{World}}
+\end{document}
+"""
+    )
+    assert texts == [
+        "Hello, World! and Hi, There!.",
+        "Hello, X! [1]",
+        "Hi, There!",
+        "<Y>. <def>.",
+        ", Z!",
+        "A-B [1]",
+        "Hi, World!",
+        "Hello, World!",
+    ]
+
+
+def test_latex_newcommand_optional_argument_declarations():
+    """Starred, renewed and provided macros keep the optional first argument."""
+    texts = _latex_body_texts(
+        r"""\documentclass{article}
+\newcommand{\greet}[2][Hello]{#1 #2}
+\renewcommand{\greet}[2][Hey]{#1 #2}
+\newcommand*{\starred}[2][Hello]{#1, #2!}
+\providecommand{\note}[1][TODO]{[#1]}
+\newcommand{\old}[2][Hello]{#1 #2}
+\renewcommand{\old}[1]{#1}
+\begin{document}
+\greet{World} \greet[Hi]{There}
+
+\starred{World} \starred[Hi]{There}
+
+\note. \note[done].
+
+\old{World}
+\end{document}
+"""
+    )
+    assert texts == [
+        "Hey World Hi There",
+        "Hello, World! Hi, There!",
+        "[TODO]. [done].",
+        "World",
+    ]
+
+
+def test_latex_newcommand_optional_argument_spans_nodes():
+    """A bracket value with markup, nested or braced brackets still expands."""
+    texts = _latex_body_texts(
+        r"""\documentclass{article}
+\newcommand{\greet}[2][Hello]{#1, #2!}
+\newcommand{\one}[1][def]{<#1>}
+\begin{document}
+\greet[\emph{Hi}]{There}
+
+\greet[a[b]]{c}
+
+\greet[{x]y}]{z}
+
+\greet[\textbf{a} and [\emph{b}]] {c}
+
+\one[\emph{v}] after
+\end{document}
+"""
+    )
+    assert texts == [
+        "Hi, There!",
+        "a[b], c!",
+        "x]y, z!",
+        "a and [b], c!",
+        "<v> after",
+    ]
+
+
+def test_latex_newcommand_optional_argument_after_comment():
+    """A comment between a macro call and its [value] does not hide the value."""
+    texts = _latex_body_texts(
+        r"""\documentclass{article}
+\newcommand{\greet}[1][Hello]{Cheers, #1!}
+\begin{document}
+\greet% comment
+[Reader]
+
+\greet % first
+% second
+[Again] end
+
+\greet% comment
+world
+\end{document}
+"""
+    )
+    assert texts == [
+        "Cheers, Reader!",
+        "Cheers, Again! end",
+        "Cheers, Hello!world",
+    ]
+
+
+def test_latex_unterminated_optional_arguments_stay_fast():
+    """Many calls with an unclosed [ do not make the bracket scan quadratic."""
+    body = r"\g[a " * 8000
+    start = time.perf_counter()
+    texts = _latex_body_texts(
+        "\\documentclass{article}\n\\newcommand{\\g}[2][d]{#1#2}\n"
+        "\\begin{document}\n" + body + "\n\\end{document}\n"
+    )
+    elapsed = time.perf_counter() - start
+    assert texts
+    # The scan before this fix took about 14 s for this input.
+    assert elapsed < 5
 
 
 def test_latex_custom_macro_parameters():
@@ -675,6 +953,34 @@ def test_latex_custom_macro_parameters():
     assert "\\scriptsize" not in md
 
 
+def test_latex_custom_macro_argument_keeps_escaped_characters():
+    """An escaped character in the argument of a custom macro stays literal."""
+    latex_content = rb"""
+    \documentclass{article}
+    \newcommand{\best}[1]{\textbf{#1}}
+    \newcommand{\vect}[1]{\ensuremath{\mathbf{#1}}}
+    \begin{document}
+    Accuracy rises to \best{85.3\% on GSM8K} for \best{AT\&T} at \best{\$5}.
+    Let \vect{\alpha} be given.
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [item.text for item in doc.texts if item.label == DocItemLabel.TEXT]
+    assert any(
+        "Accuracy rises to 85.3% on GSM8K for AT&T at $5." in text for text in texts
+    )
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formulas == [r"\mathbf{\alpha}"]
+
+
 def test_latex_legacy_font_switches():
     """Test legacy font/size switches (\\bf, \\it, \\tt, \\large, \\tiny) are silently ignored."""
     latex_content = rb"""
@@ -699,6 +1005,87 @@ def test_latex_legacy_font_switches():
     assert "bold text" in md
     assert "italic text" in md
     assert "Normal content here" in md
+
+
+def test_latex_verb_keeps_braces_and_spaces():
+    """Test \\verb content keeps its own braces, in body text and in headings."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \section{The \verb|{x}| key}
+    Start a section with \verb|\section{Intro}| and write an empty group as \verb|{}|.
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "The {x} key",
+        "Start a section with \\section{Intro} and write an empty group as {}.",
+    ]
+
+
+def test_latex_text_symbol_macros():
+    """Test text-mode symbol macros (\\S, \\ldots, \\copyright) become their characters."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    As shown in \S 3, the path C:\textbackslash tmp holds 1, 2, \ldots, n files.
+    \copyright{} 2024 ACME. Typeset with \LaTeX.
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert texts == [
+        "As shown in §3, the path C:\\tmp holds 1, 2, …, n files. "
+        "© 2024 ACME. Typeset with LaTeX."
+    ]
+
+
+def test_latex_text_symbol_macros_in_custom_macro_argument():
+    """Test symbols in a custom macro's argument are decoded after the expansion."""
+    latex_content = rb"""
+    \documentclass{article}
+    \newcommand{\identity}[1]{#1}
+    \begin{document}
+    \identity{Path C:\textbackslash tmp.}
+
+    \identity{Cost \textdollar 5 today.}
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    items = [
+        (item.label, item.text)
+        for item in doc.texts
+        if item.content_layer == ContentLayer.BODY
+    ]
+    assert items == [
+        (DocItemLabel.TEXT, "Path C:\\tmp."),
+        (DocItemLabel.TEXT, "Cost $5 today."),
+    ]
 
 
 def test_latex_accent_macro():
@@ -836,3 +1223,177 @@ def test_hspace_argument_does_not_leak():
     assert "0.2cm" not in all_text, f"hspace argument leaked into text: {all_text!r}"
     assert "Left text" in all_text
     assert "Right text" in all_text
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (r"one\linebreak two", "one two"),
+        (r"one\newpage two", "one two"),
+        (r"one\clearpage two", "one two"),
+        (r"one\cleardoublepage two", "one two"),
+        (r"one\par two", "one two"),
+        (r"one\quad two", "one two"),
+        (r"one\qquad two", "one two"),
+        (r"one\enspace two", "one two"),
+        (r"one\hspace{1em}two", "one two"),
+        (r"one\hspace*{1em}two", "one two"),
+        (r"\unknownmacro{one\quad two}", "one two"),
+        (r"\unknownmacro{one\hspace{1em}two}", "one two"),
+        (r"one\pagebreak two", "onetwo"),
+        (r"one\medskip two", "onetwo"),
+        (r"one\bigskip two", "onetwo"),
+        (r"one\vspace{1cm}two", "onetwo"),
+        (r"one\noindent two", "onetwo"),
+    ],
+)
+def test_macros_between_words_keep_the_words_apart(body: str, expected: str):
+    """TeX spacing macros must not join the words on each side of them."""
+    latex_content = (
+        "\\documentclass{article}\n\\begin{document}\n" + body + "\n\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert doc.export_to_markdown().strip() == expected
+
+
+def _convert_with_options(latex_content: bytes, options: LatexBackendOptions):
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(
+        in_doc=in_doc, path_or_stream=BytesIO(latex_content), options=options
+    )
+    return backend.convert()
+
+
+_NESTED_ZERO_ARG_MACROS = rb"""
+\documentclass{article}
+\def\a{xx}
+\def\b{\a\a}
+\def\c{\b\b}
+\def\d{\c\c}
+\begin{document}
+Value $\d$ end.
+\end{document}
+"""
+
+
+def test_latex_zero_arg_macro_expansion_stops_at_count_limit(caplog):
+    """Nested zero-argument macros in math stop expanding at the expansion limit."""
+    full = _convert_with_options(_NESTED_ZERO_ARG_MACROS, LatexBackendOptions())
+    full_formula = next(t.text for t in full.texts if t.label == DocItemLabel.FORMULA)
+    assert full_formula.count("x") == 16
+
+    with caplog.at_level("WARNING"):
+        doc = _convert_with_options(
+            _NESTED_ZERO_ARG_MACROS, LatexBackendOptions(max_macro_expansions=3)
+        )
+    formula = next(t.text for t in doc.texts if t.label == DocItemLabel.FORMULA)
+    assert formula.count("x") < 16
+    assert "\\" in formula  # the remaining macros are kept as written
+    assert "end." in doc.export_to_markdown()
+    limit_warnings = [
+        r for r in caplog.records if "macro expansion limit" in r.getMessage()
+    ]
+    assert len(limit_warnings) == 1
+
+
+def test_latex_zero_arg_macro_expansion_stops_at_length_limit():
+    """The expanded text of zero-argument macros stays within the length limit."""
+    doc = _convert_with_options(
+        _NESTED_ZERO_ARG_MACROS, LatexBackendOptions(max_macro_expansion_chars=12)
+    )
+    formula = next(t.text for t in doc.texts if t.label == DocItemLabel.FORMULA)
+    assert len(formula) <= len(r"\d") + 12
+
+
+_NESTED_ARG_MACROS = rb"""
+\documentclass{article}
+\newcommand{\twice}[1]{#1#1}
+\newcommand{\four}[1]{\twice{\twice{#1}}}
+\newcommand{\sixteen}[1]{\four{\four{#1}}}
+\begin{document}
+Start \sixteen{ab} end.
+\end{document}
+"""
+
+
+def test_latex_argument_macro_expansion_stops_at_length_limit():
+    """Nested macros with arguments stop expanding at the length limit."""
+    full = _convert_with_options(_NESTED_ARG_MACROS, LatexBackendOptions())
+    assert "ab" * 16 in full.export_to_markdown()
+
+    doc = _convert_with_options(
+        _NESTED_ARG_MACROS, LatexBackendOptions(max_macro_expansion_chars=20)
+    )
+    md = doc.export_to_markdown()
+    assert "Start" in md
+    assert "end." in md
+    assert md.count("ab") < 16
+
+
+def test_latex_timeout_stops_the_parse_thread(monkeypatch):
+    """After the parse timeout, the abandoned parse thread stops soon."""
+    from docling.backend.latex.context import MacroExpansionBudget
+
+    original_spend = MacroExpansionBudget.spend
+
+    def slow_spend(self, chars: int) -> bool:
+        time.sleep(0.01)
+        return original_spend(self, chars)
+
+    monkeypatch.setattr(MacroExpansionBudget, "spend", slow_spend)
+    # Without a stop, 1000 slow expansions take about 10 s.
+    latex_content = (
+        rb"\documentclass{article}\def\x{y}\begin{document}"
+        + rb"\x " * 1000
+        + rb"\end{document}"
+    )
+    threads_before = set(threading.enumerate())
+
+    doc = _convert_with_options(latex_content, LatexBackendOptions(parse_timeout=0.2))
+
+    assert doc.texts[0].text.startswith(r"\documentclass")  # the fallback text
+    new_threads = set(threading.enumerate()) - threads_before
+    for thread in new_threads:
+        thread.join(timeout=3)
+    assert not any(thread.is_alive() for thread in new_threads)
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        rb"\let\oldsection\section",
+        rb"\let\bld=\textbf",
+        rb"\let \oldcite = \cite",
+        rb"\let\oldcite\cite\renewcommand{\cite}[1]{\oldcite{#1}}",
+        rb"\let\proof\relax",
+        rb"\let\bgroup={",
+    ],
+)
+def test_latex_let_does_not_take_the_next_command(definition: bytes):
+    """\\let reads two names, so the document after it stays as it is."""
+    source = (
+        rb"\documentclass{article}\title{Title}\pagestyle{plain}" + b"\n"
+        rb"%s\begin{document}\maketitle" + b"\n"
+        rb"\section{Intro}Text with \textbf{bold}.\end{document}"
+    )
+    exports = []
+    for preamble in (definition + b"\n", b""):
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source % preamble))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert "plain" not in exports[1]
+    assert exports[0] == exports[1]

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+from docling.datamodel.base_models import VlmStopReason
 from docling.datamodel.pipeline_options_vlm_model import TransformersPromptStyle
 from docling.datamodel.vlm_engine_options import VllmVlmEngineOptions
 from docling.models.inference_engines.vlm._utils import (
@@ -25,11 +26,57 @@ from docling.models.inference_engines.vlm.base import (
     VlmEngineType,
 )
 from docling.utils.accelerator_utils import decide_device
+from docling.utils.stop_reason import normalize_stop_reason
 
 if TYPE_CHECKING:
     from docling.datamodel.stage_model_specs import EngineModelConfig
 
 _log = logging.getLogger(__name__)
+
+
+def _engine_output_from_vllm_request(
+    request: Any,
+    *,
+    generation_time: float,
+    model_id: str,
+    batch_size: int,
+    response_prefix: str | None = None,
+) -> VlmEngineOutput:
+    """Turn one vLLM request result into an engine output.
+
+    A request that produced no output at all did not stop because it ran out
+    of tokens: vLLM reports that case as a request failure and leaves the
+    finish reason empty. Report it as an inference error so that the
+    pipelines do not treat the empty page as a truncated but usable result.
+    """
+    completions = request.outputs or []
+    if not completions:
+        return VlmEngineOutput(
+            text="",
+            stop_reason=VlmStopReason.INFERENCE_ERROR.value,
+            metadata={
+                "generation_time": generation_time,
+                "num_tokens": 0,
+                "batch_size": batch_size,
+                "model": model_id,
+            },
+        )
+
+    completion = completions[0]
+    # A vLLM completion reports why it ended in finish_reason (stop, length,
+    # abort). stop_reason holds only the stop string or token id that ended the
+    # generation, and stays None when the sequence reached its own end, so the
+    # finish reason is the field that tells a complete page from a truncated one.
+    return VlmEngineOutput(
+        text=(response_prefix or "") + completion.text,
+        stop_reason=normalize_stop_reason(completion.finish_reason).value,
+        metadata={
+            "generation_time": generation_time,
+            "num_tokens": len(completion.token_ids),
+            "batch_size": batch_size,
+            "model": model_id,
+        },
+    )
 
 
 class VllmVlmEngine(BaseVlmEngine):
@@ -87,9 +134,22 @@ class VllmVlmEngine(BaseVlmEngine):
         "quantization",
         # Multimodal limits
         "limit_mm_per_prompt",
+        "mm_processor_kwargs",
         # Execution toggles
         "enforce_eager",
     }
+
+    # Docling-only extra_config keys that must not be forwarded to LLM().
+    _VLLM_DOCLING_EXTRA_KEYS = {
+        "transformers_model_type",
+        "transformers_prompt_style",
+        "transformers_strip_stop_strings",
+        "extra_generation_config",
+        "extra_processor_kwargs",
+        "torch_dtype",
+    }
+
+    _warned_auto_fine_route: bool = False
 
     def __init__(
         self,
@@ -205,7 +265,9 @@ class VllmVlmEngine(BaseVlmEngine):
             unknown = sorted(
                 k
                 for k in extra_cfg.keys()
-                if k not in self._VLLM_ENGINE_KEYS and k not in self._VLLM_SAMPLING_KEYS
+                if k not in self._VLLM_ENGINE_KEYS
+                and k not in self._VLLM_SAMPLING_KEYS
+                and k not in self._VLLM_DOCLING_EXTRA_KEYS
             )
             if unknown:
                 _log.warning("Ignoring unknown extra_config keys for vLLM: %s", unknown)
@@ -308,11 +370,35 @@ class VllmVlmEngine(BaseVlmEngine):
                 prompt_style=prompt_style,
                 repo_id=self.model_config.repo_id if self.model_config else None,
             )
+            # Prefill the reply: the model continues from the prefix.
+            if formatted_prompt is not None and input_data.response_prefix:
+                formatted_prompt += input_data.response_prefix
             prompts.append(formatted_prompt)
 
-        # Build vLLM inputs
+        # Build vLLM inputs. extra_processor_kwargs maps to vLLM's
+        # mm_processor_kwargs (e.g. fine_route for GraniteDocling).
+        mm_kwargs = first_input.extra_generation_config.get(
+            "mm_processor_kwargs"
+        ) or first_input.extra_generation_config.get("extra_processor_kwargs")
+        if mm_kwargs and mm_kwargs.get("fine_route") == "auto":
+            # vLLM builds the prompt before the model runs, so the engine
+            # cannot ask the density router. The processor would read "auto"
+            # as true and use the fine path for every page.
+            if not self._warned_auto_fine_route:
+                self._warned_auto_fine_route = True
+                _log.warning(
+                    "fine_route='auto' is not available with the vLLM engine; "
+                    "the pages use the processor's default connector path. Set "
+                    "fine_route to True or False, or use the Transformers or "
+                    "MLX engine."
+                )
+            mm_kwargs = {k: v for k, v in mm_kwargs.items() if k != "fine_route"}
         llm_inputs = [
-            {"prompt": p, "multi_modal_data": {"image": im}}
+            {
+                "prompt": p,
+                "multi_modal_data": {"image": im},
+                **({"mm_processor_kwargs": mm_kwargs} if mm_kwargs else {}),
+            }
             for p, im in zip(prompts, images)
         ]
 
@@ -354,31 +440,19 @@ class VllmVlmEngine(BaseVlmEngine):
         )
 
         # Create output objects
-        results: List[VlmEngineOutput] = []
-        for i, output in enumerate(outputs):
-            text = output.outputs[0].text if output.outputs else ""
-            stop_reason = (
-                "end_of_sequence" if output.outputs[0].stop_reason else "length"
+        model_id = self.model_config.repo_id if self.model_config else "unknown"
+        return [
+            _engine_output_from_vllm_request(
+                output,
+                response_prefix=(
+                    input_data.response_prefix if prompt is not None else None
+                ),
+                generation_time=generation_time / len(input_batch),
+                model_id=model_id,
+                batch_size=len(input_batch),
             )
-
-            num_tokens = len(output.outputs[0].token_ids) if output.outputs else 0
-
-            results.append(
-                VlmEngineOutput(
-                    text=text,
-                    stop_reason=stop_reason,
-                    metadata={
-                        "generation_time": generation_time / len(input_batch),
-                        "num_tokens": num_tokens,
-                        "batch_size": len(input_batch),
-                        "model": self.model_config.repo_id
-                        if self.model_config
-                        else "unknown",
-                    },
-                )
-            )
-
-        return results
+            for output, prompt, input_data in zip(outputs, prompts, input_batch)
+        ]
 
     def cleanup(self) -> None:
         """Clean up vLLM resources."""

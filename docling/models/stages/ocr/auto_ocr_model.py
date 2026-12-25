@@ -74,6 +74,9 @@ class OcrAutoModel(BaseOcrModel):
                         options=OcrMacOptions(
                             mode=self.options.mode,
                             lang=self.options.lang,
+                            replace_broken_text_layer=(
+                                self.options.replace_broken_text_layer
+                            ),
                         ),
                         accelerator_options=accelerator_options,
                     )
@@ -99,6 +102,9 @@ class OcrAutoModel(BaseOcrModel):
                         options=NemotronOcrOptions(
                             mode=self.options.mode,
                             lang=self.options.lang,
+                            replace_broken_text_layer=(
+                                self.options.replace_broken_text_layer
+                            ),
                         ),
                         accelerator_options=accelerator_options,
                     )
@@ -130,6 +136,9 @@ class OcrAutoModel(BaseOcrModel):
                             backend="onnxruntime",
                             mode=self.options.mode,
                             lang=self.options.lang,
+                            replace_broken_text_layer=(
+                                self.options.replace_broken_text_layer
+                            ),
                         ),
                         accelerator_options=accelerator_options,
                     )
@@ -159,6 +168,9 @@ class OcrAutoModel(BaseOcrModel):
                         options=EasyOcrOptions(
                             mode=self.options.mode,
                             lang=self.options.lang,
+                            replace_broken_text_layer=(
+                                self.options.replace_broken_text_layer
+                            ),
                         ),
                         accelerator_options=accelerator_options,
                     )
@@ -184,6 +196,9 @@ class OcrAutoModel(BaseOcrModel):
                             backend="torch",
                             mode=self.options.mode,
                             lang=self.options.lang,
+                            replace_broken_text_layer=(
+                                self.options.replace_broken_text_layer
+                            ),
                         ),
                         accelerator_options=accelerator_options,
                     )
@@ -204,17 +219,17 @@ class OcrAutoModel(BaseOcrModel):
                     )
 
             if self._engine is None:
+                listed = "\n".join(
+                    f"  - {rejection.engine}: {rejection.reason}"
+                    for rejection in rejected
+                )
                 if any(rejection.is_language for rejection in rejected):
-                    listed = "\n".join(
-                        f"  - {rejection.engine}: {rejection.reason}"
-                        for rejection in rejected
-                    )
                     raise OcrLanguageNotSupportedError(
                         "Automatic OCR engine selection",
                         ", ".join(self.options.lang),
                         detail=f"No installed engine can serve it:\n{listed}",
                     )
-                _log.warning("No OCR engine found. Please review the install details.")
+                _log.warning("No OCR engine found. Candidates tried:\n%s", listed)
 
     def __call__(
         self, conv_res: ConversionResult, page_batch: Iterable[Page]

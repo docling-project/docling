@@ -187,7 +187,7 @@ class TestWhisperS2TAutoSelection:
             cuda = _CudaOn()
 
         monkeypatch.setitem(sys.modules, "torch", _Torch())
-        monkeypatch.setitem(sys.modules, "mlx_whisper", object())
+        monkeypatch.setattr(specs, "find_spec", lambda name: object())
         monkeypatch.setitem(sys.modules, "whisper_s2t", object())
 
         model = specs._get_whisper_tiny_model()
@@ -708,6 +708,7 @@ class TestWhisperS2TOffline:
             with_tableformer=False,
             with_code_formula=False,
             with_picture_classifier=False,
+            with_form_field_classifier=False,
             with_rapidocr=False,
             whisper_s2t_models=["small.en", "large-v3"],
         )
