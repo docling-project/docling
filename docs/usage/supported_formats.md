@@ -81,6 +81,10 @@ source commands use the furniture layer and do not appear in default Markdown.
 Code items from `minted` and `lstlisting` keep the language that the environment
 declares, such as `\begin{minted}{python}` or `[language=Python]`.
 
+Hidden ODS sheets use the invisible content layer. Default Markdown, HTML, and text
+exports and `HierarchicalChunker` omit them; JSON, Doctags, and DocLang XML keep
+them.
+
 Schema-specific support:
 
 | Format | Description |
