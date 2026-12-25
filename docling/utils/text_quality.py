@@ -11,6 +11,7 @@ profile: accented letters that stand for another script, and too few vowels.
 
 import re
 import unicodedata
+from collections.abc import Iterable
 
 _MIN_CHARS = 20  # Less text than this is left alone.
 _JUNK_SHARE = 0.03  # Control, U+FFFD or private-use characters on the page.
@@ -26,6 +27,10 @@ _MIN_VOWEL_SHARE = 0.25  # Real text in Latin script stays above about 0.3.
 _WORD_LENGTH = range(3, 21)
 # Base vowels, with æ, œ, ø, dotless i and schwa, which have no base letter.
 _VOWELS = frozenset("aeiouy\u00e6\u0153\u00f8\u0131\u0259")
+# Fonts that draw Devanagari on ASCII letters, by name without case, spaces, "-"
+# and "_". The text is Latin letters with, at times, an ordinary share of vowels.
+_LEGACY_FONT_NAMES = ("krutidev", "devlys", "walkmanchanakya")
+_LEGACY_FONT_SHARE = 0.5  # Of the page's Latin letters.
 _GLYPH_PLACEHOLDER = re.compile(r"GLYPH<[^>]*>")  # A parser's unmapped glyph.
 
 
@@ -120,3 +125,29 @@ def is_broken_text_layer(text: str) -> bool:
         return True
 
     return _is_wrong_latin(stripped)
+
+
+def is_legacy_font_text(spans: Iterable[tuple[str, str]]) -> bool:
+    """Whether most Latin letters of a page stand for another script.
+
+    Legacy fonts such as Kruti Dev draw Devanagari on ASCII letters, so the text
+    layer reads `eq[; lykgdkj` where the page shows Hindi. Only Latin letters
+    count: a font of this name that maps its glyphs to Devanagari is kept.
+
+    Args:
+        spans: The font name and the text of each cell of one page.
+
+    Returns:
+        ``True`` if at least half of the Latin letters, and enough of them to
+        judge, are set in a known legacy font.
+    """
+    latin = legacy = 0
+    for font_name, text in spans:
+        count = sum(map(_is_latin, text))
+        latin += count
+        if any(
+            name in re.sub(r"[\s_-]", "", font_name).lower()
+            for name in _LEGACY_FONT_NAMES
+        ):
+            legacy += count
+    return legacy >= max(_MIN_LATIN_LETTERS, _LEGACY_FONT_SHARE * latin)
