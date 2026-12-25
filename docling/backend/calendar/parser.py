@@ -3,6 +3,7 @@
 
 """Read iCalendar (RFC 5545) content into a tree of components."""
 
+import quopri
 import re
 from dataclasses import dataclass, field
 
@@ -13,6 +14,10 @@ _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _PARAM_VALUE = re.compile(r'[^";:,]*')
 _CARET = re.compile(r"\^([n^'])")
 _CARET_CHARS = {"n": "\n", "^": "^", "'": '"'}
+# Longest quoted-printable value, in characters, that soft line breaks may join
+# into. Longer values keep their start and the rest is dropped, while the
+# continuation lines are still consumed so that they are not read as properties.
+_MAX_QUOTED_PRINTABLE_LENGTH = 1_000_000
 
 # Properties whose value type is TEXT, so backslash escapes apply.
 _TEXT_PROPERTIES = frozenset(
@@ -185,6 +190,28 @@ def _can_contain(parent: str, child: str) -> bool:
     return child in allowed or child not in _KNOWN_COMPONENTS
 
 
+def _is_quoted_printable(params: dict[str, str]) -> bool:
+    return (
+        params.get("ENCODING", "").upper() == "QUOTED-PRINTABLE"
+        or "QUOTED-PRINTABLE" in params
+    )
+
+
+def _decode_quoted_printable(raw_value: str, charset: str | None) -> str:
+    decoded_bytes = quopri.decodestring(raw_value.encode("utf-8"))
+    if charset:
+        try:
+            text = decoded_bytes.decode(charset, errors="replace")
+        except LookupError:
+            text = decoded_bytes.decode("utf-8", errors="replace")
+    else:
+        try:
+            text = decoded_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            text = decoded_bytes.decode("cp1252", errors="replace")
+    return _LINE_BREAK.sub("\n", text)
+
+
 def parse_components(text: str) -> list[Component]:
     """Build the component tree from unfolded text.
 
@@ -201,10 +228,37 @@ def parse_components(text: str) -> list[Component]:
     roots: list[Component] = []
     stack: list[Component] = []
     # str.splitlines() would also break on U+2028 and similar inside a value.
-    for line in _LINE_BREAK.split(text):
-        prop = _parse_line(line)
-        if prop is None:
+    lines = _LINE_BREAK.split(text)
+    i = 0
+    while i < len(lines):
+        parsed = _split_line(lines[i])
+        i += 1
+        if parsed is None:
             continue
+        name, params, raw_value = parsed
+        if _is_quoted_printable(params):
+            # Collect the soft-broken pieces and join them once, so that many
+            # continuation lines take time linear in the input size.
+            pieces = [raw_value]
+            joined_length = len(raw_value)
+            while pieces[-1].rstrip(" \t").endswith("=") and i < len(lines):
+                piece = lines[i]
+                i += 1
+                room = _MAX_QUOTED_PRINTABLE_LENGTH - joined_length - 1
+                if room > 0:
+                    pieces.append(piece[:room])
+                joined_length += len(piece) + 1
+                if room < len(piece):
+                    # Over the limit: keep consuming continuation lines without
+                    # keeping them, following the soft breaks of the original lines.
+                    while piece.rstrip(" \t").endswith("=") and i < len(lines):
+                        piece = lines[i]
+                        i += 1
+                    break
+            if len(pieces) > 1:
+                raw_value = "\n".join(pieces)
+            raw_value = _decode_quoted_printable(raw_value, params.get("CHARSET"))
+        prop = _build_property(name, params, raw_value)
         if prop.name in ("BEGIN", "END"):
             component_name = prop.value.strip().upper()
             if not component_name:
@@ -224,7 +278,7 @@ def parse_components(text: str) -> list[Component]:
     return roots
 
 
-def _parse_line(line: str) -> Property | None:
+def _split_line(line: str) -> tuple[str, dict[str, str], str] | None:
     match = _NAME.match(line)
     if match is None:
         return None
@@ -264,7 +318,10 @@ def _parse_line(line: str) -> Property | None:
         )
     if pos >= len(line) or line[pos] != ":":
         return None
-    raw_value = line[pos + 1 :]
+    return name, params, line[pos + 1 :]
+
+
+def _build_property(name: str, params: dict[str, str], raw_value: str) -> Property:
     is_text = name in _TEXT_PROPERTIES or params.get("VALUE", "").upper() == "TEXT"
     if name in _LIST_PROPERTIES:
         values = _split_list(raw_value, unescape=is_text)

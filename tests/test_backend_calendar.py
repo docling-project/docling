@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 
+from docling.backend.calendar import parser as calendar_parser
 from docling.backend.calendar.values import (
     describe_rrule,
     format_duration,
@@ -387,3 +388,121 @@ def test_describe_rrule_monthly_and_yearly_day_without_position(rule, expected):
     BYMONTHDAY in a yearly rule without BYMONTH is a day of every month.
     """
     assert describe_rrule(rule) == expected
+
+
+def test_vcalendar_1_quoted_printable_and_soft_line_breaks(converter):
+    """vCalendar 1.0 quoted-printable values are decoded and soft line breaks are joined."""
+    raw = (
+        "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:1.0",
+                "BEGIN:VEVENT",
+                "DTSTART:20261222T090000Z",
+                "SUMMARY;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Caf=C3=A9 meeting",
+                "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:First line=0D=0A=",
+                "Second line",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        )
+    ).encode("utf-8")
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    assert "Café meeting" in texts
+    assert "First line\nSecond line" in texts
+
+
+def test_vcalendar_1_bare_quoted_printable_charset_and_multibyte_continuation(
+    converter,
+):
+    """Bare ;QUOTED-PRINTABLE, explicit non-UTF-8 CHARSET, and split UTF-8 bytes decode cleanly."""
+    raw = (
+        "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:1.0",
+                "BEGIN:VEVENT",
+                "DTSTART:20261222T090000Z",
+                "SUMMARY;QUOTED-PRINTABLE:Caf=C3=",
+                "=A9 au lait",
+                "LOCATION;CHARSET=ISO-8859-1;QUOTED-PRINTABLE:M=FCnchen",
+                "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:First=0D=0A=",
+                "Time: 10:00=0D=0A=0D=0ASecond paragraph",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        )
+    ).encode("utf-8")
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    assert "Café au lait" in texts
+    assert "Location: München" in texts
+    assert "First\nTime: 10:00" in texts
+    assert "Second paragraph" in texts
+
+
+def _quoted_printable_calendar(*lines: str) -> bytes:
+    body = [
+        "BEGIN:VCALENDAR",
+        "VERSION:1.0",
+        "BEGIN:VEVENT",
+        "DTSTART:20261222T090000Z",
+        *lines,
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+    ]
+    return "\r\n".join(body).encode("utf-8")
+
+
+def test_quoted_printable_many_soft_line_breaks_stay_linear(converter):
+    """Many `=` continuation lines are joined in linear time and keep their content."""
+    continuations = 490_000
+    raw = _quoted_printable_calendar(
+        "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:start=",
+        *(["="] * continuations),
+        "end",
+        "SUMMARY:after",
+    )
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    description = next(text for text in texts if "start" in text)
+    assert description.endswith("end")
+    assert "after" in texts
+
+
+def test_quoted_printable_joined_value_is_limited(converter, monkeypatch):
+    """A joined quoted-printable value stops at the limit; later lines still parse."""
+    monkeypatch.setattr(calendar_parser, "_MAX_QUOTED_PRINTABLE_LENGTH", 20)
+    raw = _quoted_printable_calendar(
+        "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:abc=",
+        "defgh=",
+        "SUMMARY:swallowed=",
+        "ijklmnop",
+        "LOCATION:Room 1",
+        "SUMMARY:after",
+    )
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    texts = _texts(result.document)
+    description = next(text for text in texts if "abc" in text)
+    # "abc" + "\n" + "defgh" + "\n" + "SUMMARY:" is 20 characters.
+    assert "defgh" in description
+    assert "ijklmnop" not in description
+    assert "swallowed" not in texts
+    assert any("Room 1" in text for text in texts)
+    assert "after" in texts
