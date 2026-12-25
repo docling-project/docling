@@ -105,6 +105,7 @@ try:  # pragma: no cover - import-time guard
     from openpyxl.chartsheet.chartsheet import Chartsheet
     from openpyxl.drawing.image import Image
     from openpyxl.drawing.spreadsheet_drawing import (
+        AnchorMarker,
         OneCellAnchor,
         SpreadsheetDrawing,
         TwoCellAnchor,
@@ -554,6 +555,14 @@ _RICH_DATA_NAMESPACES: Final = {
     "wi": _NS_WEB_IMAGE,
 }
 _R_ID: Final = f"{{{_NS_REL}}}id"
+
+_XDR: Final = "{http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing}"
+_A: Final = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_MC: Final = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_ANCHOR_TAGS: Final = tuple(
+    f"{_XDR}{kind}Anchor" for kind in ("twoCell", "oneCell", "absolute")
+)
+_COMPAT_EXT: Final = f"{_A}extLst/{_A}ext/{{http://schemas.microsoft.com/office/drawing/2010/main}}compatExt"
 
 # Workbook parts that every kind of image in a cell needs, by the last segment
 # of their relationship type: the namespace part differs between Excel versions.
@@ -1368,12 +1377,15 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
     - Cell contents, parsed as tables. If two groups of cells are disconnected
       between each other, they will be parsed as two different tables.
     - Images, parsed as PictureItem objects.
+    - Text of text boxes and other shapes, also in groups, parsed as one TextItem
+      for each paragraph.
     - Cell comments (notes), both old-style and Excel 365+ threaded comments.
 
     The DoclingDocument tables and pictures have their provenance information, including
     the position in their original Excel worksheet. The position is represented by a
     bounding box object with the cell indices as units (0-based index). The size of this
     bounding box is the number of columns and rows that the table or picture spans.
+    The text of a hidden shape is in the invisible content layer.
 
     Legacy ``.xls`` files (binary Excel 97-2004 format) are first converted to
     ``.xlsx`` via LibreOffice before parsing.
@@ -1385,6 +1397,8 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
           Old-style cell comments (notes) are always extracted regardless of input type.
         - Legacy ``.xls`` files are always converted to a ``BytesIO`` stream before
           parsing, so threaded comments are not available for that format.
+        - The captions of buttons and other form controls, equations and list markers
+          in shapes, SmartArt, and shapes drawn inside a chart are not extracted.
     """
 
     # Maximum decompressed byte sizes accepted when this backend reads drawing XML
@@ -1438,6 +1452,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         # several cells is decoded once.
         self._cell_image_refs: dict[str, ImageRef | None] = {}
 
+        self._shape_text_parts: set[str] = set()
         self._table_fill_budget = _TableFillBudget(_MAX_TABLE_FILL_CELLS)
         self.workbook = None
         try:
@@ -1694,6 +1709,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             )
 
             start_page, end_page = self.page_range
+            self._shape_text_parts.clear()
 
             page_no = 0
             # Iterate over all sheets
@@ -2397,7 +2413,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
     def _find_unsupported_images_in_sheet(
         self, doc: DoclingDocument, sheet: Worksheet, page_no: int
     ) -> DoclingDocument:
-        """Find EMF/WMF images dropped by openpyxl and add them via LibreOffice.
+        """Find shape text and EMF/WMF images dropped by openpyxl and add them.
 
         openpyxl silently drops WMF images and raises ``OSError`` for EMF
         images (which PIL cannot decode natively).  This method re-parses the
@@ -2429,7 +2445,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             with ZipFile(self.path_or_stream, "r") as zf:
                 if _has_unsafe_zip_paths(zf.namelist()):
                     _log.warning(
-                        "Skipping EMF/WMF scan: XLSX archive contains unsafe ZIP paths"
+                        "Skipping drawing scan: XLSX archive contains unsafe ZIP paths"
                     )
                     return doc
 
@@ -2450,7 +2466,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         page_no: int,
         content_layer: ContentLayer | None,
     ) -> DoclingDocument:
-        """Scan one drawing XML file and convert any EMF/WMF blips found.
+        """Scan one drawing XML file for shape text and EMF/WMF blips.
 
         Args:
             doc: The DoclingDocument to update.
@@ -2468,9 +2484,10 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         try:
             drawing_xml = read_member(zf, drawing_path, self._MAX_DRAWING_BYTES)
         except ArchiveLimitError as exc:
-            _log.warning("Skipping EMF/WMF scan of %s: %s", drawing_path, exc)
+            _log.warning("Skipping drawing scan of %s: %s", drawing_path, exc)
             return doc
         tree = etree.fromstring(drawing_xml, parser=_SAFE_XML_PARSER)
+        self._add_shape_texts(doc, tree, drawing_path, page_no, content_layer)
         try:
             drawing = SpreadsheetDrawing.from_tree(tree)
         except TypeError:
@@ -2537,6 +2554,78 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             )
 
         return doc
+
+    def _add_shape_texts(
+        self,
+        doc: DoclingDocument,
+        drawing: etree._Element,
+        drawing_path: str,
+        page_no: int,
+        content_layer: ContentLayer | None,
+    ) -> None:
+        """Add the text of the shapes in one drawing, a text item per paragraph."""
+        # Excel writes one drawing part per sheet. A crafted file can refer to a
+        # large part from many sheets, so each part is added once per document.
+        if drawing_path in self._shape_text_parts:
+            _log.warning("Skipping repeated text of the shapes in %s", drawing_path)
+            return
+        self._shape_text_parts.add(drawing_path)
+        try:
+            texts = list(self._iter_shape_texts(drawing, content_layer))
+        except Exception as exc:
+            _log.warning("Could not read the shapes in %s: %s", drawing_path, exc)
+            return
+        for bounds, layer, text in sorted(texts, key=lambda t: (t[0][1], t[0][0])):
+            doc.add_text(
+                label=DocItemLabel.TEXT,
+                text=text,
+                parent=self.parent,
+                prov=ProvenanceItem(
+                    page_no=page_no,
+                    charspan=(0, len(text)),
+                    bbox=BoundingBox.from_tuple(bounds, origin=CoordOrigin.TOPLEFT),
+                ),
+                content_layer=layer,
+            )
+
+    def _iter_shape_texts(
+        self,
+        node: etree._Element,
+        layer: ContentLayer | None,
+        bounds: tuple[int, int, int, int] = (0, 0, 0, 0),
+    ) -> Iterator[tuple[tuple[int, int, int, int], ContentLayer | None, str]]:
+        """Yield the anchor bounds, content layer and text of each paragraph."""
+        for child in node:
+            if child.tag == f"{_MC}AlternateContent":
+                # The Fallback repeats the text of the Choice, or only tells that
+                # this Excel version cannot show the object, such as a slicer.
+                choice = child.find(f"{_MC}Choice")
+                if choice is not None:
+                    yield from self._iter_shape_texts(choice, layer, bounds)
+            elif child.tag in _ANCHOR_TAGS:
+                markers = child.iterchildren(f"{_XDR}from", f"{_XDR}to")
+                ends = [AnchorMarker.from_tree(marker) for marker in markers]
+                box = bounds
+                if ends:  # The same bounds as in _anchor_to_tuple
+                    first, last = ends[0], ends[-1]
+                    box = (first.col, first.row, last.col + 1, last.row + 1)
+                yield from self._iter_shape_texts(child, layer, box)
+            elif child.tag in (f"{_XDR}grpSp", f"{_XDR}sp"):
+                # Excel stores a copy of each form control as a hidden shape.
+                if child.find(f"*/{_XDR}cNvPr/{_COMPAT_EXT}") is not None:
+                    continue
+                props = child.find(f"*/{_XDR}cNvPr")
+                hidden = props is not None and props.get("hidden") in ("1", "true")
+                shape_layer = ContentLayer.INVISIBLE if hidden else layer
+                yield from self._iter_shape_texts(child, shape_layer, bounds)
+                for paragraph in child.iterfind(f"{_XDR}txBody/{_A}p"):
+                    runs = paragraph.iterchildren(f"{_A}r", f"{_A}fld", f"{_A}br")
+                    text = "".join(
+                        "\n" if run.tag == f"{_A}br" else run.findtext(f"{_A}t", "")
+                        for run in runs
+                    ).strip()
+                    if text:
+                        yield bounds, shape_layer, text
 
     def _open_archive(self) -> ZipFile:
         """Open the XLSX archive again, from the start of a stream input."""

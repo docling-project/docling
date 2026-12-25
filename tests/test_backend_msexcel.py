@@ -16,6 +16,7 @@ from docling_core.transforms.serializer.markdown_excel import (
 )
 from docling_core.types.doc import (
     ContentLayer,
+    DocItemLabel,
     GroupLabel,
     PictureClassificationLabel,
     PictureItem,
@@ -41,7 +42,7 @@ from docling.backend.msexcel_backend import (
     _order_comment_thread,
 )
 from docling.datamodel.backend_options import MsExcelBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter, ExcelFormatOption
 
@@ -1895,3 +1896,260 @@ def test_chart_caption_is_parented_to_its_sheet(documents) -> None:
 
     assert len(caption.prov) == 1
     assert caption.prov[0].charspan == (0, len(caption.text))
+
+
+_BOX_TEXT = "Orders for June were shipped at 96%.\n\nTotal is short by $5,211."
+_BOX_PARAGRAPHS = [
+    "Orders for June were shipped at 96%.",
+    "Total is short by $5,211.",
+]
+
+
+def _save_text_boxes(
+    path: Path, sheets: list[dict[str, str]], hidden: tuple[int, ...] = ()
+) -> None:
+    """Save sheets with a table in A3:B4 and text boxes at the given cells."""
+    xlsxwriter = pytest.importorskip("xlsxwriter")
+    workbook = xlsxwriter.Workbook(str(path))
+    for index, boxes in enumerate(sheets):
+        sheet = workbook.add_worksheet()
+        sheet.write_row("A3", ["Item", "Qty"])
+        sheet.write_row("A4", ["Bolt", index])
+        for cell, text in boxes.items():
+            sheet.insert_textbox(cell, text)
+        if index in hidden:
+            sheet.hide()
+    workbook.close()
+
+
+def _shape_xml(text: str, props: str = "", extension: str = "") -> str:
+    return (
+        f'<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="9" name="Shape"{props}>{extension}'
+        "</xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/>"
+        f"<xdr:txBody><a:bodyPr/><a:p>{text}</a:p></xdr:txBody></xdr:sp>"
+    )
+
+
+def _run_xml(text: str) -> str:
+    return f"<a:r><a:t>{text}</a:t></a:r>"
+
+
+def _group_xml(content: str, props: str = "") -> str:
+    return (
+        f'<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="8" name="Group"{props}/>'
+        f"<xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/>{content}</xdr:grpSp>"
+    )
+
+
+def _alternate_xml(choice: str, fallback: str) -> str:
+    return (
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/'
+        'markup-compatibility/2006"><mc:Choice Requires="a14" xmlns:a14="'
+        f'http://schemas.microsoft.com/office/drawing/2010/main">{choice}'
+        f"</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+    )
+
+
+def _convert_drawing(path: Path, content: str) -> DoclingDocument:
+    """Convert a sheet with one anchor at D2:E4 that holds the given content."""
+    _save_text_boxes(path, [{"D2": "PLACEHOLDER"}])
+    part = "xl/drawings/drawing1.xml"
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read(part).decode()
+    shape = xml[xml.index("<xdr:sp ") : xml.index("</xdr:sp>") + len("</xdr:sp>")]
+    _rewrite_sheet_xml(path, shape, content, part)
+    return get_converter().convert(path).document
+
+
+@pytest.mark.parametrize("as_stream", [False, True])
+def test_text_box_becomes_text_items(tmp_path: Path, as_stream: bool) -> None:
+    """Each paragraph of a text box is a text item at the anchor of the box."""
+    path = tmp_path / "boxes.xlsx"
+    _save_text_boxes(path, [{"D8": _BOX_TEXT, "A1": "Shipping summary"}])
+    source = DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+    doc = get_converter().convert(source if as_stream else path).document
+
+    [sheet] = doc.groups
+    children = [ref.resolve(doc) for ref in sheet.children]
+    [table] = doc.tables
+    assert children[1] is table
+    assert [cell.text for cell in table.data.table_cells] == [
+        "Item",
+        "Qty",
+        "Bolt",
+        "0",
+    ]
+    texts = [children[0], *children[2:]]
+    assert len(texts) == len(doc.texts)
+    assert [item.text for item in texts] == ["Shipping summary", *_BOX_PARAGRAPHS]
+    for item, corner in zip(texts, [(0, 0), (3, 7), (3, 7)]):
+        assert item.label == DocItemLabel.TEXT
+        assert item.content_layer == ContentLayer.BODY
+        [prov] = item.prov
+        assert (prov.page_no, prov.charspan) == (1, (0, len(item.text)))
+        assert (prov.bbox.l, prov.bbox.t) == corner
+        assert prov.bbox.r > prov.bbox.l and prov.bbox.b > prov.bbox.t
+    markdown = doc.export_to_markdown()
+    assert all(markdown.count(text) == 1 for text in _BOX_PARAGRAPHS)
+
+
+def test_blank_text_box_changes_nothing(tmp_path: Path) -> None:
+    """A text box without text gives the same output as a sheet without one."""
+    path = tmp_path / "sheet.xlsx"
+    exports = []
+    for boxes in ({}, {"D8": " \n "}):
+        _save_text_boxes(path, [boxes])
+        exports.append(get_converter().convert(path).document.export_to_dict())
+    for export in exports:
+        del export["origin"]
+    assert exports[0] == exports[1]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param(
+            _group_xml(
+                _shape_xml(_run_xml("Outer"))
+                + _group_xml(_shape_xml(_run_xml("Inner")))
+            ),
+            ["Outer", "Inner"],
+            id="nested-group",
+        ),
+        pytest.param(
+            _alternate_xml(_shape_xml(_run_xml("Once")), _shape_xml(_run_xml("Once"))),
+            ["Once"],
+            id="same-text-in-fallback",
+        ),
+        pytest.param(
+            _alternate_xml(
+                "<xdr:graphicFrame/>",
+                _shape_xml(_run_xml("This shape represents a slicer.")),
+            ),
+            [],
+            id="fallback-notice",
+        ),
+        pytest.param(
+            _shape_xml(
+                f'{_run_xml("Due ")}<a:fld id="{{0}}" type="TxLink"><a:t>June</a:t>'
+                f"</a:fld><a:br/>{_run_xml('or later')}"
+            ),
+            ["Due June\nor later"],
+            id="field-and-line-break",
+        ),
+        pytest.param(
+            _shape_xml(
+                _run_xml("Calculate"),
+                ' hidden="1"',
+                '<a:extLst><a:ext uri="{63B3BB69-23CF-44E3-9099-C40C66FF867C}">'
+                '<a14:compatExt xmlns:a14="http://schemas.microsoft.com/office/'
+                'drawing/2010/main" spid="_x0000_s1025"/></a:ext></a:extLst>',
+            ),
+            [],
+            id="form-control",
+        ),
+    ],
+)
+def test_text_of_shape_structures(
+    tmp_path: Path, content: str, expected: list[str]
+) -> None:
+    doc = _convert_drawing(tmp_path / "shapes.xlsx", content)
+    assert [item.text for item in doc.texts] == expected
+    assert all((i.prov[0].bbox.l, i.prov[0].bbox.t) == (3, 1) for i in doc.texts)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        _shape_xml(_run_xml("Draft"), ' hidden="1"'),
+        _group_xml(_shape_xml(_run_xml("Draft")), ' hidden="true"'),
+    ],
+    ids=["shape", "group"],
+)
+def test_hidden_shape_text_is_invisible(tmp_path: Path, content: str) -> None:
+    doc = _convert_drawing(tmp_path / "hidden.xlsx", content)
+    [item] = doc.texts
+    assert (item.text, item.content_layer) == ("Draft", ContentLayer.INVISIBLE)
+    assert "Draft" not in doc.export_to_markdown()
+
+
+def test_text_boxes_follow_the_sheet_selection(tmp_path: Path) -> None:
+    """Only the converted sheets give text, and a hidden sheet gives hidden text."""
+    path = tmp_path / "sheets.xlsx"
+    boxes = [{"D2": f"Note {number}"} for number in range(1, 4)]
+    _save_text_boxes(path, boxes, hidden=(2,))
+
+    doc = get_converter().convert(path, page_range=(2, 3)).document
+    assert [(t.text, t.prov[0].page_no, t.content_layer) for t in doc.texts] == [
+        ("Note 2", 2, ContentLayer.BODY),
+        ("Note 3", 3, ContentLayer.INVISIBLE),
+    ]
+
+    options = MsExcelBackendOptions(sheet_names=["Sheet1"])
+    format_options = {InputFormat.XLSX: ExcelFormatOption(backend_options=options)}
+    doc = DocumentConverter(format_options=format_options).convert(path).document
+    assert [item.text for item in doc.texts] == ["Note 1"]
+
+
+def test_text_box_next_to_a_chart_keeps_one_chart_title(tmp_path: Path) -> None:
+    xlsxwriter = pytest.importorskip("xlsxwriter")
+    path = tmp_path / "chart.xlsx"
+    workbook = xlsxwriter.Workbook(str(path))
+    sheet = workbook.add_worksheet()
+    sheet.write_column("A1", [3, 5, 8])
+    chart = workbook.add_chart({"type": "column"})
+    chart.add_series({"values": "=Sheet1!$A$1:$A$3"})
+    chart.set_title({"name": "Monthly output"})
+    sheet.insert_chart("D2", chart)
+    sheet.insert_textbox("D20", "Plant B was closed")
+    workbook.close()
+
+    doc = get_converter().convert(path).document
+    texts = sorted(item.text for item in doc.texts)
+    assert texts == ["Monthly output", "Plant B was closed"]
+    assert len(doc.pictures) == 1
+
+
+def test_shared_drawing_gives_its_text_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Many sheets that refer to one drawing part do not multiply its text."""
+    path = tmp_path / "shared.xlsx"
+    _save_text_boxes(path, [{"D2": f"Note {number}"} for number in range(5)])
+    for number in range(2, 6):
+        _rewrite_sheet_xml(
+            path,
+            f"drawing{number}.xml",
+            "drawing1.xml",
+            f"xl/worksheets/_rels/sheet{number}.xml.rels",
+        )
+
+    in_doc = InputDocument(
+        path_or_stream=path,
+        format=InputFormat.XLSX,
+        filename=path.name,
+        backend=MsExcelDocumentBackend,
+    )
+    backend = MsExcelDocumentBackend(in_doc=in_doc, path_or_stream=path)
+    first = backend.convert()
+    assert [(t.text, t.prov[0].page_no) for t in first.texts] == [("Note 0", 1)]
+    assert "Skipping repeated text of the shapes" in caplog.text
+    # A second conversion with the same backend starts again.
+    assert backend.convert().export_to_dict() == first.export_to_dict()
+
+
+def test_unusable_drawing_keeps_the_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "bad.xlsx"
+    _save_text_boxes(path, [{"D2": "Note"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(MsExcelDocumentBackend, "_MAX_DRAWING_BYTES", 100)
+        doc = get_converter().convert(path).document
+    assert not doc.texts and len(doc.tables) == 1
+    assert "Skipping drawing scan" in caplog.text
+
+    _rewrite_sheet_xml(path, "<xdr:col>3<", "<xdr:col>x<", "xl/drawings/drawing1.xml")
+    doc = get_converter().convert(path).document
+    assert not doc.texts and len(doc.tables) == 1
+    assert "Could not read the shapes" in caplog.text
