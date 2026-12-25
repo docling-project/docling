@@ -962,6 +962,63 @@ def test_table_tfoot_rows_are_kept(body, expected_grid):
         assert total.end_row_offset_idx - total.start_row_offset_idx == 1
 
 
+@pytest.mark.parametrize(
+    "body,expected_grid",
+    [
+        (
+            b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>" + _THEAD,
+            [["Item", "Amount"], ["Widgets", "10"]],
+        ),
+        (
+            b"<caption>Sales</caption>"
+            + b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>"
+            + _THEAD
+            + _TFOOT,
+            [["Item", "Amount"], ["Widgets", "10"], ["Total", "10"]],
+        ),
+        (
+            _TFOOT + b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>" + _THEAD,
+            [["Item", "Amount"], ["Widgets", "10"], ["Total", "10"]],
+        ),
+        (
+            b"<tr><td>Widgets</td><td>10</td></tr>" + _THEAD,
+            [["Item", "Amount"], ["Widgets", "10"]],
+        ),
+        # Only the first thead is the table header group in the HTML table model.
+        (
+            b"<tbody><tr><td>Widgets</td><td>10</td></tr></tbody>"
+            + _THEAD
+            + b"<thead><tr><th>Later</th><th>Note</th></tr></thead>",
+            [["Item", "Amount"], ["Widgets", "10"], ["Later", "Note"]],
+        ),
+    ],
+    ids=[
+        "thead_after_tbody",
+        "caption_tbody_thead_tfoot",
+        "tfoot_tbody_thead",
+        "thead_after_tr",
+        "multiple_theads",
+    ],
+)
+def test_table_thead_is_placed_first(body, expected_grid):
+    """Regression: HTML places the first <thead> before other row groups."""
+    src = b"<table>" + body + b"</table>"
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(src),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="t.html",
+    )
+    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
+
+    assert len(doc.tables) == 1
+    grid = [[cell.text for cell in row] for row in doc.tables[0].data.grid]
+    assert grid == expected_grid
+    assert all(cell.column_header for cell in doc.tables[0].data.grid[0])
+    if b"<caption>" in body:
+        assert [c.text for c in doc.texts] == ["Sales"]
+
+
 def test_table_inside_figure_is_parsed():
     """Regression: LaTeXML wraps tables in <figure class="ltx_table">."""
     html = (

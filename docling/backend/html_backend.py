@@ -3843,10 +3843,19 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
     def _unwrap_table_sections(tag: Tag) -> None:
         """Lift the rows of a table's row groups into the table itself.
 
-        The HTML table model places tfoot rows after all other row groups,
-        wherever the tfoot element appears in the source (HTML 4 required it
-        before tbody), so tfoot elements move to the end before unwrapping.
+        The HTML table model places the first thead before all other row groups
+        and tfoot rows after them, wherever they appear in the source (HTML 4
+        required tfoot before tbody), so the first thead moves to the front of
+        the row groups and tfoot elements move to the end before unwrapping.
         """
+        first_thead = tag.find("thead", recursive=False)
+        first_group = tag.find(_TABLE_SECTION_TAGS | {"tr"}, recursive=False)
+        if (
+            isinstance(first_thead, Tag)
+            and isinstance(first_group, Tag)
+            and first_thead is not first_group
+        ):
+            first_group.insert_before(first_thead.extract())
         for t in cast(list[Tag], tag.find_all("tfoot", recursive=False)):
             tag.append(t.extract())
         for t in cast(list[Tag], tag.find_all(_TABLE_SECTION_TAGS, recursive=False)):
