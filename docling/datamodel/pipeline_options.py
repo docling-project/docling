@@ -78,7 +78,7 @@ from docling.datamodel.stage_model_specs import (
     StagePresetMixin,
     VlmModelSpec,
 )
-from docling.datamodel.vlm_engine_options import BaseVlmEngineOptions
+from docling.datamodel.vlm_engine_options import BaseVlmEngineOptions, VlmEngineType
 from docling.datamodel.vlm_model_specs import (
     GRANITE_VISION_4_1_TRANSFORMERS,
     GRANITE_VISION_OLLAMA as granite_vision_vlm_ollama_conversion_options,
@@ -1197,6 +1197,14 @@ class DocLangOptions(BaseModel):
             "no effect. None converts the full page."
         ),
     )
+    hybrid: bool = Field(
+        default=False,
+        description="Reconcile full-page DocLang with native PDF text and targeted formula crops.",
+    )
+    native_first: bool = Field(
+        default=False,
+        description="Read digital PDF text directly and use local Granite Docling models for mathematical regions.",
+    )
 
     @field_validator("tasks", mode="after")
     @classmethod
@@ -1263,15 +1271,30 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
 
     @model_validator(mode="after")
     def _doclang_tasks_need_doclang_model(self) -> "VlmConvertOptions":
-        if (
-            self.doclang.tasks is not None
-            and self.model_spec.response_format != ResponseFormat.DOCLANG
+        if self.doclang.native_first and (
+            self.doclang.hybrid
+            or self.doclang.tasks is not None
+            or self.model_spec.default_repo_id != "ibm-granite/granite-docling-v2-500m"
+            or self.engine_options.engine_type
+            not in {
+                VlmEngineType.AUTO_INLINE,
+                VlmEngineType.MLX,
+                VlmEngineType.TRANSFORMERS,
+            }
         ):
+            raise ValueError(
+                "Native-first conversion requires the local Granite Docling v2 500M preset without hybrid mode or task filters."
+            )
+        if (
+            self.doclang.tasks is not None or self.doclang.hybrid
+        ) and self.model_spec.response_format != ResponseFormat.DOCLANG:
             raise ValueError(
                 "doclang.tasks needs a model with the doclang response format, "
                 f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
                 f"{self.model_spec.response_format.value}"
             )
+        if self.doclang.hybrid and self.doclang.tasks is not None:
+            raise ValueError("DocLang hybrid requires full-page conversion")
         return self
 
     def page_prompt(self) -> str:
