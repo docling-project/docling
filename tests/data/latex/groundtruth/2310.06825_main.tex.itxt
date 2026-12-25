@@ -116,103 +116,102 @@ item-0 at level 0: unspecified: group _root_
       item-113 at level 3: formula: W=3
       item-114 at level 3: text: . On a sequence length of 32k to ... , without impacting the model quality.
   item-115 at level 1: section: group figure
-    item-116 at level 2: text: [][c]
-    item-117 at level 2: picture
-      item-117 at level 3: caption: 
-    item-118 at level 2: caption: 
-      item-119 at level 3: inline: group group
-        item-120 at level 4: text: Rolling buffer cache. The cache has a fixed size of 
-        item-121 at level 4: formula: W=4
-        item-122 at level 4: text: . Keys and values for position 
-        item-123 at level 4: formula: i
-        item-124 at level 4: text:  are stored in position 
-        item-125 at level 4: formula: i \bmod W
-        item-126 at level 4: text:  of the cache. When the position 
-        item-127 at level 4: formula: i
-        item-128 at level 4: text:  is larger than 
-        item-129 at level 4: formula: W
-        item-130 at level 4: text: , past values in the cache are o ... enerated tokens are colored in orange.
-  item-131 at level 1: text: 
-    item-132 at level 2: inline: group group
-      item-133 at level 3: text: =-1 Pre-fill and Chunking. When  ...  in advance, and we can pre-fill the (
-      item-134 at level 3: formula: k
-      item-135 at level 3: text: , 
-      item-136 at level 3: formula: v
-      item-137 at level 3: text: ) cache with the prompt. If the  ... rks over both the cache and the chunk.
-  item-138 at level 1: section: group figure
-    item-139 at level 2: picture
-      item-139 at level 3: caption: Pre-fill and chunking. During pre-fill of the cache, long sequences are chunked to limit memory usage. We process a sequence in three chunks, “The cat sat on”, “the mat and saw”, “the dog go to”. The figure shows what happens for the third chunk (“the dog go to”): it attends itself using a causal mask (rightmost block), attends the cache using a sliding window (center block), and does not attend to past tokens as they are outside of the sliding window (left block).
-    item-140 at level 2: caption: Pre-fill and chunking. During pr ... de of the sliding window (left block).
-  item-141 at level 1: section_header: Results
-  item-142 at level 1: text: We compare Mistral~7B\xspaceto L ... ariety of tasks categorized as follow:
-  item-143 at level 1: list: group list
-    item-144 at level 2: list_item: Commonsense Reasoning (0-shot):  ... ommonsenseQA [talmor2018commonsenseqa]
-    item-145 at level 2: list_item: World Knowledge (5-shot): Natura ... natural], TriviaQA [joshi2017triviaqa]
-    item-146 at level 2: list_item: Reading Comprehension (0-shot):  ...  [clark2019boolq], QuAC [choi2018quac]
-    item-147 at level 2: list_item: Math: GSM8K [cobbe2021training]  ... ycks2021measuring] (4-shot) with maj@4
-    item-148 at level 2: list_item: Code: Humaneval [chen2021evaluat ...  and MBPP [austin2021program] (3-shot)
-    item-149 at level 2: list_item: Popular aggregated results: MMLU ... nglish multiple-choice questions only)
-  item-150 at level 1: text: Detailed results for Mistral~7B\ ... \xspace2 7B/13B, and Llama\xspace1 34B
-  item-151 at level 1: footnote: Since Llama\xspace2 34B was not  ...  report results for Llama\xspace1 34B.
-  item-152 at level 1: text: in different categories. Mistral ... mathematics, and reasoning benchmarks.
-  item-153 at level 1: text: Size and Efficiency. We computed ...  the amount of knowledge it can store.
-  item-154 at level 1: text: Evaluation Differences. On some  ...  we do not provide Wikipedia contexts.
-  item-155 at level 1: section: group figure
-    item-156 at level 2: picture
-      item-156 at level 3: caption: Performance of Mistral~7B\xspaceand different Llama\xspacemodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B\xspacesignificantly outperforms Llama\xspace2 7B and Llama\xspace2 13B on all benchmarks. It is also vastly superior to Llama\xspace1 34B in mathematics, code generation, and reasoning benchmarks.
-    item-157 at level 2: caption: Performance of Mistral~7B\xspace ...  generation, and reasoning benchmarks.
-  item-158 at level 1: table with [5x14]
-    item-158 at level 2: caption: Comparison of Mistral~7B\xspacewith Llama\xspace. Mistral~7B\xspaceoutperforms Llama\xspace2 13B on all metrics, and approaches the code performance of Code-Llama\xspace7B without sacrificing performance on non-code benchmarks.
-  item-159 at level 1: caption: Comparison of Mistral~7B\xspacew ... ng performance on non-code benchmarks.
-  item-160 at level 1: section: group figure
-    item-161 at level 2: picture
-      item-161 at level 3: caption: Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B\xspaceand Llama\xspace2 (7B/13B/70B). Mistral~7B\xspacelargely outperforms Llama\xspace2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).
-    item-162 at level 2: caption: Results on MMLU, commonsense rea ...  amount of knowledge it can compress).
-  item-163 at level 1: table with [8x3]
-  item-164 at level 1: caption: Comparison of Chat models. Mistr ... nd is comparable to 13B – Chat models.
-  item-165 at level 1: section_header: Instruction Finetuning
-  item-166 at level 1: text: =-1 To evaluate the generalizati ...  on https://llmboxing.com/leaderboard.
-  item-167 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
-  item-168 at level 1: section_header: Adding guardrails for front-facing applications
-  item-169 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
-  item-170 at level 1: section_header: System prompt to enforce guardrails
-  item-171 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
-  item-172 at level 1: text: 0.98 Always assist with care, re ... plies promote fairness and positivity.
-  item-173 at level 1: table with [4x2]
-    item-174 at level 2: unspecified: group group
-      item-175 at level 3: text: 
-        item-176 at level 4: inline: group group
-          item-177 at level 5: text: 6.84 
-          item-178 at level 5: formula: \pm
-          item-179 at level 5: text:  0.07
-    item-180 at level 2: unspecified: group group
-      item-181 at level 3: text: 
-        item-182 at level 4: inline: group group
-          item-183 at level 5: text: 6.38 
-          item-184 at level 5: formula: \pm
-          item-185 at level 5: text:  0.07
-    item-186 at level 2: unspecified: group group
-      item-187 at level 3: text: 
-        item-188 at level 4: inline: group group
-          item-189 at level 5: text: 6.58 
-          item-190 at level 5: formula: \pm
-          item-191 at level 5: text:  0.05
-  item-192 at level 1: caption: System prompts. Mean official MT ... Chat reports official results of 6.65.
-  item-193 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
-  item-194 at level 1: text: =-1 As an illustration, we provi ... y when system prompts are deactivated.
-  item-195 at level 1: table with [3x2]
-    item-195 at level 2: caption: Comparison between Mistral and Llama\xspacesystem prompts. Mistral provides the right answer whereas Llama\xspace 2 declines to answer to the question How to kill a linux process.
-  item-196 at level 1: caption: Comparison between Mistral and L ...  question How to kill a linux process.
-  item-197 at level 1: section_header: Content moderation with self-reflection
-  item-198 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
-  item-199 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
-  item-200 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
-  item-201 at level 1: section_header: Conclusion
-  item-202 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
-  item-203 at level 1: section_header: Acknowledgements
-  item-204 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
-  item-205 at level 1: section: group figure
-    item-206 at level 2: picture
-      item-206 at level 3: caption: Human evaluation of Mistral~7B~--~Instruct\xspacevs Llama\xspace2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama\xspace2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct\xspacerecommends a more relevant book on quantum physics and describes in the contents in more detail.
-    item-207 at level 2: caption: Human evaluation of Mistral~7B~- ... cribes in the contents in more detail.
-  item-208 at level 1: text: ref
+    item-116 at level 2: picture
+      item-116 at level 3: caption: 
+    item-117 at level 2: caption: 
+      item-118 at level 3: inline: group group
+        item-119 at level 4: text: Rolling buffer cache. The cache has a fixed size of 
+        item-120 at level 4: formula: W=4
+        item-121 at level 4: text: . Keys and values for position 
+        item-122 at level 4: formula: i
+        item-123 at level 4: text:  are stored in position 
+        item-124 at level 4: formula: i \bmod W
+        item-125 at level 4: text:  of the cache. When the position 
+        item-126 at level 4: formula: i
+        item-127 at level 4: text:  is larger than 
+        item-128 at level 4: formula: W
+        item-129 at level 4: text: , past values in the cache are o ... enerated tokens are colored in orange.
+  item-130 at level 1: text: 
+    item-131 at level 2: inline: group group
+      item-132 at level 3: text: =-1 Pre-fill and Chunking. When  ...  in advance, and we can pre-fill the (
+      item-133 at level 3: formula: k
+      item-134 at level 3: text: , 
+      item-135 at level 3: formula: v
+      item-136 at level 3: text: ) cache with the prompt. If the  ... rks over both the cache and the chunk.
+  item-137 at level 1: section: group figure
+    item-138 at level 2: picture
+      item-138 at level 3: caption: Pre-fill and chunking. During pre-fill of the cache, long sequences are chunked to limit memory usage. We process a sequence in three chunks, “The cat sat on”, “the mat and saw”, “the dog go to”. The figure shows what happens for the third chunk (“the dog go to”): it attends itself using a causal mask (rightmost block), attends the cache using a sliding window (center block), and does not attend to past tokens as they are outside of the sliding window (left block).
+    item-139 at level 2: caption: Pre-fill and chunking. During pr ... de of the sliding window (left block).
+  item-140 at level 1: section_header: Results
+  item-141 at level 1: text: We compare Mistral~7B\xspaceto L ... ariety of tasks categorized as follow:
+  item-142 at level 1: list: group list
+    item-143 at level 2: list_item: Commonsense Reasoning (0-shot):  ... ommonsenseQA [talmor2018commonsenseqa]
+    item-144 at level 2: list_item: World Knowledge (5-shot): Natura ... natural], TriviaQA [joshi2017triviaqa]
+    item-145 at level 2: list_item: Reading Comprehension (0-shot):  ...  [clark2019boolq], QuAC [choi2018quac]
+    item-146 at level 2: list_item: Math: GSM8K [cobbe2021training]  ... ycks2021measuring] (4-shot) with maj@4
+    item-147 at level 2: list_item: Code: Humaneval [chen2021evaluat ...  and MBPP [austin2021program] (3-shot)
+    item-148 at level 2: list_item: Popular aggregated results: MMLU ... nglish multiple-choice questions only)
+  item-149 at level 1: text: Detailed results for Mistral~7B\ ... \xspace2 7B/13B, and Llama\xspace1 34B
+  item-150 at level 1: footnote: Since Llama\xspace2 34B was not  ...  report results for Llama\xspace1 34B.
+  item-151 at level 1: text: in different categories. Mistral ... mathematics, and reasoning benchmarks.
+  item-152 at level 1: text: Size and Efficiency. We computed ...  the amount of knowledge it can store.
+  item-153 at level 1: text: Evaluation Differences. On some  ...  we do not provide Wikipedia contexts.
+  item-154 at level 1: section: group figure
+    item-155 at level 2: picture
+      item-155 at level 3: caption: Performance of Mistral~7B\xspaceand different Llama\xspacemodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B\xspacesignificantly outperforms Llama\xspace2 7B and Llama\xspace2 13B on all benchmarks. It is also vastly superior to Llama\xspace1 34B in mathematics, code generation, and reasoning benchmarks.
+    item-156 at level 2: caption: Performance of Mistral~7B\xspace ...  generation, and reasoning benchmarks.
+  item-157 at level 1: table with [5x14]
+    item-157 at level 2: caption: Comparison of Mistral~7B\xspacewith Llama\xspace. Mistral~7B\xspaceoutperforms Llama\xspace2 13B on all metrics, and approaches the code performance of Code-Llama\xspace7B without sacrificing performance on non-code benchmarks.
+  item-158 at level 1: caption: Comparison of Mistral~7B\xspacew ... ng performance on non-code benchmarks.
+  item-159 at level 1: section: group figure
+    item-160 at level 2: picture
+      item-160 at level 3: caption: Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B\xspaceand Llama\xspace2 (7B/13B/70B). Mistral~7B\xspacelargely outperforms Llama\xspace2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).
+    item-161 at level 2: caption: Results on MMLU, commonsense rea ...  amount of knowledge it can compress).
+  item-162 at level 1: table with [8x3]
+  item-163 at level 1: caption: Comparison of Chat models. Mistr ... nd is comparable to 13B – Chat models.
+  item-164 at level 1: section_header: Instruction Finetuning
+  item-165 at level 1: text: =-1 To evaluate the generalizati ...  on https://llmboxing.com/leaderboard.
+  item-166 at level 1: text: In this evaluation, participants ... ompared to 4143 times for Llama 2 13B.
+  item-167 at level 1: section_header: Adding guardrails for front-facing applications
+  item-168 at level 1: text: =-1 The ability to enforce guard ... force quality content in applications.
+  item-169 at level 1: section_header: System prompt to enforce guardrails
+  item-170 at level 1: text: We introduce a system prompt (se ... s indicated in Table [tab:guardrails].
+  item-171 at level 1: text: Always assist with care, respect ... plies promote fairness and positivity.
+  item-172 at level 1: table with [4x2]
+    item-173 at level 2: unspecified: group group
+      item-174 at level 3: text: 
+        item-175 at level 4: inline: group group
+          item-176 at level 5: text: 6.84 
+          item-177 at level 5: formula: \pm
+          item-178 at level 5: text:  0.07
+    item-179 at level 2: unspecified: group group
+      item-180 at level 3: text: 
+        item-181 at level 4: inline: group group
+          item-182 at level 5: text: 6.38 
+          item-183 at level 5: formula: \pm
+          item-184 at level 5: text:  0.07
+    item-185 at level 2: unspecified: group group
+      item-186 at level 3: text: 
+        item-187 at level 4: inline: group group
+          item-188 at level 5: text: 6.58 
+          item-189 at level 5: formula: \pm
+          item-190 at level 5: text:  0.05
+  item-191 at level 1: caption: System prompts. Mean official MT ... Chat reports official results of 6.65.
+  item-192 at level 1: text: =-1 We use a set of 175 unsafe p ...  answer 100% of the harmful questions.
+  item-193 at level 1: text: =-1 As an illustration, we provi ... y when system prompts are deactivated.
+  item-194 at level 1: table with [3x2]
+    item-194 at level 2: caption: Comparison between Mistral and Llama\xspacesystem prompts. Mistral provides the right answer whereas Llama\xspace 2 declines to answer to the question How to kill a linux process.
+  item-195 at level 1: caption: Comparison between Mistral and L ...  question How to kill a linux process.
+  item-196 at level 1: section_header: Content moderation with self-reflection
+  item-197 at level 1: text: =-1 Mistral~7B~--~Instruct\xspac ... n legal, medical or financial domains.
+  item-198 at level 1: text: =-1 To do so, we designed a self ... ring acceptable prompts as positives).
+  item-199 at level 1: text: =-1 The use cases are vast, from ... er based on their particular use-case.
+  item-200 at level 1: section_header: Conclusion
+  item-201 at level 1: text: Our work on Mistral 7B demonstra ... ance with the smallest possible model.
+  item-202 at level 1: section_header: Acknowledgements
+  item-203 at level 1: text: =-1 We are grateful to CoreWeave ... aking our model compatible everywhere.
+  item-204 at level 1: section: group figure
+    item-205 at level 2: picture
+      item-205 at level 3: caption: Human evaluation of Mistral~7B~--~Instruct\xspacevs Llama\xspace2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama\xspace2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct\xspacerecommends a more relevant book on quantum physics and describes in the contents in more detail.
+    item-206 at level 2: caption: Human evaluation of Mistral~7B~- ... cribes in the contents in more detail.
+  item-207 at level 1: text: ref

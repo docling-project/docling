@@ -192,6 +192,24 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
+    # The sizes, angles and positions of box commands are not content. The content
+    # argument is left undeclared: it follows as a group, which may hold a table.
+    db.add_context_category(
+        "docling-boxes",
+        macros=[
+            MacroSpec("resizebox", "*{{"),
+            MacroSpec("scalebox", "{["),
+            MacroSpec("rotatebox", "[{"),
+            MacroSpec("raisebox", "{[["),
+            MacroSpec("makebox", "[["),
+            MacroSpec("framebox", "[["),
+            MacroSpec("parbox", "[[[{"),
+            MacroSpec("adjustbox", "{"),
+            MacroSpec("makecell", "*["),
+            MacroSpec("shortstack", "["),
+        ],
+        prepend=True,
+    )
     # Register the label argument and consume the optional no-link star
     # before the label on hyperref and cleveref references.
     db.add_context_category(
@@ -218,7 +236,6 @@ def _build_context_db() -> Any:
             MacroSpec("thanks", "{"),
             MacroSpec("inst", "{"),
             MacroSpec("preprint", "{"),
-            MacroSpec("parbox", "[{{"),
             MacroSpec("caption", "*[{"),
             MacroSpec("captionof", "{{"),
             MacroSpec("bibitem", "[{"),

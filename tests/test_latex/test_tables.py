@@ -166,6 +166,52 @@ def test_rowcolors_arguments_are_not_body_text(star: bytes):
     assert " ".join(doc.texts[-1].text.split()) == "Before after."
 
 
+@pytest.mark.parametrize(
+    "cell",
+    [
+        rb"\scalebox{0.8}{79.3}",
+        rb"\scalebox{-1}[1]{79.3}",
+        rb"\resizebox{1cm}{!}{79.3}",
+        rb"\resizebox*{1cm}{2cm}{79.3}",
+        rb"\rotatebox{90}{79.3}",
+        rb"\rotatebox[origin=c]{90}{\textbf{79.3}}",
+        rb"\raisebox{1.5ex}{79.3}",
+        rb"\raisebox{-0.5\height}[0pt][0pt]{79.3}",
+        rb"\makebox[2em][r]{79.3}",
+        rb"\framebox[2em]{79.3}",
+        rb"\adjustbox{max width=2cm}{79.3}",
+        rb"\makecell[l]{79.3}",
+        rb"\shortstack[l]{79.3}",
+        rb"\parbox[t][3cm][s]{2cm}{79.3}",
+        rb"\rot{79.3}",
+    ],
+)
+def test_box_arguments_are_not_cell_text(cell: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\newcommand{\rot}[1]{\rotatebox{90}{#1}}"
+        rb"\begin{document}\begin{tabular}{lc}Ours & "
+        + cell
+        + rb"\end{tabular}\end{document}"
+    )
+
+    cells = [c.text for c in doc.tables[0].data.table_cells]
+    assert cells == ["Ours", "79.3"]
+
+
+@pytest.mark.parametrize(
+    "box", [rb"\resizebox{\textwidth}{!}", rb"\scalebox{0.85}", rb"\parbox{\textwidth}"]
+)
+def test_box_around_table_adds_no_text(box: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}\begin{table}"
+        + box
+        + rb"{\begin{tabular}{lc}Ours & 79.3\end{tabular}}\end{table}\end{document}"
+    )
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == ["Ours", "79.3"]
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == []
+
+
 def test_rule_arguments_are_not_body_text():
     doc = _convert_latex(
         b"\\documentclass{article}\\begin{document}"

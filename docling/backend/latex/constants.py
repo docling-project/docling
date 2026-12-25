@@ -95,6 +95,23 @@ MACROS_HEADING = frozenset(
 
 MACROS_TEXT_STYLE = frozenset(["textsc", "textsf", "textrm", "textnormal", "mbox"])
 
+# Only the layout arguments of these commands are declared, so the box content
+# stays in the body as a group and is kept.
+MACROS_BOX = frozenset(
+    [
+        "resizebox",
+        "scalebox",
+        "rotatebox",
+        "raisebox",
+        "makebox",
+        "framebox",
+        "parbox",
+        "adjustbox",
+        "makecell",
+        "shortstack",
+    ]
+)
+
 MACROS_IGNORED = frozenset(
     [
         "documentclass",
@@ -172,6 +189,7 @@ MACROS_IGNORED = frozenset(
         "rowcolors",
         "arrayrulecolor",
         "doublerulesepcolor",
+        *MACROS_BOX,
         "index",
         "newacronym",
         "newglossaryentry",
