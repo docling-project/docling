@@ -7,6 +7,7 @@ import bisect
 import collections
 import functools
 import logging
+import operator
 import posixpath
 import re
 import shutil
@@ -181,6 +182,25 @@ _NUMBER_WITH_TEXT_SECTION_RE: Final[re.Pattern[str]] = re.compile(
     r"(?P<number>#,##0|0)(?:\.(?P<decimals>0{1,15}))?"
     r'(?P<suffix>(?:"[^"]*"|\\.|[$€£¥% )-])*)'
 )
+# A condition at the start of a section, e.g. ``[>=10000000]``.
+_SECTION_CONDITION_RE: Final[re.Pattern[str]] = re.compile(
+    r"\s*\[(?P<operator><=|>=|<>|<|>|=)(?P<limit>-?\d+(?:\.\d+)?)\]"
+)
+_CONDITION_OPERATORS: Final[dict[str, Callable[[float, float], bool]]] = {
+    "<=": operator.le,
+    ">=": operator.ge,
+    "<>": operator.ne,
+    "<": operator.lt,
+    ">": operator.gt,
+    "=": operator.eq,
+}
+# A digit pattern with literal commas, such as ``##\,##\,##0`` for lakhs, or the
+# thousands pattern ``##,##0``. The first two alternatives skip other literals.
+_GROUPED_DIGITS_RE: Final[re.Pattern[str]] = re.compile(
+    r'"[^"]*"|\\.'
+    r"|(?P<literal>#+(?:(?:\\,|\",\")#+)*(?:\\,|\",\")#*0)(?![#0?,])"
+    r"|(?<![#0?,])#+,##0(?![#0?,])"
+)
 # Office does not accept a longer number format, but a crafted file can declare
 # one. Its text would be repeated in each cell that uses it.
 _MAX_NUMBER_FORMAT_CHARS: Final[int] = 255
@@ -272,7 +292,7 @@ def _format_excel_value(value: Any, number_format: str) -> str:
 def _format_excel_number(value: int | float, fmt: str) -> str:
     """Apply simple currency/percent sections, with Excel's rounding rule."""
     fmt = _OPENPYXL_FORMAT_FIXES.get(fmt, fmt)
-    # Conditions, unsupported locale markers, optional decimals and scaling
+    # Unsupported conditions and locale markers, optional decimals and scaling
     # must not be silently removed and mistaken for a supported number format.
     without_colors = re.sub(
         r"\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow)\]",
@@ -283,9 +303,12 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     currency_format = _LOCALE_CURRENCY_TAG_RE.sub(
         lambda tag: '"' + tag.group("symbol") + '"', without_colors
     )
-    if "[" in currency_format or r"\;" in currency_format:
+    if r"\;" in currency_format:
         return str(value)
     sections = re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', currency_format)
+    if "[" in currency_format:
+        with_condition = _format_conditional_number(value, sections)
+        return str(value) if with_condition is None else with_condition
     if len(sections) > 4:
         return str(value)
     section_index = (
@@ -341,6 +364,60 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     # Excel shows no minus sign for a negative value that is rounded to zero.
     sign = "-" if value < 0 and section_index == 0 and rounded else ""
     return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+
+
+def _format_conditional_number(value: int | float, sections: list[str]) -> str | None:
+    """Apply a number format that selects its section with conditions.
+
+    Excel has no format code for lakh and crore grouping that works on each
+    system. Workbooks use conditions and literal commas instead, for example
+    ``[>=10000000]"₹"##\\,##\\,##\\,##0;[>=100000]"₹"##\\,##\\,##0;"₹"##,##0``.
+
+    Returns:
+        The displayed text, or None if the format has a different structure. A
+        negative value also gives None, because these formats can hide its sign.
+    """
+    if value < 0 or len(sections) not in (2, 3):
+        return None
+    conditions = [_SECTION_CONDITION_RE.match(section) for section in sections[:-1]]
+    selected = sections[-1]
+    for section, condition in reversed(list(zip(sections, conditions))):
+        if condition is None:
+            return None
+        compare = _CONDITION_OPERATORS[condition.group("operator")]
+        if compare(value, float(condition.group("limit"))):
+            selected = section[condition.end() :]
+    if any("[" in section for section in (selected, sections[-1])):
+        return None
+
+    group_sizes: list[int] = []
+
+    def use_thousands(match: re.Match[str]) -> str:
+        digits = match.group("literal")
+        if digits is None:
+            return "#,##0" if match.group(0).startswith("#") else match.group(0)
+        group_sizes.extend(len(group) for group in re.findall(r"[#0]+", digits))
+        return "#,##0"
+
+    section = _GROUPED_DIGITS_RE.sub(use_thousands, selected)
+    text = _format_excel_number(value, section)
+    if not group_sizes or text == str(value):
+        return text
+    # The first number in the text is the amount only if no literal has a digit.
+    literals = _SECTION_LITERAL_RE.findall(section)
+    amount = re.search(r"\d[\d,]*", text)
+    if amount is None or re.search(r"\d", "".join(map("".join, literals))):
+        return None
+    digits = amount.group(0).replace(",", "")
+    groups: list[str] = []
+    for size in reversed(group_sizes[1:]):
+        digits, group = digits[:-size], digits[-size:]
+        groups.insert(0, group)
+    # Excel shows each literal comma, also when there are no digits before it.
+    if not digits:
+        return None
+    grouped = ",".join([digits, *groups])
+    return f"{text[: amount.start()]}{grouped}{text[amount.end() :]}"
 
 
 def _format_number_with_text(

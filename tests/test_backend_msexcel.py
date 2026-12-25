@@ -1572,6 +1572,12 @@ def test_format_excel_value_matches_excel_display() -> None:
     assert _format_excel_value(1, "\\1\\.0#") == "1"
 
 
+# The usual workaround for lakh and crore grouping, which works on each system.
+LAKH_CRORE_FORMAT = (
+    r'[>=10000000]"₹"##\,##\,##\,##0.00;[>=100000]"₹"##\,##\,##0.00;"₹"##,##0.00'
+)
+
+
 @pytest.mark.parametrize(
     "value,number_format,expected",
     [
@@ -1677,12 +1683,36 @@ def test_format_excel_value_matches_excel_display() -> None:
         # Only a percent sign that is not a literal scales the value.
         (0.045, '0.0%" p.a."', "4.5% p.a."),
         (4.5, '0.0"%"', "4.5%"),
+        # Conditions select the section. Literal commas group lakhs and crores.
+        (0.125, "[>=1]0%;0.0%", "12.5%"),
+        (0, '[=0]"-";"₹"#,##0.00', "-"),
+        (12345678.5, LAKH_CRORE_FORMAT, "₹1,23,45,678.50"),
+        (10000000, LAKH_CRORE_FORMAT, "₹1,00,00,000.00"),
+        (1234567.5, LAKH_CRORE_FORMAT, "₹12,34,567.50"),
+        (12345.6, LAKH_CRORE_FORMAT, "₹12,345.60"),
+        (0, LAKH_CRORE_FORMAT, "₹0.00"),
+        # The value before rounding selects the section, as in Excel.
+        (99999.999, LAKH_CRORE_FORMAT, "₹100,000.00"),
+        (
+            1234567,
+            r'[>=100000][$₹-4009]##","##","##0;[$₹-4009]##,##0',
+            "₹12,34,567",
+        ),
+        (1234567, r'[>=100000]"Rs. "##\,##\,##0;"Rs. "##,##0', "Rs. 12,34,567"),
+        # A negative value can lose its sign in these formats.
+        (-1234567.5, LAKH_CRORE_FORMAT, "-1234567.5"),
+        # Excel shows the comma before the first digit: ",12,345".
+        (12345, r'[>=1000]"₹"##\,##\,##0;"₹"0', "12345"),
+        # Without a currency or unit, the value stays raw, as in other formats.
+        (1234567, r"[>=100000]##\,##\,##0;##,##0", "1234567"),
+        # The last section must be the only one without a condition.
+        (5, '[>=100]"₹"0;[<100]"₹"0.0', "5"),
+        (5, '[>=100]"₹"0;"₹"0.0;"₹"0.00', "5"),
         # Unsupported formats retain the value instead of dropping format semantics.
         # Excel shows ##### for a negative duration in the 1900 date system.
         (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
         (timedelta(seconds=5, milliseconds=250), "[mm]:ss.00", "0:00:05.250000"),
         (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "2025-02-01 00:00:00"),
-        (0.125, "[>=1]0%;0.0%", "0.125"),
         (12.5, '"$"0.##', "12.5"),
         (12.5, '"$0"0.00', "12.5"),
         (12.5, '0.0"0 kg"', "12.5"),
@@ -1753,6 +1783,7 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Currency", 12.5, "[$$-409]#,##0", "$13"),
         ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        ("Rupee lakhs", 1234567.5, LAKH_CRORE_FORMAT, "₹12,34,567.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
         ("Dirham", 5000, "[$AED] #,##0.00", "AED 5,000.00"),
         ("Dollar", 5000, "[$USD] #,##0.00", "USD 5,000.00"),
