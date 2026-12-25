@@ -213,10 +213,12 @@ def test_ws_status_url_is_derived_from_base_url(
 
 
 def test_guess_input_format_uses_docling_extension_map() -> None:
+    """Verify that source names resolve through the Docling extension map."""
     with DoclingServiceClient(url=TEST_BASE_URL) as client:
         assert client._guess_input_format("doc.asc") == InputFormat.ASCIIDOC
         assert client._guess_input_format("subtitles.vtt") == InputFormat.VTT
         assert client._guess_input_format("archive.tar.gz") == InputFormat.METS_GBS
+        assert client._guess_input_format("result.oxr.json") == InputFormat.OXR
 
 
 def test_result_404_after_failed_status_raises_conversion_error() -> None:

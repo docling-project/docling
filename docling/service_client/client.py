@@ -900,7 +900,13 @@ class _BaseDoclingServiceClient:
         extension = next(
             (
                 suffix
-                for suffix in ("tar.gz", "xml.gz", "wiki.gz", "wikitext.gz")
+                for suffix in (
+                    "tar.gz",
+                    "xml.gz",
+                    "wiki.gz",
+                    "wikitext.gz",
+                    "oxr.json",
+                )
                 if lowered.endswith(f".{suffix}")
             ),
             Path(name).suffix[1:].lower(),

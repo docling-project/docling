@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ from docling_core.types.doc import (
     DoclingDocument,
 )
 from PIL import Image
+from pydantic import ValidationError
 
 from docling.utils.oxr_utils import parse_oxr_result, run_oxr_parse
 from tests.oxr_samples import adapter_document
@@ -39,6 +41,7 @@ def _block(
     bbox: tuple[float, float, float, float] = (10, 20, 300, 80),
     fmt: str = "text",
 ) -> dict[str, Any]:
+    """Return one serialized OXR region with the given type and content."""
     return {"type": kind, "bbox": list(bbox), "content": content, "format": fmt}
 
 
@@ -49,6 +52,7 @@ def _page(
     width: float = 800,
     height: float = 1000,
 ) -> dict[str, Any]:
+    """Return one serialized OXR page with the given blocks."""
     return {
         "page_num": page_num,
         "page_size": {"w": width, "h": height},
@@ -59,6 +63,7 @@ def _page(
 def _result(
     pages: list[dict[str, Any]], *, file_name: str = "demo.pdf"
 ) -> dict[str, Any]:
+    """Return the result object of an OXR response."""
     return {
         "file_name": file_name,
         "metadata": {},
@@ -67,6 +72,7 @@ def _result(
 
 
 def _response(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Wrap an OXR result in the full sync response envelope."""
     return {
         "code": 0,
         "message": "success",
@@ -76,6 +82,7 @@ def _response(result: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _parse_one(block: dict[str, Any]) -> DoclingDocument:
+    """Parse one region into a document."""
     return parse_oxr_result(_response(_result([_page([block])])))
 
 
@@ -83,6 +90,7 @@ def _parse_one(block: dict[str, Any]) -> DoclingDocument:
     "shape", ["response", "result", "pages", "json_text", "json_bytes"]
 )
 def test_accepts_the_saved_oxr_response_shapes(shape: str) -> None:
+    """Verify that all accepted OXR envelope shapes produce the same text."""
     pages = [_page([_block("Text", "hello")])]
     result = _result(pages)
     content: Mapping[str, Any] | str | bytes
@@ -105,6 +113,7 @@ def test_accepts_the_saved_oxr_response_shapes(shape: str) -> None:
 
 
 def test_preserves_page_order_block_order_and_canvas_geometry() -> None:
+    """Verify page sorting, block order, and canvas coordinates."""
     first = _page(
         [
             _block("Text", "first", bbox=(10, 20, 110, 60)),
@@ -147,12 +156,14 @@ def test_preserves_page_order_block_order_and_canvas_geometry() -> None:
     ],
 )
 def test_maps_each_textual_label(oxr_type: str, label: DocItemLabel) -> None:
+    """Verify that each textual OXR label maps to its Docling label."""
     doc = _parse_one(_block(oxr_type, "value"))
 
     assert [item.label for item in doc.texts] == [label]
 
 
 def test_first_title_is_the_document_title_and_later_titles_are_sections() -> None:
+    """Verify that only the first title becomes the document title."""
     doc = parse_oxr_result(
         _response(
             _result(
@@ -173,6 +184,7 @@ def test_first_title_is_the_document_title_and_later_titles_are_sections() -> No
 
 
 def test_parses_html_tables_into_table_items() -> None:
+    """Verify that an HTML table becomes a Docling table."""
     html = (
         "<table><tr><th>name</th><th>value</th></tr>"
         "<tr><td>alpha</td><td>1</td></tr></table>"
@@ -190,6 +202,7 @@ def test_parses_html_tables_into_table_items() -> None:
 
 
 def test_parses_markdown_tables_when_the_service_returns_them() -> None:
+    """Verify that a Markdown table becomes a Docling table."""
     markdown = "| name | value |\n| --- | --- |\n| alpha | 1 |"
 
     doc = _parse_one(_block("Table", markdown, fmt="markdown"))
@@ -204,7 +217,23 @@ def test_parses_markdown_tables_when_the_service_returns_them() -> None:
     ]
 
 
+def test_markdown_table_cell_with_html_text_stays_a_table() -> None:
+    """Verify that HTML-like cell text does not change the table parser."""
+    markdown = "| name | value |\n| --- | --- |\n| <table> | 1 |"
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert len(doc.tables) == 1
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "name",
+        "value",
+        "<table>",
+        "1",
+    ]
+
+
 def test_keeps_a_dash_only_row_in_markdown_tables() -> None:
+    """Verify that a dash-only data row stays in a Markdown table."""
     markdown = "| name | value |\n| --- | --- |\n| - | - |"
 
     doc = _parse_one(_block("Table", markdown, fmt="markdown"))
@@ -219,6 +248,7 @@ def test_keeps_a_dash_only_row_in_markdown_tables() -> None:
 
 
 def test_markdown_table_without_a_separator_has_no_header_row() -> None:
+    """Verify that a Markdown table without a separator has no header."""
     markdown = "| name | value |\n| alpha | 1 |"
 
     doc = _parse_one(_block("Table", markdown, fmt="markdown"))
@@ -228,6 +258,7 @@ def test_markdown_table_without_a_separator_has_no_header_row() -> None:
 
 
 def test_unparsable_table_content_is_kept_as_text() -> None:
+    """Verify that unparsable table content stays as text."""
     doc = _parse_one(_block("Table", "not a table", fmt="text"))
 
     assert not doc.tables
@@ -235,6 +266,7 @@ def test_unparsable_table_content_is_kept_as_text() -> None:
 
 
 def test_strips_math_delimiters_and_keeps_chemical_content_as_formula() -> None:
+    """Verify formula parsing for math and chemical content."""
     doc = parse_oxr_result(
         _response(
             _result(
@@ -270,15 +302,26 @@ def test_strips_math_delimiters_and_keeps_chemical_content_as_formula() -> None:
 
 
 def test_removes_code_fences_from_code_blocks() -> None:
+    """Verify that code fences are removed from code blocks."""
     doc = _parse_one(_block("Code Block", "```python\nprint(1)\n```", fmt="markdown"))
 
     assert doc.texts[0].label == DocItemLabel.CODE
     assert doc.texts[0].text == "print(1)"
 
 
+def test_unfenced_code_block_keeps_indentation() -> None:
+    """Verify that unfenced code keeps the indentation of its first line."""
+    code = "    if value:\n        return 1"
+
+    doc = _parse_one(_block("Code Block", code, fmt="text"))
+
+    assert doc.texts[0].text == code
+
+
 def test_pictures_keep_no_image_unless_local_fetch_is_enabled(
     tmp_path: Path,
 ) -> None:
+    """Verify that local pictures load only when enabled."""
     image_path = tmp_path / "imgs" / "0_6.png"
     image_path.parent.mkdir()
     Image.new("RGB", (4, 4), color="white").save(image_path)
@@ -294,6 +337,7 @@ def test_pictures_keep_no_image_unless_local_fetch_is_enabled(
 
 
 def test_stamp_text_is_kept_as_text() -> None:
+    """Verify that a text stamp stays a text item."""
     doc = _parse_one(_block("Stamp", "APPROVED"))
 
     assert [item.label for item in doc.texts] == [DocItemLabel.TEXT]
@@ -303,6 +347,7 @@ def test_stamp_text_is_kept_as_text() -> None:
 def test_unknown_region_type_falls_back_to_text_with_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Verify that an unknown region type becomes text and logs a warning."""
     with caplog.at_level(logging.WARNING):
         doc = _parse_one(_block("Mystery", "keep me"))
 
@@ -313,6 +358,7 @@ def test_unknown_region_type_falls_back_to_text_with_a_warning(
 
 
 def test_clamps_regions_that_cross_the_canvas_edge() -> None:
+    """Verify that regions crossing the page edge are clamped."""
     doc = _parse_one(_block("Text", "edge", bbox=(-5, 10, 900, 120)))
 
     bbox = doc.texts[0].prov[0].bbox
@@ -320,11 +366,79 @@ def test_clamps_regions_that_cross_the_canvas_edge() -> None:
 
 
 def test_region_without_page_area_is_rejected() -> None:
+    """Verify that a region outside the page canvas is rejected."""
     with pytest.raises(ValueError, match="does not intersect"):
         _parse_one(_block("Text", "outside", bbox=(900, 10, 950, 120)))
 
 
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (
+            {
+                "pages": [
+                    {
+                        "page_num": 0,
+                        "page_size": {"w": 0, "h": 10},
+                        "blocks": [],
+                    }
+                ]
+            },
+            "greater than 0",
+        ),
+        (
+            {
+                "pages": [
+                    {
+                        "page_num": 0,
+                        "page_size": {"w": 10, "h": 10},
+                        "blocks": [{"type": " ", "bbox": [0, 0, 1, 1]}],
+                    }
+                ]
+            },
+            "type must not be empty",
+        ),
+        (
+            {
+                "pages": [
+                    {
+                        "page_num": 0,
+                        "page_size": {"w": 10, "h": 10},
+                        "blocks": [
+                            {
+                                "type": "Text",
+                                "bbox": [float("nan"), 0, 1, 1],
+                            }
+                        ],
+                    }
+                ]
+            },
+            "finite number",
+        ),
+        (
+            {
+                "pages": [
+                    {
+                        "page_num": 0,
+                        "page_size": {"w": 10, "h": 10},
+                        "blocks": [{"type": "Text", "bbox": [0, 0, 1]}],
+                    }
+                ]
+            },
+            r"bbox\.3",
+        ),
+    ],
+)
+def test_schema_rejects_malformed_page_and_block_values(
+    payload: dict[str, Any], message: str
+) -> None:
+    """Verify that malformed page and block fields fail validation."""
+    with pytest.raises(ValidationError, match=message):
+        parse_oxr_result(payload)
+
+
 def test_page_no_override_applies_to_a_single_page_payload() -> None:
+    """Verify that a page number override applies to one page."""
     doc = parse_oxr_result(
         _response(_result([_page([_block("Text", "x")])])), page_no=7
     )
@@ -333,6 +447,7 @@ def test_page_no_override_applies_to_a_single_page_payload() -> None:
 
 
 def test_page_no_override_is_rejected_for_multiple_pages() -> None:
+    """Verify that a page number override rejects multiple pages."""
     pages = [
         _page([_block("Text", "one")], page_num=0),
         _page([_block("Text", "two")], page_num=1),
@@ -343,11 +458,13 @@ def test_page_no_override_is_rejected_for_multiple_pages() -> None:
 
 
 def test_page_no_override_rejects_a_non_positive_number() -> None:
+    """Verify that a page number override rejects zero."""
     with pytest.raises(ValueError, match="1-based"):
         parse_oxr_result(_response(_result([_page([_block("Text", "x")])])), page_no=0)
 
 
 def test_duplicate_page_numbers_are_rejected() -> None:
+    """Verify that duplicate page numbers are rejected."""
     pages = [_page([], page_num=0), _page([], page_num=0)]
 
     with pytest.raises(ValueError, match="unique"):
@@ -355,11 +472,13 @@ def test_duplicate_page_numbers_are_rejected() -> None:
 
 
 def test_pending_async_result_is_reported() -> None:
+    """Verify that a pending async result is reported."""
     with pytest.raises(ValueError, match="may still be running"):
         parse_oxr_result({"code": 0, "data": {"task_id": "t", "result": None}})
 
 
 def test_remote_picture_reference_keeps_a_picture_without_text() -> None:
+    """Verify that a remote picture keeps geometry and no text."""
     doc = _parse_one(
         _block("Picture", "![](https://example.com/a.png)", fmt="markdown")
     )
@@ -370,6 +489,7 @@ def test_remote_picture_reference_keeps_a_picture_without_text() -> None:
 
 
 def test_picture_without_an_image_reference_keeps_its_text() -> None:
+    """Verify that a picture without an image reference keeps its text."""
     doc = _parse_one(_block("Picture", "a red bar chart"))
 
     assert len(doc.pictures) == 1
@@ -377,26 +497,31 @@ def test_picture_without_an_image_reference_keeps_its_text() -> None:
 
 
 def test_service_error_code_is_reported() -> None:
+    """Verify that an OXR service error code is reported."""
     with pytest.raises(ValueError, match="1133"):
         parse_oxr_result({"code": 1133, "message": "bad file", "data": None})
 
 
 def test_result_without_a_json_output_is_reported() -> None:
+    """Verify that a result without JSON output is reported."""
     with pytest.raises(ValueError, match="output_formats=json"):
         parse_oxr_result({"file_name": "x.pdf", "outputs": {"markdown": ""}})
 
 
 def test_non_json_content_is_rejected() -> None:
+    """Verify that invalid JSON content is rejected."""
     with pytest.raises(ValueError, match="Invalid OXR JSON"):
         parse_oxr_result(b"not json")
 
 
 def test_unsupported_content_type_is_rejected() -> None:
-    with pytest.raises(TypeError):
+    """Verify that an unsupported content type is rejected."""
+    with pytest.raises(TypeError, match="content must be a JSON object"):
         parse_oxr_result(42)  # type: ignore[arg-type]
 
 
 def test_sample_builds_a_multi_page_document() -> None:
+    """Verify that the built-in sample builds a multi-page document."""
     doc = parse_oxr_result(adapter_document())
 
     assert doc.name == "self_authored"
@@ -417,6 +542,7 @@ def test_sample_builds_a_multi_page_document() -> None:
 
 
 def test_accepts_json_with_a_utf8_bom() -> None:
+    """Verify that JSON with a UTF-8 BOM is accepted."""
     payload = _response(_result([_page([_block("Text", "hello")])]))
 
     doc = parse_oxr_result(b"\xef\xbb\xbf" + json.dumps(payload).encode())
@@ -425,6 +551,7 @@ def test_accepts_json_with_a_utf8_bom() -> None:
 
 
 def test_async_result_error_is_reported() -> None:
+    """Verify that an async result error is reported."""
     with pytest.raises(ValueError, match="boom"):
         parse_oxr_result(
             {"code": 0, "data": {"task_id": "t", "error": "boom", "result": None}}
@@ -432,12 +559,14 @@ def test_async_result_error_is_reported() -> None:
 
 
 def test_page_header_and_footer_are_furniture() -> None:
+    """Verify that page headers and footers use the furniture layer."""
     doc = _parse_one(_block("Page-header", "header"))
 
     assert doc.texts[0].content_layer == ContentLayer.FURNITURE
 
 
 def test_markdown_table_keeps_empty_edge_cells() -> None:
+    """Verify that Markdown tables keep empty edge cells."""
     markdown = "|| a | b |\n| --- | --- | --- |\n| c | d | e |"
 
     doc = _parse_one(_block("Table", markdown, fmt="markdown"))
@@ -450,6 +579,7 @@ def test_markdown_table_keeps_empty_edge_cells() -> None:
 
 
 def test_code_block_keeps_indentation_of_the_first_line() -> None:
+    """Verify that fenced code keeps its first-line indentation."""
     fence = "    ```python\n    x = 1\n    y = 2\n    ```"
 
     doc = _parse_one(_block("Code Block", fence, fmt="markdown"))
@@ -458,6 +588,7 @@ def test_code_block_keeps_indentation_of_the_first_line() -> None:
 
 
 def test_markdown_table_over_the_grid_limit_is_kept_as_text() -> None:
+    """Verify that a Markdown table over the grid limit stays as text."""
     cols = 40
     header = "| " + " | ".join(f"c{i}" for i in range(cols)) + " |"
     separator = "| " + " | ".join("---" for _ in range(cols)) + " |"
@@ -470,7 +601,22 @@ def test_markdown_table_over_the_grid_limit_is_kept_as_text() -> None:
     assert [item.text for item in doc.texts] == [markdown]
 
 
+def test_markdown_table_at_the_grid_limit_is_a_table() -> None:
+    """Verify that a Markdown table with 1000 cells stays a table."""
+    cols = 40
+    header = "| " + " | ".join(f"c{i}" for i in range(cols)) + " |"
+    separator = "| " + " | ".join("---" for _ in range(cols)) + " |"
+    row = "| " + " | ".join("x" for _ in range(cols)) + " |"
+    markdown = "\n".join([header, separator] + [row] * 24)
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert len(doc.tables) == 1
+    assert len(doc.tables[0].data.table_cells) == 1000
+
+
 def test_html_table_over_the_grid_limit_is_kept_as_text() -> None:
+    """Verify that an HTML table over the grid limit stays as text."""
     rows = "".join(
         "<tr>" + "".join(f"<td>{col}</td>" for col in range(60)) + "</tr>"
         for _ in range(20)
@@ -483,7 +629,22 @@ def test_html_table_over_the_grid_limit_is_kept_as_text() -> None:
     assert [item.text for item in doc.texts] == [html]
 
 
+def test_html_table_at_the_grid_limit_is_a_table() -> None:
+    """Verify that an HTML table with 1000 cells stays a table."""
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{col}</td>" for col in range(50)) + "</tr>"
+        for _ in range(20)
+    )
+    html = f"<table>{rows}</table>"
+
+    doc = _parse_one(_block("Table", html, fmt="html"))
+
+    assert len(doc.tables) == 1
+    assert len(doc.tables[0].data.table_cells) == 1000
+
+
 def test_local_picture_must_stay_in_the_base_directory(tmp_path: Path) -> None:
+    """Verify that a local picture path cannot leave the base directory."""
     outside = tmp_path / "outside.png"
     Image.new("RGB", (4, 4), color="white").save(outside)
     base_dir = tmp_path / "docs"
@@ -498,6 +659,7 @@ def test_local_picture_must_stay_in_the_base_directory(tmp_path: Path) -> None:
 
 
 def test_local_picture_rejects_absolute_paths(tmp_path: Path) -> None:
+    """Verify that a local picture rejects absolute paths."""
     image_path = tmp_path / "absolute.png"
     Image.new("RGB", (4, 4), color="white").save(image_path)
     page = _page([_block("Picture", f"![]({image_path.as_posix()})", fmt="markdown")])
@@ -509,12 +671,31 @@ def test_local_picture_rejects_absolute_paths(tmp_path: Path) -> None:
     assert doc.pictures[0].image is None
 
 
-def test_local_picture_requires_a_base_directory(tmp_path: Path) -> None:
+def test_local_picture_requires_a_base_directory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify that a local picture needs a base directory."""
     page = _page([_block("Picture", "![](imgs/0_6.png)", fmt="markdown")])
 
-    doc = parse_oxr_result(_response(_result([page])), load_local_images=True)
+    with caplog.at_level(logging.WARNING):
+        doc = parse_oxr_result(_response(_result([page])), load_local_images=True)
 
     assert doc.pictures[0].image is None
+    assert any("no base directory" in record.message for record in caplog.records)
+
+
+@pytest.fixture(autouse=True)
+def _disable_http_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove proxy environment variables for the local OXR test server."""
+    for name in (
+        "ALL_PROXY",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "http_proxy",
+        "https_proxy",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 @contextmanager
@@ -524,10 +705,12 @@ def _oxr_service(
     status: int = 200,
     raw_body: bytes | None = None,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """Serve one OXR endpoint locally for the duration of the context."""
     received: list[dict[str, Any]] = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
+            """Record one OXR request and return the configured response."""
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             received.append(
                 {
@@ -544,6 +727,7 @@ def _oxr_service(
             self.wfile.write(encoded)
 
         def log_message(self, format: str, *args: Any) -> None:
+            """Suppress the default request logging."""
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -560,12 +744,18 @@ def _oxr_service(
 def test_run_oxr_parse_posts_multipart_and_unwraps_the_result(
     tmp_path: Path,
 ) -> None:
+    """Verify that the HTTP client posts multipart data and unwraps the result."""
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF-1.4\n")
     payload = _response(_result([_page([_block("Text", "hello")])]))
 
     with _oxr_service(payload) as (base_url, received):
-        result = run_oxr_parse(source, base_url=base_url, keep_header_footer=True)
+        result = run_oxr_parse(
+            source,
+            base_url=base_url,
+            api_key="test-key",
+            keep_header_footer=True,
+        )
 
     assert result["file_name"] == "demo.pdf"
     assert len(received) == 1
@@ -573,22 +763,24 @@ def test_run_oxr_parse_posts_multipart_and_unwraps_the_result(
     assert request["path"] == "/v1/parse/sync"
     assert request["content_type"].startswith("multipart/form-data")
     body = request["body"]
-    assert b'name="api_key"' in body
+    assert re.search(rb'name="api_key"\r\n\r\ntest-key\r\n', body) is not None
     assert b'name="output_formats"' in body
     assert b'filename="doc.pdf"' in body
-    assert b'"keep_header_footer": true' in body
+    assert re.search(rb'"keep_header_footer"\s*:\s*true', body) is not None
 
 
 def test_run_oxr_parse_reports_http_errors(tmp_path: Path) -> None:
+    """Verify that an HTTP error response is raised."""
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF-1.4\n")
 
     with _oxr_service({"code": 1}, status=500) as (base_url, _received):
-        with pytest.raises(requests.HTTPError):
+        with pytest.raises(requests.HTTPError, match="500"):
             run_oxr_parse(source, base_url=base_url)
 
 
 def test_run_oxr_parse_rejects_a_non_object_json_payload(tmp_path: Path) -> None:
+    """Verify that a non-object JSON response is rejected."""
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF-1.4\n")
 
