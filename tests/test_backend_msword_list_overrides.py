@@ -17,11 +17,14 @@ from .test_backend_msword_lists import _convert_docx
 
 
 def _numbering_instances_docx(
-    level_overrides: dict[int, str | None], paragraphs: list[tuple[str, int | None]]
+    level_overrides: dict[int, str | None],
+    paragraphs: list[tuple[str, int | None]],
+    start: str | None = "1",
 ):
     """Build a document whose numbering instances share one abstract definition.
 
-    The abstract numbering definition has one level: decimal, ``%1.``, start 1.
+    The abstract numbering definition has one level: decimal, ``%1.``, with
+    ``w:start`` set to ``start`` (omitted when ``start`` is ``None``).
     ``level_overrides`` maps the numId of each numbering instance to the content
     of its ``w:lvlOverride`` for level 0, or to ``None`` for no override.
     ``paragraphs`` are ``(text, numId)`` pairs at level 0. A numId of ``None``
@@ -29,11 +32,12 @@ def _numbering_instances_docx(
     """
     document = Document()
     numbering = document.part.numbering_part.element
+    start_element = f'<w:start w:val="{start}"/>' if start is not None else ""
     # All w:abstractNum elements come before the first w:num.
     numbering.find(qn("w:num")).addprevious(
         parse_xml(
             f'<w:abstractNum {nsdecls("w")} w:abstractNumId="90">'
-            '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+            f'<w:lvl w:ilvl="0">{start_element}<w:numFmt w:val="decimal"/>'
             '<w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
         )
     )
@@ -173,3 +177,31 @@ def test_invalid_start_override_keeps_the_start_of_the_level(tmp_path, start_ove
     doc = _convert_docx(document, tmp_path)
 
     assert _list_markers(doc) == [("apple", "a)"), ("banana", "b)")]
+
+
+def test_level_without_start_starts_at_zero(tmp_path):
+    """A level without w:start starts at 0 (ECMA-376 Part 1, 17.9.25).
+
+    Instance 96 uses the abstract level as defined, without ``w:start``, so
+    its items are numbered 0 and 1, as in Word and LibreOffice. A
+    ``w:startOverride`` still takes priority for instance 97.
+    """
+    document = _numbering_instances_docx(
+        {96: None, 97: '<w:startOverride w:val="5"/>'},
+        [
+            ("zero", 96),
+            ("one", 96),
+            ("five", 97),
+            ("six", 97),
+        ],
+        start=None,
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _list_markers(doc) == [
+        ("zero", "0."),
+        ("one", "1."),
+        ("five", "5."),
+        ("six", "6."),
+    ]
