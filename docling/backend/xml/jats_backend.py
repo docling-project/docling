@@ -316,6 +316,17 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if self.root and len(back) > 0:
                 self._walk_linear(doc, self.root, back[0])
 
+            # walk over the XML float groups
+            # `floats-group` is a sibling of `body` and `back`, so groups kept
+            # inside those subtrees are already covered by the walks above.
+            floats_groups = self.tree.xpath(
+                f"//floats-group[{_NOT_IN_SUB_ARTICLE}"
+                " and not(ancestor::body or ancestor::back)]"
+            )
+            if self.root:
+                for floats_group in floats_groups:
+                    self._walk_linear(doc, self.root, floats_group)
+
             # walk over the sub-articles
             sub_articles = self.tree.xpath(
                 " | ".join(
@@ -1621,7 +1632,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         if text:
             self.hlevel += 1
             new_parent = doc.add_heading(text=text, parent=parent, level=self.hlevel)
-        for child in node.iterchildren("body", "back"):
+        for child in node.iterchildren("body", "back", "floats-group"):
             self._walk_linear(doc, new_parent, child)
         for child in node.iterchildren(*_SUB_ARTICLE_TAGS):
             self._add_sub_article(doc, new_parent, child)
