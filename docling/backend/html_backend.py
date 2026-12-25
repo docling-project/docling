@@ -1147,6 +1147,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         # remove any hidden tag
         for tag in self.soup(hidden=True):
             tag.decompose()
+        # remove any closed dialog: a browser shows one only with `open`
+        for tag in self.soup("dialog", open=False):
+            tag.decompose()
         HTMLDocumentBackend._close_implied_end_tags(self.soup)
         # fix flow content that is not permitted inside <p>
         HTMLDocumentBackend._fix_invalid_paragraph_structure(self.soup)

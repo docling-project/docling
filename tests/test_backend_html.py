@@ -1987,6 +1987,25 @@ def test_inert_template_inside_shadow_root_template_is_not_extracted():
     assert [text.text for text in doc.texts] == ["SHADOW", "after"]
 
 
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<dialog><h2>CLOSED</h2><p>CLOSED</p></dialog><p>visible</p>",
+        "<dialog>CLOSED<dialog open>CLOSED</dialog></dialog><p>visible</p>",
+        "<ul><li>visible<dialog><p>CLOSED</p></dialog></li></ul>",
+        "<table><tr><td>visible<dialog>CLOSED</dialog></td></tr></table>",
+        # The attribute decides, not its value.
+        "<dialog open><p>visible</p></dialog>",
+        '<dialog open="false"><p>visible</p></dialog>',
+    ],
+)
+def test_only_open_dialog_is_extracted(html: str):
+    doc = _convert_html(f"<html><body>{html}</body></html>".encode())
+    markdown = doc.export_to_markdown()
+    assert "visible" in markdown
+    assert "CLOSED" not in markdown
+
+
 def test_unicode_characters():
     raw_html = "<html><body><h1>Hello World!</h1></body></html>".encode()  # noqa: RUF001
     in_doc = InputDocument(
