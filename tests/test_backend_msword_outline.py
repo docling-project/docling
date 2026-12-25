@@ -415,3 +415,17 @@ def test_libreoffice_title_and_subtitle_with_generic_heading_base(tmp_path: Path
         "",
         "## First section",
     ]
+
+
+@pytest.mark.parametrize("style_id", ["Heading", "SectionBase"])
+def test_heading_level_from_base_style_name(tmp_path: Path, style_id: str):
+    """A base style's name can supply the level when its ID does not."""
+    doc = Document()
+    doc.styles["Heading 2"].delete()
+    base = doc.styles.add_style("Heading 2", WD_STYLE_TYPE.PARAGRAPH)
+    base.element.set(qn("w:styleId"), style_id)
+    section = doc.styles.add_style("Section", WD_STYLE_TYPE.PARAGRAPH)
+    section.base_style = base
+    doc.add_paragraph("Subsection", style=section)
+
+    assert _markdown(doc, tmp_path, "base_name").strip() == "### Subsection"
