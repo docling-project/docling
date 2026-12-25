@@ -20,7 +20,17 @@ def decide_device(
     1. AUTO: Check for the best available device on the system.
     2. User-defined: Check if the device actually exists, otherwise fall-back to CPU
     """
-    import torch
+    if accelerator_device == AcceleratorDevice.CPU.value:
+        _log.info("Accelerator device: 'cpu'")
+        return "cpu"
+
+    try:
+        import torch
+    except ImportError:
+        if accelerator_device == AcceleratorDevice.AUTO.value:
+            _log.info("Accelerator device: 'cpu' (torch not installed)")
+            return "cpu"
+        raise
 
     device = "cpu"
 

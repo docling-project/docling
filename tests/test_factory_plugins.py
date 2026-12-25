@@ -138,3 +138,39 @@ def test_namespaced_external_plugin_loaded_when_allowed():
     assert meta_by_kind["docling_test_external_ocr"].plugin_name == (
         NAMESPACED_PLUGIN_NAME
     )
+
+
+def test_decide_device_cpu_and_table_plugins_work_without_torch(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """CPU device resolution and default table plugins do not fail when torch is absent."""
+    import builtins
+
+    from docling.datamodel.accelerator_options import AcceleratorDevice
+    from docling.models.plugins.defaults import table_structure_engines
+    from docling.utils.accelerator_utils import decide_device
+
+    real_import = builtins.__import__
+
+    def no_torch_import(name, *args, **kwargs):
+        if name == "torch" or name.startswith("torch."):
+            raise ModuleNotFoundError("No module named 'torch'", name="torch")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_torch_import)
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.delitem(
+        sys.modules,
+        "docling.models.stages.table_structure.table_structure_model_v2",
+        raising=False,
+    )
+    monkeypatch.delitem(
+        sys.modules,
+        "docling.models.stages.table_structure.table_structure_model_granite_vision",
+        raising=False,
+    )
+
+    assert decide_device("cpu", [AcceleratorDevice.CPU, AcceleratorDevice.CUDA]) == "cpu"
+    assert decide_device("auto") == "cpu"
+    engines = table_structure_engines()["table_structure_engines"]
+    assert any(cls.__name__ == "TableStructureModel" for cls in engines)
