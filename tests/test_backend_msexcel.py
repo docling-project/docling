@@ -1617,6 +1617,12 @@ def test_format_excel_value_matches_excel_display() -> None:
         (1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         (1234.5, "#,##0.00 [$€-407]", "1,234.50 €"),
         (1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        # The locale of a currency tag can also be a language tag.
+        (1234.5, "[$₹-en-IN] #,##0.00", "₹ 1,234.50"),
+        (-1234.5, "[$₹-en-IN]#,##0.00", "-₹1,234.50"),
+        (1234.5, "#,##0.00 [$€-fr-FR]", "1,234.50 €"),
+        (1234.5, "[$₹-hi-Deva-IN]#,##0", "₹1,235"),
+        (1234.5, "[$AED-ar-AE] #,##0.00", "AED 1,234.50"),
         (1234.5, "[$¥-411]#,##0", "¥1,235"),
         # Accounting formats: the * fill becomes one space, _x padding is
         # dropped, and the zero section is its literal text.
@@ -1753,6 +1759,7 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Currency", 12.5, "[$$-409]#,##0", "$13"),
         ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        ("Rupee tag", 1234.5, "[$₹-en-IN] #,##0.00", "₹ 1,234.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
         ("Dirham", 5000, "[$AED] #,##0.00", "AED 5,000.00"),
         ("Dollar", 5000, "[$USD] #,##0.00", "USD 5,000.00"),

@@ -163,9 +163,10 @@ _ELAPSED_UNIT_ORDER: Final[str] = "hms"
 _ELAPSED_UNIT_SECONDS: Final[dict[str, int]] = {"h": 3600, "m": 60, "s": 1}
 
 
-# A ``[$<symbol>-<locale id>]`` currency tag, e.g. ``[$€-407]`` or ``[$₹-4009]``.
+# A ``[$<symbol>-<locale>]`` currency tag. The locale is a hexadecimal id or a
+# language tag, e.g. ``[$€-407]``, ``[$₹-4009]`` or ``[$₹-en-IN]``.
 _LOCALE_CURRENCY_TAG_RE: Final[re.Pattern[str]] = re.compile(
-    r"\[\$(?P<symbol>[^\]\-]+)(?:-[0-9a-fA-F]+)?\]"
+    r"\[\$(?P<symbol>[^\]\-]+)(?:-[0-9A-Za-z-]+)?\]"
 )
 # Quoted and escaped literals pass through; ``_x`` (width of x) is dropped; a
 # ``*x`` fill becomes one space; a ``?`` digit placeholder is kept for the
