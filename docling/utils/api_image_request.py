@@ -136,8 +136,16 @@ def _extract_total_tokens(usage: Any) -> int | None:
     return None
 
 
-def _response_preview(text: str, *, limit: int = 500) -> str:
+def _response_preview(
+    text: str, *, limit: int = 500, headers: dict[str, str] | None = None
+) -> str:
     stripped = text.strip()
+    # Error bodies may echo the request's credentials (e.g. a 401 quoting the
+    # API key); mask header values and their bare tokens before logging.
+    for value in (headers or {}).values():
+        for secret in {value, value.rpartition(" ")[2]}:
+            if len(secret) >= 8:
+                stripped = stripped.replace(secret, "[REDACTED]")
     if len(stripped) <= limit:
         return stripped
     return f"{stripped[:limit]}..."
@@ -197,7 +205,7 @@ def _post_openai_chat_completion(
         raise RuntimeError(
             backend_error_message(
                 f"API request failed with status {response.status_code}",
-                RuntimeError(_response_preview(response.text)),
+                RuntimeError(_response_preview(response.text, headers=headers)),
             )
         )
 
@@ -402,12 +410,14 @@ def api_image_request_streaming(
                             "status=%s content_type=%s response=%r",
                             r.status_code,
                             r.headers.get("content-type"),
-                            _response_preview(r.text),
+                            _response_preview(r.text, headers=headers),
                         )
                         return _failed_streaming_request(
                             backend_error_message(
                                 f"HTTP {r.status_code}",
-                                RuntimeError(_response_preview(r.text)),
+                                RuntimeError(
+                                    _response_preview(r.text, headers=headers)
+                                ),
                             )
                         )
 
