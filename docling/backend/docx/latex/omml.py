@@ -839,6 +839,10 @@ class oMath2Latex(Tag2Method):
         "§": r" \S ",
         "¶": r" \P ",
         "¥": r" \yen ",
+        # pylatexenc has math macros for these letters, but without \ensuremath
+        "ɛ": r" \varepsilon ",
+        "\u03d2": r" \Upsilon ",  # GREEK UPSILON WITH HOOK SYMBOL
+        "ΐ": r" \acute{\ddot{\iota}} ",
     }
 
     def process_unicode(self, s: str) -> str:
@@ -856,6 +860,15 @@ class oMath2Latex(Tag2Method):
             return self._MATH_CHAR_MAP[s]
 
         out_latex_str = self.u.unicode_to_latex(s)
+
+        # pylatexenc puts math symbols in \ensuremath. Its other macros for letters
+        # (\cyre, \"a, \ss) only work in text mode, so keep those letters.
+        if (
+            s.isalpha()
+            and out_latex_str.startswith("{\\")
+            and not out_latex_str.startswith("{\\ensuremath")
+        ):
+            return s
 
         if (
             s.startswith("{") is False

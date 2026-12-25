@@ -187,3 +187,29 @@ def test_omml_unicode_symbols_use_math_mode(omml_text: str, expected: str) -> No
         (DocItemLabel.FORMULA, expected)
     ]
     assert expected in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected"),
+    [
+        pytest.param("если x>0", "если x > 0", id="cyrillic"),
+        pytest.param("größe", "größe", id="german"),
+        pytest.param("fűtés", "fűtés", id="hungarian"),
+        pytest.param("1.54 Å", "1.54 Å", id="angstrom"),
+        pytest.param("ƒ(x)", "ƒ(x)", id="florin"),
+        pytest.param("Ώρα", r"Ώ \rho  \alpha", id="greek-accented-capital"),
+        pytest.param(
+            "ɛ+\u03d2+ΐ",
+            r"\varepsilon + \Upsilon + \acute{\ddot{\iota}}",
+            id="math-letters",
+        ),
+        pytest.param("\u0391+ﬁ", "A + fi", id="plain-replacements"),
+    ],
+)
+def test_omml_letters_never_use_text_mode_macros(omml_text: str, expected: str) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
