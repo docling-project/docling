@@ -71,3 +71,38 @@ def test_pptx_table_declared_spans_are_clamped(
     assert (cell.row_span, cell.col_span) == expected
     assert cell.end_row_offset_idx == expected[0]
     assert cell.end_col_offset_idx == expected[1]
+
+
+def test_pptx_table_rich_cells_preserve_hyperlinks_and_formatting(tmp_path: Path):
+    """Cells with hyperlinks or formatting emit RichTableCell and linked TextItems."""
+    from docling_core.types.doc import RichTableCell
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(1, 2, Inches(1), Inches(1), Inches(6), Inches(1)).table
+    table.cell(0, 0).text = "Asset"
+    p = table.cell(0, 1).text_frame.paragraphs[0]
+    r1 = p.add_run()
+    r1.text = "Open "
+    r2 = p.add_run()
+    r2.text = "Pitch Deck"
+    r2.font.bold = True
+    r2.hyperlink.address = "https://example.com/pitch-deck"
+    pptx_path = tmp_path / "rich_table.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+    cells = doc.tables[0].data.table_cells
+
+    assert type(cells[0]).__name__ == "TableCell"
+    assert isinstance(cells[1], RichTableCell)
+    assert cells[1].ref is not None
+    assert cells[1].text == "Open Pitch Deck"
+    assert [
+        (t.text, None if t.formatting is None else t.formatting.bold, None if t.hyperlink is None else str(t.hyperlink))
+        for t in doc.texts
+        if t.text
+    ] == [
+        ("Open ", False, None),
+        ("Pitch Deck", True, "https://example.com/pitch-deck"),
+    ]

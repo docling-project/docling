@@ -46,6 +46,7 @@ from docling_core.types.doc import (
     PictureClassificationPrediction,
     PictureMeta,
     ProvenanceItem,
+    RichTableCell,
     Size,
     TableCell,
     TableData,
@@ -1914,7 +1915,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             rows = [list(row.cells) for row in table.rows]
             num_rows = len(rows)
             num_cols = max((len(cells) for cells in rows), default=0)
-            tcells = []
+            pending_cells = []
 
             for row_idx, cells in enumerate(rows):
                 for col_idx, cell in enumerate(cells):
@@ -1930,28 +1931,96 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                     )
 
                     cell_text = _text_frame_text(cell.text_frame).strip()
-                    icell = TableCell(
-                        text=cell_text,
-                        row_span=row_span,
-                        col_span=col_span,
-                        start_row_offset_idx=row_idx,
-                        end_row_offset_idx=row_idx + row_span,
-                        start_col_offset_idx=col_idx,
-                        end_col_offset_idx=col_idx + col_span,
-                        column_header=row_idx == 0,
-                        row_header=False,
+                    if not cell_text:
+                        continue
+
+                    paragraph_runs = [
+                        _block_runs(self._iter_paragraph_runs(paragraph))
+                        for paragraph in cell.text_frame.paragraphs
+                    ]
+                    non_empty_paras = [
+                        runs
+                        for runs in paragraph_runs
+                        if any(text.strip() for _, text, _, _ in runs)
+                    ]
+                    is_rich = len(non_empty_paras) > 1 or any(
+                        label == DocItemLabel.FORMULA
+                        or (fmt is not None and (fmt.bold or fmt.italic or fmt.underline))
+                        or hyperlink is not None
+                        for runs in non_empty_paras
+                        for label, _, fmt, hyperlink in runs
                     )
-                    if len(cell_text) > 0:
-                        tcells.append(icell)
-            # Initialize Docling TableData
-            data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
-            # Populate
-            for tcell in tcells:
-                data.table_cells.append(tcell)
-            if len(tcells) > 0:
-                # If table is not fully empty...
-                # Create Docling table
-                doc.add_table(parent=parent_slide, data=data, prov=prov)
+                    pending_cells.append(
+                        (row_idx, col_idx, row_span, col_span, cell_text, non_empty_paras, is_rich)
+                    )
+
+            if pending_cells:
+                data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
+                table_item = doc.add_table(parent=parent_slide, data=data, prov=prov)
+                for (
+                    row_idx,
+                    col_idx,
+                    row_span,
+                    col_span,
+                    cell_text,
+                    non_empty_paras,
+                    is_rich,
+                ) in pending_cells:
+                    if is_rich:
+                        cell_group = doc.add_group(
+                            label=GroupLabel.UNSPECIFIED,
+                            name="table_cell",
+                            parent=table_item,
+                        )
+                        for runs in non_empty_paras:
+                            if len(runs) == 1:
+                                label, text, fmt, hyperlink = runs[0]
+                                text = text.strip()
+                                if text:
+                                    doc.add_text(
+                                        label=label,
+                                        parent=cell_group,
+                                        text=text,
+                                        prov=prov,
+                                        formatting=fmt,
+                                        hyperlink=hyperlink,
+                                    )
+                            else:
+                                inline = doc.add_inline_group(parent=cell_group)
+                                for label, text, fmt, hyperlink in runs:
+                                    doc.add_text(
+                                        label=label,
+                                        parent=inline,
+                                        text=text,
+                                        prov=prov,
+                                        formatting=fmt,
+                                        hyperlink=hyperlink,
+                                    )
+                        icell: TableCell = RichTableCell(
+                            text=cell_text,
+                            row_span=row_span,
+                            col_span=col_span,
+                            start_row_offset_idx=row_idx,
+                            end_row_offset_idx=row_idx + row_span,
+                            start_col_offset_idx=col_idx,
+                            end_col_offset_idx=col_idx + col_span,
+                            column_header=row_idx == 0,
+                            row_header=False,
+                            ref=cell_group.get_ref(),
+                        )
+                    else:
+                        icell = TableCell(
+                            text=cell_text,
+                            row_span=row_span,
+                            col_span=col_span,
+                            start_row_offset_idx=row_idx,
+                            end_row_offset_idx=row_idx + row_span,
+                            start_col_offset_idx=col_idx,
+                            end_col_offset_idx=col_idx + col_span,
+                            column_header=row_idx == 0,
+                            row_header=False,
+                        )
+                    doc.add_table_cell(table_item=table_item, cell=icell)
         return
 
     @staticmethod
