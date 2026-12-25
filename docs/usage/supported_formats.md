@@ -88,6 +88,7 @@ Schema-specific support:
 | DocLang XML | XML format following [DocLang](https://doclang.ai); supported extensions: `.dclg`, `.dclg.xml`, and generic `.xml` with a `<doclang>` root element |
 | DocLang archive | Zipped DocLang bundle including page images; supported extension: `.dclx` |
 | USPTO XML | XML format followed by [USPTO](https://www.uspto.gov/patents) patents |
+| EPO XML | XML format of the patents on the [European Publication Server](https://data.epo.org/publication-server) |
 | JATS XML | XML format followed by [JATS](https://jats.nlm.nih.gov/) articles |
 | XBRL XML | XML format for business and financial reporting following [XBRL](https://www.xbrl.org/) standard; also inline XBRL (iXBRL) reports in `.htm`, `.html` and `.xhtml` files; needs the `xbrl` extra (iXBRL reports convert as HTML without it) |
 | MediaWiki XML | MediaWiki page exports (`.xml`, `.xml.gz`) |

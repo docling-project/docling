@@ -1218,11 +1218,10 @@ class _DocumentConversionInput(BaseModel):
             ):
                 return InputFormat.XML_XBRL
 
-            match_doctype = re.search(r"<!DOCTYPE [^>]+>", content_str)
-            if match_doctype:
-                xml_doctype = match_doctype.group()
+            if match_doctype := re.search(r"<!DOCTYPE [^>]+>", content_str):
+                doctype = match_doctype.group()
                 if InputFormat.XML_USPTO in formats and any(
-                    item in xml_doctype.lower()
+                    item in doctype.lower()
                     for item in (
                         "us-patent-application-v4",
                         "us-patent-grant-v4",
@@ -1232,9 +1231,11 @@ class _DocumentConversionInput(BaseModel):
                 ):
                     input_format = InputFormat.XML_USPTO
 
+                elif InputFormat.XML_EPO in formats and "ep-patent-document" in doctype:
+                    input_format = InputFormat.XML_EPO
+
                 elif InputFormat.XML_JATS in formats and (
-                    "JATS-journalpublishing" in xml_doctype
-                    or "JATS-archive" in xml_doctype
+                    "JATS-journalpublishing" in doctype or "JATS-archive" in doctype
                 ):
                     input_format = InputFormat.XML_JATS
 
