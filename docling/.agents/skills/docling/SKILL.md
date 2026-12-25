@@ -3,7 +3,7 @@ name: docling
 description: >
   Use Docling to understand the content of documents in any supported format —
   PDF (born-digital or scanned), DOCX, PPTX, XLSX, HTML, Markdown, AsciiDoc,
-  CSV, images, audio, and XML — by converting them into a unified
+  Jupyter notebooks, CSV, images, audio, and XML — by converting them into a unified
   DoclingDocument (Markdown or structured JSON). Use this skill whenever you
   need to read, parse, convert, extract, or chunk a document you cannot read
   directly: "what's in this PDF", "convert this to markdown", "extract the
@@ -24,7 +24,7 @@ allowed-tools: Bash(docling:*) Bash(docling-tools:*) Bash(python3:*) Bash(python
 # Docling
 
 Docling converts documents — PDF, DOCX, PPTX, XLSX, HTML, Markdown, AsciiDoc,
-CSV, images, audio, and XML — into a single unified representation, the
+Jupyter notebooks, CSV, images, audio, and XML — into a single unified representation, the
 **`DoclingDocument`**, which you can export as **Markdown** (human-readable) or
 **JSON** (structured, lossless). Reach for Docling whenever you need to
 understand the content of a file you cannot read directly, especially PDFs

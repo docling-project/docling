@@ -136,6 +136,7 @@ class InputFormat(str, Enum):
     EBCDIC = "ebcdic"
     AFP = "afp"
     CALENDAR = "calendar"
+    IPYNB = "ipynb"
 
 
 class OutputFormat(str, Enum):
@@ -192,6 +193,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.EBCDIC: ["ebc", "ebcdic"],
     InputFormat.AFP: ["afp"],
     InputFormat.CALENDAR: ["ics", "ical", "icalendar", "ifb"],
+    InputFormat.IPYNB: ["ipynb"],
 }
 
 FormatToMimeType: dict[InputFormat, list[str]] = {
@@ -296,6 +298,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     InputFormat.EBCDIC: ["application/x-ebcdic"],
     InputFormat.AFP: ["application/vnd.ibm.modcap", "application/x-afp"],
     InputFormat.CALENDAR: ["text/calendar"],
+    InputFormat.IPYNB: ["application/x-ipynb+json"],
 }
 
 MimeTypeToFormat: dict[str, list[InputFormat]] = {
