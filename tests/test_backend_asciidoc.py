@@ -660,6 +660,71 @@ Done.
     assert body_texts[3:] == ["Done."]
 
 
+def test_attribute_like_wrapped_line_stays_in_list_item() -> None:
+    source = b"""* First
+:status: ready
+* Second
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+
+    assert [item.text for item in list_items] == [
+        "First :status: ready",
+        "Second",
+    ]
+    assert list_items[0].parent == list_items[1].parent
+
+
+def test_attribute_like_wrapped_line_keeps_ordered_list_numbering() -> None:
+    source = b"""[start=4]
+. First
+:status: ready
+. Second
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+
+    assert [item.text for item in list_items] == [
+        "First :status: ready",
+        "Second",
+    ]
+    assert [item.marker for item in list_items] == ["4.", "5."]
+    assert list_items[0].parent == list_items[1].parent
+
+
+def test_block_metadata_still_ends_wrapped_list_item() -> None:
+    source = b"""* First
+[source,python]
+----
+print(1)
+----
+* Second
+"""
+    doc = _convert_adoc(source)
+    list_items = [item for item in doc.texts if isinstance(item, ListItem)]
+    code_item = next(item for item in doc.texts if isinstance(item, CodeItem))
+
+    assert [item.text for item in list_items] == ["First", "Second"]
+    assert code_item.parent == doc.body.get_ref()
+    assert list_items[0].parent != list_items[1].parent
+
+
+def test_attribute_entry_after_blank_line_does_not_join_list() -> None:
+    source = b"""* First
+
+:status: ready
+
+After.
+"""
+    doc = _convert_adoc(source)
+    list_item = next(item for item in doc.texts if isinstance(item, ListItem))
+    paragraph = next(item for item in doc.texts if item.text == "After.")
+
+    assert list_item.text == "First"
+    assert ":status: ready" not in doc.export_to_markdown()
+    assert paragraph.parent == doc.body.get_ref()
+
+
 def test_wrapped_text_of_a_list_item_ends_at_a_blank_line_or_a_block() -> None:
     source = b"""* apple
 
