@@ -1038,6 +1038,148 @@ def test_odt_text_document_nested_lists():
     assert parent_group_3_0_1.parent == item_by_text["numbered list 3"].get_ref()
 
 
+def _odf_list_header(text: str) -> Element:
+    # Writer saves a paragraph without a number or bullet that opens a list (or
+    # a list level) as text:list-header.
+    return Element.from_tag(
+        f"<text:list-header><text:p>{text}</text:p></text:list-header>"
+    )
+
+
+def _text_items(document: DoclingDocument) -> list[TextItem]:
+    return [
+        item for item, _level in document.iterate_items() if isinstance(item, TextItem)
+    ]
+
+
+def test_odt_list_header_keeps_its_text(tmp_path: Path):
+    path = tmp_path / "list_header.odt"
+    doc = OdfDocument("text")
+    body = doc.body
+    body.clear()
+
+    outer = OdfList()
+    outer.append(_odf_list_header("Unnumbered first entry"))
+    first = ListItem()
+    first.append(Paragraph("One"))
+    nested = OdfList()
+    nested.append(_odf_list_header("Indented note"))
+    nested.append(ListItem("Nested one"))
+    first.append(nested)
+    outer.append(first)
+    outer.append(ListItem("Two"))
+    body.append(outer)
+    only_header = OdfList()
+    only_header.append(_odf_list_header("A list with only a header"))
+    body.append(only_header)
+    doc.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+    items = _text_items(document)
+
+    assert [(item.label, item.text) for item in items] == [
+        (DocItemLabel.TEXT, "Unnumbered first entry"),
+        (DocItemLabel.LIST_ITEM, "One"),
+        (DocItemLabel.TEXT, "Indented note"),
+        (DocItemLabel.LIST_ITEM, "Nested one"),
+        (DocItemLabel.LIST_ITEM, "Two"),
+        (DocItemLabel.TEXT, "A list with only a header"),
+    ]
+    assert items[0].parent == document.body.get_ref()
+    assert items[2].parent == items[1].get_ref()
+    assert items[5].parent == document.body.get_ref()
+
+
+def test_odt_list_header_under_item_without_text(tmp_path: Path):
+    """The nested list of a first item without a paragraph gets the outer list
+    group as parent. A list group only holds list items, so the header goes into
+    an empty one."""
+    path = tmp_path / "list_header_under_empty_item.odt"
+    doc = OdfDocument("text")
+    body = doc.body
+    body.clear()
+
+    nested = OdfList()
+    nested.append(_odf_list_header("Note"))
+    nested.append(ListItem("Inner"))
+    first = ListItem()
+    first.append(nested)
+    outer = OdfList()
+    outer.append(first)
+    outer.append(ListItem("Two"))
+    body.append(outer)
+    doc.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+    items = _text_items(document)
+
+    assert [(item.label, item.text) for item in items] == [
+        (DocItemLabel.LIST_ITEM, ""),
+        (DocItemLabel.TEXT, "Note"),
+        (DocItemLabel.LIST_ITEM, "Inner"),
+        (DocItemLabel.LIST_ITEM, "Two"),
+    ]
+    assert items[1].parent == items[0].get_ref()
+    assert items[0].parent == items[3].parent
+
+
+def test_odt_list_header_in_table_cell_keeps_its_text(tmp_path: Path):
+    path = tmp_path / "list_header_in_cell.odt"
+    doc = OdfDocument("text")
+    body = doc.body
+    body.clear()
+
+    odf_list = OdfList()
+    odf_list.append(_odf_list_header("Cell header"))
+    odf_list.append(ListItem("Cell item"))
+    cell = Cell()
+    cell.append(odf_list)
+    row = Row()
+    row.append(cell)
+    row.append(Cell(value="B1"))
+    table = Table("T")
+    table.append(row)
+    body.append(table)
+    doc.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path).document
+    )
+
+    assert [item.text for item in _text_items(document)] == ["Cell header", "Cell item"]
+
+
+def test_odp_list_header_keeps_its_text(tmp_path: Path):
+    path = tmp_path / "list_header.odp"
+    doc = OdfDocument("presentation")
+    body = doc.body
+    body.clear()
+
+    page = DrawPage("page1", name="Slide One")
+    odf_list = OdfList()
+    odf_list.append(_odf_list_header("Paragraph without a bullet"))
+    odf_list.append(ListItem("Bullet"))
+    page.append(
+        Frame.text_frame(odf_list, size=("10cm", "5cm"), position=("1cm", "1cm"))
+    )
+    body.append(page)
+    doc.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+    )
+
+    assert [(item.label, item.text) for item in _text_items(document)] == [
+        (DocItemLabel.TITLE, "Slide One"),
+        (DocItemLabel.TEXT, "Paragraph without a bullet"),
+        (DocItemLabel.LIST_ITEM, "Bullet"),
+    ]
+
+
 def test_odt_list_item_with_only_an_image_has_no_text(tmp_path: Path):
     """A list item takes its text from the text runs, as a paragraph does. So an
     item with only a footnote, or only an image or a chart with no alt text, gets
