@@ -358,6 +358,8 @@ def describe_rrule(raw: str) -> str | None:
             count = int(parts["COUNT"])
         except ValueError:
             return None
+        if count < 1:
+            return None
         text += ", once" if count == 1 else f", {count} times"
     if "UNTIL" in parts:
         until = parse_time(parts["UNTIL"])
