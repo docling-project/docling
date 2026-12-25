@@ -13,7 +13,10 @@ from __future__ import annotations
 import builtins
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+
+import numpy as np
+import pytest
 
 from docling.utils.speaker_diarization import (
     DiarizationResult,
@@ -169,3 +172,73 @@ def test_webrtcvad_imports_without_pkg_resources(monkeypatch, tmp_path: Path) ->
         assert sys.modules.get("pkg_resources") is None
     finally:
         sys.modules.pop("webrtcvad", None)
+
+
+@pytest.mark.parametrize("sample_count", [24000, 31999])
+@pytest.mark.parametrize("num_speakers", [None, 1])
+def test_diarize_single_window_returns_single_speaker_without_clustering(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    sample_count: int,
+    num_speakers: int | None,
+) -> None:
+    sr = 16000
+    wav = np.zeros(sample_count, dtype=np.float32)
+
+    soundfile_mod = ModuleType("soundfile")
+    soundfile_mod.read = lambda *_args, **_kwargs: (wav, sr)  # type: ignore[attr-defined]
+
+    resemblyzer_mod = ModuleType("resemblyzer")
+
+    class _VoiceEncoder:
+        def __init__(self, device: str = "cpu") -> None:
+            self.device = device
+
+        def embed_utterance(self, _wav: np.ndarray) -> np.ndarray:
+            return np.ones(4, dtype=np.float32)
+
+    resemblyzer_mod.VoiceEncoder = _VoiceEncoder  # type: ignore[attr-defined]
+    resemblyzer_audio_mod = ModuleType("resemblyzer.audio")
+    resemblyzer_audio_mod.audio_norm_target_dBFS = -30.0  # type: ignore[attr-defined]
+    resemblyzer_audio_mod.normalize_volume = lambda data, *_args, **_kwargs: data  # type: ignore[attr-defined]
+    resemblyzer_audio_mod.sampling_rate = sr  # type: ignore[attr-defined]
+
+    sklearn_mod = ModuleType("sklearn")
+    sklearn_cluster_mod = ModuleType("sklearn.cluster")
+
+    class _FailAgglomerativeClustering:
+        def __init__(self, **_kwargs: object) -> None:
+            raise AssertionError(
+                "AgglomerativeClustering should not run for a single window"
+            )
+
+    sklearn_cluster_mod.AgglomerativeClustering = _FailAgglomerativeClustering  # type: ignore[attr-defined]
+
+    torch_mod = ModuleType("torch")
+    torch_mod.get_num_threads = lambda: 4  # type: ignore[attr-defined]
+    torch_mod.set_num_threads = lambda _n: None  # type: ignore[attr-defined]
+
+    for mod_name, mod in {
+        "librosa": ModuleType("librosa"),
+        "soundfile": soundfile_mod,
+        "webrtcvad": ModuleType("webrtcvad"),
+        "resemblyzer": resemblyzer_mod,
+        "resemblyzer.audio": resemblyzer_audio_mod,
+        "sklearn": sklearn_mod,
+        "sklearn.cluster": sklearn_cluster_mod,
+        "torch": torch_mod,
+    }.items():
+        monkeypatch.setitem(sys.modules, mod_name, mod)
+    monkeypatch.setattr(
+        "docling.utils.accelerator_utils.decide_device", lambda _dev: "cpu"
+    )
+
+    result = diarize(
+        tmp_path / "short.wav", num_speakers=num_speakers, accelerator_device="cpu"
+    )
+
+    assert result == DiarizationResult(
+        segments=[SpeakerSegment(0.0, sample_count / sr, "SPEAKER_00")],
+        num_speakers=1,
+        speaker_ids=["SPEAKER_00"],
+    )
