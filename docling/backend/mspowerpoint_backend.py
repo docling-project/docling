@@ -372,6 +372,57 @@ _SAFE_XML_PARSER: Final = etree.XMLParser(
 )
 """Safe XML parser to prevent XXE, DTD-over-network and entity-expansion attacks."""
 
+_CONTENT_TYPES_MEMBER: Final = "[Content_Types].xml"
+_PRESENTATION_MAIN_CONTENT_TYPE: Final = (
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+)
+_SLIDE_SHOW_AND_TEMPLATE_CONTENT_TYPES: Final = (
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+    "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+    "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
+    "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+)
+"""Content types of the main part of .ppsx, .potx, .ppsm and .potm files.
+
+The part holds the same PresentationML as in a .pptx, but python-pptx's
+`Presentation()` accepts only the presentation and macro-enabled presentation
+types and refuses these files with "is not a PowerPoint file".
+"""
+
+
+def _as_presentation_package(zip_file: ZipFile, max_bytes: int) -> BytesIO | None:
+    """Return a copy of a slide show or template package that python-pptx opens.
+
+    Only the declaration of the main part in `[Content_Types].xml` changes, to
+    the presentation type. Every other member is copied unchanged.
+
+    Args:
+        zip_file: The open archive. Its limits must already be checked.
+        max_bytes: The largest decompressed size accepted for one member.
+
+    Returns:
+        The rewritten package, or None if the package needs no change.
+    """
+    if _CONTENT_TYPES_MEMBER not in zip_file.NameToInfo:
+        return None
+    content_types = read_member(zip_file, _CONTENT_TYPES_MEMBER, max_bytes)
+    rewritten = content_types
+    for content_type in _SLIDE_SHOW_AND_TEMPLATE_CONTENT_TYPES:
+        rewritten = rewritten.replace(
+            content_type.encode(), _PRESENTATION_MAIN_CONTENT_TYPE.encode()
+        )
+    if rewritten == content_types:
+        return None
+    package = BytesIO()
+    with ZipFile(package, "w") as target:
+        for info in zip_file.infolist():
+            if info.filename == _CONTENT_TYPES_MEMBER:
+                target.writestr(info, rewritten)
+            else:
+                target.writestr(info, read_member(zip_file, info, max_bytes))
+    package.seek(0)
+    return package
+
 
 def _relationship_targets(
     zip_file: ZipFile, source: str, max_bytes: int
@@ -690,10 +741,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.valid: bool = False
         try:
             self._check_archive_limits()
-            if isinstance(self.path_or_stream, BytesIO):
-                self.pptx_obj = Presentation(self.path_or_stream)
-            elif isinstance(self.path_or_stream, Path):
-                self.pptx_obj = Presentation(str(self.path_or_stream))
+            self.pptx_obj = self._load_presentation()
 
             self.valid = True
         except ArchiveLimitError:
@@ -726,6 +774,23 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
         if isinstance(self.path_or_stream, BytesIO):
             self.path_or_stream.seek(0)
+
+    def _load_presentation(self) -> presentation.Presentation:
+        """Open the presentation, also when it is a slide show or a template.
+
+        Raises:
+            ValueError: If python-pptx does not accept the package.
+        """
+        with ZipFile(self.path_or_stream, "r") as zip_file:
+            package = _as_presentation_package(
+                zip_file, self._archive_limits.max_file_bytes
+            )
+        if package is not None:
+            return Presentation(package)
+        if isinstance(self.path_or_stream, BytesIO):
+            self.path_or_stream.seek(0)
+            return Presentation(self.path_or_stream)
+        return Presentation(str(self.path_or_stream))
 
     def page_count(self) -> int:
         if self.is_valid():
