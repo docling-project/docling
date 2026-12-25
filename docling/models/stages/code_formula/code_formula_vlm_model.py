@@ -25,7 +25,10 @@ from docling_core.types.doc.labels import CodeLanguageLabel
 from PIL import Image
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.datamodel.base_models import ItemAndImageEnrichmentElement
+from docling.datamodel.base_models import (
+    ItemAndImageEnrichmentElement,
+    VlmStopReason,
+)
 from docling.datamodel.pipeline_options import CodeFormulaVlmOptions
 from docling.datamodel.progress import EnrichmentStep
 from docling.models.base_model import BaseItemAndImageEnrichmentModel
@@ -36,6 +39,7 @@ from docling.models.inference_engines.vlm import (
     create_vlm_engine,
 )
 from docling.models.utils.generation_utils import TailRepetitionStopper
+from docling.utils.stop_reason import normalize_stop_reason
 
 _log = logging.getLogger(__name__)
 
@@ -305,8 +309,34 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
         if self._repetition_stopper is not None:
             outputs = [self._repetition_stopper.strip(text) for text in outputs]
 
-        # Update elements with extracted text
-        for item, output_text in zip(elements, outputs):
+        if len(outputs) != len(elements):
+            _log.warning(
+                "Code/formula output count (%d) does not match input count (%d); "
+                "keeping extracted text for unmatched items.",
+                len(outputs),
+                len(elements),
+            )
+
+        # Update elements with extracted text, preserving existing text on failure.
+        for idx, item in enumerate(elements):
+            if idx >= len(batch_outputs):
+                yield item
+                continue
+
+            engine_output = batch_outputs[idx]
+            if (
+                normalize_stop_reason(engine_output.stop_reason)
+                == VlmStopReason.INFERENCE_ERROR
+            ):
+                error_detail = (engine_output.metadata or {}).get("error")
+                _log.warning(
+                    "Code/formula inference failed for element; keeping extracted text%s.",
+                    f": {error_detail}" if error_detail else "",
+                )
+                yield item
+                continue
+
+            output_text = outputs[idx]
             if isinstance(item, CodeItem):
                 output_text, code_language = self._extract_code_language(output_text)
                 item.code_language = self._get_code_language_enum(code_language)
