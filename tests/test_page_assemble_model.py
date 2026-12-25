@@ -7,15 +7,16 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from docling_core.types.doc import BoundingBox, Size
+from docling_core.types.doc import BoundingBox, DocItemLabel, Size
 from docling_core.types.doc.page import (
     BoundingRectangle,
     PdfHyperlink,
     SegmentedPdfPage,
+    TextCell,
 )
 from pydantic import AnyUrl
 
-from docling.datamodel.base_models import Page
+from docling.datamodel.base_models import Cluster, Page, TextElement
 from docling.models.stages.page_assemble.page_assemble_model import (
     PageAssembleModel,
     PageAssembleOptions,
@@ -213,6 +214,71 @@ class TestSanitizeTextHyphenation:
     def test_detached_hyphen_is_preserved(self, model, lines, expected):
         """A hyphen following whitespace is a literal character, not a word split."""
         assert model.sanitize_text(list(lines)) == expected
+
+
+def _text_element(
+    model: PageAssembleModel, page_no: int, lines: list[str]
+) -> TextElement:
+    """A text element as the page assembly leaves it, one cell per line."""
+    bbox = BoundingBox(l=0, t=0, r=10, b=10)
+    cells = [
+        TextCell(
+            index=i,
+            text=line,
+            orig=line,
+            rect=BoundingRectangle.from_bounding_box(bbox),
+            from_ocr=False,
+        )
+        for i, line in enumerate(lines)
+    ]
+    return TextElement(
+        id=0,
+        page_no=page_no,
+        label=DocItemLabel.TEXT,
+        text=model.sanitize_text(list(lines)),
+        cluster=Cluster(id=0, label=DocItemLabel.TEXT, bbox=bbox, cells=cells),
+    )
+
+
+class TestRestoreCompoundHyphens:
+    """Tests for the hyphens that only the rest of the document can explain."""
+
+    @pytest.mark.parametrize(
+        ("lines", "elsewhere", "expected"),
+        [
+            (
+                ["a theory is a well-", "developed set"],
+                "a well-developed plan",
+                "a theory is a well-developed set",
+            ),
+            (["a left-to-", "right model"], "left-to-right", "a left-to-right model"),
+            (["Elizabeth Kübler-", "Ross"], "Kübler-Ross", "Elizabeth Kübler-Ross"),
+            # Neither the case nor a ligature hides the other spelling.
+            (["the \ufb01ne-", "tuned model"], "Fine-tuned", "the fine-tuned model"),
+            # Written as one word more often: the hyphen was a line break.
+            (
+                ["a down-", "stream task"],
+                "downstream, downstream and down-stream",
+                "a downstream task",
+            ),
+            (["the veri-", "fication step"], "well-developed", "the verification step"),
+        ],
+    )
+    def test_spelling_on_another_page_decides(self, model, lines, elsewhere, expected):
+        split = _text_element(model, 1, lines)
+        other = _text_element(model, 2, [elsewhere])
+
+        model.restore_compound_hyphens([split, other])
+
+        assert split.text == expected
+        assert other.text == elsewhere
+
+    def test_split_word_is_no_evidence_for_itself(self, model):
+        split = _text_element(model, 1, ["the archi-", "tectures"])
+
+        model.restore_compound_hyphens([split])
+
+        assert split.text == "the architectures"
 
 
 def _make_page(hyperlinks: list[PdfHyperlink], page_height: float = 100.0) -> Page:
