@@ -1039,6 +1039,7 @@ class PatentUsptoGrantAps(PatentUspto):
         DOC_NUMBER = "WKU"
         TITLE = "TTL"
         PARAGRAPH = "PAR"
+        PARAGRAPH_0 = "PA0"
         PARAGRAPH_1 = "PA1"
         PARAGRAPH_2 = "PA2"
         PARAGRAPH_3 = "PA3"
@@ -1153,9 +1154,11 @@ class PatentUsptoGrantAps(PatentUspto):
             field
             in (
                 self.Field.PARAGRAPH.value,
+                self.Field.PARAGRAPH_0.value,
                 self.Field.PARAGRAPH_1.value,
                 self.Field.PARAGRAPH_2.value,
                 self.Field.PARAGRAPH_3.value,
+                self.Field.TEXT.value,
             )
             and section == self.Section.CLAIMS.value
         ):
@@ -1186,9 +1189,11 @@ class PatentUsptoGrantAps(PatentUspto):
 
         elif field in (
             self.Field.PARAGRAPH.value,
+            self.Field.PARAGRAPH_0.value,
             self.Field.PARAGRAPH_1.value,
             self.Field.PARAGRAPH_2.value,
             self.Field.PARAGRAPH_3.value,
+            self.Field.TEXT.value,
         ) and section in (
             self.Section.SUMMARY.value,
             self.Section.DETAILS.value,
