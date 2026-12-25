@@ -40,8 +40,8 @@ _log = logging.getLogger(__name__)
 # An attribute value cannot hold a literal "<" either, but it can hold a ">".
 _START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
 
-# A comment, or a CDATA section with its text in group 1.
-_COMMENT_OR_CDATA = re.compile(r"<!--.*?-->|<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+# The start of a comment or of a CDATA section.
+_COMMENT_OR_CDATA_START = re.compile(r"<!--|<!\[CDATA\[")
 
 # General purpose bit 11 of a ZIP entry: its name is encoded as UTF-8.
 _ZIP_UTF8_NAME_FLAG = 0x800
@@ -423,15 +423,29 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         no CDATA sections, so their text would be lost, and a tag inside either
         construct, such as a commented-out ``</body>``, would be taken for markup.
 
+        The text is scanned once. It is kept as it is from the first comment or
+        section that is never closed, so many of them cannot cause a rescan each.
+
         Args:
             xhtml_text: Text of a content document
 
         Returns:
             The same document without comments and CDATA sections
         """
-        return _COMMENT_OR_CDATA.sub(
-            lambda match: escape(match.group(1) or "", quote=False), xhtml_text
-        )
+        parts: list[str] = []
+        position = 0
+        while start := _COMMENT_OR_CDATA_START.search(xhtml_text, position):
+            is_comment = start.group() == "<!--"
+            terminator = "-->" if is_comment else "]]>"
+            end = xhtml_text.find(terminator, start.end())
+            if end == -1:
+                break
+            parts.append(xhtml_text[position : start.start()])
+            if not is_comment:
+                parts.append(escape(xhtml_text[start.end() : end], quote=False))
+            position = end + len(terminator)
+        parts.append(xhtml_text[position:])
+        return "".join(parts)
 
     @override
     def is_valid(self) -> bool:

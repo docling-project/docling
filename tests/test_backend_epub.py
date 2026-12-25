@@ -19,6 +19,7 @@ For more information about Standard Ebooks visit: https://standardebooks.org/abo
 
 import logging
 import struct
+import time
 import warnings
 import zipfile
 import zlib
@@ -708,6 +709,19 @@ def test_epub_commented_out_body_is_not_the_content():
     resolved = EpubDocumentBackend._resolve_comments_and_cdata(xhtml)
 
     assert resolved == "<html><body><p>Final.</p></body></html>"
+
+
+@pytest.mark.parametrize("opener", ["<!--", "<![CDATA["])
+def test_epub_unclosed_comments_and_cdata_are_read_in_linear_time(opener: str):
+    """Many openers without an end do not each scan the rest of the document."""
+    xhtml = "<body><!-- note --><p>Text.</p>" + opener * 30_000
+
+    start = time.monotonic()
+    resolved = EpubDocumentBackend._resolve_comments_and_cdata(xhtml)
+    elapsed = time.monotonic() - start
+
+    assert resolved == "<body><p>Text.</p>" + opener * 30_000
+    assert elapsed < 2
 
 
 def test_epub_image_source_rewrite_leaves_text_alone(tmp_path: Path):
