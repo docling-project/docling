@@ -231,6 +231,19 @@ They still resolve, onto `ch` and `en`, so older configurations keep working -- 
 a warning naming the PP-OCR code to write instead, and neither is reported by
 `supported_ocr_languages()`.
 
+### RapidOCR and Arabic script
+
+The `arabic` recognizer reads Arabic, Persian, Urdu, and other languages in Arabic script. It needs
+the `python-bidi` package, which neither Docling nor RapidOCR installs by default:
+
+```console
+pip install python-bidi
+```
+
+RapidOCR checks for the package when it reads the first image. Without it, creating the
+`DocumentConverter` works, but the conversion fails with a `ConversionError` that names
+`python-bidi`.
+
 ### RapidOCR model size
 
 For languages that resolve to PP-OCRv6 (see the table above), the detection and recognition
