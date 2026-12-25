@@ -788,9 +788,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         creation_stack: list[_CreationPayload],
         snippet_text: str,
         parent_item: NodeItem | None,
-        list_ordered_flag_by_ref: dict[str, bool],
-        list_start_by_ref: dict[str, int],
-        list_item_counter_by_ref: dict[str, int],
         list_last_item_by_ref: dict[str, ListItem],
         formatting: Formatting | None,
         hyperlink: AnyUrl | Path | None,
@@ -816,9 +813,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 )
                 if parent_ref:
                     list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
-                    list_item_counter_by_ref[parent_ref] = (
-                        list_item_counter_by_ref.get(parent_ref, 0) + 1
-                    )
 
             elif isinstance(to_create, _HeadingCreationPayload):
                 # Not keeping as parent_item as logic for correctly tracking
@@ -845,9 +839,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         creation_stack: list[
             _CreationPayload
         ],  # stack for lazy item creation triggered deep in marko's AST (on RawText)
-        list_ordered_flag_by_ref: dict[str, bool],
-        list_start_by_ref: dict[str, int],
-        list_item_counter_by_ref: dict[str, int],
+        list_item_number: int | None,
         list_last_item_by_ref: dict[str, ListItem],
         parent_item: NodeItem | None = None,
         formatting: Formatting | None = None,
@@ -904,9 +896,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             _log.debug(" - List %s", "ordered" if element.ordered else "unordered")
             if has_non_empty_list_items:
                 parent_item = doc.add_list_group(name="list", parent=parent_item)
-                list_ordered_flag_by_ref[parent_item.self_ref] = element.ordered
-                if element.ordered:
-                    list_start_by_ref[parent_item.self_ref] = element.start
 
         elif (
             isinstance(element, marko.block.ListItem)
@@ -916,17 +905,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         ):
             _log.debug(" - List item")
 
-            enumerated = (
-                list_ordered_flag_by_ref.get(parent_item.self_ref, False)
-                if parent_item
-                else False
-            )
-            parent_ref: str | None = parent_item.self_ref if parent_item else None
-            marker = ""
-            if enumerated and parent_ref is not None:
-                start = list_start_by_ref.get(parent_ref, 1)
-                count = list_item_counter_by_ref.get(parent_ref, 0)
-                marker = f"{start + count}."
+            enumerated = list_item_number is not None
+            marker = f"{list_item_number}." if enumerated else ""
             non_list_children: list[marko.element.Element] = [
                 item
                 for item in child.children
@@ -950,9 +930,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 )
                 if parent_ref:
                     list_last_item_by_ref[parent_ref] = cast(ListItem, parent_item)
-                    list_item_counter_by_ref[parent_ref] = (
-                        list_item_counter_by_ref.get(parent_ref, 0) + 1
-                    )
             else:
                 creation_stack.append(
                     _ListItemCreationPayload(enumerated=enumerated, marker=marker)
@@ -970,9 +947,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                     creation_stack=creation_stack,
                     snippet_text="",
                     parent_item=parent_item,
-                    list_ordered_flag_by_ref=list_ordered_flag_by_ref,
-                    list_start_by_ref=list_start_by_ref,
-                    list_item_counter_by_ref=list_item_counter_by_ref,
                     list_last_item_by_ref=list_last_item_by_ref,
                     formatting=formatting,
                     hyperlink=hyperlink,
@@ -1043,9 +1017,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                         creation_stack=creation_stack,
                         snippet_text=stripped_text,
                         parent_item=parent_item,
-                        list_ordered_flag_by_ref=list_ordered_flag_by_ref,
-                        list_start_by_ref=list_start_by_ref,
-                        list_item_counter_by_ref=list_item_counter_by_ref,
                         list_last_item_by_ref=list_last_item_by_ref,
                         formatting=formatting,
                         hyperlink=hyperlink,
@@ -1118,9 +1089,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                     creation_stack=creation_stack,
                     snippet_text=snippet_text,
                     parent_item=parent_item,
-                    list_ordered_flag_by_ref=list_ordered_flag_by_ref,
-                    list_start_by_ref=list_start_by_ref,
-                    list_item_counter_by_ref=list_item_counter_by_ref,
                     list_last_item_by_ref=list_last_item_by_ref,
                     formatting=formatting,
                     hyperlink=hyperlink,
@@ -1227,10 +1195,15 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             marko.inline.RawText,
         )
 
-        if hasattr(element, "children") and not isinstance(
-            element, processed_block_types
-        ):
-            for child in element.children:
+        if not isinstance(element, processed_block_types):
+            # Each Marko list child occupies a position, even when an empty
+            # or block-only item produces no Docling ListItem.
+            list_start = (
+                element.start
+                if isinstance(element, marko.block.List) and element.ordered
+                else None
+            )
+            for index, child in enumerate(element_children):
                 if (
                     isinstance(element, marko.block.ListItem)
                     and isinstance(child, marko.block.List)
@@ -1249,9 +1222,9 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                     doc=doc,
                     visited=visited,
                     creation_stack=creation_stack,
-                    list_ordered_flag_by_ref=list_ordered_flag_by_ref,
-                    list_start_by_ref=list_start_by_ref,
-                    list_item_counter_by_ref=list_item_counter_by_ref,
+                    list_item_number=(
+                        list_start + index if list_start is not None else None
+                    ),
                     list_last_item_by_ref=list_last_item_by_ref,
                     parent_item=parent_item,
                     formatting=formatting,
@@ -1274,9 +1247,6 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                         creation_stack=pending,
                         snippet_text="",
                         parent_item=parent_item,
-                        list_ordered_flag_by_ref=list_ordered_flag_by_ref,
-                        list_start_by_ref=list_start_by_ref,
-                        list_item_counter_by_ref=list_item_counter_by_ref,
                         list_last_item_by_ref=list_last_item_by_ref,
                         formatting=formatting,
                         hyperlink=hyperlink,
@@ -1361,9 +1331,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 parent_item=None,
                 visited=set(),
                 creation_stack=[],
-                list_ordered_flag_by_ref={},
-                list_start_by_ref={},
-                list_item_counter_by_ref={},
+                list_item_number=None,
                 list_last_item_by_ref={},
             )
 
