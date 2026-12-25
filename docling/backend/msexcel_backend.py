@@ -2886,24 +2886,29 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         """
         if isinstance(plot, (PieChart, PieChart3D, DoughnutChart, ProjectedPieChart)):
             return ""
-        return cls._title_text(plot.x_axis.title) or ""
+        return cls._title_text(plot.x_axis.title, paragraph_separator=" ") or ""
 
     @staticmethod
-    def _title_text(title: Title | str | None) -> str | None:
+    def _title_text(
+        title: Title | str | None, *, paragraph_separator: str = "\n"
+    ) -> str | None:
         """Extract the plain text of an openpyxl chart or axis title, if any.
 
         A title is stored as DrawingML rich text: a Title object whose
         ``.tx.rich.p`` is a list of paragraphs, each with a list of runs
-        ``.r``, each run carrying its text in ``.t``.  We flatten all runs into
-        a single string.  A title linked to a cell keeps its text in the cell
-        cache ``.tx.strRef.strCache`` instead, and openpyxl then gives it an
-        empty ``.tx.rich``.
+        ``.r``, each run carrying its text in ``.t``.  Runs within a paragraph
+        are concatenated and paragraphs are joined with ``paragraph_separator``.
+        A title linked to a cell keeps its text in the cell cache
+        ``.tx.strRef.strCache`` instead, and openpyxl then gives it an empty
+        ``.tx.rich``.
 
         Args:
             title: The ``title`` of an openpyxl chart or axis.
+            paragraph_separator: Separator used between rich-text paragraphs
+                (default ``"\\n"`` for chart captions; ``" "`` for axis titles).
 
         Returns:
-            The concatenated title text, or None when there is no title.
+            The extracted title text, or None when there is no title.
         """
         if title is None:
             return None
@@ -2914,15 +2919,20 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         if tx is None:
             return None
 
-        runs: list[str] = []
         if tx.strRef is not None and tx.strRef.strCache is not None:
             runs = [point.v for point in tx.strRef.strCache.pt if point.v]
+            text = "".join(runs).strip()
         elif tx.rich is not None:
-            for paragraph in tx.rich.p:
-                for run in paragraph.r or []:
-                    if run.t:
-                        runs.append(run.t)
-        text = "".join(runs).strip()
+            paragraphs = [
+                "".join(run.t for run in (paragraph.r or []) if run.t)
+                for paragraph in tx.rich.p
+            ]
+            if paragraph_separator == " ":
+                text = " ".join(p.strip() for p in paragraphs if p.strip())
+            else:
+                text = paragraph_separator.join(paragraphs).strip()
+        else:
+            text = ""
         return text or None
 
     def _chart_to_table_data(self, chart: Any) -> TableData | None:
