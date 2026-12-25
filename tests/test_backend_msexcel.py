@@ -1816,6 +1816,82 @@ def test_xlsx_keeps_excel_number_formats(tmp_path: Path) -> None:
     assert "2025-02-01 00:00:00" not in cells
 
 
+def _add_shared_strings(path: Path, strings: list[str]) -> None:
+    """Add a shared string table to a workbook that openpyxl saved.
+
+    openpyxl saves text as inline strings, but Excel keeps text in a shared
+    string table. Each string goes into the table as raw XML, so that it can
+    hold ``_xHHHH_`` escapes, as Excel writes them, and character references.
+    """
+    with zipfile.ZipFile(path) as source:
+        parts = {info.filename: source.read(info) for info in source.infolist()}
+    items = "".join(f"<si><t>{text}</t></si>" for text in strings)
+    parts["xl/sharedStrings.xml"] = (
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"{items}</sst>"
+    ).encode()
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"</Types>",
+        b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/'
+        b'vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+        b"</Types>",
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+
+def test_escaped_characters_in_cell_text(tmp_path: Path) -> None:
+    """Cell text and notes show the characters that ``_xHHHH_`` escapes stand for."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Ticket", "Notes"])
+    # The numbers become indexes into the shared string table below.
+    for row in (["Printer", 0], ["Log", 1], ["VPN", 2], ["Code", 3]):
+        sheet.append(row)
+    # openpyxl saves this text as it is, in an inline string.
+    sheet.append(["Import", "Row one_x000D_\nRow two"])
+    sheet["A2"].comment = Comment("Seen twice_x000D_\nby IT", "Ana")
+    path = tmp_path / "escaped_text.xlsx"
+    workbook.save(path)
+    for ref in ("B2", "B3", "B4", "B5"):
+        _rewrite_sheet_xml(path, f'<c r="{ref}" t="n">', f'<c r="{ref}" t="s">')
+    _add_shared_strings(
+        path,
+        [
+            # A carriage return and a line feed, as Excel writes them.
+            "Reset the tray._x000D_\nCleared the jam.",
+            # The literal text "_x000D_": Excel escapes its underscore.
+            "Field _x005F_x000D_ is empty",
+            # A carriage return written as a character reference.
+            "Reconnect&#13;works",
+            # A surrogate code is no character, so it stays as written.
+            "Code _xD800_",
+        ],
+    )
+
+    doc = get_converter().convert(path).document
+
+    table = doc.tables[0]
+    assert [
+        cell.text for cell in table.data.table_cells if cell.start_col_offset_idx == 1
+    ] == [
+        "Notes",
+        "Reset the tray.\nCleared the jam.",
+        "Field _x000D_ is empty",
+        "Reconnect\nworks",
+        "Code _xD800_",
+        "Row one\nRow two",
+    ]
+    # One Markdown line for each row, and one for the header separator.
+    markdown = table.export_to_markdown(doc)
+    assert len(markdown.splitlines()) == table.data.num_rows + 1
+    notes = [
+        text.text for text in doc.texts if text.content_layer == ContentLayer.NOTES
+    ]
+    assert notes == ["[author: Ana]: Seen twice\nby IT"]
+
+
 def test_emf_images_in_xlsx(libreoffice_available):
     """Test that EMF images embedded in XLSX files are extracted via LibreOffice.
 
