@@ -14,6 +14,7 @@ Adapted from https://github.com/xiilei/dwml/blob/master/dwml/omml.py on 23/01/20
 from __future__ import annotations
 
 import logging
+import re
 from itertools import groupby
 from typing import Any, Iterator
 
@@ -57,6 +58,9 @@ from docling.backend.docx.latex.latex_dict import (
 )
 
 OMML_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+
+# A function name with a subscript or superscript, such as `log_{2}`.
+_SCRIPTED_NAME_RE = re.compile(r"([A-Za-z]+)(?=[_^])")
 
 _log = logging.getLogger(__name__)
 
@@ -636,6 +640,10 @@ class oMath2Latex(Tag2Method):
                     if isinstance(t, str):
                         latex_chars.append(t)
             elif isinstance(t, str):
+                match = _SCRIPTED_NAME_RE.match(t)
+                if match and match[1] in FUNC:
+                    command = FUNC[match[1]].partition(FUNC_PLACE)[0].rstrip("( ")
+                    t = command + t[match.end() :]
                 latex_chars.append(t)
         t = BLANK.join(latex_chars)
         return t if FUNC_PLACE in t else t + FUNC_PLACE

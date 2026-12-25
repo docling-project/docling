@@ -3560,6 +3560,72 @@ def test_equation_delimiter_keeps_every_element(
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (
+            "<m:sSub><m:e>{log}</m:e><m:sub>{2}</m:sub></m:sSub>",
+            r"\log_{2}x",
+        ),
+        (
+            "<m:sSup><m:e>{sin}</m:e><m:sup>{-1}</m:sup></m:sSup>",
+            r"\sin^{-1}x",
+        ),
+        (
+            "<m:sSubSup><m:e>{log}</m:e><m:sub>{2}</m:sub><m:sup>{3}</m:sup></m:sSubSup>",
+            r"\log_{2}^{3}x",
+        ),
+        (
+            "<m:limLow><m:e>{sup}</m:e><m:lim>{n}</m:lim></m:limLow>",
+            r"\sup_{n}x",
+        ),
+        (
+            "<m:sSup><m:e>{sech}</m:e><m:sup>{2}</m:sup></m:sSup>",
+            r"\operatorname{sech}^{2}x",
+        ),
+        (
+            "<m:sSub><m:e>{f}</m:e><m:sub>{2}</m:sub></m:sSub>",
+            "f_{2}x",
+        ),
+        ("{cot}", r"\cot(x)"),
+        ("{sech}", r"\operatorname{sech}(x)"),
+        ("{csch}", r"\operatorname{csch}(x)"),
+        ("{arccot}", r"\operatorname{arccot}(x)"),
+    ],
+    ids=[
+        "log-base",
+        "inverse-sin",
+        "log-base-power",
+        "sup-limit",
+        "sech-power",
+        "unknown-name",
+        "cot",
+        "sech",
+        "csch",
+        "arccot",
+    ],
+)
+def test_equation_function_name_is_a_command(tmp_path, name, expected):
+    """A known function name is a LaTeX command, also with a script."""
+    name = re.sub(r"\{(.+?)\}", r"<m:r><m:t>\1</m:t></m:r>", name)
+    omath_para = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<m:oMath><m:func><m:fName>{name}</m:fName>"
+        "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:func></m:oMath>"
+        "</m:oMathPara>"
+    )
+    docx_path = tmp_path / "equation_function_name.docx"
+    document = Document()
+    document.add_paragraph()._p.append(parse_xml(omath_para))
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
 def test_symbol_font_case_and_whitespace_resilience(tmp_path):
     """Symbol font detection handles case and whitespace variations defensively."""
     docx_path = tmp_path / "symbol_font_casing.docx"
