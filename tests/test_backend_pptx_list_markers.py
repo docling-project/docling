@@ -137,3 +137,48 @@ def test_pptx_numbered_list_marker_follows_layout_auto_number_type(tmp_path: Pat
     doc = get_converter().convert(pptx_path).document
 
     assert doc.export_to_markdown() == "# Steps\n\n- i) Prepare\n- ii) Ship"
+
+
+def test_pptx_list_restarts_when_the_bullet_type_changes(tmp_path: Path):
+    """A bullet among numbered paragraphs of one level starts a new list.
+
+    PowerPoint numbers each run of equally numbered paragraphs on its own. The
+    items used to share one list group, so the bullet was exported as "3." and
+    the numbering after it went on at 4.
+    """
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(2))
+    box.text_frame.text = "Plan"
+    for text in ("Build", "Remember", "Test", "Ship"):
+        box.text_frame.add_paragraph().text = text
+    for text, bullet in zip(
+        ("Plan", "Build", "Remember", "Test", "Ship"),
+        (
+            {"a:buAutoNum": {"type": "arabicPeriod"}},
+            {"a:buAutoNum": {"type": "arabicPeriod"}},
+            {"a:buChar": {"char": "-"}},
+            {"a:buAutoNum": {"type": "arabicPeriod"}},
+            {"a:buAutoNum": {"type": "alphaLcPeriod"}},
+        ),
+    ):
+        paragraph = next(p for p in box.text_frame.paragraphs if p.text == text)
+        ((tag, attrs),) = bullet.items()
+        paragraph._p.get_or_add_pPr().append(paragraph._p.makeelement(qn(tag), attrs))
+    pptx_path = tmp_path / "bullet_type_change.pptx"
+    prs.save(pptx_path)
+
+    doc = get_converter().convert(pptx_path).document
+
+    items = [item for item in doc.texts if isinstance(item, ListItem)]
+    assert [(item.enumerated, item.marker, item.text) for item in items] == [
+        (True, "1.", "Plan"),
+        (True, "2.", "Build"),
+        (False, "", "Remember"),
+        (True, "1.", "Test"),
+        (True, "a.", "Ship"),
+    ]
+    assert len({item.parent.cref for item in items}) == 4
+    assert doc.export_to_markdown() == (
+        "1. Plan\n2. Build\n\n- Remember\n\n1. Test\n\n- a. Ship"
+    )
