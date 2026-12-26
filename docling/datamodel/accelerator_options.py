@@ -98,13 +98,25 @@ class AcceleratorOptions(BaseSettings):
         """
         if isinstance(data, dict):
             input_num_threads = data.get("num_threads")
+            docling_num_threads = os.getenv("DOCLING_NUM_THREADS")
+            blank_env_num_threads = (
+                isinstance(input_num_threads, str)
+                and not input_num_threads.strip()
+                and docling_num_threads is not None
+                and not docling_num_threads.strip()
+            )
             # Check if to set the num_threads from the alternative envvar
-            if input_num_threads is None:
-                docling_num_threads = os.getenv("DOCLING_NUM_THREADS")
+            if input_num_threads is None or blank_env_num_threads:
                 omp_num_threads = os.getenv("OMP_NUM_THREADS")
-                if docling_num_threads is None and omp_num_threads is not None:
+                if (
+                    not (docling_num_threads and docling_num_threads.strip())
+                    and omp_num_threads is not None
+                ):
                     try:
-                        data["num_threads"] = int(omp_num_threads)
+                        parsed = int(omp_num_threads)
+                        if parsed < 1:
+                            raise ValueError("OMP_NUM_THREADS must be positive")
+                        data["num_threads"] = parsed
                     except ValueError:
                         _log.error(
                             "Ignoring misformatted envvar OMP_NUM_THREADS '%s'",

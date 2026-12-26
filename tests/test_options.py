@@ -122,6 +122,20 @@ def test_accelerator_options():
     assert ao7.num_threads == 4
     assert ao7.device == AcceleratorDevice.AUTO
 
+    # Ignore non-positive OMP_NUM_THREADS values
+    for bad_omp in ("0", "-2"):
+        os.environ["OMP_NUM_THREADS"] = bad_omp
+        ao_bad = AcceleratorOptions()
+        assert ao_bad.num_threads == 4
+
+    # Fall back to OMP_NUM_THREADS when DOCLING_NUM_THREADS is empty/blank
+    os.environ["DOCLING_NUM_THREADS"] = ""
+    os.environ["OMP_NUM_THREADS"] = "8"
+    ao8 = AcceleratorOptions()
+    assert ao8.num_threads == 8
+    del os.environ["DOCLING_NUM_THREADS"]
+    del os.environ["OMP_NUM_THREADS"]
+
 
 def test_kserve_v2_binary_data_deprecated_alias():
     options = ApiKserveV2ImageClassificationEngineOptions(
