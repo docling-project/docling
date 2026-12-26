@@ -6,8 +6,14 @@
 from pathlib import Path
 
 import pytest
+from docling_core.types.doc.common.reference import media_type_of
 
-from docling.backend.utils.media import MediaKind, media_kind, media_ref
+from docling.backend.utils.media import (
+    MediaKind,
+    media_file_name,
+    media_kind,
+    media_ref,
+)
 from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter
 
@@ -21,6 +27,10 @@ from docling.document_converter import DocumentConverter
         ("https://cdn.example.com/note.wma?download=1#start", "audio"),
         (r"C:\media.v1\clip.mp4", "video"),
         (r"C:\dir.mp4\readme", None),
+        (r"C:\media\clip#1.mp4", "video"),
+        (r"C:\media\clip?1.mp4", "video"),
+        (r"\\server\share\clip#1.mp4", "video"),
+        ("media/clip#1.mp4", "video"),
     ],
 )
 def test_media_kind_parses_url_paths_and_windows_paths(
@@ -58,6 +68,23 @@ def test_media_kind_and_media_ref_agree_on_query_and_fragment_urls() -> None:
     audio_ref = media_ref(audio_kind, audio_url)
     assert video_ref is not None and video_ref.mimetype == "video/mp4"
     assert audio_ref is not None and audio_ref.mimetype == "audio/mpeg"
+
+
+@pytest.mark.parametrize(
+    ("kind", "location"),
+    [
+        ("video", r"C:\media\clip#1.mp4"),
+        ("video", "media/clip#1.mp4"),
+        ("audio", r"C:\media\tone?1.mp3"),
+    ],
+)
+def test_media_ref_keeps_extension_of_local_paths_with_url_delimiters(
+    kind: MediaKind, location: str
+) -> None:
+    name = media_file_name(location)
+    assert media_kind(None, location) == kind
+    ref = media_ref(kind, location)
+    assert ref is not None and media_type_of(name) == ref.mimetype
 
 
 def test_odp_linked_url_with_query_becomes_a_track(tmp_path: Path) -> None:
