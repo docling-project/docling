@@ -1858,6 +1858,55 @@ def test_hidden_heading_does_not_hide_visible_body(heading: str):
     assert doc.export_to_markdown() == "Before.\n\nAfter."
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        "<tr><th>N</th><th>V</th></tr>"
+        '<tr><td><span style="display:none">0001</span>one</td><td>2</td></tr>',
+        '<tr><th>N</th><th style="display: none">Id</th><th>V</th></tr>'
+        '<tr><td>one</td><td style="display: none">7</td><td>2</td></tr>',
+        "<tr><th>N</th><th>V</th></tr>"
+        '<tr style="color: red; DISPLAY: NONE"><td>old</td><td>1</td></tr>'
+        "<tr><td>one</td><td>2</td></tr>",
+        "<tr><th>N</th><th>V</th></tr>"
+        '<tr><td><div style="display:none">x<b style="display:none">y</b></div>'
+        "one</td><td>2</td></tr>",
+        '<tr><th>N<th>V<tr style="display:none"><td>old<td>1<tr><td>one<td>2',
+    ],
+    ids=["span", "column", "row", "nested", "omitted_end_tags"],
+)
+def test_table_leaves_out_content_with_display_none(table: str):
+    doc = _convert_html(f"<html><body><table>{table}</table></body></html>".encode())
+
+    data = doc.tables[0].data
+    assert (data.num_rows, data.num_cols) == (2, 2)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["N", "V"],
+        ["one", "2"],
+    ]
+
+
+@pytest.mark.parametrize("style", ["--display: none", "display:none; display:block"])
+def test_table_keeps_visible_content_with_display_none_in_style(style: str):
+    doc = _convert_html(
+        f'<html><body><table><tr><td><span style="{style}">x</span></td></tr>'
+        "</table></body></html>".encode()
+    )
+
+    assert doc.tables[0].data.grid[0][0].text == "x"
+
+
+@pytest.mark.parametrize("tag", ["span", "div"])
+def test_table_keeps_hidden_formula(tag: str):
+    """Older MediaWiki pages show an image of a formula and hide its MathML."""
+    doc = _convert_html(
+        f'<html><body><table><tr><td><{tag} style="display: none;"><math><mi>x</mi>'
+        f"</math></{tag}></td></tr></table></body></html>".encode()
+    )
+
+    assert doc.tables[0].data.grid[0][0].text == "x"
+
+
 def test_hidden_body_keeps_furniture_before_first_heading():
     """The walk does not check <body> itself, so neither does the heading search."""
     doc = _convert_html(
