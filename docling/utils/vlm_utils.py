@@ -139,9 +139,12 @@ def strip_stop_strings(texts: list[str], stop_strings: list[str]) -> list[str]:
     For each text, removes the first occurrence of any full stop string and
     everything after it.
     """
+    valid_stops = [ss for ss in stop_strings if ss]
+    if not valid_stops:
+        return list(texts)
     cleaned = []
     for text in texts:
-        for ss in stop_strings:
+        for ss in valid_stops:
             idx = text.find(ss)
             if idx != -1:
                 text = text[:idx]
@@ -155,6 +158,8 @@ def strip_trailing_token(texts: list[str], token: str) -> list[str]:
     Unlike ``str.rstrip``, which strips any trailing character contained in its
     argument, this only removes the token as a whole string.
     """
+    if not token:
+        return list(texts)
     cleaned = []
     for text in texts:
         while text.endswith(token):
@@ -190,18 +195,25 @@ def compute_qwen2vl_image_size(
     Returns:
         Size with the computed width and height.
     """
-    mw = int(width * scale)
-    mh = int(height * scale)
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive")
+    if scale <= 0:
+        raise ValueError("scale must be positive")
+    if factor <= 0:
+        raise ValueError("factor must be positive")
+
+    mw = max(1, int(width * scale))
+    mh = max(1, int(height * scale))
 
     if max_size is not None:
         max_dim = max(mw, mh)
         if max_dim > max_size:
             sf = max_size / max_dim
-            mw = int(mw * sf)
-            mh = int(mh * sf)
+            mw = max(1, int(mw * sf))
+            mh = max(1, int(mh * sf))
 
-    h_bar = round(mh / factor) * factor
-    w_bar = round(mw / factor) * factor
+    h_bar = max(factor, round(mh / factor) * factor)
+    w_bar = max(factor, round(mw / factor) * factor)
 
     if h_bar * w_bar > max_pixels:
         beta = math.sqrt((mh * mw) / max_pixels)
