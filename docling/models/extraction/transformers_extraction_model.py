@@ -47,6 +47,7 @@ from docling.utils.granite_vision_utils import (
     GRANITE_VISION_4_REPO_ID,
     granite_vision_4_needs_remote_code,
 )
+from docling.utils.transformers_utils import transformers_dtype_kwargs
 from docling.utils.vlm_utils import strip_stop_strings
 
 _log = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
             elif (artifacts_path / repo_cache_folder).exists():
                 artifacts_path = artifacts_path / repo_cache_folder
 
+            transformers_version = importlib.metadata.version("transformers")
             trust_remote_code = engine_options.trust_remote_code
             attn_implementation: str | None = (
                 "flash_attention_2"
@@ -119,9 +121,7 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
                 else "sdpa"
             )
             if repo_id == GRANITE_VISION_4_REPO_ID:
-                if not granite_vision_4_needs_remote_code(
-                    importlib.metadata.version("transformers")
-                ):
+                if not granite_vision_4_needs_remote_code(transformers_version):
                     trust_remote_code = False
                 if attn_implementation == "sdpa":
                     # The native granite4_vision Q-Former rejects an explicit sdpa
@@ -155,15 +155,16 @@ class TransformersExtractionModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
                 self.vlm_model = AutoModelForImageTextToText.from_pretrained(
                     artifacts_path,
                     device_map=self.device,
-                    dtype=(
-                        engine_options.torch_dtype
-                        or self.model_spec.torch_dtype
-                        or torch.bfloat16
-                    ),
                     _attn_implementation=attn_implementation,
                     trust_remote_code=trust_remote_code,
                     revision=revision,
                     quantization_config=quantization_config,
+                    **transformers_dtype_kwargs(
+                        engine_options.torch_dtype
+                        or self.model_spec.torch_dtype
+                        or torch.bfloat16,
+                        transformers_version=transformers_version,
+                    ),
                 )
 
             # Granite's remote model code optionally exposes adapter merging.
