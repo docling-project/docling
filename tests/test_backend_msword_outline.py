@@ -385,3 +385,47 @@ def test_empty_numbered_headings_do_not_advance_numbering(tmp_path: Path):
     converted = converter.convert(docx_path).document
     headers = [item for item in converted.texts if isinstance(item, SectionHeaderItem)]
     assert [h.text for h in headers] == ["1 First", "2 Second"]
+
+
+def test_libreoffice_title_and_subtitle_with_generic_heading_base(tmp_path: Path):
+    """LibreOffice derives both styles from a level-less Heading style."""
+    doc = Document()
+    base = doc.styles.add_style("Heading", WD_STYLE_TYPE.PARAGRAPH)
+    for style in ("Title", "Subtitle"):
+        doc.styles[style].base_style = base
+        doc.add_paragraph(f"Document {style}", style=style)
+    section = doc.styles.add_style("Section", WD_STYLE_TYPE.PARAGRAPH)
+    section.base_style = doc.styles["Heading 1"]
+    doc.add_paragraph("First section", style=section)
+    path = tmp_path / "generic-heading.docx"
+    doc.save(str(path))
+    result = (
+        DocumentConverter(allowed_formats=[InputFormat.DOCX]).convert(path).document
+    )
+
+    assert [item.label.value for item in result.texts] == [
+        "title",
+        "text",
+        "section_header",
+    ]
+    assert result.export_to_markdown().splitlines() == [
+        "# Document Title",
+        "",
+        "Document Subtitle",
+        "",
+        "## First section",
+    ]
+
+
+@pytest.mark.parametrize("style_id", ["Heading", "SectionBase"])
+def test_heading_level_from_base_style_name(tmp_path: Path, style_id: str):
+    """A base style's name can supply the level when its ID does not."""
+    doc = Document()
+    doc.styles["Heading 2"].delete()
+    base = doc.styles.add_style("Heading 2", WD_STYLE_TYPE.PARAGRAPH)
+    base.element.set(qn("w:styleId"), style_id)
+    section = doc.styles.add_style("Section", WD_STYLE_TYPE.PARAGRAPH)
+    section.base_style = base
+    doc.add_paragraph("Subsection", style=section)
+
+    assert _markdown(doc, tmp_path, "base_name").strip() == "### Subsection"
