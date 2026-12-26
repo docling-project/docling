@@ -27,7 +27,18 @@ from docling_core.types.doc import (
 from docling_core.types.doc.document import DEFAULT_CONTENT_LAYERS
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.pivot import PivotSource
 from openpyxl.comments import Comment
+from openpyxl.pivot.cache import (
+    CacheDefinition,
+    CacheField,
+    CacheSource,
+    SharedItems,
+    WorksheetSource,
+)
+from openpyxl.pivot.fields import Number, Text
+from openpyxl.pivot.record import Record, RecordList
+from openpyxl.pivot.table import Location, TableDefinition
 from openpyxl.styles.numbers import BUILTIN_FORMATS
 from openpyxl.worksheet.merge import MergedCellRange
 from PIL import Image
@@ -41,9 +52,10 @@ from docling.backend.msexcel_backend import (
     _order_comment_thread,
 )
 from docling.datamodel.backend_options import MsExcelBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter, ExcelFormatOption
+from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -799,6 +811,175 @@ def _rewrite_sheet_xml(
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
         for name, data in parts.items():
             target.writestr(name, data)
+
+
+def _save_pivot_workbook(path: Path, *, with_pivot: bool = True) -> None:
+    """Save three sheets: source data, a summary with a chart, and a note.
+
+    With a pivot table, the summary is its output and the chart is a PivotChart.
+    """
+    workbook = Workbook()
+    data = workbook.active
+    data.title = "Data"
+    rows = [("East", 10), ("West", 20), ("East", 30)]
+    for row in [("Region", "Sales"), *rows]:
+        data.append(row)
+    summary = workbook.create_sheet("Summary")
+    for row in [("Row Labels", "Sum of Sales"), ("East", 40), ("West", 20)]:
+        summary.append(row)
+    workbook.create_sheet("Notes")["A1"] = "A note"
+
+    chart = BarChart()
+    chart.add_data(
+        Reference(summary, min_col=2, min_row=1, max_row=3), titles_from_data=True
+    )
+    chart.set_categories(Reference(summary, min_col=1, min_row=2, max_row=3))
+    summary.add_chart(chart, "D1")
+
+    if with_pivot:
+        chart.pivotSource = PivotSource(name="[pivot.xlsx]Summary!Pivot", fmtId=0)
+        cache = CacheDefinition(
+            cacheSource=CacheSource(
+                type="worksheet",
+                worksheetSource=WorksheetSource(ref="A1:B4", sheet="Data"),
+            ),
+            cacheFields=[
+                CacheField(name=name, sharedItems=SharedItems())
+                for name in ("Region", "Sales")
+            ],
+        )
+        cache.records = RecordList(
+            r=[Record(_fields=[Text(v=text), Number(v=value)]) for text, value in rows]
+        )
+        pivot = TableDefinition(
+            name="Pivot",
+            cacheId=1,
+            dataCaption="Values",
+            location=Location(
+                ref="A1:B3", firstHeaderRow=1, firstDataRow=1, firstDataCol=1
+            ),
+        )
+        pivot.cache = cache
+        summary.add_pivot(pivot)
+    workbook.save(path)
+
+
+def _drop_member(path: Path, member: str) -> None:
+    with zipfile.ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    del parts[member]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+
+@pytest.fixture
+def opened_members(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the name of each archive member that is opened."""
+    names: list[str] = []
+    open_member = zipfile.ZipFile.open
+
+    def recording_open(self, name, *args, **kwargs):
+        names.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", recording_open)
+    return names
+
+
+@pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+def test_pivot_caches_are_not_read(
+    tmp_path: Path, opened_members: list[str], as_stream: bool
+) -> None:
+    """The copy of the source data behind a pivot table is never read."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    plain_path = tmp_path / "plain" / "pivot.xlsx"
+    plain_path.parent.mkdir()
+    _save_pivot_workbook(plain_path, with_pivot=False)
+
+    opened_members.clear()
+    source = (
+        DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+        if as_stream
+        else path
+    )
+    doc = get_converter().convert(source).document
+
+    assert "xl/worksheets/sheet3.xml" in opened_members
+    assert [name for name in opened_members if "pivotCache" in name] == []
+
+    # The cells and the PivotChart are the same as without a pivot table.
+    plain = get_converter().convert(plain_path).document
+    assert [table.data for table in doc.tables] == [
+        table.data for table in plain.tables
+    ]
+    assert doc.export_to_markdown() == plain.export_to_markdown()
+    [chart] = doc.pictures
+    assert chart.meta is not None and chart.meta.tabular_chart is not None
+    assert [cell.text for cell in chart.meta.tabular_chart.chart_data.table_cells] == [
+        "",
+        "Sum of Sales",
+        "East",
+        "40",
+        "West",
+        "20",
+    ]
+
+
+def test_skipped_pivot_caches_do_not_affect_other_openpyxl_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workbook that other code loads during a conversion keeps its caches."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    open_member = zipfile.ZipFile.open
+    record_counts: list[int] = []
+
+    def open_with_concurrent_load(self, name, *args, **kwargs):
+        # The backend opens this part while its reader is in use.
+        if name == "xl/worksheets/sheet2.xml" and not record_counts:
+            record_counts.append(0)
+            [pivot] = load_workbook(path)["Summary"]._pivots
+            record_counts[0] = len(pivot.cache.records.r)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_with_concurrent_load)
+    backend, _ = _load_backend_sheet(path)
+
+    assert record_counts == [3]
+    [pivot] = backend.workbook["Summary"]._pivots
+    assert pivot.cache is None
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "xl/pivotCache/pivotCacheDefinition1.xml",
+        "xl/pivotCache/pivotCacheRecords1.xml",
+    ],
+)
+def test_missing_pivot_cache_part_does_not_stop_the_conversion(
+    tmp_path: Path, member: str
+) -> None:
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, member)
+
+    doc = get_converter().convert(path).document
+
+    assert [table.data.num_rows for table in doc.tables] == [4, 3, 1]
+    assert len(doc.pictures) == 1
+
+
+def test_invalid_pivot_table_is_still_rejected(tmp_path: Path) -> None:
+    """Only the caches are skipped: a missing pivot table part is an error."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, "xl/pivotTables/pivotTable1.xml")
+
+    with pytest.raises(DocumentLoadError):
+        _load_backend_sheet(path)
 
 
 def test_whole_sheet_merged_range_is_clipped_to_data(tmp_path: Path) -> None:
@@ -1597,6 +1778,7 @@ def test_format_excel_value_matches_excel_display() -> None:
         (-5, '"$"#,##0.00', "-$5.00"),
         (0.125, "0%", "13%"),
         (-0.125, "0%", "-13%"),
+        (-0.004, '"$"0.00', "$0.00"),
         (0.0125, "0.00%", "1.25%"),
         (12.5, '"$"#,##0', "$13"),
         (-12.5, '"$"#,##0', "-$13"),
@@ -1606,6 +1788,7 @@ def test_format_excel_value_matches_excel_display() -> None:
         # Keep quoted and escaped question marks in zero sections.
         (0, '0;[Red]-0;"Pending?"', "Pending?"),
         (0, r"0;-0;\?", "?"),
+        (0, r"0;-0;\ ", ""),
         (12.5, '0.00"$"', "12.50$"),
         # Currencies other than $: quoted symbols and [$<symbol>-<locale>] tags.
         (1234.5, '"€"#,##0.00', "€1,234.50"),
@@ -1651,6 +1834,30 @@ def test_format_excel_value_matches_excel_display() -> None:
             '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)',
             "$ (1,234.50)",
         ),
+        # Text beside the number: currency codes, currency signs with letters, units.
+        (5000, r"[$AED]\ #,##0.00", "AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00", "-AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00_);\([$AED]\ #,##0.00\)", "(AED 5,000.00)"),
+        (
+            1234.5,
+            r'_-"R$"\ * #,##0.00_-;\-"R$"\ * #,##0.00_-;_-"R$"\ * "-"??_-;_-@_-',
+            "R$ 1,234.50",
+        ),
+        (1234.5, r'#,##0.00\ "zł"', "1,234.50 zł"),
+        (1234.5, r"#,##0.00\ [$kr.-406]", "1,234.50 kr."),
+        (1234.5, '"Rs."#,##0.00', "Rs.1,234.50"),
+        (5000, '"$"#,##0.00" USD"', "$5,000.00 USD"),
+        (250, '0" mg"', "250 mg"),
+        (12.5, r"0.0\x", "12.5x"),
+        (100, '0" m2"', "100 m2"),
+        (5, '"<"0', "<5"),
+        (1.5, r'"kg"\ 0.00\ ', "kg 1.50"),
+        (-3, '0" left";0" over"', "3 over"),
+        (1.5, '+0.0" pts";-0.0" pts"', "+1.5 pts"),
+        (-0.4, '0" kg"', "0 kg"),
+        # Only a percent sign that is not a literal scales the value.
+        (0.045, '0.0%" p.a."', "4.5% p.a."),
+        (4.5, '0.0"%"', "4.5%"),
         # Unsupported formats retain the value instead of dropping format semantics.
         # Excel shows ##### for a negative duration in the 1900 date system.
         (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
@@ -1659,6 +1866,13 @@ def test_format_excel_value_matches_excel_display() -> None:
         (0.125, "[>=1]0%;0.0%", "0.125"),
         (12.5, '"$"0.##', "12.5"),
         (12.5, '"$0"0.00', "12.5"),
+        (12.5, '0.0"0 kg"', "12.5"),
+        (12.5, '"AED" 0.0#', "12.5"),
+        # Only the color, which is not in the text, marks the value as negative.
+        (-5000, "[$AED] #,##0.00;[Red][$AED] #,##0.00", "-5000"),
+        # Longer than Office accepts.
+        (12.5, '"' + "k" * 255 + '"0', "12.5"),
+        (12.5, '"' + "k" * 255 + '"', "12.5"),
         (12.5, '"$"0.0?', "12.5"),
         (12.5, '"$"€0.00', "12.5"),
         # Accounting without a currency sign or percent (built-in 43) stays raw.
@@ -1721,6 +1935,9 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
         ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
         ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
+        ("Dirham", 5000, "[$AED] #,##0.00", "AED 5,000.00"),
+        ("Dollar", 5000, "[$USD] #,##0.00", "USD 5,000.00"),
+        ("Dose", 250, '0" mg"', "250 mg"),
         ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "26:07:00"),
         ("Minutes total", timedelta(minutes=2, seconds=5), "[mm]:ss", "02:05"),
     ]

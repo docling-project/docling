@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from itertools import groupby
 from typing import Any, Iterator
+from unicodedata import decomposition
 
 import lxml.etree as ET
 from lxml.etree import _Element
@@ -854,6 +855,11 @@ class oMath2Latex(Tag2Method):
         # converts them to text-mode macros like \textendash.
         if s in self._MATH_CHAR_MAP:
             return self._MATH_CHAR_MAP[s]
+
+        # pylatexenc does not know the mathematical italic Greek letters, so
+        # encode the plain letter: 𝛿 as δ.
+        if "\U0001d6e2" <= s <= "\U0001d71b":
+            s = chr(int(decomposition(s).split()[1], 16))
 
         out_latex_str = self.u.unicode_to_latex(s)
 

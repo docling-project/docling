@@ -3006,8 +3006,8 @@
       "content_layer": "body",
       "label": "caption",
       "prov": [],
-      "orig": "Performance of Mistral~7Band different Llamamodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks.",
-      "text": "Performance of Mistral~7Band different Llamamodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks."
+      "orig": "Performance of Mistral~7B and different Llama models on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks.",
+      "text": "Performance of Mistral~7B and different Llama models on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks."
     },
     {
       "self_ref": "#/texts/155",
@@ -3018,8 +3018,8 @@
       "content_layer": "body",
       "label": "caption",
       "prov": [],
-      "orig": "Comparison of Mistral~7Bwith Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks.",
-      "text": "Comparison of Mistral~7Bwith Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks."
+      "orig": "Comparison of Mistral~7B with Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks.",
+      "text": "Comparison of Mistral~7B with Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks."
     },
     {
       "self_ref": "#/texts/156",
@@ -3030,8 +3030,8 @@
       "content_layer": "body",
       "label": "caption",
       "prov": [],
-      "orig": "Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7Band Llama2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).",
-      "text": "Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7Band Llama2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress)."
+      "orig": "Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B and Llama 2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).",
+      "text": "Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B and Llama 2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress)."
     },
     {
       "self_ref": "#/texts/157",
@@ -3345,8 +3345,8 @@
       "content_layer": "body",
       "label": "caption",
       "prov": [],
-      "orig": "Comparison between Mistral and Llamasystem prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process.",
-      "text": "Comparison between Mistral and Llamasystem prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process."
+      "orig": "Comparison between Mistral and Llama system prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process.",
+      "text": "Comparison between Mistral and Llama system prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process."
     },
     {
       "self_ref": "#/texts/182",
@@ -3456,8 +3456,8 @@
       "content_layer": "body",
       "label": "caption",
       "prov": [],
-      "orig": "Human evaluation of Mistral~7B~--~Instructvs Llama2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail.",
-      "text": "Human evaluation of Mistral~7B~--~Instructvs Llama2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail."
+      "orig": "Human evaluation of Mistral~7B~--~Instruct vs Llama 2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail.",
+      "text": "Human evaluation of Mistral~7B~--~Instruct vs Llama 2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail."
     },
     {
       "self_ref": "#/texts/191",
@@ -4853,7 +4853,7 @@
             "end_row_offset_idx": 4,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "Code-Llama7B",
+            "text": "Code-Llama 7B",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -5035,7 +5035,7 @@
             "end_row_offset_idx": 5,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "Mistral~7B",
+            "text": "Mistral~7B",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -5775,7 +5775,7 @@
               "end_row_offset_idx": 4,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "Code-Llama7B",
+              "text": "Code-Llama 7B",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -5959,7 +5959,7 @@
               "end_row_offset_idx": 5,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "Mistral~7B",
+              "text": "Mistral~7B",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -6888,7 +6888,7 @@
             "end_row_offset_idx": 3,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "Llama2 system prompt",
+            "text": "Llama 2 system prompt",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -7008,7 +7008,7 @@
               "end_row_offset_idx": 3,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "Llama2 system prompt",
+              "text": "Llama 2 system prompt",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -7111,7 +7111,7 @@
             "end_row_offset_idx": 2,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "Mistral~7B~--~Instruct with Mistral system prompt",
+            "text": "Mistral~7B~--~Instruct with Mistral system prompt",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -7197,7 +7197,7 @@
               "end_row_offset_idx": 2,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "Mistral~7B~--~Instruct with Mistral system prompt",
+              "text": "Mistral~7B~--~Instruct with Mistral system prompt",
               "column_header": false,
               "row_header": false,
               "row_section": false,

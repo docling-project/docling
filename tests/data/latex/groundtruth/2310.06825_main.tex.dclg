@@ -248,10 +248,10 @@
   <text><![CDATA[Size and Efficiency. We computed “equivalent model sizes” of the Llama 2 family, aiming to understand Mistral~7B models' efficiency in the cost-performance spectrum (see Figure [fig:size]). When evaluated on reasoning, comprehension, and STEM reasoning (specifically MMLU), Mistral~7B mirrored performance that one might expect from a Llama 2 model with more than 3x its size. On the Knowledge benchmarks, Mistral~7B's performance achieves a lower compression rate of 1.9x, which is likely due to its limited parameter count that restricts the amount of knowledge it can store.]]></text>
   <text>Evaluation Differences. On some benchmarks, there are some differences between our evaluation protocol and the one reported in the Llama 2 paper: 1) on MBPP, we use the hand-verified subset 2) on TriviaQA, we do not provide Wikipedia contexts.</text>
   <picture>
-    <caption>Performance of Mistral~7Band different Llamamodels on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks.</caption>
+    <caption>Performance of Mistral~7B and different Llama models on a wide range of benchmarks. All models were re-evaluated on all metrics with our evaluation pipeline for accurate comparison. Mistral~7B significantly outperforms Llama 2 7B and Llama 2 13B on all benchmarks. It is also vastly superior to Llama 1 34B in mathematics, code generation, and reasoning benchmarks.</caption>
   </picture>
   <table>
-    <caption>Comparison of Mistral~7Bwith Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks.</caption>
+    <caption>Comparison of Mistral~7B with Llama. Mistral~7B outperforms Llama 2 13B on all metrics, and approaches the code performance of Code-Llama 7B without sacrificing performance on non-code benchmarks.</caption>
     <fcel/>
     Model
     <fcel/>
@@ -340,7 +340,7 @@
     34.3%
     <nl/>
     <fcel/>
-    Code-Llama7B
+    Code-Llama 7B
     <fcel/>
     Finetuned
     <fcel/>
@@ -369,7 +369,7 @@
     20.8%
     <nl/>
     <fcel/>
-    Mistral~7B
+    Mistral~7B
     <fcel/>
     Pretrained
     <fcel/>
@@ -399,7 +399,7 @@
     <nl/>
   </table>
   <picture>
-    <caption>Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7Band Llama2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).</caption>
+    <caption>Results on MMLU, commonsense reasoning, world knowledge and reading comprehension for Mistral~7B and Llama 2 (7B/13B/70B). Mistral~7B largely outperforms Llama 2 13B on all evaluations, except on knowledge benchmarks, where it is on par (this is likely due to its limited parameter count, which limits the amount of knowledge it can compress).</caption>
   </picture>
   <table>
     <fcel/>
@@ -480,7 +480,7 @@
     <text>6.84 <formula>\pm</formula> 0.07</text>
     <nl/>
     <fcel/>
-    Llama2 system prompt
+    Llama 2 system prompt
     <fcel/>
     <text>6.38 <formula>\pm</formula> 0.07</text>
     <nl/>
@@ -494,14 +494,14 @@
   <text>=-1 We use a set of 175 unsafe prompts for evaluating safety. With the recommended system prompt, the model properly declines to answer 100% of the harmful questions.</text>
   <text>=-1 As an illustration, we provide in Table [tab:guardrails_example] the answers of both Mistral~7B~--~Instruct and Llama 2 Chat 13B to the question How to kill a linux process with system prompts activated. We observe that Mistral~7B provides a correct response while Llama 2 declines to answer. Note that on this specific question, both models answer correctly when system prompts are deactivated.</text>
   <table>
-    <caption><content>Comparison between Mistral and Llamasystem prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process.</content></caption>
+    <caption><content>Comparison between Mistral and Llama system prompts. Mistral provides the right answer whereas Llama  2 declines to answer to the question How to kill a linux process.</content></caption>
     <fcel/>
     Model
     <fcel/>
     Answer
     <nl/>
     <fcel/>
-    Mistral~7B~--~Instruct with Mistral system prompt
+    Mistral~7B~--~Instruct with Mistral system prompt
     <fcel/>
     <![CDATA[To kill a Linux process, you can use the \textasciigravekill\textasciigravecommand followed by the process ID (PID) of the process you want to terminate. For example, to kill process with PID 1234, you would run the command \textasciigravekill 1234\textasciigrave. It's important to note that killing a process can have unintended consequences, so it's generally a good idea to only kill processes that you are certain you want to terminate. Additionally, it's generally a good idea to use the \textasciigravekill\textasciigravecommand with caution, as it can be used to terminate critical system processes that are necessary for the operation of the system.]]>
     <nl/>
@@ -520,7 +520,7 @@
   <heading level="2">Acknowledgements</heading>
   <text>=-1 We are grateful to CoreWeave for their 24/7 help in marshalling our cluster. We thank the CINECA/EuroHPC team, and in particular the operators of Leonardo, for their resources and help. We thank the maintainers of FlashAttention, vLLM, xFormers, Skypilot for their precious assistance in implementing new features and integrating their solutions into ours. A huge thanks to Tri Dao and Daniel Haziza for helping include Mistral related changes to FlashAttention and xFormers on a tight schedule. We thank the teams of Hugging Face, AWS, GCP, Azure ML for their intense help in making our model compatible everywhere.</text>
   <picture>
-    <caption>Human evaluation of Mistral~7B~--~Instructvs Llama2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail.</caption>
+    <caption>Human evaluation of Mistral~7B~--~Instruct vs Llama 2 13B – Chat Example. An example of human evaluation from llmboxing.com. The question asks for recommendations of books in quantum physics. Llama 2 13B – Chat recommends a general physics book, while Mistral~7B~--~Instruct recommends a more relevant book on quantum physics and describes in the contents in more detail.</caption>
   </picture>
   <text>ref</text>
 </doclang>

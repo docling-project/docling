@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
+from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
@@ -57,8 +59,78 @@ try:  # pragma: no cover - import-time guard
             args = ParsedMacroArgs(argspec="[{", argnlist=[width, *parsed.argnlist])
             return args, pos, arg_pos + arg_len - pos
 
+    class _LetArgsParser(MacroStandardArgsParser):
+        """Read ``\\let\\new=\\old``, with the equals sign optional.
+
+        The two tokens are names, not calls. Without this, ``\\old`` takes what
+        follows as its argument, which can be ``\\begin{document}``.
+        """
+
+        _TOKENS = re.compile(
+            r"\s*(?:\\[A-Za-z@]+|\\.|[^\s\\])\s*=?\s*(?:\\[A-Za-z@]+|\\.|[^\s\\])"
+        )
+
+        def __init__(self) -> None:
+            super().__init__("")
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            match = self._TOKENS.match(w.s, pos)
+            length = match.end() - pos if match else 0
+            return ParsedMacroArgs(argspec="", argnlist=[]), pos, length
+
+    class _BracedArgsParser(MacroStandardArgsParser):
+        """Read ``[options]{arg}{arg}``, but only arguments written in braces.
+
+        A standard argspec takes the next character when a brace is missing.
+        A document can define a macro with the same name and no arguments, such
+        as ``\\SI`` for "Supporting Information", and would then lose text.
+        """
+
+        def __init__(self, max_args: int) -> None:
+            super().__init__("[" + "{" * max_args)
+            self._max_args = max_args
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            options = None
+            end = pos
+            options_arg = w.get_latex_maybe_optional_arg(
+                pos, parsing_state=parsing_state
+            )
+            if options_arg is not None:
+                options, options_pos, options_len = options_arg
+                end = options_pos + options_len
+
+            braced_args = []
+            for _ in range(self._max_args):
+                start = _skip_whitespace(w.s, end)
+                if not w.s.startswith("{", start):
+                    break
+                group, group_pos, group_len = w.get_latex_braced_group(
+                    start, parsing_state=parsing_state
+                )
+                braced_args.append(group)
+                end = group_pos + group_len
+
+            if not braced_args:
+                return ParsedMacroArgs(), pos, 0
+            args = ParsedMacroArgs(
+                argspec="[" + "{" * len(braced_args),
+                argnlist=[options, *braced_args],
+            )
+            return args, pos, end - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+
+def _skip_whitespace(source: str, index: int) -> int:
+    while index < len(source) and source[index] in " \t\r\n":
+        index += 1
+    return index
 
 
 def _build_context_db() -> Any:
@@ -189,6 +261,21 @@ def _build_context_db() -> Any:
             MacroSpec("newacronym", "*[{{{"),
             MacroSpec("newglossaryentry", "*{{"),
             *[MacroSpec(name, "[{") for name in MACROS_GLOSSARY_FIELDS],
+        ],
+        prepend=True,
+    )
+    db.add_context_category(
+        "docling-let",
+        macros=[MacroSpec("let", _LetArgsParser())],
+        prepend=True,
+    )
+    # pylatexenc does not know siunitx, so the numbers and units would stay in the
+    # body, where the unit macros give no text.
+    db.add_context_category(
+        "docling-siunitx",
+        macros=[
+            MacroSpec(name, _BracedArgsParser(max_args))
+            for name, max_args in SIUNITX_MACROS.items()
         ],
         prepend=True,
     )
