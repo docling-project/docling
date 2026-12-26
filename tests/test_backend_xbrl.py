@@ -199,6 +199,29 @@ def test_mlac_share_class_dimension_survives_json(tmp_path: Path) -> None:
         ] == [owners[0].cell_id]
 
 
+def test_text_blocks_do_not_reindex_earlier_disclosures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the actual concatenation path and count visits to the filing title."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    concatenate = DoclingDocument.concatenate
+    visits = 0
+
+    def track(docs: list[DoclingDocument]) -> DoclingDocument:
+        nonlocal visits
+        visits += sum(doc.name.startswith("mlac-20251231") for doc in docs)
+        return concatenate(docs=docs)
+
+    monkeypatch.setattr(DoclingDocument, "concatenate", staticmethod(track))
+    doc = _convert_with_taxonomy(
+        sources / "mlac-20251231.xml", sources / "mlac-taxonomy"
+    )
+    assert doc.name == "mlac-20251231"
+    assert len(_fact_rows(doc)) == 319
+    assert "cybersecurity" in doc.export_to_markdown().lower()
+    assert visits <= 1
+
+
 def test_ixbrl_report_keeps_html_text_and_facts_of_xbrl_instance():
     """The iXBRL report converts as its HTML text plus the facts of the filing.
 
