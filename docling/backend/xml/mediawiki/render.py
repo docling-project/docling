@@ -209,6 +209,68 @@ def _tag(node: Syntax) -> _Tag:
     )
 
 
+# HTML ends these elements without an end tag when a sibling in this set starts,
+# or when the element around them ends.
+_IMPLIED_END = {
+    "li": frozenset({"li"}),
+    "dt": frozenset({"dt", "dd"}),
+    "dd": frozenset({"dt", "dd"}),
+    "tr": frozenset({"tr"}),
+    "td": frozenset({"td", "th"}),
+    "th": frozenset({"td", "th"}),
+}
+
+
+def _html_tag_name(node: Node) -> str:
+    """Return the name of an HTML tag written as such, or "" for anything else."""
+    if (
+        not isinstance(node, Syntax)
+        or not isinstance(node.start, tokens.TagOpenOpen)
+        or node.start.get("wiki_markup")
+    ):
+        return ""
+    head = _split(node.children, tokens.TagCloseOpen)[0]
+    return _plain(_split(head, tokens.TagAttrStart)[0]).strip().lower()
+
+
+def _nest_implied_bodies(nodes: Sequence[Node], in_html_tag: bool) -> list[Node]:
+    """Give each HTML tag closed without an end tag, such as <li>, its content.
+
+    The tokenizer closes such a tag at once and leaves its content as the
+    siblings that follow it. Inside an HTML element, the content runs to the
+    next sibling that ends the tag, as in HTML: "<ul><li>a<li>b</ul>" holds two
+    items. Elsewhere the tag is left as it is.
+    """
+    output: list[Node] = []
+    index = 0
+    while index < len(nodes):
+        node = nodes[index]
+        index += 1
+        if not isinstance(node, Syntax):
+            output.append(node)
+            continue
+        name = _html_tag_name(node)
+        node = Syntax(node.start, _nest_implied_bodies(node.children, bool(name)))
+        if (
+            in_html_tag
+            and name in _IMPLIED_END
+            and not any(
+                isinstance(child, tokens.TagCloseOpen) for child in node.children
+            )
+        ):
+            end = index
+            while (
+                end < len(nodes)
+                and _html_tag_name(nodes[end]) not in _IMPLIED_END[name]
+            ):
+                end += 1
+            body = _nest_implied_bodies(nodes[index:end], True)
+            node = Syntax(node.start, [*node.children, tokens.TagCloseOpen(), *body])
+            index = end
+        output.append(node)
+    return output
+
+
 def _list_marker(node: Node) -> str:
     if isinstance(node, Syntax) and isinstance(node.start, tokens.TagOpenOpen):
         marker = node.start.get("wiki_markup")
@@ -784,7 +846,9 @@ def render_wikitext(
     work_budget: TokenizerWorkBudget | None = None,
 ) -> str:
     """Render wiki structure and text without fetching resources."""
-    nodes = parse_wikitext(source, work_budget=work_budget)
+    nodes = _nest_implied_bodies(
+        parse_wikitext(source, work_budget=work_budget), in_html_tag=False
+    )
     if reference_budget is None:
         reference_budget = InlineReferenceBudget(16 * 1024 * 1024)
     renderer = _Renderer(wiki_base, reference_mode, reference_budget)
