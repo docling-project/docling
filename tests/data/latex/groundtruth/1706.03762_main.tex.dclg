@@ -167,8 +167,10 @@
   <text>Most competitive neural sequence transduction models have an encoder-decoder structure [cho2014learning,bahdanau2014neural,sutskever14]. Here, the encoder maps an input sequence of symbol representations <formula>(x_1, ..., x_n)</formula> to a sequence of continuous representations <formula>\mathbf{z} = (z_1, ..., z_n)</formula>. Given <formula>\mathbf{z}</formula>, the decoder then generates an output sequence <formula>(y_1,...,y_m)</formula> of symbols one element at a time. At each step the model is auto-regressive [graves2013generating], consuming the previously generated symbols as additional input when generating the next.</text>
   <text>The Transformer follows this overall architecture using stacked self-attention and point-wise, fully connected layers for both the encoder and decoder, shown in the left and right halves of Figure [fig:model-arch], respectively.</text>
   <heading level="3">Encoder and Decoder Stacks</heading>
-  <text>Encoder:The encoder is composed of a stack of <formula>N=6</formula><content> identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, position-wise fully connected feed-forward network.   We employ a residual connection [he2016deep] around each of the two sub-layers, followed by layer normalization [layernorm2016].  That is, the output of each sub-layer is </content><formula>\mathrm{LayerNorm}(x + \mathrm{Sublayer}(x))</formula>, where <formula>\mathrm{Sublayer}(x)</formula><content> is the function implemented by the sub-layer itself.  To facilitate these residual connections, all sub-layers in the model, as well as the embedding layers, produce outputs of dimension </content><formula>d_{\text{model}}=512</formula>.</text>
-  <text>Decoder:The decoder is also composed of a stack of <formula>N=6</formula><content> identical layers.  In addition to the two sub-layers in each encoder layer, the decoder inserts a third sub-layer, which performs multi-head attention over the output of the encoder stack.  Similar to the encoder, we employ residual connections around each of the sub-layers, followed by layer normalization.  We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions.  This masking, combined with fact that the output embeddings are offset by one position, ensures that the predictions for position </content><formula>i</formula> can depend only on the known outputs at positions less than <formula>i</formula>.</text>
+  <heading level="5">Encoder:</heading>
+  <text>The encoder is composed of a stack of <formula>N=6</formula><content> identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, position-wise fully connected feed-forward network.   We employ a residual connection [he2016deep] around each of the two sub-layers, followed by layer normalization [layernorm2016].  That is, the output of each sub-layer is </content><formula>\mathrm{LayerNorm}(x + \mathrm{Sublayer}(x))</formula>, where <formula>\mathrm{Sublayer}(x)</formula><content> is the function implemented by the sub-layer itself.  To facilitate these residual connections, all sub-layers in the model, as well as the embedding layers, produce outputs of dimension </content><formula>d_{\text{model}}=512</formula>.</text>
+  <heading level="5">Decoder:</heading>
+  <text>The decoder is also composed of a stack of <formula>N=6</formula><content> identical layers.  In addition to the two sub-layers in each encoder layer, the decoder inserts a third sub-layer, which performs multi-head attention over the output of the encoder stack.  Similar to the encoder, we employ residual connections around each of the sub-layers, followed by layer normalization.  We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions.  This masking, combined with fact that the output embeddings are offset by one position, ensures that the predictions for position </content><formula>i</formula> can depend only on the known outputs at positions less than <formula>i</formula>.</text>
   <heading level="3">Attention</heading>
   <text><content>An attention function can be described as mapping a query and a set of key-value pairs to an output, where the query, keys, values, and output are all vectors.  The output is computed as a weighted sum of the values, where the weight assigned to each value is computed by a compatibility function of the query with the corresponding key.</content></text>
   <heading level="4">Scaled Dot-Product Attention</heading>
@@ -182,12 +184,10 @@
   <footnote>To illustrate why the dot products get large, assume that the components of <formula>q</formula> and <formula>k</formula> are independent random variables with mean <formula>0</formula> and variance <formula>1</formula><content>.  Then their dot product, </content><formula>q \cdot k = \sum_{i=1}^{d_k} q_ik_i</formula>, has mean <formula>0</formula> and variance <formula>d_k</formula>.</footnote>
   <text>. To counteract this effect, we scale the dot products by <formula>\frac{1}{\sqrt{d_k}}</formula>.</text>
   <heading level="4">Multi-Head Attention</heading>
-  <text>[t]0.5</text>
   <text>Scaled Dot-Product Attention</text>
   <picture>
     <caption>(left) Scaled Dot-Product Attention. (right) Multi-Head Attention consists of several attention layers running in parallel.</caption>
   </picture>
-  <text>[t]0.5</text>
   <text>Multi-Head Attention</text>
   <picture></picture>
   <text>Instead of performing a single attention function with <formula>d_{\text{model}}</formula>-dimensional keys, values and queries, we found it beneficial to linearly project the queries, keys and values <formula>h</formula> times with different, learned linear projections to <formula>d_k</formula>, <formula>d_k</formula> and <formula>d_v</formula> dimensions, respectively. On each of these projected versions of queries, keys and values we then perform the attention function in parallel, yielding <formula>d_v</formula>-dimensional output values. These are concatenated and once again projected, resulting in the final values, as depicted in Figure [fig:multi-head-att].</text>
@@ -248,7 +248,7 @@
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0exSelf-Attention
+    Self-Attention
     <fcel/>
     <text><formula>O(n^2 \cdot d)</formula></text>
     <fcel/>
@@ -303,8 +303,10 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <text>This corresponds to increasing the learning rate linearly for the first <formula>warmup\_steps</formula><content> training steps, and decreasing it thereafter proportionally to the inverse square root of the step number.  We used </content><formula>warmup\_steps=4000</formula>.</text>
   <heading level="3">Regularization</heading>
   <text>We employ three types of regularization during training:</text>
-  <text><content>Residual Dropout We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of </content><formula>P_{drop}=0.1</formula>.</text>
-  <text>Label Smoothing During training, we employed label smoothing of value <formula>\epsilon_{ls}=0.1</formula><content> [DBLP:journals/corr/SzegedyVISW15].  This hurts perplexity, as the model learns to be more unsure, but improves accuracy and BLEU score.</content></text>
+  <heading level="5">Residual Dropout</heading>
+  <text><content>We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of </content><formula>P_{drop}=0.1</formula>.</text>
+  <heading level="5">Label Smoothing</heading>
+  <text>During training, we employed label smoothing of value <formula>\epsilon_{ls}=0.1</formula><content> [DBLP:journals/corr/SzegedyVISW15].  This hurts perplexity, as the model learns to be more unsure, but improves accuracy and BLEU score.</content></text>
   <heading level="2">Results</heading>
   <heading level="3">Machine Translation</heading>
   <table>
@@ -319,8 +321,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     Training Cost (FLOPs)
     <lcel/>
     <nl/>
-    <fcel/>
-    2-3 5-6
+    <ucel/>
     <fcel/>
     EN-DE
     <fcel/>
@@ -387,7 +388,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.2\cdot10^{20}</formula></text>
     <nl/>
     <fcel/>
-    0pt2.0exDeep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
+    Deep-Att + PosUnk Ensemble \citep{DBLP:journals/corr/ZhouCWLX16}
     <ecel/>
     <fcel/>
     40.4
@@ -421,7 +422,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>1.2\cdot10^{21}</formula></text>
     <nl/>
     <fcel/>
-    1pt-1pt0pt 0pt2.2exTransformer (base model)
+    Transformer (base model)
     <fcel/>
     27.3
     <fcel/>
@@ -452,8 +453,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <heading level="3">Model Variations</heading>
   <table>
     <caption><content>Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities.</content></caption>
-    <fcel/>
-    0pt2.0ex
+    <ecel/>
     <fcel/>
     <text><formula>N</formula></text>
     <fcel/>
@@ -498,7 +498,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <text><formula>\times10^6</formula></text>
     <nl/>
     <fcel/>
-    0pt2.0ex base
+    base
     <fcel/>
     6
     <fcel/>
@@ -525,7 +525,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     65
     <nl/>
     <fcel/>
-    0pt2.0ex (A)
+    (A)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -602,7 +602,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (B)
+    (B)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -639,7 +639,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     60
     <nl/>
     <fcel/>
-    0pt2.0ex (C)
+    (C)
     <fcel/>
     2
     <ecel/>
@@ -770,7 +770,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     90
     <nl/>
     <fcel/>
-    0pt2.0ex (D)
+    (D)
     <ecel/>
     <ecel/>
     <ecel/>
@@ -839,7 +839,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex (E)
+    (E)
     <ecel/>
     <fcel/>
     positional embedding instead of sinusoids
@@ -857,7 +857,7 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     <ecel/>
     <nl/>
     <fcel/>
-    0pt2.0ex big
+    big
     <fcel/>
     6
     <fcel/>
@@ -923,14 +923,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     91.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     WSJ only, discriminative
     <fcel/>
     91.3
     <nl/>
     <fcel/>
-    1pt-1pt0pt Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
+    Zhu et al. (2013) \cite{zhu-EtAl:2013:ACL}
     <fcel/>
     semi-supervised
     <fcel/>
@@ -958,14 +958,14 @@ lrate = d_{\text{model}}^{-0.5} \cdot
     92.1
     <nl/>
     <fcel/>
-    1pt-1pt0pt Transformer (4 layers)
+    Transformer (4 layers)
     <fcel/>
     semi-supervised
     <fcel/>
     92.7
     <nl/>
     <fcel/>
-    1pt-1pt0pt Luong et al. (2015) \cite{multiseq2seq}
+    Luong et al. (2015) \cite{multiseq2seq}
     <fcel/>
     multi-task
     <fcel/>
@@ -989,7 +989,8 @@ lrate = d_{\text{model}}^{-0.5} \cdot
   <text>For translation tasks, the Transformer can be trained significantly faster than architectures based on recurrent or convolutional layers. On both WMT 2014 English-to-German and WMT 2014 English-to-French translation tasks, we achieve a new state of the art. In the former task our best model outperforms even all previously reported ensembles.</text>
   <text>We are excited about the future of attention-based models and plan to apply them to other tasks. We plan to extend the Transformer to problems involving input and output modalities other than text and to investigate local, restricted attention mechanisms to efficiently handle large inputs and outputs such as images, audio and video. Making generation less sequential is another research goals of ours.</text>
   <text>The code we used to train and evaluate our models is available at https://github.com/tensorflow/tensor2tensor.</text>
-  <text>Acknowledgements We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration.</text>
+  <heading level="5">Acknowledgements</heading>
+  <text>We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration.</text>
   <heading level="2">References</heading>
   <list>
     <ldiv/>

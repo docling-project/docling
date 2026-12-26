@@ -178,13 +178,13 @@
         "$ref": "#/texts/77"
       },
       {
-        "$ref": "#/texts/87"
+        "$ref": "#/texts/78"
       },
       {
-        "$ref": "#/texts/95"
+        "$ref": "#/texts/88"
       },
       {
-        "$ref": "#/texts/96"
+        "$ref": "#/texts/89"
       },
       {
         "$ref": "#/texts/97"
@@ -193,25 +193,31 @@
         "$ref": "#/texts/98"
       },
       {
-        "$ref": "#/texts/106"
+        "$ref": "#/texts/99"
       },
       {
-        "$ref": "#/texts/114"
+        "$ref": "#/texts/100"
       },
       {
-        "$ref": "#/texts/115"
+        "$ref": "#/texts/108"
       },
       {
-        "$ref": "#/texts/119"
+        "$ref": "#/texts/116"
       },
       {
-        "$ref": "#/texts/127"
+        "$ref": "#/texts/117"
       },
       {
-        "$ref": "#/texts/143"
+        "$ref": "#/texts/121"
       },
       {
-        "$ref": "#/texts/147"
+        "$ref": "#/texts/129"
+      },
+      {
+        "$ref": "#/texts/145"
+      },
+      {
+        "$ref": "#/texts/149"
       },
       {
         "$ref": "#/groups/16"
@@ -343,34 +349,34 @@
         "$ref": "#/texts/329"
       },
       {
-        "$ref": "#/texts/333"
+        "$ref": "#/texts/330"
       },
       {
-        "$ref": "#/texts/337"
+        "$ref": "#/texts/334"
       },
       {
-        "$ref": "#/texts/338"
+        "$ref": "#/texts/335"
       },
       {
         "$ref": "#/texts/339"
       },
       {
+        "$ref": "#/texts/340"
+      },
+      {
+        "$ref": "#/texts/341"
+      },
+      {
         "$ref": "#/tables/1"
       },
       {
-        "$ref": "#/texts/368"
+        "$ref": "#/texts/370"
       },
       {
-        "$ref": "#/texts/378"
+        "$ref": "#/texts/380"
       },
       {
-        "$ref": "#/texts/388"
-      },
-      {
-        "$ref": "#/texts/396"
-      },
-      {
-        "$ref": "#/texts/397"
+        "$ref": "#/texts/390"
       },
       {
         "$ref": "#/texts/398"
@@ -382,25 +388,22 @@
         "$ref": "#/texts/400"
       },
       {
+        "$ref": "#/texts/401"
+      },
+      {
+        "$ref": "#/texts/402"
+      },
+      {
         "$ref": "#/tables/2"
-      },
-      {
-        "$ref": "#/texts/419"
-      },
-      {
-        "$ref": "#/texts/420"
       },
       {
         "$ref": "#/texts/421"
       },
       {
-        "$ref": "#/texts/425"
+        "$ref": "#/texts/422"
       },
       {
-        "$ref": "#/texts/426"
-      },
-      {
-        "$ref": "#/tables/3"
+        "$ref": "#/texts/423"
       },
       {
         "$ref": "#/texts/427"
@@ -409,13 +412,16 @@
         "$ref": "#/texts/428"
       },
       {
-        "$ref": "#/texts/432"
+        "$ref": "#/tables/3"
       },
       {
-        "$ref": "#/texts/440"
+        "$ref": "#/texts/429"
       },
       {
-        "$ref": "#/texts/441"
+        "$ref": "#/texts/430"
+      },
+      {
+        "$ref": "#/texts/434"
       },
       {
         "$ref": "#/texts/442"
@@ -439,10 +445,19 @@
         "$ref": "#/texts/448"
       },
       {
+        "$ref": "#/texts/449"
+      },
+      {
+        "$ref": "#/texts/450"
+      },
+      {
+        "$ref": "#/texts/451"
+      },
+      {
         "$ref": "#/groups/110"
       },
       {
-        "$ref": "#/texts/489"
+        "$ref": "#/texts/492"
       },
       {
         "$ref": "#/groups/111"
@@ -640,12 +655,9 @@
     {
       "self_ref": "#/groups/8",
       "parent": {
-        "$ref": "#/texts/77"
+        "$ref": "#/texts/78"
       },
       "children": [
-        {
-          "$ref": "#/texts/78"
-        },
         {
           "$ref": "#/texts/79"
         },
@@ -669,6 +681,9 @@
         },
         {
           "$ref": "#/texts/86"
+        },
+        {
+          "$ref": "#/texts/87"
         }
       ],
       "content_layer": "body",
@@ -678,15 +693,9 @@
     {
       "self_ref": "#/groups/9",
       "parent": {
-        "$ref": "#/texts/87"
+        "$ref": "#/texts/89"
       },
       "children": [
-        {
-          "$ref": "#/texts/88"
-        },
-        {
-          "$ref": "#/texts/89"
-        },
         {
           "$ref": "#/texts/90"
         },
@@ -701,6 +710,12 @@
         },
         {
           "$ref": "#/texts/94"
+        },
+        {
+          "$ref": "#/texts/95"
+        },
+        {
+          "$ref": "#/texts/96"
         }
       ],
       "content_layer": "body",
@@ -710,15 +725,9 @@
     {
       "self_ref": "#/groups/10",
       "parent": {
-        "$ref": "#/texts/98"
+        "$ref": "#/texts/100"
       },
       "children": [
-        {
-          "$ref": "#/texts/99"
-        },
-        {
-          "$ref": "#/texts/100"
-        },
         {
           "$ref": "#/texts/101"
         },
@@ -733,6 +742,12 @@
         },
         {
           "$ref": "#/texts/105"
+        },
+        {
+          "$ref": "#/texts/106"
+        },
+        {
+          "$ref": "#/texts/107"
         }
       ],
       "content_layer": "body",
@@ -742,15 +757,9 @@
     {
       "self_ref": "#/groups/11",
       "parent": {
-        "$ref": "#/texts/106"
+        "$ref": "#/texts/108"
       },
       "children": [
-        {
-          "$ref": "#/texts/107"
-        },
-        {
-          "$ref": "#/texts/108"
-        },
         {
           "$ref": "#/texts/109"
         },
@@ -765,6 +774,12 @@
         },
         {
           "$ref": "#/texts/113"
+        },
+        {
+          "$ref": "#/texts/114"
+        },
+        {
+          "$ref": "#/texts/115"
         }
       ],
       "content_layer": "body",
@@ -774,17 +789,17 @@
     {
       "self_ref": "#/groups/12",
       "parent": {
-        "$ref": "#/texts/115"
+        "$ref": "#/texts/117"
       },
       "children": [
         {
-          "$ref": "#/texts/116"
-        },
-        {
-          "$ref": "#/texts/117"
-        },
-        {
           "$ref": "#/texts/118"
+        },
+        {
+          "$ref": "#/texts/119"
+        },
+        {
+          "$ref": "#/texts/120"
         }
       ],
       "content_layer": "body",
@@ -794,15 +809,9 @@
     {
       "self_ref": "#/groups/13",
       "parent": {
-        "$ref": "#/texts/119"
+        "$ref": "#/texts/121"
       },
       "children": [
-        {
-          "$ref": "#/texts/120"
-        },
-        {
-          "$ref": "#/texts/121"
-        },
         {
           "$ref": "#/texts/122"
         },
@@ -817,6 +826,12 @@
         },
         {
           "$ref": "#/texts/126"
+        },
+        {
+          "$ref": "#/texts/127"
+        },
+        {
+          "$ref": "#/texts/128"
         }
       ],
       "content_layer": "body",
@@ -826,15 +841,9 @@
     {
       "self_ref": "#/groups/14",
       "parent": {
-        "$ref": "#/texts/127"
+        "$ref": "#/texts/129"
       },
       "children": [
-        {
-          "$ref": "#/texts/128"
-        },
-        {
-          "$ref": "#/texts/129"
-        },
         {
           "$ref": "#/texts/130"
         },
@@ -873,6 +882,12 @@
         },
         {
           "$ref": "#/texts/142"
+        },
+        {
+          "$ref": "#/texts/143"
+        },
+        {
+          "$ref": "#/texts/144"
         }
       ],
       "content_layer": "body",
@@ -882,17 +897,17 @@
     {
       "self_ref": "#/groups/15",
       "parent": {
-        "$ref": "#/texts/143"
+        "$ref": "#/texts/145"
       },
       "children": [
         {
-          "$ref": "#/texts/144"
-        },
-        {
-          "$ref": "#/texts/145"
-        },
-        {
           "$ref": "#/texts/146"
+        },
+        {
+          "$ref": "#/texts/147"
+        },
+        {
+          "$ref": "#/texts/148"
         }
       ],
       "content_layer": "body",
@@ -906,16 +921,10 @@
       },
       "children": [
         {
-          "$ref": "#/texts/148"
-        },
-        {
-          "$ref": "#/texts/149"
+          "$ref": "#/texts/150"
         },
         {
           "$ref": "#/pictures/1"
-        },
-        {
-          "$ref": "#/texts/150"
         },
         {
           "$ref": "#/texts/151"
@@ -1774,17 +1783,17 @@
     {
       "self_ref": "#/groups/56",
       "parent": {
-        "$ref": "#/texts/329"
+        "$ref": "#/texts/330"
       },
       "children": [
-        {
-          "$ref": "#/texts/330"
-        },
         {
           "$ref": "#/texts/331"
         },
         {
           "$ref": "#/texts/332"
+        },
+        {
+          "$ref": "#/texts/333"
         }
       ],
       "content_layer": "body",
@@ -1794,17 +1803,17 @@
     {
       "self_ref": "#/groups/57",
       "parent": {
-        "$ref": "#/texts/333"
+        "$ref": "#/texts/335"
       },
       "children": [
         {
-          "$ref": "#/texts/334"
-        },
-        {
-          "$ref": "#/texts/335"
-        },
-        {
           "$ref": "#/texts/336"
+        },
+        {
+          "$ref": "#/texts/337"
+        },
+        {
+          "$ref": "#/texts/338"
         }
       ],
       "content_layer": "body",
@@ -1818,34 +1827,6 @@
       },
       "children": [
         {
-          "$ref": "#/texts/340"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "unspecified"
-    },
-    {
-      "self_ref": "#/groups/59",
-      "parent": {
-        "$ref": "#/texts/340"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/341"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/60",
-      "parent": {
-        "$ref": "#/tables/1"
-      },
-      "children": [
-        {
           "$ref": "#/texts/342"
         }
       ],
@@ -1854,7 +1835,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/61",
+      "self_ref": "#/groups/59",
       "parent": {
         "$ref": "#/texts/342"
       },
@@ -1868,7 +1849,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/62",
+      "self_ref": "#/groups/60",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -1882,7 +1863,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/63",
+      "self_ref": "#/groups/61",
       "parent": {
         "$ref": "#/texts/344"
       },
@@ -1896,7 +1877,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/64",
+      "self_ref": "#/groups/62",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -1910,7 +1891,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/65",
+      "self_ref": "#/groups/63",
       "parent": {
         "$ref": "#/texts/346"
       },
@@ -1924,7 +1905,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/66",
+      "self_ref": "#/groups/64",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -1938,7 +1919,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/67",
+      "self_ref": "#/groups/65",
       "parent": {
         "$ref": "#/texts/348"
       },
@@ -1952,7 +1933,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/68",
+      "self_ref": "#/groups/66",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -1966,7 +1947,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/69",
+      "self_ref": "#/groups/67",
       "parent": {
         "$ref": "#/texts/350"
       },
@@ -1980,7 +1961,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/70",
+      "self_ref": "#/groups/68",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -1994,7 +1975,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/71",
+      "self_ref": "#/groups/69",
       "parent": {
         "$ref": "#/texts/352"
       },
@@ -2008,7 +1989,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/72",
+      "self_ref": "#/groups/70",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2022,7 +2003,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/73",
+      "self_ref": "#/groups/71",
       "parent": {
         "$ref": "#/texts/354"
       },
@@ -2036,7 +2017,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/74",
+      "self_ref": "#/groups/72",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2050,7 +2031,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/75",
+      "self_ref": "#/groups/73",
       "parent": {
         "$ref": "#/texts/356"
       },
@@ -2064,7 +2045,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/76",
+      "self_ref": "#/groups/74",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2078,7 +2059,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/77",
+      "self_ref": "#/groups/75",
       "parent": {
         "$ref": "#/texts/358"
       },
@@ -2092,7 +2073,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/78",
+      "self_ref": "#/groups/76",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2106,7 +2087,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/79",
+      "self_ref": "#/groups/77",
       "parent": {
         "$ref": "#/texts/360"
       },
@@ -2120,7 +2101,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/80",
+      "self_ref": "#/groups/78",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2134,7 +2115,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/81",
+      "self_ref": "#/groups/79",
       "parent": {
         "$ref": "#/texts/362"
       },
@@ -2148,7 +2129,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/82",
+      "self_ref": "#/groups/80",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2162,7 +2143,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/83",
+      "self_ref": "#/groups/81",
       "parent": {
         "$ref": "#/texts/364"
       },
@@ -2176,7 +2157,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/84",
+      "self_ref": "#/groups/82",
       "parent": {
         "$ref": "#/tables/1"
       },
@@ -2190,7 +2171,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/85",
+      "self_ref": "#/groups/83",
       "parent": {
         "$ref": "#/texts/366"
       },
@@ -2204,17 +2185,39 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/86",
+      "self_ref": "#/groups/84",
+      "parent": {
+        "$ref": "#/tables/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/368"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/85",
       "parent": {
         "$ref": "#/texts/368"
       },
       "children": [
         {
           "$ref": "#/texts/369"
-        },
-        {
-          "$ref": "#/texts/370"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/86",
+      "parent": {
+        "$ref": "#/texts/370"
+      },
+      "children": [
         {
           "$ref": "#/texts/371"
         },
@@ -2235,6 +2238,12 @@
         },
         {
           "$ref": "#/texts/377"
+        },
+        {
+          "$ref": "#/texts/378"
+        },
+        {
+          "$ref": "#/texts/379"
         }
       ],
       "content_layer": "body",
@@ -2244,15 +2253,9 @@
     {
       "self_ref": "#/groups/87",
       "parent": {
-        "$ref": "#/texts/378"
+        "$ref": "#/texts/380"
       },
       "children": [
-        {
-          "$ref": "#/texts/379"
-        },
-        {
-          "$ref": "#/texts/380"
-        },
         {
           "$ref": "#/texts/381"
         },
@@ -2273,6 +2276,12 @@
         },
         {
           "$ref": "#/texts/387"
+        },
+        {
+          "$ref": "#/texts/388"
+        },
+        {
+          "$ref": "#/texts/389"
         }
       ],
       "content_layer": "body",
@@ -2282,15 +2291,9 @@
     {
       "self_ref": "#/groups/88",
       "parent": {
-        "$ref": "#/texts/388"
+        "$ref": "#/texts/390"
       },
       "children": [
-        {
-          "$ref": "#/texts/389"
-        },
-        {
-          "$ref": "#/texts/390"
-        },
         {
           "$ref": "#/texts/391"
         },
@@ -2305,6 +2308,12 @@
         },
         {
           "$ref": "#/texts/395"
+        },
+        {
+          "$ref": "#/texts/396"
+        },
+        {
+          "$ref": "#/texts/397"
         }
       ],
       "content_layer": "body",
@@ -2318,34 +2327,6 @@
       },
       "children": [
         {
-          "$ref": "#/texts/401"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "unspecified"
-    },
-    {
-      "self_ref": "#/groups/90",
-      "parent": {
-        "$ref": "#/texts/401"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/402"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/91",
-      "parent": {
-        "$ref": "#/tables/2"
-      },
-      "children": [
-        {
           "$ref": "#/texts/403"
         }
       ],
@@ -2354,7 +2335,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/92",
+      "self_ref": "#/groups/90",
       "parent": {
         "$ref": "#/texts/403"
       },
@@ -2368,7 +2349,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/93",
+      "self_ref": "#/groups/91",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2382,7 +2363,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/94",
+      "self_ref": "#/groups/92",
       "parent": {
         "$ref": "#/texts/405"
       },
@@ -2396,7 +2377,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/95",
+      "self_ref": "#/groups/93",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2410,7 +2391,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/96",
+      "self_ref": "#/groups/94",
       "parent": {
         "$ref": "#/texts/407"
       },
@@ -2424,7 +2405,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/97",
+      "self_ref": "#/groups/95",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2438,7 +2419,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/98",
+      "self_ref": "#/groups/96",
       "parent": {
         "$ref": "#/texts/409"
       },
@@ -2452,7 +2433,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/99",
+      "self_ref": "#/groups/97",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2466,7 +2447,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/100",
+      "self_ref": "#/groups/98",
       "parent": {
         "$ref": "#/texts/411"
       },
@@ -2480,7 +2461,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/101",
+      "self_ref": "#/groups/99",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2494,7 +2475,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/102",
+      "self_ref": "#/groups/100",
       "parent": {
         "$ref": "#/texts/413"
       },
@@ -2508,7 +2489,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/103",
+      "self_ref": "#/groups/101",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2522,7 +2503,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/104",
+      "self_ref": "#/groups/102",
       "parent": {
         "$ref": "#/texts/415"
       },
@@ -2536,7 +2517,7 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/105",
+      "self_ref": "#/groups/103",
       "parent": {
         "$ref": "#/tables/2"
       },
@@ -2550,7 +2531,7 @@
       "label": "unspecified"
     },
     {
-      "self_ref": "#/groups/106",
+      "self_ref": "#/groups/104",
       "parent": {
         "$ref": "#/texts/417"
       },
@@ -2564,19 +2545,47 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/107",
+      "self_ref": "#/groups/105",
       "parent": {
-        "$ref": "#/texts/421"
+        "$ref": "#/tables/2"
       },
       "children": [
         {
-          "$ref": "#/texts/422"
-        },
+          "$ref": "#/texts/419"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/106",
+      "parent": {
+        "$ref": "#/texts/419"
+      },
+      "children": [
         {
-          "$ref": "#/texts/423"
-        },
+          "$ref": "#/texts/420"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/107",
+      "parent": {
+        "$ref": "#/texts/423"
+      },
+      "children": [
         {
           "$ref": "#/texts/424"
+        },
+        {
+          "$ref": "#/texts/425"
+        },
+        {
+          "$ref": "#/texts/426"
         }
       ],
       "content_layer": "body",
@@ -2586,17 +2595,17 @@
     {
       "self_ref": "#/groups/108",
       "parent": {
-        "$ref": "#/texts/428"
+        "$ref": "#/texts/430"
       },
       "children": [
         {
-          "$ref": "#/texts/429"
-        },
-        {
-          "$ref": "#/texts/430"
-        },
-        {
           "$ref": "#/texts/431"
+        },
+        {
+          "$ref": "#/texts/432"
+        },
+        {
+          "$ref": "#/texts/433"
         }
       ],
       "content_layer": "body",
@@ -2606,15 +2615,9 @@
     {
       "self_ref": "#/groups/109",
       "parent": {
-        "$ref": "#/texts/432"
+        "$ref": "#/texts/434"
       },
       "children": [
-        {
-          "$ref": "#/texts/433"
-        },
-        {
-          "$ref": "#/texts/434"
-        },
         {
           "$ref": "#/texts/435"
         },
@@ -2629,6 +2632,12 @@
         },
         {
           "$ref": "#/texts/439"
+        },
+        {
+          "$ref": "#/texts/440"
+        },
+        {
+          "$ref": "#/texts/441"
         }
       ],
       "content_layer": "body",
@@ -2641,15 +2650,6 @@
         "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/449"
-        },
-        {
-          "$ref": "#/texts/450"
-        },
-        {
-          "$ref": "#/texts/451"
-        },
         {
           "$ref": "#/texts/452"
         },
@@ -2760,6 +2760,15 @@
         },
         {
           "$ref": "#/texts/488"
+        },
+        {
+          "$ref": "#/texts/489"
+        },
+        {
+          "$ref": "#/texts/490"
+        },
+        {
+          "$ref": "#/texts/491"
         }
       ],
       "content_layer": "body",
@@ -2776,7 +2785,7 @@
           "$ref": "#/pictures/3"
         },
         {
-          "$ref": "#/texts/490"
+          "$ref": "#/texts/493"
         }
       ],
       "content_layer": "body",
@@ -2796,7 +2805,7 @@
           "$ref": "#/pictures/5"
         },
         {
-          "$ref": "#/texts/491"
+          "$ref": "#/texts/494"
         }
       ],
       "content_layer": "body",
@@ -2816,7 +2825,7 @@
           "$ref": "#/pictures/7"
         },
         {
-          "$ref": "#/texts/492"
+          "$ref": "#/texts/495"
         }
       ],
       "content_layer": "body",
@@ -3767,6 +3776,19 @@
       "parent": {
         "$ref": "#/body"
       },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Encoder:",
+      "text": "Encoder:",
+      "level": 4
+    },
+    {
+      "self_ref": "#/texts/78",
+      "parent": {
+        "$ref": "#/body"
+      },
       "children": [
         {
           "$ref": "#/groups/8"
@@ -3779,7 +3801,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/78",
+      "self_ref": "#/texts/79",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3787,11 +3809,11 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Encoder:The encoder is composed of a stack of ",
-      "text": "Encoder:The encoder is composed of a stack of "
+      "orig": "The encoder is composed of a stack of ",
+      "text": "The encoder is composed of a stack of "
     },
     {
-      "self_ref": "#/texts/79",
+      "self_ref": "#/texts/80",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3803,7 +3825,7 @@
       "text": "N=6"
     },
     {
-      "self_ref": "#/texts/80",
+      "self_ref": "#/texts/81",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3815,7 +3837,7 @@
       "text": " identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, position-wise fully connected feed-forward network.   We employ a residual connection [he2016deep] around each of the two sub-layers, followed by layer normalization [layernorm2016].  That is, the output of each sub-layer is "
     },
     {
-      "self_ref": "#/texts/81",
+      "self_ref": "#/texts/82",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3827,7 +3849,7 @@
       "text": "\\mathrm{LayerNorm}(x + \\mathrm{Sublayer}(x))"
     },
     {
-      "self_ref": "#/texts/82",
+      "self_ref": "#/texts/83",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3839,7 +3861,7 @@
       "text": ", where "
     },
     {
-      "self_ref": "#/texts/83",
+      "self_ref": "#/texts/84",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3851,7 +3873,7 @@
       "text": "\\mathrm{Sublayer}(x)"
     },
     {
-      "self_ref": "#/texts/84",
+      "self_ref": "#/texts/85",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3863,7 +3885,7 @@
       "text": " is the function implemented by the sub-layer itself.  To facilitate these residual connections, all sub-layers in the model, as well as the embedding layers, produce outputs of dimension "
     },
     {
-      "self_ref": "#/texts/85",
+      "self_ref": "#/texts/86",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3875,7 +3897,7 @@
       "text": "d_{\\text{model}}=512"
     },
     {
-      "self_ref": "#/texts/86",
+      "self_ref": "#/texts/87",
       "parent": {
         "$ref": "#/groups/8"
       },
@@ -3887,7 +3909,20 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/87",
+      "self_ref": "#/texts/88",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Decoder:",
+      "text": "Decoder:",
+      "level": 4
+    },
+    {
+      "self_ref": "#/texts/89",
       "parent": {
         "$ref": "#/body"
       },
@@ -3903,7 +3938,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/88",
+      "self_ref": "#/texts/90",
       "parent": {
         "$ref": "#/groups/9"
       },
@@ -3911,11 +3946,11 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Decoder:The decoder is also composed of a stack of ",
-      "text": "Decoder:The decoder is also composed of a stack of "
+      "orig": "The decoder is also composed of a stack of ",
+      "text": "The decoder is also composed of a stack of "
     },
     {
-      "self_ref": "#/texts/89",
+      "self_ref": "#/texts/91",
       "parent": {
         "$ref": "#/groups/9"
       },
@@ -3927,7 +3962,7 @@
       "text": "N=6"
     },
     {
-      "self_ref": "#/texts/90",
+      "self_ref": "#/texts/92",
       "parent": {
         "$ref": "#/groups/9"
       },
@@ -3937,30 +3972,6 @@
       "prov": [],
       "orig": " identical layers.  In addition to the two sub-layers in each encoder layer, the decoder inserts a third sub-layer, which performs multi-head attention over the output of the encoder stack.  Similar to the encoder, we employ residual connections around each of the sub-layers, followed by layer normalization.  We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions.  This masking, combined with fact that the output embeddings are offset by one position, ensures that the predictions for position ",
       "text": " identical layers.  In addition to the two sub-layers in each encoder layer, the decoder inserts a third sub-layer, which performs multi-head attention over the output of the encoder stack.  Similar to the encoder, we employ residual connections around each of the sub-layers, followed by layer normalization.  We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions.  This masking, combined with fact that the output embeddings are offset by one position, ensures that the predictions for position "
-    },
-    {
-      "self_ref": "#/texts/91",
-      "parent": {
-        "$ref": "#/groups/9"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "i",
-      "text": "i"
-    },
-    {
-      "self_ref": "#/texts/92",
-      "parent": {
-        "$ref": "#/groups/9"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " can depend only on the known outputs at positions less than ",
-      "text": " can depend only on the known outputs at positions less than "
     },
     {
       "self_ref": "#/texts/93",
@@ -3983,11 +3994,35 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
+      "orig": " can depend only on the known outputs at positions less than ",
+      "text": " can depend only on the known outputs at positions less than "
+    },
+    {
+      "self_ref": "#/texts/95",
+      "parent": {
+        "$ref": "#/groups/9"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "i",
+      "text": "i"
+    },
+    {
+      "self_ref": "#/texts/96",
+      "parent": {
+        "$ref": "#/groups/9"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
       "orig": ".",
       "text": "."
     },
     {
-      "self_ref": "#/texts/95",
+      "self_ref": "#/texts/97",
       "parent": {
         "$ref": "#/body"
       },
@@ -4000,7 +4035,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/96",
+      "self_ref": "#/texts/98",
       "parent": {
         "$ref": "#/body"
       },
@@ -4012,7 +4047,7 @@
       "text": "An attention function can be described as mapping a query and a set of key-value pairs to an output, where the query, keys, values, and output are all vectors.  The output is computed as a weighted sum of the values, where the weight assigned to each value is computed by a compatibility function of the query with the corresponding key."
     },
     {
-      "self_ref": "#/texts/97",
+      "self_ref": "#/texts/99",
       "parent": {
         "$ref": "#/body"
       },
@@ -4025,7 +4060,7 @@
       "level": 3
     },
     {
-      "self_ref": "#/texts/98",
+      "self_ref": "#/texts/100",
       "parent": {
         "$ref": "#/body"
       },
@@ -4041,7 +4076,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/99",
+      "self_ref": "#/texts/101",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4053,7 +4088,7 @@
       "text": "We call our particular attention \"Scaled Dot-Product Attention\" (Figure [fig:multi-head-att]).   The input consists of queries and keys of dimension "
     },
     {
-      "self_ref": "#/texts/100",
+      "self_ref": "#/texts/102",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4065,7 +4100,7 @@
       "text": "d_k"
     },
     {
-      "self_ref": "#/texts/101",
+      "self_ref": "#/texts/103",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4077,7 +4112,7 @@
       "text": ", and values of dimension "
     },
     {
-      "self_ref": "#/texts/102",
+      "self_ref": "#/texts/104",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4089,7 +4124,7 @@
       "text": "d_v"
     },
     {
-      "self_ref": "#/texts/103",
+      "self_ref": "#/texts/105",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4101,7 +4136,7 @@
       "text": ".  We compute the dot products of the query with all keys, divide each by "
     },
     {
-      "self_ref": "#/texts/104",
+      "self_ref": "#/texts/106",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4113,7 +4148,7 @@
       "text": "\\sqrt{d_k}"
     },
     {
-      "self_ref": "#/texts/105",
+      "self_ref": "#/texts/107",
       "parent": {
         "$ref": "#/groups/10"
       },
@@ -4125,7 +4160,7 @@
       "text": ", and apply a softmax function to obtain the weights on the values."
     },
     {
-      "self_ref": "#/texts/106",
+      "self_ref": "#/texts/108",
       "parent": {
         "$ref": "#/body"
       },
@@ -4141,7 +4176,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/107",
+      "self_ref": "#/texts/109",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4153,7 +4188,7 @@
       "text": "In practice, we compute the attention function on a set of queries simultaneously, packed together into a matrix "
     },
     {
-      "self_ref": "#/texts/108",
+      "self_ref": "#/texts/110",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4165,7 +4200,7 @@
       "text": "Q"
     },
     {
-      "self_ref": "#/texts/109",
+      "self_ref": "#/texts/111",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4177,7 +4212,7 @@
       "text": ".   The keys and values are also packed together into matrices "
     },
     {
-      "self_ref": "#/texts/110",
+      "self_ref": "#/texts/112",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4189,7 +4224,7 @@
       "text": "K"
     },
     {
-      "self_ref": "#/texts/111",
+      "self_ref": "#/texts/113",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4201,7 +4236,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/112",
+      "self_ref": "#/texts/114",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4213,7 +4248,7 @@
       "text": "V"
     },
     {
-      "self_ref": "#/texts/113",
+      "self_ref": "#/texts/115",
       "parent": {
         "$ref": "#/groups/11"
       },
@@ -4225,7 +4260,7 @@
       "text": ".  We compute the matrix of outputs as:"
     },
     {
-      "self_ref": "#/texts/114",
+      "self_ref": "#/texts/116",
       "parent": {
         "$ref": "#/body"
       },
@@ -4237,7 +4272,7 @@
       "text": "\\begin{equation}\n   \\mathrm{Attention}(Q, K, V) = \\mathrm{softmax}(\\frac{QK^T}{\\sqrt{d_k}})V\n\\end{equation}"
     },
     {
-      "self_ref": "#/texts/115",
+      "self_ref": "#/texts/117",
       "parent": {
         "$ref": "#/body"
       },
@@ -4253,7 +4288,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/116",
+      "self_ref": "#/texts/118",
       "parent": {
         "$ref": "#/groups/12"
       },
@@ -4265,7 +4300,7 @@
       "text": "The two most commonly used attention functions are additive attention [bahdanau2014neural], and dot-product (multiplicative) attention.  Dot-product attention is identical to our algorithm, except for the scaling factor of "
     },
     {
-      "self_ref": "#/texts/117",
+      "self_ref": "#/texts/119",
       "parent": {
         "$ref": "#/groups/12"
       },
@@ -4277,7 +4312,7 @@
       "text": "\\frac{1}{\\sqrt{d_k}}"
     },
     {
-      "self_ref": "#/texts/118",
+      "self_ref": "#/texts/120",
       "parent": {
         "$ref": "#/groups/12"
       },
@@ -4289,7 +4324,7 @@
       "text": ". Additive attention computes the compatibility function using a feed-forward network with a single hidden layer.  While the two are similar in theoretical complexity, dot-product attention is much faster and more space-efficient in practice, since it can be implemented using highly optimized matrix multiplication code."
     },
     {
-      "self_ref": "#/texts/119",
+      "self_ref": "#/texts/121",
       "parent": {
         "$ref": "#/body"
       },
@@ -4305,7 +4340,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/120",
+      "self_ref": "#/texts/122",
       "parent": {
         "$ref": "#/groups/13"
       },
@@ -4315,30 +4350,6 @@
       "prov": [],
       "orig": "While for small values of ",
       "text": "While for small values of "
-    },
-    {
-      "self_ref": "#/texts/121",
-      "parent": {
-        "$ref": "#/groups/13"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "d_k",
-      "text": "d_k"
-    },
-    {
-      "self_ref": "#/texts/122",
-      "parent": {
-        "$ref": "#/groups/13"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " the two mechanisms perform similarly, additive attention outperforms dot product attention without scaling for larger values of ",
-      "text": " the two mechanisms perform similarly, additive attention outperforms dot product attention without scaling for larger values of "
     },
     {
       "self_ref": "#/texts/123",
@@ -4361,8 +4372,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of ",
-      "text": " [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of "
+      "orig": " the two mechanisms perform similarly, additive attention outperforms dot product attention without scaling for larger values of ",
+      "text": " the two mechanisms perform similarly, additive attention outperforms dot product attention without scaling for larger values of "
     },
     {
       "self_ref": "#/texts/125",
@@ -4385,11 +4396,35 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
+      "orig": " [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of ",
+      "text": " [DBLP:journals/corr/BritzGLL17]. We suspect that for large values of "
+    },
+    {
+      "self_ref": "#/texts/127",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "d_k",
+      "text": "d_k"
+    },
+    {
+      "self_ref": "#/texts/128",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
       "orig": ", the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients",
       "text": ", the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients"
     },
     {
-      "self_ref": "#/texts/127",
+      "self_ref": "#/texts/129",
       "parent": {
         "$ref": "#/body"
       },
@@ -4405,7 +4440,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/128",
+      "self_ref": "#/texts/130",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4417,7 +4452,7 @@
       "text": "To illustrate why the dot products get large, assume that the components of "
     },
     {
-      "self_ref": "#/texts/129",
+      "self_ref": "#/texts/131",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4429,7 +4464,7 @@
       "text": "q"
     },
     {
-      "self_ref": "#/texts/130",
+      "self_ref": "#/texts/132",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4441,7 +4476,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/131",
+      "self_ref": "#/texts/133",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4453,7 +4488,7 @@
       "text": "k"
     },
     {
-      "self_ref": "#/texts/132",
+      "self_ref": "#/texts/134",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4465,7 +4500,7 @@
       "text": " are independent random variables with mean "
     },
     {
-      "self_ref": "#/texts/133",
+      "self_ref": "#/texts/135",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4477,7 +4512,7 @@
       "text": "0"
     },
     {
-      "self_ref": "#/texts/134",
+      "self_ref": "#/texts/136",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4489,7 +4524,7 @@
       "text": " and variance "
     },
     {
-      "self_ref": "#/texts/135",
+      "self_ref": "#/texts/137",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4501,7 +4536,7 @@
       "text": "1"
     },
     {
-      "self_ref": "#/texts/136",
+      "self_ref": "#/texts/138",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4513,7 +4548,7 @@
       "text": ".  Then their dot product, "
     },
     {
-      "self_ref": "#/texts/137",
+      "self_ref": "#/texts/139",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4525,7 +4560,7 @@
       "text": "q \\cdot k = \\sum_{i=1}^{d_k} q_ik_i"
     },
     {
-      "self_ref": "#/texts/138",
+      "self_ref": "#/texts/140",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4537,7 +4572,7 @@
       "text": ", has mean "
     },
     {
-      "self_ref": "#/texts/139",
+      "self_ref": "#/texts/141",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4549,7 +4584,7 @@
       "text": "0"
     },
     {
-      "self_ref": "#/texts/140",
+      "self_ref": "#/texts/142",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4561,7 +4596,7 @@
       "text": " and variance "
     },
     {
-      "self_ref": "#/texts/141",
+      "self_ref": "#/texts/143",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4573,7 +4608,7 @@
       "text": "d_k"
     },
     {
-      "self_ref": "#/texts/142",
+      "self_ref": "#/texts/144",
       "parent": {
         "$ref": "#/groups/14"
       },
@@ -4585,7 +4620,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/143",
+      "self_ref": "#/texts/145",
       "parent": {
         "$ref": "#/body"
       },
@@ -4601,7 +4636,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/144",
+      "self_ref": "#/texts/146",
       "parent": {
         "$ref": "#/groups/15"
       },
@@ -4613,7 +4648,7 @@
       "text": ". To counteract this effect, we scale the dot products by "
     },
     {
-      "self_ref": "#/texts/145",
+      "self_ref": "#/texts/147",
       "parent": {
         "$ref": "#/groups/15"
       },
@@ -4625,7 +4660,7 @@
       "text": "\\frac{1}{\\sqrt{d_k}}"
     },
     {
-      "self_ref": "#/texts/146",
+      "self_ref": "#/texts/148",
       "parent": {
         "$ref": "#/groups/15"
       },
@@ -4637,7 +4672,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/147",
+      "self_ref": "#/texts/149",
       "parent": {
         "$ref": "#/body"
       },
@@ -4650,19 +4685,7 @@
       "level": 3
     },
     {
-      "self_ref": "#/texts/148",
-      "parent": {
-        "$ref": "#/groups/16"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "[t]0.5",
-      "text": "[t]0.5"
-    },
-    {
-      "self_ref": "#/texts/149",
+      "self_ref": "#/texts/150",
       "parent": {
         "$ref": "#/groups/16"
       },
@@ -4672,18 +4695,6 @@
       "prov": [],
       "orig": "Scaled Dot-Product Attention",
       "text": "Scaled Dot-Product Attention"
-    },
-    {
-      "self_ref": "#/texts/150",
-      "parent": {
-        "$ref": "#/groups/16"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "[t]0.5",
-      "text": "[t]0.5"
     },
     {
       "self_ref": "#/texts/151",
@@ -6946,6 +6957,19 @@
       "parent": {
         "$ref": "#/body"
       },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Residual Dropout",
+      "text": "Residual Dropout",
+      "level": 4
+    },
+    {
+      "self_ref": "#/texts/330",
+      "parent": {
+        "$ref": "#/body"
+      },
       "children": [
         {
           "$ref": "#/groups/56"
@@ -6958,7 +6982,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/330",
+      "self_ref": "#/texts/331",
       "parent": {
         "$ref": "#/groups/56"
       },
@@ -6966,11 +6990,11 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Residual Dropout We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of ",
-      "text": "Residual Dropout We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of "
+      "orig": "We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of ",
+      "text": "We apply dropout [srivastava2014dropout] to the output of each sub-layer, before it is added to the sub-layer input and normalized.   In addition, we apply dropout to the sums of the embeddings and the positional encodings in both the encoder and decoder stacks.  For the base model, we use a rate of "
     },
     {
-      "self_ref": "#/texts/331",
+      "self_ref": "#/texts/332",
       "parent": {
         "$ref": "#/groups/56"
       },
@@ -6982,7 +7006,7 @@
       "text": "P_{drop}=0.1"
     },
     {
-      "self_ref": "#/texts/332",
+      "self_ref": "#/texts/333",
       "parent": {
         "$ref": "#/groups/56"
       },
@@ -6994,7 +7018,20 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/333",
+      "self_ref": "#/texts/334",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Label Smoothing",
+      "text": "Label Smoothing",
+      "level": 4
+    },
+    {
+      "self_ref": "#/texts/335",
       "parent": {
         "$ref": "#/body"
       },
@@ -7010,7 +7047,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/334",
+      "self_ref": "#/texts/336",
       "parent": {
         "$ref": "#/groups/57"
       },
@@ -7018,11 +7055,11 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Label Smoothing During training, we employed label smoothing of value ",
-      "text": "Label Smoothing During training, we employed label smoothing of value "
+      "orig": "During training, we employed label smoothing of value ",
+      "text": "During training, we employed label smoothing of value "
     },
     {
-      "self_ref": "#/texts/335",
+      "self_ref": "#/texts/337",
       "parent": {
         "$ref": "#/groups/57"
       },
@@ -7034,7 +7071,7 @@
       "text": "\\epsilon_{ls}=0.1"
     },
     {
-      "self_ref": "#/texts/336",
+      "self_ref": "#/texts/338",
       "parent": {
         "$ref": "#/groups/57"
       },
@@ -7046,7 +7083,7 @@
       "text": " [DBLP:journals/corr/SzegedyVISW15].  This hurts perplexity, as the model learns to be more unsure, but improves accuracy and BLEU score."
     },
     {
-      "self_ref": "#/texts/337",
+      "self_ref": "#/texts/339",
       "parent": {
         "$ref": "#/body"
       },
@@ -7059,7 +7096,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/338",
+      "self_ref": "#/texts/340",
       "parent": {
         "$ref": "#/body"
       },
@@ -7072,7 +7109,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/339",
+      "self_ref": "#/texts/341",
       "parent": {
         "$ref": "#/body"
       },
@@ -7084,7 +7121,7 @@
       "text": "The Transformer achieves better BLEU scores than previous state-of-the-art models on the English-to-German and English-to-French newstest2014 tests at a fraction of the training cost."
     },
     {
-      "self_ref": "#/texts/340",
+      "self_ref": "#/texts/342",
       "parent": {
         "$ref": "#/groups/58"
       },
@@ -7100,7 +7137,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/341",
+      "self_ref": "#/texts/343",
       "parent": {
         "$ref": "#/groups/59"
       },
@@ -7112,7 +7149,7 @@
       "text": "1.0\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/342",
+      "self_ref": "#/texts/344",
       "parent": {
         "$ref": "#/groups/60"
       },
@@ -7128,7 +7165,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/343",
+      "self_ref": "#/texts/345",
       "parent": {
         "$ref": "#/groups/61"
       },
@@ -7140,7 +7177,7 @@
       "text": "2.3\\cdot10^{19}"
     },
     {
-      "self_ref": "#/texts/344",
+      "self_ref": "#/texts/346",
       "parent": {
         "$ref": "#/groups/62"
       },
@@ -7156,7 +7193,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/345",
+      "self_ref": "#/texts/347",
       "parent": {
         "$ref": "#/groups/63"
       },
@@ -7168,7 +7205,7 @@
       "text": "1.4\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/346",
+      "self_ref": "#/texts/348",
       "parent": {
         "$ref": "#/groups/64"
       },
@@ -7184,7 +7221,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/347",
+      "self_ref": "#/texts/349",
       "parent": {
         "$ref": "#/groups/65"
       },
@@ -7196,7 +7233,7 @@
       "text": "9.6\\cdot10^{18}"
     },
     {
-      "self_ref": "#/texts/348",
+      "self_ref": "#/texts/350",
       "parent": {
         "$ref": "#/groups/66"
       },
@@ -7212,7 +7249,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/349",
+      "self_ref": "#/texts/351",
       "parent": {
         "$ref": "#/groups/67"
       },
@@ -7224,7 +7261,7 @@
       "text": "1.5\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/350",
+      "self_ref": "#/texts/352",
       "parent": {
         "$ref": "#/groups/68"
       },
@@ -7240,7 +7277,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/351",
+      "self_ref": "#/texts/353",
       "parent": {
         "$ref": "#/groups/69"
       },
@@ -7252,7 +7289,7 @@
       "text": "2.0\\cdot10^{19}"
     },
     {
-      "self_ref": "#/texts/352",
+      "self_ref": "#/texts/354",
       "parent": {
         "$ref": "#/groups/70"
       },
@@ -7268,7 +7305,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/353",
+      "self_ref": "#/texts/355",
       "parent": {
         "$ref": "#/groups/71"
       },
@@ -7280,7 +7317,7 @@
       "text": "1.2\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/354",
+      "self_ref": "#/texts/356",
       "parent": {
         "$ref": "#/groups/72"
       },
@@ -7296,7 +7333,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/355",
+      "self_ref": "#/texts/357",
       "parent": {
         "$ref": "#/groups/73"
       },
@@ -7308,7 +7345,7 @@
       "text": "8.0\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/356",
+      "self_ref": "#/texts/358",
       "parent": {
         "$ref": "#/groups/74"
       },
@@ -7324,7 +7361,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/357",
+      "self_ref": "#/texts/359",
       "parent": {
         "$ref": "#/groups/75"
       },
@@ -7336,7 +7373,7 @@
       "text": "1.8\\cdot10^{20}"
     },
     {
-      "self_ref": "#/texts/358",
+      "self_ref": "#/texts/360",
       "parent": {
         "$ref": "#/groups/76"
       },
@@ -7352,7 +7389,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/359",
+      "self_ref": "#/texts/361",
       "parent": {
         "$ref": "#/groups/77"
       },
@@ -7364,7 +7401,7 @@
       "text": "1.1\\cdot10^{21}"
     },
     {
-      "self_ref": "#/texts/360",
+      "self_ref": "#/texts/362",
       "parent": {
         "$ref": "#/groups/78"
       },
@@ -7380,7 +7417,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/361",
+      "self_ref": "#/texts/363",
       "parent": {
         "$ref": "#/groups/79"
       },
@@ -7392,7 +7429,7 @@
       "text": "7.7\\cdot10^{19}"
     },
     {
-      "self_ref": "#/texts/362",
+      "self_ref": "#/texts/364",
       "parent": {
         "$ref": "#/groups/80"
       },
@@ -7408,7 +7445,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/363",
+      "self_ref": "#/texts/365",
       "parent": {
         "$ref": "#/groups/81"
       },
@@ -7420,7 +7457,7 @@
       "text": "1.2\\cdot10^{21}"
     },
     {
-      "self_ref": "#/texts/364",
+      "self_ref": "#/texts/366",
       "parent": {
         "$ref": "#/groups/82"
       },
@@ -7436,7 +7473,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/365",
+      "self_ref": "#/texts/367",
       "parent": {
         "$ref": "#/groups/83"
       },
@@ -7448,7 +7485,7 @@
       "text": "3.3\\cdot10^{18}"
     },
     {
-      "self_ref": "#/texts/366",
+      "self_ref": "#/texts/368",
       "parent": {
         "$ref": "#/groups/84"
       },
@@ -7464,7 +7501,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/367",
+      "self_ref": "#/texts/369",
       "parent": {
         "$ref": "#/groups/85"
       },
@@ -7476,7 +7513,7 @@
       "text": "2.3\\cdot10^{19}"
     },
     {
-      "self_ref": "#/texts/368",
+      "self_ref": "#/texts/370",
       "parent": {
         "$ref": "#/body"
       },
@@ -7492,7 +7529,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/369",
+      "self_ref": "#/texts/371",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7504,7 +7541,7 @@
       "text": "On the WMT 2014 English-to-German translation task, the big transformer model (Transformer (big) in Table [tab:wmt-results]) outperforms the best previously reported models (including ensembles) by more than "
     },
     {
-      "self_ref": "#/texts/370",
+      "self_ref": "#/texts/372",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7516,7 +7553,7 @@
       "text": "2.0"
     },
     {
-      "self_ref": "#/texts/371",
+      "self_ref": "#/texts/373",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7528,7 +7565,7 @@
       "text": " BLEU, establishing a new state-of-the-art BLEU score of "
     },
     {
-      "self_ref": "#/texts/372",
+      "self_ref": "#/texts/374",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7540,7 +7577,7 @@
       "text": "28.4"
     },
     {
-      "self_ref": "#/texts/373",
+      "self_ref": "#/texts/375",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7552,7 +7589,7 @@
       "text": ".  The configuration of this model is listed in the bottom line of Table [tab:variations].  Training took "
     },
     {
-      "self_ref": "#/texts/374",
+      "self_ref": "#/texts/376",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7564,7 +7601,7 @@
       "text": "3.5"
     },
     {
-      "self_ref": "#/texts/375",
+      "self_ref": "#/texts/377",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7576,7 +7613,7 @@
       "text": " days on "
     },
     {
-      "self_ref": "#/texts/376",
+      "self_ref": "#/texts/378",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7588,7 +7625,7 @@
       "text": "8"
     },
     {
-      "self_ref": "#/texts/377",
+      "self_ref": "#/texts/379",
       "parent": {
         "$ref": "#/groups/86"
       },
@@ -7600,7 +7637,7 @@
       "text": " P100 GPUs.  Even our base model surpasses all previously published models and ensembles, at a fraction of the training cost of any of the competitive models."
     },
     {
-      "self_ref": "#/texts/378",
+      "self_ref": "#/texts/380",
       "parent": {
         "$ref": "#/body"
       },
@@ -7616,7 +7653,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/379",
+      "self_ref": "#/texts/381",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7628,7 +7665,7 @@
       "text": "On the WMT 2014 English-to-French translation task, our big model achieves a BLEU score of "
     },
     {
-      "self_ref": "#/texts/380",
+      "self_ref": "#/texts/382",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7640,7 +7677,7 @@
       "text": "41.0"
     },
     {
-      "self_ref": "#/texts/381",
+      "self_ref": "#/texts/383",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7652,7 +7689,7 @@
       "text": ", outperforming all of the previously published single models, at less than "
     },
     {
-      "self_ref": "#/texts/382",
+      "self_ref": "#/texts/384",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7664,7 +7701,7 @@
       "text": "1/4"
     },
     {
-      "self_ref": "#/texts/383",
+      "self_ref": "#/texts/385",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7676,7 +7713,7 @@
       "text": " the training cost of the previous state-of-the-art model. The Transformer (big) model trained for English-to-French used dropout rate "
     },
     {
-      "self_ref": "#/texts/384",
+      "self_ref": "#/texts/386",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7688,7 +7725,7 @@
       "text": "P_{drop}=0.1"
     },
     {
-      "self_ref": "#/texts/385",
+      "self_ref": "#/texts/387",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7700,7 +7737,7 @@
       "text": ", instead of "
     },
     {
-      "self_ref": "#/texts/386",
+      "self_ref": "#/texts/388",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7712,7 +7749,7 @@
       "text": "0.3"
     },
     {
-      "self_ref": "#/texts/387",
+      "self_ref": "#/texts/389",
       "parent": {
         "$ref": "#/groups/87"
       },
@@ -7724,7 +7761,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/388",
+      "self_ref": "#/texts/390",
       "parent": {
         "$ref": "#/body"
       },
@@ -7740,7 +7777,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/389",
+      "self_ref": "#/texts/391",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7752,7 +7789,7 @@
       "text": "For the base models, we used a single model obtained by averaging the last 5 checkpoints, which were written at 10-minute intervals.  For the big models, we averaged the last 20 checkpoints. We used beam search with a beam size of "
     },
     {
-      "self_ref": "#/texts/390",
+      "self_ref": "#/texts/392",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7764,7 +7801,7 @@
       "text": "4"
     },
     {
-      "self_ref": "#/texts/391",
+      "self_ref": "#/texts/393",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7776,7 +7813,7 @@
       "text": " and length penalty "
     },
     {
-      "self_ref": "#/texts/392",
+      "self_ref": "#/texts/394",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7788,7 +7825,7 @@
       "text": "\\alpha=0.6"
     },
     {
-      "self_ref": "#/texts/393",
+      "self_ref": "#/texts/395",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7800,7 +7837,7 @@
       "text": " [wu2016google].  These hyperparameters were chosen after experimentation on the development set.  We set the maximum output length during inference to input length + "
     },
     {
-      "self_ref": "#/texts/394",
+      "self_ref": "#/texts/396",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7812,7 +7849,7 @@
       "text": "50"
     },
     {
-      "self_ref": "#/texts/395",
+      "self_ref": "#/texts/397",
       "parent": {
         "$ref": "#/groups/88"
       },
@@ -7824,7 +7861,7 @@
       "text": ", but terminate early when possible [wu2016google]."
     },
     {
-      "self_ref": "#/texts/396",
+      "self_ref": "#/texts/398",
       "parent": {
         "$ref": "#/body"
       },
@@ -7836,7 +7873,7 @@
       "text": "Table [tab:wmt-results] summarizes our results and compares our translation quality and training costs to other model architectures from the literature.  We estimate the number of floating point operations used to train a model by multiplying the training time, the number of GPUs used, and an estimate of the sustained single-precision floating-point capacity of each GPU"
     },
     {
-      "self_ref": "#/texts/397",
+      "self_ref": "#/texts/399",
       "parent": {
         "$ref": "#/body"
       },
@@ -7848,7 +7885,7 @@
       "text": "We used values of 2.8, 3.7, 6.0 and 9.5 TFLOPS for K80, K40, M40 and P100, respectively."
     },
     {
-      "self_ref": "#/texts/398",
+      "self_ref": "#/texts/400",
       "parent": {
         "$ref": "#/body"
       },
@@ -7860,7 +7897,7 @@
       "text": "."
     },
     {
-      "self_ref": "#/texts/399",
+      "self_ref": "#/texts/401",
       "parent": {
         "$ref": "#/body"
       },
@@ -7873,7 +7910,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/400",
+      "self_ref": "#/texts/402",
       "parent": {
         "$ref": "#/body"
       },
@@ -7885,7 +7922,7 @@
       "text": "Variations on the Transformer architecture. Unlisted values are identical to those of the base model.  All metrics are on the English-to-German translation development set, newstest2013.  Listed perplexities are per-wordpiece, according to our byte-pair encoding, and should not be compared to per-word perplexities."
     },
     {
-      "self_ref": "#/texts/401",
+      "self_ref": "#/texts/403",
       "parent": {
         "$ref": "#/groups/89"
       },
@@ -7901,7 +7938,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/402",
+      "self_ref": "#/texts/404",
       "parent": {
         "$ref": "#/groups/90"
       },
@@ -7913,7 +7950,7 @@
       "text": "N"
     },
     {
-      "self_ref": "#/texts/403",
+      "self_ref": "#/texts/405",
       "parent": {
         "$ref": "#/groups/91"
       },
@@ -7929,7 +7966,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/404",
+      "self_ref": "#/texts/406",
       "parent": {
         "$ref": "#/groups/92"
       },
@@ -7941,7 +7978,7 @@
       "text": "d_{\\text{model}}"
     },
     {
-      "self_ref": "#/texts/405",
+      "self_ref": "#/texts/407",
       "parent": {
         "$ref": "#/groups/93"
       },
@@ -7957,7 +7994,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/406",
+      "self_ref": "#/texts/408",
       "parent": {
         "$ref": "#/groups/94"
       },
@@ -7969,7 +8006,7 @@
       "text": "d_{\\text{ff}}"
     },
     {
-      "self_ref": "#/texts/407",
+      "self_ref": "#/texts/409",
       "parent": {
         "$ref": "#/groups/95"
       },
@@ -7985,7 +8022,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/408",
+      "self_ref": "#/texts/410",
       "parent": {
         "$ref": "#/groups/96"
       },
@@ -7997,7 +8034,7 @@
       "text": "h"
     },
     {
-      "self_ref": "#/texts/409",
+      "self_ref": "#/texts/411",
       "parent": {
         "$ref": "#/groups/97"
       },
@@ -8013,7 +8050,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/410",
+      "self_ref": "#/texts/412",
       "parent": {
         "$ref": "#/groups/98"
       },
@@ -8025,7 +8062,7 @@
       "text": "d_k"
     },
     {
-      "self_ref": "#/texts/411",
+      "self_ref": "#/texts/413",
       "parent": {
         "$ref": "#/groups/99"
       },
@@ -8041,7 +8078,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/412",
+      "self_ref": "#/texts/414",
       "parent": {
         "$ref": "#/groups/100"
       },
@@ -8053,7 +8090,7 @@
       "text": "d_v"
     },
     {
-      "self_ref": "#/texts/413",
+      "self_ref": "#/texts/415",
       "parent": {
         "$ref": "#/groups/101"
       },
@@ -8069,7 +8106,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/414",
+      "self_ref": "#/texts/416",
       "parent": {
         "$ref": "#/groups/102"
       },
@@ -8081,7 +8118,7 @@
       "text": "P_{drop}"
     },
     {
-      "self_ref": "#/texts/415",
+      "self_ref": "#/texts/417",
       "parent": {
         "$ref": "#/groups/103"
       },
@@ -8097,7 +8134,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/416",
+      "self_ref": "#/texts/418",
       "parent": {
         "$ref": "#/groups/104"
       },
@@ -8109,7 +8146,7 @@
       "text": "\\epsilon_{ls}"
     },
     {
-      "self_ref": "#/texts/417",
+      "self_ref": "#/texts/419",
       "parent": {
         "$ref": "#/groups/105"
       },
@@ -8125,7 +8162,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/418",
+      "self_ref": "#/texts/420",
       "parent": {
         "$ref": "#/groups/106"
       },
@@ -8137,7 +8174,7 @@
       "text": "\\times10^6"
     },
     {
-      "self_ref": "#/texts/419",
+      "self_ref": "#/texts/421",
       "parent": {
         "$ref": "#/body"
       },
@@ -8149,7 +8186,7 @@
       "text": "To evaluate the importance of different components of the Transformer, we varied our base model in different ways, measuring the change in performance on English-to-German translation on the development set, newstest2013. We used beam search as described in the previous section, but no checkpoint averaging.  We present these results in Table [tab:variations]."
     },
     {
-      "self_ref": "#/texts/420",
+      "self_ref": "#/texts/422",
       "parent": {
         "$ref": "#/body"
       },
@@ -8161,7 +8198,7 @@
       "text": "In Table [tab:variations] rows (A), we vary the number of attention heads and the attention key and value dimensions, keeping the amount of computation constant, as described in Section [sec:multihead]. While single-head attention is 0.9 BLEU worse than the best setting, quality also drops off with too many heads."
     },
     {
-      "self_ref": "#/texts/421",
+      "self_ref": "#/texts/423",
       "parent": {
         "$ref": "#/body"
       },
@@ -8177,7 +8214,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/422",
+      "self_ref": "#/texts/424",
       "parent": {
         "$ref": "#/groups/107"
       },
@@ -8189,7 +8226,7 @@
       "text": "In Table [tab:variations] rows (B), we observe that reducing the attention key size "
     },
     {
-      "self_ref": "#/texts/423",
+      "self_ref": "#/texts/425",
       "parent": {
         "$ref": "#/groups/107"
       },
@@ -8201,7 +8238,7 @@
       "text": "d_k"
     },
     {
-      "self_ref": "#/texts/424",
+      "self_ref": "#/texts/426",
       "parent": {
         "$ref": "#/groups/107"
       },
@@ -8213,7 +8250,7 @@
       "text": " hurts model quality. This suggests that determining compatibility is not easy and that a more sophisticated compatibility function than dot product may be beneficial. We further observe in rows (C) and (D) that, as expected, bigger models are better, and dropout is very helpful in avoiding over-fitting.  In row (E) we replace our sinusoidal positional encoding with learned positional embeddings [JonasFaceNet2017], and observe nearly identical results to the base model."
     },
     {
-      "self_ref": "#/texts/425",
+      "self_ref": "#/texts/427",
       "parent": {
         "$ref": "#/body"
       },
@@ -8226,7 +8263,7 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/426",
+      "self_ref": "#/texts/428",
       "parent": {
         "$ref": "#/body"
       },
@@ -8238,7 +8275,7 @@
       "text": "The Transformer generalizes well to English constituency parsing (Results are on Section 23 of WSJ)"
     },
     {
-      "self_ref": "#/texts/427",
+      "self_ref": "#/texts/429",
       "parent": {
         "$ref": "#/body"
       },
@@ -8250,7 +8287,7 @@
       "text": "To evaluate if the Transformer can generalize to other tasks we performed experiments on English constituency parsing. This task presents specific challenges: the output is subject to strong structural constraints and is significantly longer than the input. Furthermore, RNN sequence-to-sequence models have not been able to attain state-of-the-art results in small-data regimes [KVparse15]."
     },
     {
-      "self_ref": "#/texts/428",
+      "self_ref": "#/texts/430",
       "parent": {
         "$ref": "#/body"
       },
@@ -8266,7 +8303,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/429",
+      "self_ref": "#/texts/431",
       "parent": {
         "$ref": "#/groups/108"
       },
@@ -8278,7 +8315,7 @@
       "text": "We trained a 4-layer transformer with "
     },
     {
-      "self_ref": "#/texts/430",
+      "self_ref": "#/texts/432",
       "parent": {
         "$ref": "#/groups/108"
       },
@@ -8290,7 +8327,7 @@
       "text": "d_{model} = 1024"
     },
     {
-      "self_ref": "#/texts/431",
+      "self_ref": "#/texts/433",
       "parent": {
         "$ref": "#/groups/108"
       },
@@ -8302,7 +8339,7 @@
       "text": " on the Wall Street Journal (WSJ) portion of the Penn Treebank [marcus1993building], about 40K training sentences. We also trained it in a semi-supervised setting, using the larger high-confidence and BerkleyParser corpora from with approximately 17M sentences [KVparse15]. We used a vocabulary of 16K tokens for the WSJ only setting and a vocabulary of 32K tokens for the semi-supervised setting."
     },
     {
-      "self_ref": "#/texts/432",
+      "self_ref": "#/texts/434",
       "parent": {
         "$ref": "#/body"
       },
@@ -8318,7 +8355,7 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/433",
+      "self_ref": "#/texts/435",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8330,7 +8367,7 @@
       "text": "We performed only a small number of experiments to select the dropout, both attention and residual (section [sec:reg]), learning rates and beam size on the Section 22 development set, all other parameters remained unchanged from the English-to-German base translation model. During inference, we increased the maximum output length to input length + "
     },
     {
-      "self_ref": "#/texts/434",
+      "self_ref": "#/texts/436",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8342,7 +8379,7 @@
       "text": "300"
     },
     {
-      "self_ref": "#/texts/435",
+      "self_ref": "#/texts/437",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8354,7 +8391,7 @@
       "text": ". We used a beam size of "
     },
     {
-      "self_ref": "#/texts/436",
+      "self_ref": "#/texts/438",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8366,7 +8403,7 @@
       "text": "21"
     },
     {
-      "self_ref": "#/texts/437",
+      "self_ref": "#/texts/439",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8378,7 +8415,7 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/438",
+      "self_ref": "#/texts/440",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8390,7 +8427,7 @@
       "text": "\\alpha=0.3"
     },
     {
-      "self_ref": "#/texts/439",
+      "self_ref": "#/texts/441",
       "parent": {
         "$ref": "#/groups/109"
       },
@@ -8402,7 +8439,7 @@
       "text": " for both WSJ only and the semi-supervised setting."
     },
     {
-      "self_ref": "#/texts/440",
+      "self_ref": "#/texts/442",
       "parent": {
         "$ref": "#/body"
       },
@@ -8414,7 +8451,7 @@
       "text": "Our results in Table [tab:parsing-results] show that despite the lack of task-specific tuning our model performs surprisingly well, yielding better results than all previously reported models with the exception of the Recurrent Neural Network Grammar [dyer-rnng:16]."
     },
     {
-      "self_ref": "#/texts/441",
+      "self_ref": "#/texts/443",
       "parent": {
         "$ref": "#/body"
       },
@@ -8426,7 +8463,7 @@
       "text": "In contrast to RNN sequence-to-sequence models [KVparse15], the Transformer outperforms the BerkeleyParser [petrov-EtAl:2006:ACL] even when training only on the WSJ training set of 40K sentences."
     },
     {
-      "self_ref": "#/texts/442",
+      "self_ref": "#/texts/444",
       "parent": {
         "$ref": "#/body"
       },
@@ -8439,7 +8476,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/443",
+      "self_ref": "#/texts/445",
       "parent": {
         "$ref": "#/body"
       },
@@ -8451,7 +8488,7 @@
       "text": "In this work, we presented the Transformer, the first sequence transduction model based entirely on attention, replacing the recurrent layers most commonly used in encoder-decoder architectures with multi-headed self-attention."
     },
     {
-      "self_ref": "#/texts/444",
+      "self_ref": "#/texts/446",
       "parent": {
         "$ref": "#/body"
       },
@@ -8463,7 +8500,7 @@
       "text": "For translation tasks, the Transformer can be trained significantly faster than architectures based on recurrent or convolutional layers. On both WMT 2014 English-to-German and WMT 2014 English-to-French translation tasks, we achieve a new state of the art. In the former task our best model outperforms even all previously reported ensembles."
     },
     {
-      "self_ref": "#/texts/445",
+      "self_ref": "#/texts/447",
       "parent": {
         "$ref": "#/body"
       },
@@ -8475,7 +8512,7 @@
       "text": "We are excited about the future of attention-based models and plan to apply them to other tasks. We plan to extend the Transformer to problems involving input and output modalities other than text and to investigate local, restricted attention mechanisms to efficiently handle large inputs and outputs such as images, audio and video. Making generation less sequential is another research goals of ours."
     },
     {
-      "self_ref": "#/texts/446",
+      "self_ref": "#/texts/448",
       "parent": {
         "$ref": "#/body"
       },
@@ -8487,7 +8524,20 @@
       "text": "The code we used to train and evaluate our models is available at https://github.com/tensorflow/tensor2tensor."
     },
     {
-      "self_ref": "#/texts/447",
+      "self_ref": "#/texts/449",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Acknowledgements",
+      "text": "Acknowledgements",
+      "level": 4
+    },
+    {
+      "self_ref": "#/texts/450",
       "parent": {
         "$ref": "#/body"
       },
@@ -8495,11 +8545,11 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Acknowledgements We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration.",
-      "text": "Acknowledgements We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration."
+      "orig": "We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration.",
+      "text": "We are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful comments, corrections and inspiration."
     },
     {
-      "self_ref": "#/texts/448",
+      "self_ref": "#/texts/451",
       "parent": {
         "$ref": "#/body"
       },
@@ -8512,7 +8562,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/449",
+      "self_ref": "#/texts/452",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8526,7 +8576,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/450",
+      "self_ref": "#/texts/453",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8540,7 +8590,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/451",
+      "self_ref": "#/texts/454",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8554,7 +8604,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/452",
+      "self_ref": "#/texts/455",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8568,7 +8618,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/453",
+      "self_ref": "#/texts/456",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8582,7 +8632,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/454",
+      "self_ref": "#/texts/457",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8596,7 +8646,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/455",
+      "self_ref": "#/texts/458",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8610,7 +8660,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/456",
+      "self_ref": "#/texts/459",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8624,7 +8674,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/457",
+      "self_ref": "#/texts/460",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8638,7 +8688,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/458",
+      "self_ref": "#/texts/461",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8652,7 +8702,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/459",
+      "self_ref": "#/texts/462",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8666,7 +8716,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/460",
+      "self_ref": "#/texts/463",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8680,7 +8730,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/461",
+      "self_ref": "#/texts/464",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8694,7 +8744,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/462",
+      "self_ref": "#/texts/465",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8708,7 +8758,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/463",
+      "self_ref": "#/texts/466",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8722,7 +8772,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/464",
+      "self_ref": "#/texts/467",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8736,7 +8786,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/465",
+      "self_ref": "#/texts/468",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8750,7 +8800,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/466",
+      "self_ref": "#/texts/469",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8764,7 +8814,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/467",
+      "self_ref": "#/texts/470",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8778,7 +8828,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/468",
+      "self_ref": "#/texts/471",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8792,7 +8842,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/469",
+      "self_ref": "#/texts/472",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8806,7 +8856,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/470",
+      "self_ref": "#/texts/473",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8820,7 +8870,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/471",
+      "self_ref": "#/texts/474",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8834,7 +8884,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/472",
+      "self_ref": "#/texts/475",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8848,7 +8898,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/473",
+      "self_ref": "#/texts/476",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8862,7 +8912,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/474",
+      "self_ref": "#/texts/477",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8876,7 +8926,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/475",
+      "self_ref": "#/texts/478",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8890,7 +8940,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/476",
+      "self_ref": "#/texts/479",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8904,7 +8954,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/477",
+      "self_ref": "#/texts/480",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8918,7 +8968,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/478",
+      "self_ref": "#/texts/481",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8932,7 +8982,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/479",
+      "self_ref": "#/texts/482",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8946,7 +8996,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/480",
+      "self_ref": "#/texts/483",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8960,7 +9010,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/481",
+      "self_ref": "#/texts/484",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8974,7 +9024,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/482",
+      "self_ref": "#/texts/485",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -8988,7 +9038,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/483",
+      "self_ref": "#/texts/486",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9002,7 +9052,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/484",
+      "self_ref": "#/texts/487",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9016,7 +9066,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/485",
+      "self_ref": "#/texts/488",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9030,7 +9080,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/486",
+      "self_ref": "#/texts/489",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9044,7 +9094,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/487",
+      "self_ref": "#/texts/490",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9058,7 +9108,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/488",
+      "self_ref": "#/texts/491",
       "parent": {
         "$ref": "#/groups/110"
       },
@@ -9072,7 +9122,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/489",
+      "self_ref": "#/texts/492",
       "parent": {
         "$ref": "#/body"
       },
@@ -9085,7 +9135,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/490",
+      "self_ref": "#/texts/493",
       "parent": {
         "$ref": "#/groups/111"
       },
@@ -9097,7 +9147,7 @@
       "text": "An example of the attention mechanism following long-distance dependencies in the encoder self-attention in layer 5 of 6. Many of the attention heads attend to a distant dependency of the verb `making', completing the phrase `making...more difficult'.  Attentions here shown only for the word `making'. Different colors represent different heads. Best viewed in color."
     },
     {
-      "self_ref": "#/texts/491",
+      "self_ref": "#/texts/494",
       "parent": {
         "$ref": "#/groups/112"
       },
@@ -9109,7 +9159,7 @@
       "text": "Two attention heads, also in layer 5 of 6, apparently involved in anaphora resolution. Top: Full attentions for head 5. Bottom: Isolated attentions from just the word `its' for attention heads 5 and 6. Note that the attentions are very sharp for this word."
     },
     {
-      "self_ref": "#/texts/492",
+      "self_ref": "#/texts/495",
       "parent": {
         "$ref": "#/groups/113"
       },
@@ -9183,7 +9233,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/490"
+          "$ref": "#/texts/493"
         }
       ],
       "references": [],
@@ -9210,7 +9260,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/491"
+          "$ref": "#/texts/494"
         }
       ],
       "references": [],
@@ -9260,7 +9310,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/492"
+          "$ref": "#/texts/495"
         }
       ],
       "references": [],
@@ -9467,7 +9517,7 @@
             "end_row_offset_idx": 3,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0exSelf-Attention",
+            "text": "Self-Attention",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -9825,7 +9875,7 @@
               "end_row_offset_idx": 3,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0exSelf-Attention",
+              "text": "Self-Attention",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -10091,7 +10141,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/339"
+          "$ref": "#/texts/341"
         }
       ],
       "references": [],
@@ -10145,19 +10195,6 @@
             "start_col_offset_idx": 4,
             "end_col_offset_idx": 6,
             "text": "Training Cost (FLOPs)",
-            "column_header": false,
-            "row_header": false,
-            "row_section": false,
-            "fillable": false
-          },
-          {
-            "row_span": 1,
-            "col_span": 1,
-            "start_row_offset_idx": 1,
-            "end_row_offset_idx": 2,
-            "start_col_offset_idx": 0,
-            "end_col_offset_idx": 1,
-            "text": "2-3 5-6",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -10646,7 +10683,7 @@
             "end_row_offset_idx": 8,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0exDeep-Att + PosUnk Ensemble \\citep{DBLP:journals/corr/ZhouCWLX16}",
+            "text": "Deep-Att + PosUnk Ensemble \\citep{DBLP:journals/corr/ZhouCWLX16}",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -10895,7 +10932,7 @@
             "end_row_offset_idx": 11,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "1pt-1pt0pt 0pt2.2exTransformer (base model)",
+            "text": "Transformer (base model)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -11111,13 +11148,13 @@
           ],
           [
             {
-              "row_span": 1,
+              "row_span": 2,
               "col_span": 1,
-              "start_row_offset_idx": 1,
+              "start_row_offset_idx": 0,
               "end_row_offset_idx": 2,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "2-3 5-6",
+              "text": "Model",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -11597,7 +11634,7 @@
               "end_row_offset_idx": 8,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0exDeep-Att + PosUnk Ensemble \\citep{DBLP:journals/corr/ZhouCWLX16}",
+              "text": "Deep-Att + PosUnk Ensemble \\citep{DBLP:journals/corr/ZhouCWLX16}",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -11837,7 +11874,7 @@
               "end_row_offset_idx": 11,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "1pt-1pt0pt 0pt2.2exTransformer (base model)",
+              "text": "Transformer (base model)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -12032,7 +12069,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/400"
+          "$ref": "#/texts/402"
         }
       ],
       "references": [],
@@ -12046,7 +12083,7 @@
             "end_row_offset_idx": 1,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex",
+            "text": "",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -12307,7 +12344,7 @@
             "end_row_offset_idx": 3,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex base",
+            "text": "base",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -12476,7 +12513,7 @@
             "end_row_offset_idx": 7,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex (A)",
+            "text": "(A)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -13113,7 +13150,7 @@
             "end_row_offset_idx": 9,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex (B)",
+            "text": "(B)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -13438,7 +13475,7 @@
             "end_row_offset_idx": 16,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex (C)",
+            "text": "(C)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -14543,7 +14580,7 @@
             "end_row_offset_idx": 20,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex (D)",
+            "text": "(D)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -15180,7 +15217,7 @@
             "end_row_offset_idx": 21,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex (E)",
+            "text": "(E)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -15271,7 +15308,7 @@
             "end_row_offset_idx": 22,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "0pt2.0ex big",
+            "text": "big",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -15446,7 +15483,7 @@
               "end_row_offset_idx": 1,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex",
+              "text": "",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -15788,7 +15825,7 @@
               "end_row_offset_idx": 3,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex base",
+              "text": "base",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -15959,7 +15996,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (A)",
+              "text": "(A)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16130,7 +16167,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (A)",
+              "text": "(A)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16301,7 +16338,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (A)",
+              "text": "(A)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16472,7 +16509,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (A)",
+              "text": "(A)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16643,7 +16680,7 @@
               "end_row_offset_idx": 9,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (B)",
+              "text": "(B)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16814,7 +16851,7 @@
               "end_row_offset_idx": 9,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (B)",
+              "text": "(B)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -16985,7 +17022,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -17156,7 +17193,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -17327,7 +17364,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -17498,7 +17535,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -17669,7 +17706,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -17840,7 +17877,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18011,7 +18048,7 @@
               "end_row_offset_idx": 16,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (C)",
+              "text": "(C)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18182,7 +18219,7 @@
               "end_row_offset_idx": 20,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (D)",
+              "text": "(D)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18353,7 +18390,7 @@
               "end_row_offset_idx": 20,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (D)",
+              "text": "(D)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18524,7 +18561,7 @@
               "end_row_offset_idx": 20,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (D)",
+              "text": "(D)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18695,7 +18732,7 @@
               "end_row_offset_idx": 20,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (D)",
+              "text": "(D)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -18866,7 +18903,7 @@
               "end_row_offset_idx": 21,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex (E)",
+              "text": "(E)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -19037,7 +19074,7 @@
               "end_row_offset_idx": 22,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "0pt2.0ex big",
+              "text": "big",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -19215,7 +19252,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/426"
+          "$ref": "#/texts/428"
         }
       ],
       "references": [],
@@ -19424,7 +19461,7 @@
             "end_row_offset_idx": 6,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "1pt-1pt0pt Transformer (4 layers)",
+            "text": "Transformer (4 layers)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -19463,7 +19500,7 @@
             "end_row_offset_idx": 7,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "1pt-1pt0pt Zhu et al. (2013) \\cite{zhu-EtAl:2013:ACL}",
+            "text": "Zhu et al. (2013) \\cite{zhu-EtAl:2013:ACL}",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -19619,7 +19656,7 @@
             "end_row_offset_idx": 11,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "1pt-1pt0pt Transformer (4 layers)",
+            "text": "Transformer (4 layers)",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -19658,7 +19695,7 @@
             "end_row_offset_idx": 12,
             "start_col_offset_idx": 0,
             "end_col_offset_idx": 1,
-            "text": "1pt-1pt0pt Luong et al. (2015) \\cite{multiseq2seq}",
+            "text": "Luong et al. (2015) \\cite{multiseq2seq}",
             "column_header": false,
             "row_header": false,
             "row_section": false,
@@ -19947,7 +19984,7 @@
               "end_row_offset_idx": 6,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "1pt-1pt0pt Transformer (4 layers)",
+              "text": "Transformer (4 layers)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -19988,7 +20025,7 @@
               "end_row_offset_idx": 7,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "1pt-1pt0pt Zhu et al. (2013) \\cite{zhu-EtAl:2013:ACL}",
+              "text": "Zhu et al. (2013) \\cite{zhu-EtAl:2013:ACL}",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -20152,7 +20189,7 @@
               "end_row_offset_idx": 11,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "1pt-1pt0pt Transformer (4 layers)",
+              "text": "Transformer (4 layers)",
               "column_header": false,
               "row_header": false,
               "row_section": false,
@@ -20193,7 +20230,7 @@
               "end_row_offset_idx": 12,
               "start_col_offset_idx": 0,
               "end_col_offset_idx": 1,
-              "text": "1pt-1pt0pt Luong et al. (2015) \\cite{multiseq2seq}",
+              "text": "Luong et al. (2015) \\cite{multiseq2seq}",
               "column_header": false,
               "row_header": false,
               "row_section": false,

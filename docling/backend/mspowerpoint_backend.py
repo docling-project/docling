@@ -2015,7 +2015,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return None
         title = chart.chart_title
         # text_frame would replace a title linked to a cell with empty rich text.
-        text = title.text_frame.text.strip() if title.has_text_frame else ""
+        text = (
+            _text_frame_text(title.text_frame).strip() if title.has_text_frame else ""
+        )
         if not text:
             text = "".join(
                 chart.element.chart.xpath("./c:title/c:tx/c:strRef//c:v/text()")
