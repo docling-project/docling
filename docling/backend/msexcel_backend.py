@@ -116,6 +116,7 @@ try:  # pragma: no cover - import-time guard
         get_rels_path,
     )
     from openpyxl.reader.excel import ExcelReader
+    from openpyxl.reader.workbook import WorkbookParser
     from openpyxl.styles import PatternFill
     from openpyxl.styles.numbers import is_date_format
     from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
@@ -1188,18 +1189,38 @@ def _check_sheet_references(reader: ExcelReader, limits: ArchiveLimits) -> None:
     check_referenced_total(limits, references, archive.infolist())
 
 
+def _skip_pivot_caches(parser: WorkbookParser) -> None:
+    """Make one workbook parser return no content for its pivot caches.
+
+    A pivot cache is a copy of the source data of a pivot table. The backend
+    does not use it, but openpyxl parses all caches again for each worksheet
+    and has no option to skip them. ``pivot_caches`` is a property, which an
+    instance cannot shadow, so the parser gets a subclass; ``WorkbookParser``
+    does not change, so other users of openpyxl are not affected.
+    """
+
+    class _ParserWithoutPivotCaches(WorkbookParser):
+        @property
+        def pivot_caches(self) -> dict[int, None]:
+            # Pivot tables look up their cache here by its ID.
+            return {cache.cacheId: None for cache in self.caches}
+
+    parser.__class__ = _ParserWithoutPivotCaches
+
+
 def _load_workbook(filename: str | BytesIO, limits: ArchiveLimits) -> ExcelReader:
     """Load a workbook like ``load_workbook(filename, data_only=True)``.
 
     Merged cell and hyperlink ranges are clipped so that they cover a bounded
     number of cells. Before the worksheets are read, each sheet reference
-    counts against ``max_total_bytes``.
+    counts against ``max_total_bytes``. Pivot caches are not read.
     """
     reader = ExcelReader(filename, data_only=True)
     read_worksheets = reader.read_worksheets
 
     def read_bounded_worksheets() -> None:
         _check_sheet_references(reader, limits)
+        _skip_pivot_caches(reader.parser)
         _read_worksheets_with_clipped_ranges(reader.wb, read_worksheets)
 
     # ``reader.wb`` and ``reader.parser`` exist once ``read`` has read the

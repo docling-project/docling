@@ -27,7 +27,18 @@ from docling_core.types.doc import (
 from docling_core.types.doc.document import DEFAULT_CONTENT_LAYERS
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.pivot import PivotSource
 from openpyxl.comments import Comment
+from openpyxl.pivot.cache import (
+    CacheDefinition,
+    CacheField,
+    CacheSource,
+    SharedItems,
+    WorksheetSource,
+)
+from openpyxl.pivot.fields import Number, Text
+from openpyxl.pivot.record import Record, RecordList
+from openpyxl.pivot.table import Location, TableDefinition
 from openpyxl.styles.numbers import BUILTIN_FORMATS
 from openpyxl.worksheet.merge import MergedCellRange
 from PIL import Image
@@ -41,9 +52,10 @@ from docling.backend.msexcel_backend import (
     _order_comment_thread,
 )
 from docling.datamodel.backend_options import MsExcelBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter, ExcelFormatOption
+from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -799,6 +811,175 @@ def _rewrite_sheet_xml(
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
         for name, data in parts.items():
             target.writestr(name, data)
+
+
+def _save_pivot_workbook(path: Path, *, with_pivot: bool = True) -> None:
+    """Save three sheets: source data, a summary with a chart, and a note.
+
+    With a pivot table, the summary is its output and the chart is a PivotChart.
+    """
+    workbook = Workbook()
+    data = workbook.active
+    data.title = "Data"
+    rows = [("East", 10), ("West", 20), ("East", 30)]
+    for row in [("Region", "Sales"), *rows]:
+        data.append(row)
+    summary = workbook.create_sheet("Summary")
+    for row in [("Row Labels", "Sum of Sales"), ("East", 40), ("West", 20)]:
+        summary.append(row)
+    workbook.create_sheet("Notes")["A1"] = "A note"
+
+    chart = BarChart()
+    chart.add_data(
+        Reference(summary, min_col=2, min_row=1, max_row=3), titles_from_data=True
+    )
+    chart.set_categories(Reference(summary, min_col=1, min_row=2, max_row=3))
+    summary.add_chart(chart, "D1")
+
+    if with_pivot:
+        chart.pivotSource = PivotSource(name="[pivot.xlsx]Summary!Pivot", fmtId=0)
+        cache = CacheDefinition(
+            cacheSource=CacheSource(
+                type="worksheet",
+                worksheetSource=WorksheetSource(ref="A1:B4", sheet="Data"),
+            ),
+            cacheFields=[
+                CacheField(name=name, sharedItems=SharedItems())
+                for name in ("Region", "Sales")
+            ],
+        )
+        cache.records = RecordList(
+            r=[Record(_fields=[Text(v=text), Number(v=value)]) for text, value in rows]
+        )
+        pivot = TableDefinition(
+            name="Pivot",
+            cacheId=1,
+            dataCaption="Values",
+            location=Location(
+                ref="A1:B3", firstHeaderRow=1, firstDataRow=1, firstDataCol=1
+            ),
+        )
+        pivot.cache = cache
+        summary.add_pivot(pivot)
+    workbook.save(path)
+
+
+def _drop_member(path: Path, member: str) -> None:
+    with zipfile.ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    del parts[member]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+
+@pytest.fixture
+def opened_members(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the name of each archive member that is opened."""
+    names: list[str] = []
+    open_member = zipfile.ZipFile.open
+
+    def recording_open(self, name, *args, **kwargs):
+        names.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", recording_open)
+    return names
+
+
+@pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+def test_pivot_caches_are_not_read(
+    tmp_path: Path, opened_members: list[str], as_stream: bool
+) -> None:
+    """The copy of the source data behind a pivot table is never read."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    plain_path = tmp_path / "plain" / "pivot.xlsx"
+    plain_path.parent.mkdir()
+    _save_pivot_workbook(plain_path, with_pivot=False)
+
+    opened_members.clear()
+    source = (
+        DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+        if as_stream
+        else path
+    )
+    doc = get_converter().convert(source).document
+
+    assert "xl/worksheets/sheet3.xml" in opened_members
+    assert [name for name in opened_members if "pivotCache" in name] == []
+
+    # The cells and the PivotChart are the same as without a pivot table.
+    plain = get_converter().convert(plain_path).document
+    assert [table.data for table in doc.tables] == [
+        table.data for table in plain.tables
+    ]
+    assert doc.export_to_markdown() == plain.export_to_markdown()
+    [chart] = doc.pictures
+    assert chart.meta is not None and chart.meta.tabular_chart is not None
+    assert [cell.text for cell in chart.meta.tabular_chart.chart_data.table_cells] == [
+        "",
+        "Sum of Sales",
+        "East",
+        "40",
+        "West",
+        "20",
+    ]
+
+
+def test_skipped_pivot_caches_do_not_affect_other_openpyxl_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workbook that other code loads during a conversion keeps its caches."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    open_member = zipfile.ZipFile.open
+    record_counts: list[int] = []
+
+    def open_with_concurrent_load(self, name, *args, **kwargs):
+        # The backend opens this part while its reader is in use.
+        if name == "xl/worksheets/sheet2.xml" and not record_counts:
+            record_counts.append(0)
+            [pivot] = load_workbook(path)["Summary"]._pivots
+            record_counts[0] = len(pivot.cache.records.r)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_with_concurrent_load)
+    backend, _ = _load_backend_sheet(path)
+
+    assert record_counts == [3]
+    [pivot] = backend.workbook["Summary"]._pivots
+    assert pivot.cache is None
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "xl/pivotCache/pivotCacheDefinition1.xml",
+        "xl/pivotCache/pivotCacheRecords1.xml",
+    ],
+)
+def test_missing_pivot_cache_part_does_not_stop_the_conversion(
+    tmp_path: Path, member: str
+) -> None:
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, member)
+
+    doc = get_converter().convert(path).document
+
+    assert [table.data.num_rows for table in doc.tables] == [4, 3, 1]
+    assert len(doc.pictures) == 1
+
+
+def test_invalid_pivot_table_is_still_rejected(tmp_path: Path) -> None:
+    """Only the caches are skipped: a missing pivot table part is an error."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, "xl/pivotTables/pivotTable1.xml")
+
+    with pytest.raises(DocumentLoadError):
+        _load_backend_sheet(path)
 
 
 def test_whole_sheet_merged_range_is_clipped_to_data(tmp_path: Path) -> None:
