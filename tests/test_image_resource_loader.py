@@ -304,6 +304,58 @@ def test_data_uri_over_size_limit_is_rejected():
         loader.load_image_data("data:image/png;base64,AAAAAAAAAAAAAAAA", None)
 
 
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        "AAAA\nAAAA\nAAA=",
+        "AAAA\r\nAAAA\r\nAAA=\r\n",
+        " AAAA AAAA\tAAA= ",
+    ],
+)
+def test_data_uri_wrapped_whitespace_at_size_limit(encoded):
+    loader = ImageResourceLoader(max_image_data_base64_bytes=8)
+
+    data = loader.load_image_data(f"data:image/png;base64,{encoded}", None)
+
+    assert data == b"\x00" * 8
+
+
+def test_data_uri_wrapped_over_size_limit_is_rejected():
+    loader = ImageResourceLoader(max_image_data_base64_bytes=8)
+
+    with pytest.raises(ValueError, match="exceeds size limit of 8 bytes"):
+        loader.load_image_data("data:image/png;base64,AAAA\nAAAA\nAAAA", None)
+
+
+def test_data_uri_empty_payload_returns_empty_bytes():
+    loader = ImageResourceLoader(max_image_data_base64_bytes=8)
+
+    assert loader.load_image_data("data:image/png;base64,", None) == b""
+
+
+def test_data_uri_exact_boundary_padding_variants():
+    loader = ImageResourceLoader(max_image_data_base64_bytes=7)
+
+    # 7 bytes -> 10 base64 chars + "==" -> decoded size 7
+    payload_7 = base64.b64encode(b"abcdefg").decode()
+    assert (
+        loader.load_image_data(f"data:image/png;base64,{payload_7}\n", None)
+        == b"abcdefg"
+    )
+
+    # 8 bytes -> exceeds limit 7
+    payload_8 = base64.b64encode(b"abcdefgh").decode()
+    with pytest.raises(ValueError, match="exceeds size limit of 7 bytes"):
+        loader.load_image_data(f"data:image/png;base64,{payload_8}\n", None)
+
+
+def test_data_uri_invalid_base64_raises_value_error():
+    loader = ImageResourceLoader(max_image_data_base64_bytes=8)
+
+    with pytest.raises(ValueError):
+        loader.load_image_data("data:image/png;base64,ABC", None)
+
+
 def _jpeg_data_uri(data: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(data).decode()
 

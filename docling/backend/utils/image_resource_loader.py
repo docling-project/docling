@@ -511,6 +511,7 @@ class ImageResourceLoader:
             encoded_data = re.sub(
                 r"^data:image/.+;base64,", "", src_loc, flags=re.IGNORECASE
             )
+            encoded_data = re.sub(r"[\t\n\r\f\v ]+", "", encoded_data)
             # Check the size before decoding: 4 base64 characters hold 3
             # bytes, less one byte for each "=" padding character.
             padding = len(encoded_data[-2:]) - len(encoded_data[-2:].rstrip("="))
