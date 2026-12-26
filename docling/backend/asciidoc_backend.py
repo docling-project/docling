@@ -379,6 +379,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 parents[level] = doc.add_text(
                     text=item["text"], label=DocItemLabel.TITLE
                 )
+                self._close_levels_below(parents, level)
 
             # Section headers
             elif self._is_section_header(line):
@@ -400,9 +401,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 parents[level] = doc.add_heading(
                     text=item["text"], level=item["level"], parent=ancestor
                 )
-                for k, v in parents.items():
-                    if k > level:
-                        parents[k] = None
+                self._close_levels_below(parents, level)
 
             # Lists
             elif self._is_list_item(line):
@@ -429,6 +428,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         parent=parents[level], name="list", label=GroupLabel.LIST
                     )
                     parents[level + 1] = list_group
+                    # Drop the indents of earlier lists: this one can start at
+                    # another level, and would dedent into them.
+                    indents = dict.fromkeys(indents)
                     indents[level + 1] = item["indent"]
                     list_kinds = {level + 1: self._list_kind(item)}
                     if list_start is not None:
@@ -575,19 +577,19 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _get_current_level(parents):
-        for k, v in parents.items():
-            if v is None and k > 0:
-                return k - 1
+        # The deepest open level. Levels can be missing in between, because a
+        # heading may skip some ("==" followed by "====").
+        return max((k for k, v in parents.items() if v is not None), default=0)
 
-        return 0
+    @classmethod
+    def _get_current_parent(cls, parents):
+        return parents[cls._get_current_level(parents)]
 
     @staticmethod
-    def _get_current_parent(parents):
-        for k, v in parents.items():
-            if v is None and k > 0:
-                return parents[k - 1]
-
-        return None
+    def _close_levels_below(parents, level):
+        for k in parents:
+            if k > level:
+                parents[k] = None
 
     _SOURCE_ATTR_RE = re.compile(r"^\[source(?:,\s*([\w+#.-]+))?[^\]]*\]$")
     _CONTENT_BLOCK_DELIMITERS = ("====", "****", "____", "--", "++++")

@@ -1693,3 +1693,58 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+def _parent_text(doc: DoclingDocument, text: str) -> str | None:
+    """Text of the closest heading or title above the item with this text."""
+    item = next(item for item in doc.texts if item.text == text)
+    while item.parent is not None:
+        item = item.parent.resolve(doc)
+        if getattr(item, "label", None) in (
+            DocItemLabel.SECTION_HEADER,
+            DocItemLabel.TITLE,
+        ):
+            return item.text
+    return None
+
+
+def test_content_under_a_heading_that_skips_a_level() -> None:
+    # The parent of new content was the last level before the first empty one,
+    # so everything below "==== Deep" was added to "Top" instead.
+    doc = _convert_adoc(
+        b"= Doc\n\n== Top\n\nabove\n\n==== Deep\n\ntext\n\n* item\n** nested\n\n"
+        b"after\n\n|===\n|A |B\n|===\n\n=== Next\n\nlast\n"
+    )
+
+    assert _parent_text(doc, "above") == "Top"
+    assert _parent_text(doc, "Deep") == "Top"
+    for text in ("text", "item", "nested", "after"):
+        assert _parent_text(doc, text) == "Deep", text
+    assert doc.tables[0].parent.resolve(doc).text == "Deep"
+    assert _parent_text(doc, "Next") == "Top"
+    assert _parent_text(doc, "last") == "Next"
+
+
+def test_content_under_a_deep_first_heading() -> None:
+    doc = _convert_adoc(b"=== Deep\n\ntext\n\n* item\n")
+
+    assert _parent_text(doc, "text") == "Deep"
+    assert _parent_text(doc, "item") == "Deep"
+
+
+def test_new_title_closes_the_sections_before_it() -> None:
+    doc = _convert_adoc(b"= One\n\n== Section\n\ntext\n\n= Two\n\nintro\n")
+
+    assert _parent_text(doc, "text") == "Section"
+    assert _parent_text(doc, "intro") == "Two"
+
+
+@pytest.mark.parametrize("heading", ["=== B", "==== B"])
+def test_list_does_not_dedent_into_a_list_of_an_earlier_section(heading: str) -> None:
+    # The indents of the lists in "A" were kept, so the dedent to "d" closed the
+    # list of "B" and nested "d" under "c".
+    doc = _convert_adoc(f"== A\n\n* a\n  * b\n\n{heading}\n\n    * c\n* d\n".encode())
+
+    c, d = (next(t for t in doc.texts if t.text == text) for text in "cd")
+    assert c.parent == d.parent
+    assert _parent_text(doc, "d") == "B"
