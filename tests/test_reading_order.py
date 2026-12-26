@@ -595,6 +595,87 @@ def test_heads_in_side_by_side_columns_keep_column_order():
     assert _predicted_cids(elements) == [2, 0, 1]
 
 
+@pytest.mark.parametrize(
+    ("boxes", "expected_order"),
+    [
+        (
+            [
+                (DocItemLabel.SECTION_HEADER, 40, 100, 480, 500),
+                (DocItemLabel.TEXT, 140, 330, 320, 500),
+                (DocItemLabel.SECTION_HEADER, 360, 500, 700, 720),
+                (DocItemLabel.TEXT, 360, 560, 520, 680),
+                (DocItemLabel.TEXT, 360, 560, 320, 500),
+            ],
+            [0, 1, 2, 3, 4],
+        ),
+        (
+            [
+                (DocItemLabel.SECTION_HEADER, 40, 100, 680, 700),
+                (DocItemLabel.TABLE, 140, 330, 300, 700),
+                (DocItemLabel.TABLE, 360, 560, 710, 780),
+            ],
+            [0, 1, 2],
+        ),
+    ],
+    ids=["text_columns", "table_columns"],
+)
+def test_marginal_section_header_keeps_columns_separate(
+    boxes: list[tuple[DocItemLabel, float, float, float, float]],
+    expected_order: list[int],
+) -> None:
+    # The closest element above the margin header is in the other column.
+    # Read the left column first, with the header before the content it labels.
+    page_size = Size(width=600, height=800)
+    elements = [
+        _box(cid, label, b=bottom, t=top, l=left, r=right).model_copy(
+            update={"page_size": page_size}
+        )
+        for cid, (label, left, right, bottom, top) in enumerate(boxes)
+    ]
+
+    assert _predicted_cids(elements) == expected_order
+
+
+def test_marginal_section_headers_interleave_with_adjacent_tables():
+    # Issue #6100, tests/data from marginal-headings.pdf. Each left-margin
+    # heading sits beside the top of its table; page 2 starts with an
+    # unlabelled table. The narrow margin must not become its own column.
+    page_size = Size(width=595.32, height=841.92)
+
+    def element(
+        cid: int,
+        label: DocItemLabel,
+        left: float,
+        bottom: float,
+        right: float,
+        top: float,
+    ) -> PageElement:
+        return PageElement(
+            cid=cid,
+            text=f"element {cid}",
+            page_no=1 if cid < 4 else 2,
+            page_size=page_size,
+            label=label,
+            l=left,
+            r=right,
+            b=bottom,
+            t=top,
+            coord_origin=CoordOrigin.BOTTOMLEFT,
+        )
+
+    elements = [
+        element(0, DocItemLabel.SECTION_HEADER, 60.36, 714.62, 119.65, 736.80),
+        element(1, DocItemLabel.TABLE, 139.51, 397.68, 530.69, 744.58),
+        element(2, DocItemLabel.SECTION_HEADER, 60.36, 362.01, 101.91, 372.19),
+        element(3, DocItemLabel.TABLE, 139.11, 227.24, 530.32, 380.42),
+        element(4, DocItemLabel.TABLE, 139.45, 621.12, 530.45, 742.89),
+        element(5, DocItemLabel.SECTION_HEADER, 60.36, 586.34, 101.91, 596.52),
+        element(6, DocItemLabel.TABLE, 137.14, 155.20, 528.20, 598.62),
+    ]
+
+    assert _predicted_cids(elements) == [0, 1, 2, 3, 4, 5, 6]
+
+
 """
 def test_readingorder_multipage():
 
