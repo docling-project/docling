@@ -152,6 +152,31 @@ def test_comma_delimited_fields_keep_leading_spaces() -> None:
 
 
 @pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        (b' "A,B"', "A,B"),
+        (b'  "A,\nB, ""C"""', 'A,\nB, "C"'),
+    ],
+    ids=["embedded-comma", "multiline-with-doubled-quotes"],
+)
+def test_comma_delimited_fields_allow_spaces_before_opening_quote(
+    field: bytes, expected: str
+) -> None:
+    csv_bytes = b"record, code\r\nfirst," + field + b"\r\nsecond,  AB12\r\n"
+    result = get_converter().convert(
+        DocumentStream(name="codes.csv", stream=BytesIO(csv_bytes)),
+        raises_on_error=True,
+    )
+    table = result.document.tables[0].data
+    assert table.num_cols == 2
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["record", " code"],
+        ["first", expected],
+        ["second", "  AB12"],
+    ]
+
+
+@pytest.mark.parametrize(
     "payload, expected",
     [
         (
