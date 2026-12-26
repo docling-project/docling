@@ -463,6 +463,7 @@ class ThreadedPipelineStage:
                     len(good) == 1
                     or isinstance(exc, _StageStoppedError)
                     or self.model_call_running
+                    or len(yielded) == len(good)
                 ):
                     _log.error(
                         "Stage %s failed for run %d: %s",

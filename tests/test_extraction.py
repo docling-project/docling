@@ -718,7 +718,7 @@ def test_threaded_model_stage_generator_does_not_rerun_already_yielded_pages() -
 def test_threaded_model_stage_generator_teardown_error_falls_back_safely() -> None:
     from types import SimpleNamespace
 
-    from docling.datamodel.base_models import Page
+    from docling.datamodel.base_models import FailureCategory, Page
     from docling.pipeline.standard_pdf_pipeline import (
         ThreadedItem,
         ThreadedPipelineStage,
@@ -747,9 +747,14 @@ def test_threaded_model_stage_generator_teardown_error_falls_back_safely() -> No
 
     result = stage._process_batch(items)
 
-    assert calls == [[1, 2, 3], [1], [2], [3]]
+    assert calls == [[1, 2, 3]]
     assert [r.page_no for r in result] == [1, 2, 3]
-    assert all(not r.is_failed for r in result)
+    assert all(r.is_failed for r in result)
+    assert all(
+        r.failure is not None
+        and r.failure.category == FailureCategory.INFERENCE_FAILURE
+        for r in result
+    )
 
 
 def test_standard_pipeline_integrate_preserves_failed_page_category() -> None:
