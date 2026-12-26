@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import warnings
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
+import numpy as np
 from docling_core.types.doc import BoundingBox, CoordOrigin, Size
 from docling_core.types.doc.page import (
     PdfCellRenderingMode,
@@ -19,7 +22,14 @@ from docling_core.types.doc.page import (
 )
 from PIL import Image
 
-from docling.backend.pdf_backend import PdfDocumentBackend, PdfPageBackend
+from docling.backend.pdf_backend import (
+    MAX_SHAPE_PRIMITIVES,
+    MAX_SHAPE_VERTICES,
+    PdfDocumentBackend,
+    PdfPageBackend,
+    PdfShapePrimitive,
+    build_shape_primitive,
+)
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.backend_options import (
     PdfBackendOptions,
@@ -67,6 +77,19 @@ if TYPE_CHECKING:
 _INVISIBLE_RENDERING_MODES = frozenset(
     {PdfCellRenderingMode.INVISIBLE, PdfCellRenderingMode.ONLY_CLIPPING}
 )
+
+
+# Every RGB channel at or above this value counts as white paper.
+_WHITE_MIN_CHANNEL = 240
+# A white fill hides a pattern when at least this share of its pixels is unexplained
+# ink. Stray ink stays below 0.006 on the test fixtures; a 25% pattern reports 0.23.
+_MIN_PATTERN_INK_SHARE = 0.02
+# What PDFium reports for a tiling pattern fill.
+_PATTERN_FILL_RGB = (191, 191, 191)
+# Bound pixel work in _recolor_pattern_fills relative to page area (highest
+# ratio across tests/data is 5.61), with a hard cap on oversized pages.
+_MAX_PATTERN_RECOLOR_AREA_MULTIPLIER = 16.0
+_MAX_PATTERN_RECOLOR_PIXELS = 32_000_000
 
 
 def _visible_text_cells(cells: Iterable[TextCell]) -> list[TextCell]:
@@ -327,6 +350,237 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
             if min(box.width, box.height) <= max_thickness:
                 boxes.append(box.to_top_left_origin(page_height))
         return boxes
+
+    def get_shape_primitives(self) -> Optional[list[PdfShapePrimitive]]:
+        """Extract per-subpath geometry and paint summaries from docling-parse."""
+        if not self.is_valid():
+            return []
+
+        decoder = self._result._require_page_decoder()
+        shapes = decoder.get_page_shapes()
+        if len(shapes) > MAX_SHAPE_PRIMITIVES:
+            return None
+        # Each cubic Bezier expands from 3 control points in render instructions
+        # to 7 sampled points in PdfShape (<= 3x vertices even when closed).
+        max_shape_points = 3 * MAX_SHAPE_VERTICES
+        shape_points = 0
+        for shape in shapes:
+            shape_points += len(shape)
+            if shape_points > max_shape_points:
+                return None
+
+        render_data = decoder.export_render_instructions_json()
+        size_info = render_data.get("size_instruction") or {}
+        rotation = int(size_info.get("angle", 0)) % 360
+        crop_bbox = size_info.get("crop_bbox")
+        if isinstance(crop_bbox, list) and len(crop_bbox) >= 2:
+            origin = (float(crop_bbox[0]), float(crop_bbox[1]))
+        else:
+            origin = (0.0, 0.0)
+        page_size = self.get_size()
+
+        primitives: list[PdfShapePrimitive] = []
+        vertex_count = 0
+        has_shading = False
+
+        for ins in render_data.get("instructions") or ():
+            ins_type = ins.get("type")
+            if ins_type == "shading":
+                has_shading = True
+                continue
+            if ins_type != "shape":
+                continue
+
+            paint_mode = ins.get("paint_mode")
+            raw_stroke_alpha = ins.get("stroke_alpha")
+            raw_fill_alpha = ins.get("fill_alpha")
+            stroke_alpha = 1.0 if raw_stroke_alpha is None else float(raw_stroke_alpha)
+            fill_alpha = 1.0 if raw_fill_alpha is None else float(raw_fill_alpha)
+            # docling-parse paint modes: 0 = stroke, 1 = fill, 2 = fill + stroke.
+            stroked = paint_mode in (0, 2) and stroke_alpha > 0.0
+            filled = paint_mode in (1, 2) and fill_alpha > 0.0
+            if not filled and not stroked:
+                continue
+
+            raw_rgb = ins.get("rgb_filling")
+            if isinstance(raw_rgb, list) and len(raw_rgb) >= 3:
+                fill_rgb = (int(raw_rgb[0]), int(raw_rgb[1]), int(raw_rgb[2]))
+            else:
+                fill_rgb = (0, 0, 0)
+            raw_lw = ins.get("line_width")
+            line_width = (0.0 if raw_lw is None else float(raw_lw)) if stroked else 0.0
+
+            for sp in ins.get("subpaths") or ():
+                if len(primitives) >= MAX_SHAPE_PRIMITIVES:
+                    return None
+                px = sp.get("px") or ()
+                py = sp.get("py") or ()
+                ops = sp.get("ops") or ()
+                vertex_count += len(px) + 1
+                if vertex_count > MAX_SHAPE_VERTICES:
+                    return None
+
+                raw_x0 = sp.get("x0")
+                raw_y0 = sp.get("y0")
+                points: list[tuple[float, float]] = [
+                    (
+                        0.0 if raw_x0 is None else float(raw_x0),
+                        0.0 if raw_y0 is None else float(raw_y0),
+                    )
+                ]
+                has_curve = False
+                pt_idx = 0
+                n_pts = min(len(px), len(py))
+                for op in ops:
+                    if op == 0:
+                        if pt_idx >= n_pts:
+                            has_curve = True
+                            break
+                        points.append((float(px[pt_idx]), float(py[pt_idx])))
+                        pt_idx += 1
+                    elif op == 1:
+                        has_curve = True
+                        if pt_idx + 3 > n_pts:
+                            break
+                        for k in range(3):
+                            points.append(
+                                (float(px[pt_idx + k]), float(py[pt_idx + k]))
+                            )
+                        pt_idx += 3
+                    else:
+                        has_curve = True
+                        break
+
+                # docling-parse closing types: 1 = open, 2 = closed.
+                closed = sp.get("closing_type") == 2
+                prim = build_shape_primitive(
+                    points,
+                    closed=closed,
+                    has_curve=has_curve,
+                    filled=filled,
+                    stroked=stroked,
+                    fill_rgb=fill_rgb,
+                    line_width=line_width,
+                    rotation=rotation,
+                    page_size=page_size,
+                    origin=origin,
+                )
+                if prim is not None:
+                    primitives.append(prim)
+
+        return self._recolor_pattern_fills(primitives, has_shading=has_shading)
+
+    def _recolor_pattern_fills(
+        self, primitives: list[PdfShapePrimitive], *, has_shading: bool = False
+    ) -> Optional[list[PdfShapePrimitive]]:
+        """Give white-filled rects that are really painted with a pattern a gray fill.
+
+        docling-parse reports a tiling pattern with whatever fill color was set before
+        it, and has no flag for it. The page render shows whether a "white" rect
+        contains ink that no text, bitmap or other shape explains.
+
+        Returns ``None`` when the estimated pixel work exceeds the safety budget so
+        callers fall back to connected shape boxes instead of hiding patterns.
+        """
+
+        def is_white_rect(prim: PdfShapePrimitive) -> bool:
+            return (
+                prim.is_closed_axis_rect
+                and prim.filled
+                and min(prim.fill_rgb) >= _WHITE_MIN_CHANNEL
+            )
+
+        if (
+            has_shading
+            or not self._rendered
+            or not any(is_white_rect(p) for p in primitives)
+        ):
+            return primitives
+
+        page_size = self.get_size()
+        page_w, page_h = page_size.width, page_size.height
+        remaining = min(
+            _MAX_PATTERN_RECOLOR_AREA_MULTIPLIER * max(page_w * page_h, 1.0),
+            _MAX_PATTERN_RECOLOR_PIXELS,
+        )
+
+        def clipped_area(left: float, top: float, right: float, bottom: float) -> float:
+            cw = max(0.0, min(right, page_w) - max(left, 0.0))
+            ch = max(0.0, min(bottom, page_h) - max(top, 0.0))
+            return cw * ch
+
+        # Check worst-case primitive pixel work before reading the rendered image.
+        for prim in primitives:
+            box, lw = prim.bbox, prim.line_width
+            if is_white_rect(prim):
+                cost = 2.0 * clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            elif prim.filled or not prim.is_closed_axis_rect:
+                cost = clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            elif prim.stroked:
+                cost = (
+                    clipped_area(box.l - 1, box.t - 1, box.r + 1, box.t + lw + 1)
+                    + clipped_area(box.l - 1, box.b - lw - 1, box.r + 1, box.b + 1)
+                    + clipped_area(box.l - 1, box.t - 1, box.l + lw + 1, box.b + 1)
+                    + clipped_area(box.r - lw - 1, box.t - 1, box.r + 1, box.b + 1)
+                )
+            else:
+                cost = 0.0
+            remaining -= cost
+            if remaining < 0:
+                return None
+
+        pixels = np.asarray(self.get_page_image(scale=1))
+        ink = (pixels < _WHITE_MIN_CHANNEL).any(axis=2)
+
+        def clear(left: float, top: float, right: float, bottom: float) -> None:
+            # One extra pixel on each side for antialiasing.
+            ink[
+                max(math.floor(top) - 1, 0) : max(math.ceil(bottom) + 1, 0),
+                max(math.floor(left) - 1, 0) : max(math.ceil(right) + 1, 0),
+            ] = False
+
+        text_boxes = [
+            cell.rect.to_bounding_box().to_top_left_origin(page_h)
+            for cell in self.get_visible_text_cells() or ()
+        ]
+        for box in (*text_boxes, *self.get_bitmap_rects()):
+            remaining -= clipped_area(box.l - 1, box.t - 1, box.r + 1, box.b + 1)
+            if remaining < 0:
+                return None
+            clear(box.l, box.t, box.r, box.b)
+        for prim in primitives:
+            box, lw = prim.bbox, prim.line_width
+            if not is_white_rect(prim) and (
+                prim.filled or not prim.is_closed_axis_rect
+            ):
+                clear(box.l, box.t, box.r, box.b)
+            elif prim.stroked:  # a hollow frame only inks its outline
+                clear(box.l, box.t, box.r, box.t + lw)
+                clear(box.l, box.b - lw, box.r, box.b)
+                clear(box.l, box.t, box.l + lw, box.b)
+                clear(box.r - lw, box.t, box.r, box.b)
+
+        def has_pattern(prim: PdfShapePrimitive) -> bool:
+            box, inset = prim.bbox, prim.line_width + 1
+            interior = ink[
+                max(math.ceil(box.t + inset), 0) : max(math.floor(box.b - inset), 0),
+                max(math.ceil(box.l + inset), 0) : max(math.floor(box.r - inset), 0),
+            ]
+            return bool(interior.size) and interior.mean() >= _MIN_PATTERN_INK_SHARE
+
+        # Test inner rects first and clear detected patterns so a pattern inside
+        # a full-page white background does not recolor the whole page.
+        result = list(primitives)
+        for i in sorted(
+            (idx for idx, p in enumerate(primitives) if is_white_rect(p)),
+            key=lambda idx: primitives[idx].bbox.area(),
+        ):
+            prim = result[i]
+            if has_pattern(prim):
+                result[i] = replace(prim, fill_rgb=_PATTERN_FILL_RGB)
+                box = prim.bbox
+                clear(box.l, box.t, box.r, box.b)
+        return result
 
     def get_page_image(
         self, scale: float = 1, cropbox: Optional[BoundingBox] = None
