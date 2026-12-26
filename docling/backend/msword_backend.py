@@ -2228,14 +2228,46 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         self.started_numids.add(numid)
 
+    def _heading_list_key(self, numid: int) -> int:
+        """Key of the list whose counters a numbered heading shares.
+
+        Word counts the numbering instances (``w:num``) of one abstract
+        numbering definition as one list, so heading styles with different
+        numIds that point to the same ``w:abstractNumId`` share their counters.
+        An instance with ``w:lvlOverride`` elements restarts its own list.
+        """
+        num_element = self._get_num_element(numid)
+        if num_element is None:
+            return numid
+        abstract_id = num_element.find("w:abstractNumId", namespaces=_OOXML_NAMESPACES)
+        has_override = (
+            num_element.find("w:lvlOverride", namespaces=_OOXML_NAMESPACES) is not None
+        )
+        if abstract_id is None or has_override:
+            return numid
+        try:
+            # Negative: never equal to a numId.
+            return -1 - int(abstract_id.get(self.XML_KEY))
+        except (TypeError, ValueError):
+            return numid
+
+    def _get_num_element(self, numid: int) -> BaseOxmlElement | None:
+        for part in self.docx_obj.part.package.parts:
+            if "numbering" in part.partname:
+                return part.element.find(
+                    f".//w:num[@w:numId='{numid}']", namespaces=_OOXML_NAMESPACES
+                )
+        return None
+
     def _set_heading_counter(self, numid: int, ilvl: int, counter: int) -> None:
         """Store the counter of a numbered heading and clear the deeper levels."""
+        key_id = self._heading_list_key(numid)
         self.heading_counters = {
             key: value
             for key, value in self.heading_counters.items()
-            if key[0] != numid or key[1] < ilvl
+            if key[0] != key_id or key[1] < ilvl
         }
-        self.heading_counters[(numid, ilvl)] = counter
+        self.heading_counters[(key_id, ilvl)] = counter
 
     def _get_heading_start(self, numid: int, ilvl: int) -> int:
         """Start value of a heading level: 0 without ``w:start``, 1 if undefined."""
@@ -2249,12 +2281,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         shallower level that has no heading yet shows its start value and is
         counted as started, so the next heading of that level follows it.
         """
+        key_id = self._heading_list_key(numid)
         for level in range(ilvl):
-            if (numid, level) not in self.heading_counters:
+            if (key_id, level) not in self.heading_counters:
                 self._set_heading_counter(
                     numid, level, self._get_heading_start(numid, level)
                 )
-        counter = self.heading_counters.get((numid, ilvl))
+        counter = self.heading_counters.get((key_id, ilvl))
         if counter is None:
             counter = self._get_heading_start(numid, ilvl)
         else:
@@ -2264,9 +2297,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     def _build_dotted_heading_number(self, numid: int, ilvl: int) -> str:
         """Join the counters of level 0 to ``ilvl``: ``1.0.2``."""
+        key_id = self._heading_list_key(numid)
         parts = []
         for level in range(ilvl + 1):
-            counter = self.heading_counters.get((numid, level))
+            counter = self.heading_counters.get((key_id, level))
             if counter is None:
                 counter = self._get_heading_start(numid, level)
             parts.append(str(counter))
@@ -2311,13 +2345,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if only_separators and all_levels_in_order and all_decimal:
             return None
 
+        key_id = self._heading_list_key(numid)
+
         def _level_number(match: re.Match[str]) -> str:
             level = int(match.group(1)) - 1
             if num_fmts[level] in _HIDDEN_NUMBERING_FORMATS:
                 return ""
             # A level with no heading under the current parent heading shows
             # its start value.
-            counter = self.heading_counters.get((numid, level))
+            counter = self.heading_counters.get((key_id, level))
             if counter is None:
                 counter = self._get_heading_start(numid, level)
             return _format_enum_counter(counter, num_fmts[level])
