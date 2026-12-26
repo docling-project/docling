@@ -16,6 +16,10 @@ from docling_core.types.doc.document import (
 
 from docling.backend.latex.constants import (
     MACROS_ESCAPED,
+    MACROS_LEGACY_FORMATTING,
+    MACROS_SPACING,
+    MACROS_TEXT_FORMATTING,
+    MACROS_TEXT_STYLE,
     TABLE_MACROS_IGNORE,
     TABLE_MACROS_RULE,
 )
@@ -99,6 +103,46 @@ class TableHelperMixin:
         except (ValueError, TypeError):
             return 1
 
+    @staticmethod
+    def _is_blank_or_declaration(node: Any) -> bool:
+        """Tell if a node is blank text, a comment, or a macro such as ``\\bf``."""
+        if isinstance(node, LatexCharsNode):
+            return not node.chars.strip()
+        if isinstance(node, LatexMacroNode):
+            return node.macroname in MACROS_LEGACY_FORMATTING | MACROS_SPACING
+        return isinstance(node, LatexCommentNode)
+
+    def _unwrap_span_macro(self, node: Any) -> Any:
+        """Return the span macro that a group or a text style macro holds.
+
+        ``\\textbf{\\multirow{2}{*}{x}}`` and ``{\\bf \\multirow{2}{*}{x}}`` span
+        rows like the macro alone. Any other node is returned as it is.
+        """
+        inner = node
+        while True:
+            if isinstance(inner, LatexGroupNode):
+                children = inner.nodelist or []
+            elif (
+                isinstance(inner, LatexMacroNode)
+                and inner.macroname in MACROS_TEXT_FORMATTING | MACROS_TEXT_STYLE
+                and inner.nodeargd is not None
+                and inner.nodeargd.argnlist
+            ):
+                children = self._extract_arg_nodes(inner.nodeargd.argnlist[-1])
+            elif (
+                isinstance(inner, LatexMacroNode)
+                and inner.macroname in _SPAN_MACRO_SPECS
+            ):
+                return inner
+            else:
+                return node
+            content = [
+                child for child in children if not self._is_blank_or_declaration(child)
+            ]
+            if len(content) != 1:
+                return node
+            inner = content[0]
+
     def _parse_span_macro(
         self, node: LatexMacroNode
     ) -> tuple[int, int, list[Any]] | None:
@@ -123,6 +167,7 @@ class TableHelperMixin:
 
         resolved_nodes: list[Any] = []
         for child in self._extract_arg_nodes(argnlist[content_idx]):
+            child = self._unwrap_span_macro(child)
             if (
                 isinstance(child, LatexMacroNode)
                 and child.macroname in _SPAN_MACRO_SPECS
@@ -237,6 +282,7 @@ class TableHelperMixin:
             return None
 
         for n in node.nodelist:
+            n = self._unwrap_span_macro(n)
             if isinstance(n, LatexMacroNode):
                 self._process_table_macro_node(
                     n,
