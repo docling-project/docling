@@ -283,10 +283,15 @@ def test_non_marker_text_is_ignored():
         "2024-2025 Budget",
         "10-K Filing",
         "1.5-fold increase",
+        "Dr. Smith",
+        "In: Review",
+        "X-ray Imaging",
     ):
         assert _strip_marker(text) == text
     assert _strip_marker("Chapter 2D Powers") == "Powers"
     assert _strip_marker("Chapter: Scope") == "Scope"
+    assert _strip_marker("  Chapter 1 Scope") == "Scope"
+    assert _strip_marker("IV. Scope") == "Scope"
     assert _match_score("Chapter Idea", "ea") < 0.8
     assert _match_score("Part Views", "ews") < 0.8
 

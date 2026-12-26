@@ -118,9 +118,11 @@ class KeywordLexicon:
             r"§+\s*[0-9.]+"
             r"|\(?\d+(?:\.\d+)+(?=[\s.)\]]|[:\-\u2013\u2014](?=\s|$)|$)"
             r"|\(?\d+(?:\s*(?:\.(?!\d)|[)\]]|[:\-\u2013\u2014](?=\s|$)))"
-            r"|\(?[A-Za-z]{1,2}(?:[.)\]]|(?=\s*[:\-\u2013\u2014]))"
-            r")[\s.:)\-\u2013\u2014]*",
-            re.IGNORECASE,
+            r")[\s.:)\-\u2013\u2014]*"
+        )
+        self._leading_letter = re.compile(
+            r"^\(?\s*([A-Za-z]+)\s*(?:\.|[)\]]|[:\-\u2013\u2014](?=\s|$))"
+            r"[\s.:)\-\u2013\u2014]*"
         )
 
     def family(self, text: str) -> str | None:
@@ -155,7 +157,7 @@ class KeywordLexicon:
         in NFD (decomposed accents) must strip the same marker as its NFC twin.
         The result feeds matching only; the heading text itself is never rewritten.
         """
-        s = _nfc(text or "")
+        s = _nfc(text or "").strip()
         if self.family(s) is not None:
             kw = self._keyword.match(s)
             if kw is None:
@@ -165,6 +167,12 @@ class KeywordLexicon:
             if m is not None and self._is_enumerator(m.group(1), with_words=True):
                 end = m.end()
             return re.sub(r"^[\s.:)\-\u2013\u2014]+", "", s[end:], count=1)
+        letter = self._leading_letter.match(s)
+        if letter is not None:
+            token = letter.group(1)
+            if len(token) == 1 or is_roman_numeral(token):
+                return s[letter.end() :]
+            return s
         return self._leading_marker.sub("", s, count=1)
 
     def _is_enumerator(self, token: str, with_words: bool = False) -> bool:
