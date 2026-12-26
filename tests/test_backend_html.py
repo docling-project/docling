@@ -34,6 +34,7 @@ from docling.backend.html_backend import (
     _warn_headers_without_origin,
 )
 from docling.backend.utils.image_resource_loader import (
+    ImageResourceLoader,
     validate_url_safety as _validate_url_safety,
 )
 from docling.datamodel.backend_options import HTMLBackendOptions
@@ -2249,6 +2250,191 @@ def test_local_file_uri_source_resolves_images(tmp_path: Path):
     ]
     assert len(pictures) == 1
     assert pictures[0].get_image(doc) is not None
+
+
+def test_media_track_captions_are_read(tmp_path: Path):
+    """#5625: the WebVTT captions of a <video> become a track item."""
+    (tmp_path / "c.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Ada>Welcome.\n\n"
+        "00:00:05.000 --> 00:00:08.000\nSecond cue.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "d.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nA wide hall.\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "page.html"
+    source.write_text(
+        '<video src="tour.mp4">'
+        '<track kind="captions" src="c.vtt" srclang="en" default>'
+        '<track kind="descriptions" src="d.vtt" srclang="en">'
+        "Your browser does not support video.</video><p>After.</p>",
+        encoding="utf-8",
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+
+    doc = converter.convert(source).document
+
+    assert len(doc.tracks) == 1
+    cues = [child.resolve(doc) for child in doc.tracks[0].children]
+    assert [cue.text for cue in cues] == ["Welcome.", "Second cue."]
+    # The fallback content and the text after the media are still read, and
+    # the descriptions track is not.
+    texts = [item.text for item in doc.texts]
+    assert "Your browser does not support video." in texts
+    assert "After." in texts
+    assert "A wide hall." not in texts
+
+
+def _media_track_converter(tmp_path: Path, html: str):
+    (tmp_path / "c.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nCue text.\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "page.html"
+    source.write_text(html, encoding="utf-8")
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+    return converter.convert(source).document
+
+
+def test_media_track_inside_paragraph_is_read(tmp_path: Path):
+    """A <video> inside a <p> is read by the block handler, not by _walk."""
+    doc = _media_track_converter(
+        tmp_path,
+        '<p>Before. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video> After.</p>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+    # The fallback text is part of the paragraph, read once.
+    assert any("Fallback." in text.text for text in doc.texts)
+
+
+def test_media_track_inside_list_item_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        '<ul><li>Item. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video></li></ul>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
+def test_media_track_inside_table_cell_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        "<table><tr><td>Cell. <video>"
+        '<track kind="captions" src="c.vtt" default></video></td></tr></table>',
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
+def test_media_track_inside_heading_is_read(tmp_path: Path):
+    doc = _media_track_converter(
+        tmp_path,
+        '<h2>Heading. <video><track kind="captions" src="c.vtt" default>'
+        "Fallback.</video></h2>",
+    )
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Cue text."
+    ]
+
+
+def test_media_track_default_is_selected(tmp_path: Path):
+    """One track per kind: the default one, or else the first one."""
+    (tmp_path / "first.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst track.\n", encoding="utf-8"
+    )
+    (tmp_path / "default.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nDefault track.\n", encoding="utf-8"
+    )
+    source = tmp_path / "page.html"
+    source.write_text(
+        '<audio src="a.mp3"><track kind="captions" src="first.vtt">'
+        '<track kind="captions" src="default.vtt" default></audio>',
+        encoding="utf-8",
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+
+    doc = converter.convert(source).document
+
+    assert len(doc.tracks) == 1
+    assert [child.resolve(doc).text for child in doc.tracks[0].children] == [
+        "Default track."
+    ]
+
+
+def test_media_track_requires_local_fetch(tmp_path: Path):
+    (tmp_path / "c.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCue.\n", encoding="utf-8"
+    )
+    source = tmp_path / "page.html"
+    source.write_text(
+        '<video><track kind="captions" src="c.vtt"></video>', encoding="utf-8"
+    )
+    converter = _create_html_converter(HTMLBackendOptions(source_uri=source))
+
+    with pytest.warns(UserWarning, match="enable_local_fetch"):
+        doc = converter.convert(source).document
+
+    assert doc.tracks == []
+
+
+def test_media_track_that_is_not_webvtt_warns(tmp_path: Path):
+    (tmp_path / "bad.vtt").write_text("This is not WebVTT.", encoding="utf-8")
+    source = tmp_path / "page.html"
+    source.write_text(
+        '<video><track kind="captions" src="bad.vtt"></video>', encoding="utf-8"
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+
+    with pytest.warns(UserWarning, match="not WebVTT"):
+        doc = converter.convert(source).document
+
+    assert doc.tracks == []
+
+
+def test_media_track_fetch_error_warns(tmp_path: Path, monkeypatch):
+    (tmp_path / "c.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCue.\n", encoding="utf-8"
+    )
+    source = tmp_path / "page.html"
+    source.write_text(
+        '<video><track kind="captions" src="c.vtt"></video>', encoding="utf-8"
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, source_uri=source)
+    )
+
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("boom")
+
+    monkeypatch.setattr(ImageResourceLoader, "load_image_data", fail)
+
+    with pytest.warns(UserWarning, match="Could not read the WebVTT track"):
+        doc = converter.convert(source).document
+
+    assert doc.tracks == []
 
 
 @pytest.mark.parametrize(
