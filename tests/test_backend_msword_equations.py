@@ -137,3 +137,22 @@ def test_numbered_heading_equation_keeps_the_numbering(tmp_path: Path) -> None:
         "2 Value",
         "y=2",
     ]
+
+
+def test_equation_keeps_cyrillic_and_accented_letters(tmp_path: Path) -> None:
+    document = Document()
+    paragraph = document.add_paragraph("Here ")
+    paragraph._p.append(
+        parse_xml(
+            f"<m:oMath {nsdecls('m')}><m:r><m:t>f=1, если größe>0</m:t></m:r></m:oMath>"
+        )
+    )
+    path = tmp_path / "equation-letters.docx"
+    document.save(path)
+    doc = InputDocument(
+        path_or_stream=path, format=InputFormat.DOCX, backend=MsWordDocumentBackend
+    )._backend.convert()
+
+    formulas = [item.text for item in doc.texts if isinstance(item, FormulaItem)]
+    assert formulas == ["f=1, если größe > 0"]
+    assert doc.export_to_markdown() == "Here $f=1, если größe > 0$"
