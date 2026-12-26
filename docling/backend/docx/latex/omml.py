@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from itertools import groupby
-from typing import Any, Iterator
+from typing import Any, Final, Iterator
 from unicodedata import decomposition
 
 import lxml.etree as ET
@@ -61,6 +61,13 @@ OMML_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
 _log = logging.getLogger(__name__)
 
+_SAFE_XML_PARSER: Final = ET.XMLParser(
+    resolve_entities=False,
+    load_dtd=False,
+    no_network=True,
+    dtd_validation=False,
+)
+
 
 def load(stream: Any) -> Iterator[str]:
     """Load and convert OMML elements from a stream.
@@ -71,7 +78,7 @@ def load(stream: Any) -> Iterator[str]:
     Yields:
         LaTeX string representation of each oMath element found.
     """
-    tree = ET.parse(stream)
+    tree = ET.parse(stream, parser=_SAFE_XML_PARSER)
     for omath in tree.findall(OMML_NS + "oMath"):
         yield str(oMath2Latex(omath))
 
@@ -85,7 +92,7 @@ def load_string(string: str) -> Iterator[str]:
     Yields:
         LaTeX string representation of each oMath element found.
     """
-    root = ET.fromstring(string)
+    root = ET.fromstring(string, parser=_SAFE_XML_PARSER)
     for omath in root.findall(OMML_NS + "oMath"):
         yield str(oMath2Latex(omath))
 
