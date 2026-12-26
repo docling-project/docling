@@ -1,0 +1,55 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 550 104] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 857 >>
+stream
+5.0 84.8 540.0 1.5 re f
+5.0 2.7 540.0 1.5 re f
+5.0 4.2 0.5 80.6 re f
+544.5 4.2 0.5 80.6 re f
+76.8 4.2 0.4 80.6 re f
+351.3 58.9 0.4 25.9 re f
+472.8 58.9 0.4 25.9 re f
+77.2 58.4 467.3 0.5 re f
+77.2 31.1 467.3 0.4 re f
+171.3 4.2 0.4 26.9 re f
+279.3 4.2 0.4 26.9 re f
+382.8 4.2 0.4 26.9 re f
+BT /F1 10 Tf 10.9 75.3 Td (Select One:) Tj ET
+BT /F1 10 Tf 25.0 53.7 Td (Standard) Tj ET
+BT /F1 10 Tf 25.0 32.2 Td (Expedited) Tj ET
+BT /F1 10 Tf 25.0 10.7 Td (Overnight) Tj ET
+BT /F1 10 Tf 83.0 75.3 Td (Recipient Name/Company Name) Tj ET
+BT /F1 10 Tf 357.5 75.3 Td (Department) Tj ET
+BT /F1 10 Tf 478.7 75.3 Td (Quantity) Tj ET
+BT /F1 10 Tf 82.7 49.0 Td (Delivery Address) Tj ET
+BT /F1 9 Tf 82.9 21.8 Td (Ship Date) Tj ET
+BT /F1 9 Tf 177.2 20.6 Td (Tracking Number) Tj ET
+BT /F1 10 Tf 285.5 21.5 Td (Phone Number) Tj ET
+BT /F1 10 Tf 389.0 21.5 Td (Email Address) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000316 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1224
+%%EOF

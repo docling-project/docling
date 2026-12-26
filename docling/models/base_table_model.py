@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Type
@@ -34,6 +35,46 @@ def degenerate_structure_reason(otsl_seq: list[str], max_steps: int) -> str | No
     if len(otsl_seq) >= max_steps - 2 and otsl_seq[-1] != "nl":
         return f"the predicted structure hit the {max_steps}-step decode limit"
     return None
+
+
+def _reads_vertically(cell: TextCell) -> bool:
+    """Whether the baseline of the cell is closer to vertical than to horizontal."""
+    return abs(math.sin(cell.rect.angle)) > math.sin(math.pi / 4)
+
+
+def join_text_cells_by_line(cells: Iterable[TextCell]) -> str:
+    """Join the text cells of one table cell, with a newline between lines.
+
+    The cells are words or whole lines, in reading order. A cell continues the
+    current line when it shares at least half of the smaller extent across the
+    baseline with it, so superscripts and mixed font sizes stay on their line.
+    For rotated text the lines are side by side, and the extent is horizontal.
+    """
+    text = ""
+    line_start = line_end = 0.0
+    line_is_vertical = False
+    for cell in cells:
+        cell_text = cell.text.strip()
+        if not cell_text:
+            continue
+        bbox = cell.rect.to_bounding_box()
+        is_vertical = _reads_vertically(cell)
+        start, end = sorted(
+            (bbox.l, bbox.r) if is_vertical else (bbox.t, bbox.b),
+        )
+        overlap = min(end, line_end) - max(start, line_start)
+        if (
+            text
+            and is_vertical == line_is_vertical
+            and overlap >= 0.5 * min(end - start, line_end - line_start)
+        ):
+            text += f" {cell_text}"
+            line_start, line_end = min(start, line_start), max(end, line_end)
+        else:
+            text += f"\n{cell_text}" if text else cell_text
+            line_start, line_end = start, end
+            line_is_vertical = is_vertical
+    return text
 
 
 def page_cells_in_table(table_cluster: Cluster, page: Page) -> list[TextCell]:
