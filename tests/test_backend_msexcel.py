@@ -6,6 +6,7 @@ import tracemalloc
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, time, timedelta
+from decimal import localcontext
 from io import BytesIO
 from pathlib import Path
 
@@ -1780,6 +1781,7 @@ def test_format_excel_value_matches_excel_display() -> None:
         (-0.125, "0%", "-13%"),
         (-0.004, '"$"0.00', "$0.00"),
         (0.0125, "0.00%", "1.25%"),
+        (12345678901234567890123456789, "0%", "1234567890123456789012345678900%"),
         (12.5, '"$"#,##0', "$13"),
         (-12.5, '"$"#,##0', "-$13"),
         (1234.565, '"$"#,##0.00', "$1,234.57"),
@@ -1883,6 +1885,12 @@ def test_excel_number_format_tokens_and_sections(
     value, number_format, expected
 ) -> None:
     assert _format_excel_value(value, number_format) == expected
+
+
+def test_excel_percent_rounding_ignores_caller_decimal_precision() -> None:
+    with localcontext() as context:
+        context.prec = 4
+        assert _format_excel_value(0.12345, "0.00%") == "12.35%"
 
 
 @pytest.mark.parametrize(
