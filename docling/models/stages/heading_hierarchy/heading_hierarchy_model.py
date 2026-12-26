@@ -28,8 +28,9 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    theirs: it takes the level of the numbered headings that share its style, or the upper of the
    two levels whose styles it falls between.
 
-Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
-levels -- it never adds, removes or reorders items. The core
+Apart from promoting a confidently bookmark-matched list-item (which also takes the heading
+out of its list group, and splits the group around it), the model only rewrites heading levels
+-- it never adds, removes or reorders items. The core
 (:meth:`HeadingHierarchyModel.assign_heading_levels`) works on a bare ``DoclingDocument`` so it
 can be reused outside the pipeline; the outline drives bookmark inference and the parsed pages
 drive the style fallback.
@@ -43,7 +44,7 @@ from difflib import SequenceMatcher
 from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
+from docling_core.types.doc.document import ListGroup, ListItem, SectionHeaderItem
 from docling_core.types.doc.page import PdfTextCell, SegmentedPdfPage
 
 from docling.datamodel.base_models import Page
@@ -487,6 +488,52 @@ def _item_page_and_top(
     return prov.page_no, None
 
 
+def _promote_list_item(
+    document: DoclingDocument, item: ListItem, level: int
+) -> SectionHeaderItem:
+    """Replace a mis-classified list-item by a section header and return the header.
+
+    The header keeps the content and position of the list-item. When the list-item sits in a
+    list group, the header must not stay in it: a heading is not a child of a list. The list ends
+    before the header, the header takes the parent of the group, and the list-items that followed
+    it move to a new list group behind the header. A list group left without items is removed.
+    """
+    heading = SectionHeaderItem(
+        self_ref=item.self_ref,  # reassigned by the insert below
+        parent=item.parent,
+        content_layer=item.content_layer,
+        prov=item.prov,
+        orig=item.orig,
+        text=item.text,
+        formatting=item.formatting,
+        hyperlink=item.hyperlink,
+        level=level,
+    )
+    group = item.parent.resolve(document) if item.parent is not None else None
+    if not isinstance(group, ListGroup):
+        document.replace_item(new_item=heading, old_item=item)
+        return heading
+
+    position = group.children.index(item.get_ref())
+    trailing = group.children[position + 1 :]
+    document.insert_item_after_sibling(new_item=heading, sibling=group)
+    if trailing:
+        tail = document.insert_list_group(
+            sibling=heading,
+            name=group.name,
+            content_layer=group.content_layer,
+            after=True,
+        )
+        tail.children = trailing
+        for ref in trailing:
+            ref.resolve(document).parent = tail.get_ref()
+        group.children = group.children[: position + 1]
+    document.delete_items(node_items=[item])
+    if not group.children:
+        document.delete_items(node_items=[group])
+    return heading
+
+
 def _infer_from_bookmarks(
     document: DoclingDocument,
     outline: list[_PdfOutlineItem],
@@ -496,8 +543,9 @@ def _infer_from_bookmarks(
     """Match the PDF outline to detected headings/list-items and return authoritative levels.
 
     Returns ``id(item) -> level`` for every confidently matched heading (existing or promoted).
-    A matched list-item is promoted to a ``SectionHeaderItem`` in place. The mapping is keyed by
-    object identity so it survives the ``texts`` reshuffling that promotion causes.
+    A matched list-item is promoted to a ``SectionHeaderItem`` in place (see
+    :func:`_promote_list_item`). The mapping is keyed by object identity so it survives the
+    ``texts`` reshuffling that promotion causes.
     """
     candidates: list[SectionHeaderItem | ListItem] = [
         item
@@ -554,19 +602,7 @@ def _infer_from_bookmarks(
     for item, raw_level in matches:
         level = level_map[raw_level]
         if isinstance(item, ListItem):
-            # Promote a mis-classified list-item: same content/position, now a heading.
-            heading = SectionHeaderItem(
-                self_ref=item.self_ref,  # reassigned by replace_item's insert
-                parent=item.parent,
-                content_layer=item.content_layer,
-                prov=item.prov,
-                orig=item.orig,
-                text=item.text,
-                formatting=item.formatting,
-                hyperlink=item.hyperlink,
-                level=level,
-            )
-            document.replace_item(new_item=heading, old_item=item)
+            heading = _promote_list_item(document, item, level)
             result[id(heading)] = level
         else:
             result[id(item)] = level
