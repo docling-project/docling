@@ -897,6 +897,34 @@ the text "one" into the number 1), the value of the fact is
 `(ixTransformValueError)`. The value of the same fact in the XBRL instance of the
 filing is the number.
 
+In Python you can supply a trusted function for a format that Arelle does
+not implement. For example, with the [SEC EDGAR transform module](https://github.com/Arelle/EDGAR/tree/master/transform)
+installed locally under `arelle.plugin.EDGAR`, pass its number-word transform
+to `XBRLFormatOption` through the backend options:
+
+```python
+from pathlib import Path
+
+from arelle.plugin.EDGAR.transform import numwordsen
+from docling.datamodel.backend_options import XBRLBackendOptions
+from docling.document_converter import XBRLFormatOption
+
+sec = "http://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+option = XBRLFormatOption(
+    backend_options=XBRLBackendOptions(
+        enable_local_fetch=True,
+        taxonomy=Path("taxonomy"),
+        inline_transforms={(sec, "numwordsen"): numwordsen},
+    )
+)
+```
+
+The key is the namespace URI and local name of the format. Arelle calls the
+function with the fact text and applies the sign and scale to the returned
+string. Only supply functions that can safely handle untrusted text. Docling
+does not load plugins from the report. The functions apply only to this
+configuration and are omitted from serialized options.
+
 ## Impose limits on the document size
 
 You can limit the file size and number of pages which should be allowed to process per document:

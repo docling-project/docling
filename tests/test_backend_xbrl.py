@@ -245,6 +245,70 @@ def test_ixbrl_report_keeps_html_text_and_facts_of_xbrl_instance():
     )
 
 
+def test_ixbrl_custom_transform_is_local_to_the_converter():
+    """Resolve the three SEC number words, even with a different prefix."""
+    root = Path(__file__).parent / "data" / "xbrl"
+    taxonomy = root / "sources" / "mlac-taxonomy"
+    report = root / "ixbrl" / "mlac-20251231.htm"
+    namespace = "http://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+    options = XBRLBackendOptions(
+        enable_local_fetch=True,
+        taxonomy=taxonomy,
+        inline_transforms={(namespace, "numwordsen"): {"one": "1"}.__getitem__},
+    )
+    fmt = XBRLFormatOption(backend_options=options)
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.XML_XBRL],
+        format_options={InputFormat.XML_XBRL: fmt},
+    )
+    expected = _fact_rows(
+        _convert_with_taxonomy(root / "sources" / "mlac-20251231.xml", taxonomy)
+    )
+    assert len(expected) == 319
+    data = (
+        report.read_bytes()
+        .replace(b"ixt-sec:", b"other:")
+        .replace(b"xmlns:ixt-sec=", b"xmlns:other=")
+    )
+    stream = DocumentStream(name=report.name, stream=BytesIO(data))
+    doc = converter.convert(stream).document
+    assert _fact_rows(doc) == expected
+    assert (
+        _fact_rows(DoclingDocument.model_validate_json(doc.model_dump_json()))
+        == expected
+    )
+
+    other = DocumentStream(
+        name=report.name,
+        stream=BytesIO(data.replace(namespace.encode(), b"urn:other")),
+    )
+    for actual in (
+        converter.convert(other).document,
+        _convert_with_taxonomy(report, taxonomy),
+    ):
+        assert (
+            sum(
+                values[0] == "value: (ixTransformValueError)"
+                for _, _, values in _fact_rows(actual)
+            )
+            == 3
+        )
+
+
+def test_xbrl_format_option_keeps_python_transforms_for_url():
+    key = ("urn:example", "upper")
+    options = XBRLBackendOptions(inline_transforms={key: str.upper})
+    fmt = XBRLFormatOption(backend_options=options)
+    resolved = fmt.backend_options_for_input("https://www.sec.gov/report.htm")
+    assert resolved is not None
+    assert str(resolved.source_uri) == "https://www.sec.gov/report.htm"
+    assert resolved.inline_transforms[key] is str.upper
+    assert "inline_transforms" not in resolved.model_dump_json()
+    assert (
+        "inline_transforms" not in XBRLBackendOptions.model_json_schema()["properties"]
+    )
+
+
 def test_ixbrl_warns_when_taxonomy_is_not_found(tmp_path, caplog, no_taxonomy_packages):
     """A package without the extension taxonomy leaves the facts unresolved.
 

@@ -337,7 +337,12 @@ class XBRLFormatOption(FormatOption):
             return options
         try:
             return XBRLBackendOptions.model_validate(
-                {**options.model_dump(), "source_uri": source}
+                {
+                    **options.model_dump(),
+                    "source_uri": source,
+                    # Python callables are excluded from serialized options.
+                    "inline_transforms": options.inline_transforms,
+                }
             )
         except ValidationError:
             _log.warning(
