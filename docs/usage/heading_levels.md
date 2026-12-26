@@ -98,7 +98,14 @@ PART I   CHAPTER 1   DIVISION I   SUBDIVISION A   ARTICLE 1     I.          1.  
 The other keywords are also ordinary words. They are read as markers when they stand alone (`APPENDIX`, `Annex:`), or when the next word contains a digit (`Rule 12(b)`), is a letter or a Roman numeral, or is a number word (`CHAPTER ONE`).
 For example, `Rule Definition` and `Part-Year Method` are not markers.
 
-The default order places `part`/`title` above `division`; in codes where a `Division` sits above a `Title` (some US omnibus acts), reorder with `numbering_schemes` so `division` comes first.
+The default order places `part`/`title` above `division`. Some US omnibus acts put a `Division` above a `Title`, and Docling reads that from the document itself (see below). Reorder with `numbering_schemes` when your documents give no such evidence.
+
+The order is a default, and each document can correct it. When the headings of one scheme sit
+inside the runs of another, the outer scheme moves above the inner one for that document. For
+example, in `A. Specific Terms`, `Section 1`, `Section 2`, `B. General Terms`, the two sections fall
+between `A.` and `B.`, so the letters rank above the sections, although `article` comes before
+`alpha_u` in the default order. A run counts only when it continues (`A.` then `B.`, `Section 1`
+then `Section 2`), so a document that shows no nesting keeps the configured order.
 
 If you pinned a custom `numbering_schemes` from before `division`/`subdivision` existed, add the two families to your list, or those headings fall to the lowest rank.
 
@@ -202,15 +209,33 @@ unnumbered heading with the typical style of the numbered headings at each level
 | The unnumbered heading is styled… | It gets… |
 | --------------------------------- | -------- |
 | like the numbered headings of one level | that level |
-| between the styles of two levels | the upper of the two, so the numbered headings after it nest below it |
-| more prominently than every numbered heading | the top level |
+| between the styles of two levels | a level of its own between them, when the nearest heading before it at the upper level or above is numbered; otherwise the upper level |
+| more prominently than every numbered heading | the top level, or a level above it when its style marks parts |
 | less prominently than every numbered heading | a level below the deepest numbered level |
 
-The numbered headings keep their levels. For example, a title set between `II. General Terms` and
-the `1.`, `2.`, `3.` sections that follow it gets the level of `II.`, so the sections nest below it
-and not beside it. This placement needs at least two numbered headings with a known style. A
-single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
-scale for the others.
+Style never changes how the numbered headings rank against each other. For example, a title set
+between `II. General Terms` and the `1.`, `2.`, `3.` sections that follow it gets a level between
+them: it nests below `II.`, and the sections nest below it. A heading more prominent than every
+numbered heading, such as a cover title, stays a peer of the top level. A style marks parts, and
+its headings get a level above the top level, in one of two cases:
+
+- the top numbering restarts under one of its headings: `A.`, `B.`, then `A.` again under the
+  next heading in that style;
+- it has two or more headings, and each of them opens a top-level numbered section:
+  `General Provisions` before `1.`, and `Special Provisions` before `3.`.
+
+The numbering also limits the style. A heading that falls inside a numbered run, such as a
+stray line between `3.1` and `3.2`, or between `3` and `3.1`, is placed no higher than that run, so
+it does not take the numbered sections after it as its children. Part headings are the exception,
+because the numbering of the sections can continue from one part to the next.
+
+Without bookmarks, the final level of each heading is its depth in the resulting heading tree, so a
+level of its own moves only the headings below it, not the rest of the document. With bookmarks,
+the other headings stay on the numbering levels, so that they match the levels from the outline.
+
+This placement needs at least two numbered headings with a known style. A single numbered
+heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the scale for the
+others.
 
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than

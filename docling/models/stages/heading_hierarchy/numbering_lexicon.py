@@ -126,6 +126,14 @@ class KeywordLexicon:
 
     def family(self, text: str) -> str | None:
         """Scheme family of the keyword marker that starts ``text``, or None."""
+        marker = self.marker(text)
+        return None if marker is None else marker[0]
+
+    def marker(self, text: str) -> tuple[str, str | None] | None:
+        """Family and enumerator token of the keyword marker that starts ``text``, or None.
+
+        The token is None for a keyword that stands alone ("APPENDIX").
+        """
         text = _nfc(text)
         keyword = self._keyword.match(text)
         if keyword is None or keyword.lastindex is None:
@@ -137,7 +145,7 @@ class KeywordLexicon:
             enumerator = _ENUMERATOR.match(text, end)
             if enumerator is None or not self._is_enumerator(enumerator.group(1)):
                 return None
-            return family
+            return family, enumerator.group(1)
 
         if family == "chapter" and _CITATION.match(text, end):
             return None
@@ -146,7 +154,7 @@ class KeywordLexicon:
             return None
         token = tail.group(1)
         if token is None or self._is_enumerator(token, with_words=True):
-            return family
+            return family, token
         return None
 
     def strip_marker(self, text: str) -> str:

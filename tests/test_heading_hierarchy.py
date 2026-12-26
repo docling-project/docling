@@ -35,6 +35,7 @@ from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
     _strip_marker,
 )
 from docling.models.stages.heading_hierarchy.numbering_lexicon import KeywordLexicon
+from docling.utils.pdf_outline import _PdfOutlineItem
 
 
 def _lexicon(options: HeadingHierarchyOptions) -> KeywordLexicon:
@@ -154,6 +155,13 @@ def test_bare_arabic_chapters_respect_custom_scheme_order():
         ["I. Introduction", "1 Background", "1.1 Details", "2 Methods"],
         numbering_schemes=["arabic", "roman_u"],
     ) == {0: 3, 1: 1, 2: 2, 3: 1}
+
+
+def test_a_very_long_arabic_number_does_not_stop_the_numbering_pass():
+    # int() refuses more than 4300 digits, which used to raise out of the bare-number check.
+    levels = _levels(["1. Introduction", "1" * 5000 + ". Overflow", "2. End"])
+
+    assert levels == {0: 1, 1: 1, 2: 1}
 
 
 def test_unnumbered_headings_have_no_numbering_level():
@@ -577,6 +585,7 @@ def test_bare_chapters_and_style_fallback_preserve_hierarchy():
         options=HeadingHierarchyOptions(enabled=True)
     ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
 
+    # "Constraints" sits directly below "2.2", so it is one level deeper than "2.2", not two.
     assert [heading.level for heading in doc.texts] == [
         1,
         2,
@@ -588,7 +597,7 @@ def test_bare_chapters_and_style_fallback_preserve_hierarchy():
         3,
         4,
         2,
-        4,
+        3,
         1,
         2,
     ]
@@ -792,7 +801,7 @@ def test_font_names_without_styling_rank_by_size_only():
     assert levels == [1, 2, 2]
 
 
-def _numbered_and_styled_levels(rows) -> list[int]:
+def _numbered_and_styled_levels(rows, outline=None, **opts) -> list[int]:
     """Level of each heading from ``(text, height)`` rows, with numbering and style both on."""
     doc = DoclingDocument(name="t")
     cells = []
@@ -809,15 +818,18 @@ def _numbered_and_styled_levels(rows) -> list[int]:
         cells.append(_cell(text, 100, top, 500, top + height))
 
     HeadingHierarchyModel(
-        options=HeadingHierarchyOptions(enabled=True)
-    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+        options=HeadingHierarchyOptions(enabled=True, **opts)
+    ).assign_heading_levels(
+        doc, parsed_pages={1: _segmented_page(cells)}, outline=outline
+    )
     return [heading.level for heading in doc.texts]
 
 
-def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_one():
+def test_unnumbered_heading_styled_between_two_numbering_levels_gets_a_level_between():
     # The example of #5790: the title of a sub-document whose numbering restarts. Style alone
     # ranks it 3rd, the same value as the numbering level of the Arabic sections, so it used to
-    # become their sibling instead of their parent.
+    # become their sibling instead of their parent. It belongs to "II. General Terms", so it
+    # sits between that heading and the restarted sections.
     levels = _numbered_and_styled_levels(
         [
             ("PART 2", 24),
@@ -830,13 +842,14 @@ def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_
         ]
     )
 
-    assert levels == [1, 2, 3, 2, 3, 3, 3]
+    assert levels == [1, 2, 3, 3, 4, 4, 4]
 
 
 def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
     # "References" has the style of the numbered sections, so it is their peer and not a child
     # of "2. Results". The title is more prominent than every numbered heading and takes the
-    # top level, so the numbered headings keep their levels.
+    # top level, so the numbered headings keep their levels. "Notation" is less prominent than
+    # every numbered heading and goes one level below "References".
     levels = _numbered_and_styled_levels(
         [
             ("A Study of Heading Levels", 24),
@@ -848,7 +861,7 @@ def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style(
         ]
     )
 
-    assert levels == [1, 1, 2, 1, 1, 3]
+    assert levels == [1, 1, 2, 1, 1, 2]
 
 
 def test_unnumbered_heading_with_the_style_of_the_top_level_does_not_shift_numbering():
@@ -879,6 +892,239 @@ def test_one_numbered_heading_does_not_set_the_scale_for_the_unnumbered_ones():
     )
 
     assert [levels[0], levels[1], levels[3]] == [1, 2, 3]
+
+
+_LETTERED_SECTIONS_FIRST = [
+    "part",
+    "chapter",
+    "division",
+    "subdivision",
+    "article",
+    "alpha_u",
+    "roman_u",
+    "arabic",
+    "alpha_l",
+    "roman_l",
+]
+
+
+@pytest.mark.parametrize("schemes", [None, _LETTERED_SECTIONS_FIRST])
+@pytest.mark.parametrize("sections", [("Section 1", "Section 2"), ("§ 1", "§ 2")])
+def test_scheme_order_follows_how_the_document_nests_its_numbering(schemes, sections):
+    # #6182: "Section 1" and "Section 2" sit between "A." and "B.", so the lettered headings
+    # contain them, although the configured order puts keyword sections above letters.
+    levels = _levels(
+        ["A. General Information", *sections, "B. Contract Basis"],
+        numbering_schemes=schemes,
+    )
+
+    assert levels == {0: 1, 1: 2, 2: 2, 3: 1}
+
+
+def test_scheme_order_without_nesting_evidence_is_the_configured_order():
+    levels = _levels(["A. Scope", "B. Terms", "Section 1", "Section 2"])
+
+    assert levels == {0: 2, 1: 2, 2: 1, 3: 1}
+
+
+def test_chapters_that_contain_parts_rank_above_them():
+    # Some codes put lettered parts inside chapters, against the default order.
+    levels = _levels(["Chapter 1", "Part A", "Part B", "Chapter 2", "Part A"])
+
+    assert levels == {0: 1, 1: 2, 2: 2, 3: 1, 4: 2}
+
+
+_ISSUE_6182_ROWS = [
+    ("Customer Information", 32),
+    ("A. General Information", 24),
+    ("Section 1", 16),
+    ("Section 2", 16),
+    ("B. Contract Basis", 24),
+    ("General Terms and Conditions", 20),
+    ("1 Scope of cover", 12),
+    ("1.1 Insured property", 12),
+    ("2 Insured costs", 12),
+]
+
+
+def test_multi_part_contract_keeps_the_style_order():
+    # The example of #6182. The sections nest in "A.", and "General Terms and Conditions" is
+    # styled between "B." and the sections, so it holds the Arabic clauses inside "B.". A single
+    # heading above every numbered heading looks the same as a cover title, so it stays a peer.
+    levels = _numbered_and_styled_levels(
+        _ISSUE_6182_ROWS, numbering_schemes=_LETTERED_SECTIONS_FIRST
+    )
+
+    assert levels == [1, 1, 2, 2, 1, 2, 3, 4, 3]
+
+
+def test_heading_under_which_the_top_numbering_restarts_starts_a_part():
+    # A second heading in the style of "Customer Information" restarts the lettering, so that
+    # style marks parts, and each part holds its lettered sections.
+    levels = _numbered_and_styled_levels(
+        [
+            *_ISSUE_6182_ROWS,
+            ("Policy Wording", 32),
+            ("A. Definitions", 24),
+            ("B. Claims", 24),
+        ]
+    )
+
+    assert levels == [1, 2, 3, 3, 2, 3, 4, 5, 4, 1, 2, 2]
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        (
+            [
+                *_ISSUE_6182_ROWS,
+                ("Policy Wording", 32),
+                ("C. Definitions", 24),
+                ("D. Claims", 24),
+            ],
+            [1, 2, 3, 3, 2, 3, 4, 5, 4, 1, 2, 2],
+        ),
+        (
+            [
+                ("General Provisions", 24),
+                ("1. Scope", 16),
+                ("1.1 Terms", 12),
+                ("2. Fees", 16),
+                ("Special Provisions", 24),
+                ("3. Liability", 16),
+                ("4. Termination", 16),
+            ],
+            [1, 2, 3, 2, 1, 2, 2],
+        ),
+    ],
+)
+def test_headings_that_each_open_a_top_level_section_start_parts(rows, expected):
+    # The numbering continues from one part to the next, so no restart marks the parts. Each
+    # heading of the part style opens a top-level section, so the style still marks parts.
+    assert _numbered_and_styled_levels(rows) == expected
+
+
+def test_a_style_that_does_not_always_open_a_top_level_section_does_not_mark_parts():
+    # A running title before two sections and a closing heading share the large style. The
+    # closing heading opens no section, so the style does not mark parts, and the running
+    # title does not take the sections that continue after it.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Annual Report", 24),
+            ("1. Overview", 16),
+            ("2. Finance", 16),
+            ("Annual Report", 24),
+            ("3. Outlook", 16),
+            ("Contact", 24),
+        ]
+    )
+
+    assert levels == [1, 1, 1, 1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [
+            ("1 Introduction", 24),
+            ("1.1 Background", 14),
+            ("Figure 3: Results by year", 18),
+            ("1.2 Scope", 14),
+            ("2 Method", 24),
+        ],
+        [
+            ("1 Introduction", 24),
+            ("Figure 3: Results by year", 18),
+            ("1.1 Background", 14),
+            ("1.2 Scope", 14),
+            ("2 Method", 24),
+        ],
+    ],
+)
+def test_unnumbered_heading_inside_a_numbered_run_does_not_take_its_sections(rows):
+    # Styled between the chapters and the sections, the stray heading would hold "1.2" (or
+    # "1.1"), although their numbers make them sections of "1 Introduction".
+    levels = _numbered_and_styled_levels(rows)
+
+    assert levels == [1, 2, 2, 2, 1]
+
+
+def test_front_matter_before_the_first_chapter_stays_a_peer_of_the_title():
+    # "Contents" is styled between the chapters and the sections, but no numbered chapter comes
+    # before it, so it does not get a level of its own below the title.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Row and Column Access Control", 32),
+            ("Contents", 20),
+            ("Chapter 1. Securing data", 24),
+            ("1.1 Security fundamentals", 14),
+            ("Chapter 2. Roles", 24),
+            ("2.1 Roles", 14),
+        ]
+    )
+
+    assert levels == [1, 1, 1, 2, 1, 2]
+
+
+def test_list_entries_read_as_top_numbering_do_not_turn_chapters_into_parts():
+    # The "1.", "2." entries restart under each unnumbered chapter, but they are styled smaller
+    # than the "1.1" sections. Numbering and style disagree, so the restart does not mark parts.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Introduction", 24),
+            ("1.1 Imports", 16),
+            ("1. Precision", 10),
+            ("2. Header line", 10),
+            ("1.2 Export", 16),
+            ("Spreadsheets", 24),
+            ("1. Header", 10),
+            ("2. Quoting", 10),
+            ("2.1 Variations", 16),
+        ]
+    )
+
+    assert levels == [1, 2, 1, 1, 2, 1, 1, 1, 2]
+
+
+def test_with_bookmarks_the_other_headings_stay_on_the_numbering_scale():
+    # Bookmark levels follow the outline, not the merged heading tree, so the headings around
+    # them keep the numbering levels: "Notation" stays below the deepest numbered level.
+    rows = [
+        ("1. Introduction", 16),
+        ("1.1 Background", 12),
+        ("2. Results", 16),
+        ("Notation", 10),
+    ]
+    outline = [_PdfOutlineItem(title="Introduction", level=0, page_no=1)]
+
+    assert _numbered_and_styled_levels(rows)[3] == 2
+    assert _numbered_and_styled_levels(rows, outline=outline)[3] == 3
+
+
+def test_very_long_numbers_are_not_read_as_section_numbers():
+    levels = _levels(["1. Introduction", "1.1" + "9" * 5000 + " Overflow", "2. End"])
+
+    assert levels == {0: 1, 1: 2, 2: 1}
+
+
+def test_appendix_sections_do_not_continue_the_previous_appendix():
+    # "B.1" is the first section of appendix B, not the next letter after "A.2", so the
+    # unnumbered "B Training" stays a peer of "A Model".
+    levels = _numbered_and_styled_levels(
+        [
+            ("1 Introduction", 24),
+            ("1.1 Background", 14),
+            ("2 Conclusion", 24),
+            ("A Model", 24),
+            ("A.1 Encoder", 14),
+            ("A.2 Decoder", 14),
+            ("B Training", 24),
+            ("B.1 Setup", 14),
+        ]
+    )
+
+    assert levels == [1, 2, 1, 1, 2, 2, 1, 2]
 
 
 def _finished_page(cells, clusters) -> Page:

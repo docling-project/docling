@@ -2369,7 +2369,9 @@ class HeadingHierarchyOptions(BaseModel):
                 "Known schemes: 'part', 'chapter', 'division', 'subdivision', 'article', "
                 "'roman_u', 'arabic', 'alpha_u', 'alpha_l', 'roman_l', plus any family that "
                 "`numbering_keywords` defines. When None, a default legal/regulatory ordering "
-                "is used."
+                "is used. Either order is a default: when the headings of one scheme sit inside "
+                "the numbered runs of another, the outer scheme ranks above the inner one in "
+                "that document."
             )
         ),
     ] = None
