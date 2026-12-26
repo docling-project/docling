@@ -46,8 +46,11 @@ import html
 import logging
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum, unique
 from io import BytesIO, StringIO
+from itertools import pairwise
 from pathlib import Path
 from typing import Final, TypeAlias
 from xml.sax import SAXParseException
@@ -72,6 +75,7 @@ from pydantic import NonNegativeInt
 from typing_extensions import Self, TypedDict, override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.table_spans import clamp_span
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
@@ -1579,6 +1583,25 @@ _TABLE_SUBSCRIPTS: Final[frozenset[str]] = frozenset({"sub", "subscript", "SB"})
 _ScriptRuns: TypeAlias = list[tuple[str, Script]]
 
 
+# Digits to read from a column number or a number of rows.
+_MAX_DIGITS: Final[int] = 9
+
+
+@dataclass
+class _RowSpan:
+    """A table cell that also covers some of the next rows."""
+
+    cells: list[TableCell]
+    columns: range
+    last_row: int
+
+    def extend(self) -> None:
+        """Extend the cell to the next row."""
+        for cell in self.cells:
+            cell.row_span += 1
+            cell.end_row_offset_idx += 1
+
+
 class XmlTable:
     """Provide a table parser for xml tables in USPTO patent documents.
 
@@ -1713,6 +1736,102 @@ class XmlTable:
 
         return ncols_max
 
+    @staticmethod
+    def _get_number(entry: Tag, attribute: str) -> int | None:
+        """Get the value of an attribute of a table entry if it is a number."""
+        value = entry.get(attribute)
+        if not isinstance(value, str) or not value.isdecimal():
+            return None
+        # more digits are out of range in any table, and int() can refuse them
+        return int(value.lstrip("0")[:_MAX_DIGITS] or "0")
+
+    def _place_entries(
+        self,
+        entries: list[Tag],
+        colnames: dict[str, int],
+        cell_offst: list[int],
+        covered: Iterable[int],
+    ) -> list[range] | None:
+        """Get the table columns of the entries of a row, as the CALS attributes say.
+
+        Args:
+            entries: The table entry elements of the row.
+            colnames: The columns (from 1) of the table group by name.
+            cell_offst: The table column where each column of the group starts.
+            covered: The table columns that cells from the rows above cover.
+
+        Returns:
+            The table columns of each entry, or None if the entries do not fit in
+            the columns that are not covered.
+        """
+        ncols = len(cell_offst) - 1
+        used = set(covered)
+        free = {
+            icol for icol in range(1, ncols + 1) if cell_offst[icol - 1] not in used
+        }
+        places: list[range] = []
+        next_col = 1
+        for entry in entries:
+            first, single, last = (
+                colnames.get(str(entry.get(name, "")))
+                for name in ("namest", "colname", "nameend")
+            )
+            while next_col <= ncols and next_col not in free:
+                next_col += 1
+
+            start = self._get_number(entry, "namest")
+            if start is None:
+                start = first or single
+            if start is None or start not in free:
+                start = next_col
+            last_number = self._get_number(entry, "nameend")
+            end = max(start, last_number or last or start)
+            if end > ncols:
+                return None
+            columns = range(start, end + 1)
+            if not free.issuperset(columns):
+                return None
+            free.difference_update(columns)
+            next_col = end + 1
+            stop = cell_offst[end]
+            if last_number is not None:
+                stop = cell_offst[end - 1] + 1
+            places.append(range(cell_offst[start - 1], stop))
+        return places
+
+    def _get_empty_cells(
+        self,
+        filled: set[int],
+        ncols: int,
+        i_row: int,
+        is_header: bool,
+    ) -> list[TableCell]:
+        """Get empty cells for the columns of a row that have no cell.
+
+        Args:
+            filled: The columns that have a cell, also from the rows above.
+            ncols: The number of columns of the table.
+            i_row: The row index.
+            is_header: Whether the row belongs to the table header.
+
+        Returns:
+            The empty cells.
+        """
+        return [
+            TableCell(
+                column_header=is_header,
+                text=self.empty_text,
+                start_row_offset_idx=i_row,
+                end_row_offset_idx=i_row + 1,
+                row_span=1,
+                start_col_offset_idx=icol,
+                end_col_offset_idx=icol + 1,
+                col_span=1,
+            )
+            for icol in range(ncols)
+            if icol not in filled
+        ]
+
     def _parse_table(self, table: Tag) -> TableData:
         """Parse the content of a table tag.
 
@@ -1769,109 +1888,117 @@ class XmlTable:
                 if not isinstance(tg_sec, Tag):
                     continue
                 tg_range = tgs_range[itg]
+                cell_offst = tg_range["cell_offst"]
+                ncols = len(cell_offst) - 1
+                colnames: dict[str, int] = {}
+                for icol, col in enumerate(tgs_align[itg]["colinfo"][:ncols]):
+                    if col["colname"]:
+                        colnames.setdefault(col["colname"], icol + 1)
+                # the cells from the rows above, by the table columns they cover
+                row_spans: dict[int, _RowSpan] = {}
+                row_parent: Tag | None = None
                 row_secs = tg_sec(["row", "tr"])
 
                 if row_secs:
-                    for row_sec in row_secs:
+                    for i_row, row_sec in enumerate(row_secs):
                         if not isinstance(row_sec, Tag):
                             continue
-                        entry_secs = row_sec(["entry", "td"])
+                        entry_secs = [
+                            entry
+                            for entry in row_sec(["entry", "td"])
+                            if isinstance(entry, Tag)
+                        ]
                         is_header: bool = (
                             row_sec.parent is not None
                             and row_sec.parent.name == "thead"
                         )
+                        # a cell does not span from the header into the body
+                        if row_sec.parent is not row_parent:
+                            row_parent = row_sec.parent
+                            row_spans = {}
+                        new_spans: list[_RowSpan] = []
 
-                        ncols = 0
                         local_row: list[TableCell] = []
                         local_runs: dict[int, _ScriptRuns] = {}
                         is_row_empty = True
                         if entry_secs:
-                            wrong_nbr_cols = False
-                            for ientry, entry_sec in enumerate(entry_secs):
-                                if not isinstance(entry_sec, Tag):
-                                    continue
+                            row_spans = {
+                                icol: span
+                                for icol, span in row_spans.items()
+                                if span.last_row >= i_row
+                            }
+                            places = self._place_entries(
+                                entry_secs, colnames, cell_offst, row_spans
+                            )
+                            if places is None:
+                                # wrong markup must not remove text: ignore it
+                                row_spans = {}
+                                places = [
+                                    range(*stops) for stops in pairwise(cell_offst)
+                                ][: len(entry_secs)]
+                            if len(entry_secs) > ncols:
+                                # keep empty text, not to introduce noise
+                                places = []
+                                is_row_empty = not row_sec.get_text(strip=True)
+                                self.nbr_messages += 1
+                                if self.nbr_messages <= self.max_nbr_messages:
+                                    _log.debug("USPTO table has # entries != # columns")
+
+                            for entry_sec, columns in zip(entry_secs, places):
                                 text = entry_sec.get_text().strip()
                                 runs = self._get_script_runs(entry_sec)
-
-                                # start-end
-                                namest = entry_sec.get("namest")
-                                nameend = entry_sec.get("nameend")
-                                start = (
-                                    int(namest)
-                                    if isinstance(namest, str) and namest.isnumeric()
-                                    else ientry + 1
-                                )
-                                if isinstance(nameend, str) and nameend.isnumeric():
-                                    end = int(nameend)
-                                    shift = 0
-                                else:
-                                    end = ientry + 2
-                                    shift = 1
-
-                                n_offst = len(tg_range["cell_offst"])
-                                if start < 1 or start > n_offst or end > n_offst:
-                                    wrong_nbr_cols = True
-                                    self.nbr_messages += 1
-                                    if self.nbr_messages <= self.max_nbr_messages:
-                                        _log.debug(
-                                            "USPTO table has # entries != # columns"
-                                        )
-                                    break
-
-                                range_ = [
-                                    tg_range["cell_offst"][start - 1],
-                                    tg_range["cell_offst"][end - 1] - shift,
-                                ]
 
                                 # add row and replicate cell if needed
                                 cell_text = text if text else self.empty_text
                                 if cell_text != self.empty_text:
                                     is_row_empty = False
-                                for irep in range(range_[0], range_[1] + 1):
-                                    ncols += 1
-                                    local_row.append(
-                                        TableCell(
-                                            column_header=is_header,
-                                            text=cell_text,
-                                            start_row_offset_idx=i_row_global,
-                                            end_row_offset_idx=i_row_global + 1,
-                                            row_span=1,
-                                            start_col_offset_idx=range_[0],
-                                            end_col_offset_idx=range_[1] + 1,
-                                            col_span=range_[1] - range_[0] + 1,
-                                        )
+                                cells = [
+                                    TableCell(
+                                        column_header=is_header,
+                                        text=cell_text,
+                                        start_row_offset_idx=i_row_global,
+                                        end_row_offset_idx=i_row_global + 1,
+                                        row_span=1,
+                                        start_col_offset_idx=columns.start,
+                                        end_col_offset_idx=columns.stop,
+                                        col_span=len(columns),
                                     )
+                                    for _ in columns
+                                ]
+                                local_row += cells
                                 # a rich cell cannot share its group, so only
                                 # the last copy (the one in the grid) is rich
                                 if runs:
                                     local_runs[len(local_row) - 1] = runs
 
-                            if wrong_nbr_cols:
-                                # keep empty text, not to introduce noise
-                                local_row = []
-                                local_runs = {}
-                                ncols = 0
-
-                            # add empty cell up to ncols_max
-                            for irep in range(ncols, ncols_max):
-                                local_row.append(
-                                    TableCell(
-                                        column_header=is_header,
-                                        text=self.empty_text,
-                                        start_row_offset_idx=i_row_global,
-                                        end_row_offset_idx=i_row_global + 1,
-                                        row_span=1,
-                                        start_col_offset_idx=irep,
-                                        end_col_offset_idx=irep + 1,
-                                        col_span=1,
+                                rows = clamp_span(
+                                    (self._get_number(entry_sec, "morerows") or 0) + 1,
+                                    len(row_secs) - i_row,
+                                )
+                                new_spans.append(
+                                    _RowSpan(
+                                        cells=cells,
+                                        columns=columns,
+                                        last_row=i_row + rows - 1,
                                     )
                                 )
+
+                            filled = set(row_spans).union(*places)
+                            local_row += self._get_empty_cells(
+                                filled, ncols_max, i_row_global, is_header
+                            )
                         # do not add empty rows
                         if not is_row_empty:
                             for icell, cell_runs in local_runs.items():
                                 self._cell_runs[len(table_data) + icell] = cell_runs
                             table_data.extend(local_row)
                             i_row_global += 1
+                            for icol, span in row_spans.items():
+                                if icol == span.columns.start:
+                                    span.extend()
+                        for span in new_spans:
+                            if span.last_row > i_row:
+                                row_spans.update(dict.fromkeys(span.columns, span))
 
         dl_table = TableData(
             num_rows=i_row_global, num_cols=ncols_max, table_cells=table_data
