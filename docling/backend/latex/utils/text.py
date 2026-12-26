@@ -39,6 +39,7 @@ from docling.backend.latex.utils.siunitx import (
     SIUNITX_MACROS,
     unit_to_text,
 )
+from docling.backend.latex.utils.xspace import XSPACE_MARK, resolve_xspace
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -666,9 +667,15 @@ class TextHelperMixin:
                 node, siblings, next_index
             )
             return (
-                self._parse_custom_macro_expansion(node.macroname, expansion),
+                resolve_xspace(
+                    self._parse_custom_macro_expansion(node.macroname, expansion),
+                    siblings,
+                    next_index + consumed,
+                ),
                 consumed,
             )
+        if node.macroname == "xspace":
+            return (resolve_xspace(XSPACE_MARK, siblings, next_index), consumed)
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []

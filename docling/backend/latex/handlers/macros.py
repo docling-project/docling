@@ -40,6 +40,7 @@ from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.backend.latex.utils.xspace import XSPACE_MARK, resolve_xspace
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
 
@@ -743,7 +744,11 @@ class MacroHandlerMixin:
                         text_buffer.append(" ")
                     return consumed
                 text_buffer.append(
-                    self._parse_custom_macro_expansion(node.macroname, expansion)
+                    resolve_xspace(
+                        self._parse_custom_macro_expansion(node.macroname, expansion),
+                        siblings,
+                        next_index + consumed,
+                    )
                 )
             return consumed
         elif node.macroname in MACROS_CITATION:
@@ -779,6 +784,8 @@ class MacroHandlerMixin:
             if node.macroname in MACROS_STRUCTURAL:
                 flush_fn()
                 self._process_macro(node, doc, parent, formatting, text_label)
+            elif node.macroname == "xspace":
+                text_buffer.append(resolve_xspace(XSPACE_MARK, siblings, next_index))
             elif node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
                 # Spacing and ignored commands are silently discarded along with
                 # their arguments (e.g. \vspace{-1mm} should not emit "-1mm")
@@ -1233,7 +1240,9 @@ class MacroHandlerMixin:
                     self._custom_expansion_nodes_to_text(node.nodelist or [])
                 )
             elif isinstance(node, LatexMacroNode):
-                if node.macroname in self._custom_macros:
+                if node.macroname == "xspace":
+                    text_parts.append(XSPACE_MARK)
+                elif node.macroname in self._custom_macros:
                     macro_expansion, consumed = self._expand_custom_macro_invocation(
                         node, nodes, idx + 1
                     )

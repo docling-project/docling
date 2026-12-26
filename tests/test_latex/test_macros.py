@@ -1397,3 +1397,85 @@ def test_latex_let_does_not_take_the_next_command(definition: bytes):
 
     assert "plain" not in exports[1]
     assert exports[0] == exports[1]
+
+
+def _markdown_of(latex_content: bytes) -> str:
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert().export_to_markdown()
+
+
+def test_latex_xspace_in_macro_definition_adds_a_space_only_before_words():
+    md = _markdown_of(
+        rb"""\documentclass{article}
+\usepackage{xspace}
+\newcommand{\method}{MyNet\xspace}
+\def\data{Corpus\xspace}
+\begin{document}
+\method is good. We use \method, and (\method) works; see \data now and \data.
+\end{document}
+"""
+    )
+
+    assert "xspace" not in md
+    assert "MyNet is good." in md
+    assert "We use MyNet, and (MyNet) works;" in md
+    assert "see Corpus now and Corpus." in md
+
+
+def test_latex_xspace_in_nested_macro_definitions():
+    md = _markdown_of(
+        rb"""\documentclass{article}
+\newcommand{\net}{Net\xspace}
+\newcommand{\pair}{\net\net\xspace}
+\begin{document}
+\pair works.
+\end{document}
+"""
+    )
+
+    assert "xspace" not in md
+    assert "Net Net works." in md
+
+
+def test_latex_xspace_outside_a_macro_definition_is_dropped():
+    md = _markdown_of(
+        rb"""\documentclass{article}
+\begin{document}
+Plain\xspace text.
+\end{document}
+"""
+    )
+
+    assert "xspace" not in md
+    assert "Plain" in md
+    assert "text." in md
+
+
+def test_latex_xspace_cases_from_review():
+    md = _markdown_of(
+        rb"""\documentclass{article}
+\usepackage{xspace}
+\newcommand{\method}{MyNet\xspace}
+\begin{document}
+Model\xspace is good. Two \method{}s run.
+\begin{table}
+\caption{Results of \method on data}
+\begin{tabular}{c}
+\method and more \\
+\end{tabular}
+\end{table}
+\end{document}
+"""
+    )
+
+    assert "\ue000" not in md
+    assert "Model is good." in md
+    assert "Two MyNets run." in md
+    assert "Results of MyNet on data" in md
+    assert "MyNet and more" in md
