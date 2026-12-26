@@ -515,6 +515,243 @@ def test_threaded_model_stage_retry_validates_returned_page_count() -> None:
     assert not result[2].is_failed
 
 
+def test_threaded_model_stage_stop_during_batch_does_not_retry() -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    call_count = 0
+
+    def _blocking_model(_conv_res, pages):
+        nonlocal call_count
+        call_count += 1
+        entered.set()
+        assert release.wait(timeout=5.0)
+        return pages
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        stage = ThreadedPipelineStage(
+            name="ocr",
+            model=_blocking_model,
+            batch_size=3,
+            batch_timeout=0.0,
+            queue_max_size=3,
+            model_executor=executor,
+        )
+        stage._running = True
+        conv_res = SimpleNamespace()
+        items = [
+            ThreadedItem(
+                payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res
+            )
+            for n in (1, 2, 3)
+        ]
+
+        def _stop_when_entered() -> None:
+            assert entered.wait(timeout=5.0)
+            stage.stop()
+
+        stopper = threading.Thread(target=_stop_when_entered)
+        stopper.start()
+        try:
+            result = stage._process_batch(items)
+        finally:
+            stopper.join(timeout=5.0)
+
+        assert call_count == 1
+        assert stage.model_call_running is True
+        assert [r.page_no for r in result] == [1, 2, 3]
+        assert all(r.is_failed for r in result)
+        assert all(
+            r.failure is not None
+            and r.failure.category == FailureCategory.INFERENCE_FAILURE
+            for r in result
+        )
+    finally:
+        release.set()
+        executor.shutdown(wait=True)
+
+
+def test_threaded_model_stage_stop_during_retry_breaks_without_submitting_more() -> (
+    None
+):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    entered_retry = threading.Event()
+    release = threading.Event()
+    calls: list[list[int]] = []
+
+    def _model(_conv_res, pages):
+        calls.append([p.page_no for p in pages])
+        if len(pages) > 1:
+            raise RuntimeError("batch failed")
+        entered_retry.set()
+        assert release.wait(timeout=5.0)
+        return pages
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        stage = ThreadedPipelineStage(
+            name="ocr",
+            model=_model,
+            batch_size=3,
+            batch_timeout=0.0,
+            queue_max_size=3,
+            model_executor=executor,
+        )
+        stage._running = True
+        conv_res = SimpleNamespace()
+        items = [
+            ThreadedItem(
+                payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res
+            )
+            for n in (1, 2, 3)
+        ]
+
+        def _stop_when_retrying() -> None:
+            assert entered_retry.wait(timeout=5.0)
+            stage.stop()
+
+        stopper = threading.Thread(target=_stop_when_retrying)
+        stopper.start()
+        try:
+            result = stage._process_batch(items)
+        finally:
+            stopper.join(timeout=5.0)
+
+        assert calls == [[1, 2, 3], [1]]
+        assert stage.model_call_running is True
+        assert [r.page_no for r in result] == [1, 2, 3]
+        assert all(r.is_failed for r in result)
+        assert all(
+            r.failure is not None
+            and r.failure.category == FailureCategory.INFERENCE_FAILURE
+            for r in result
+        )
+    finally:
+        release.set()
+        executor.shutdown(wait=True)
+
+
+def test_threaded_model_stage_generator_does_not_rerun_already_yielded_pages() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page, Size
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    calls: list[list[int]] = []
+    invocations: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0}
+
+    def _generator_model(_conv_res, pages):
+        calls.append([p.page_no for p in pages])
+        for p in pages:
+            invocations[p.page_no] += 1
+            if p.page_no == 3:
+                raise RuntimeError("page 3 generator failed")
+            assert p.size is not None
+            p.size.width += 1.0
+            yield p
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        stage = ThreadedPipelineStage(
+            name="ocr",
+            model=_generator_model,
+            batch_size=4,
+            batch_timeout=0.0,
+            queue_max_size=4,
+            model_executor=executor,
+        )
+        stage._running = True
+        conv_res = SimpleNamespace()
+        items = [
+            ThreadedItem(
+                payload=Page(page_no=n, size=Size(width=0.0, height=1.0)),
+                run_id=1,
+                page_no=n,
+                conv_res=conv_res,
+            )
+            for n in (1, 2, 3, 4)
+        ]
+
+        result = stage._process_batch(items)
+
+        assert calls == [[1, 2, 3, 4], [3], [4]]
+        assert invocations == {1: 1, 2: 1, 3: 2, 4: 1}
+        assert [r.page_no for r in result] == [1, 2, 3, 4]
+        for idx in (0, 1, 3):
+            assert not result[idx].is_failed
+            assert result[idx].payload is items[idx].payload
+            assert result[idx].payload.size is not None
+            assert result[idx].payload.size.width == 1.0
+            assert result[idx].failure is None
+        assert result[2].is_failed
+        assert result[2].failure is not None
+        assert result[2].failure.category == FailureCategory.INFERENCE_FAILURE
+        assert result[2].failure.page_no == 3
+        assert result[2].failure.error_message == "page 3 generator failed"
+    finally:
+        executor.shutdown(wait=True)
+
+
+def test_threaded_model_stage_generator_teardown_error_falls_back_safely() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    calls: list[list[int]] = []
+
+    def _generator_teardown_error(_conv_res, pages):
+        calls.append([p.page_no for p in pages])
+        yield from pages
+        if len(pages) > 1:
+            raise RuntimeError("teardown failed after yielding all pages")
+
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_generator_teardown_error,
+        batch_size=3,
+        batch_timeout=0.0,
+        queue_max_size=3,
+    )
+    conv_res = SimpleNamespace()
+    items = [
+        ThreadedItem(payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res)
+        for n in (1, 2, 3)
+    ]
+
+    result = stage._process_batch(items)
+
+    assert calls == [[1, 2, 3], [1], [2], [3]]
+    assert [r.page_no for r in result] == [1, 2, 3]
+    assert all(not r.is_failed for r in result)
+
+
 def test_standard_pipeline_integrate_preserves_failed_page_category() -> None:
     from types import SimpleNamespace
 
