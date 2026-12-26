@@ -48,6 +48,7 @@ The currently supported connectors are:
 
 - HTTP endpoints
 - S3
+- Azure Blob Storage
 - Google Drive
 - Google Cloud Storage
 
@@ -56,6 +57,52 @@ The currently supported connectors are:
 For S3-compatible services, provide `access_key` and `secret_key` together. On
 AWS, omit both to use the default credential provider chain (for example, an
 ECS task role, EKS workload identity, or EC2 instance profile).
+
+### Azure Blob Storage
+
+Azure Blob sources and targets take an `account_name`, a `container`, and an
+optional `connection_string`.
+
+- `account_name` is the plain storage account name: 3-24 lowercase letters and
+  digits. It is not an account URL, so a client cannot send a token to an
+  arbitrary host. The name still selects the account endpoint.
+- `connection_string` carries the credentials for the request. It must not be
+  an empty string. Omit it, or set it to `null`, to send no credentials.
+
+**Default.** Without `connection_string`, the coordinates have no credentials
+of their own. They need the identity of the process that runs the task (for
+example Azure AD workload identity on AKS or ARO). By default, Docling Jobkit
+and Docling Serve refuse such sources and targets. A request never uses the
+identity of the server unless the operator allows it.
+
+**Opt-in.** The operator can allow identity-based access with the
+`allow_server_identity_for_tasks` setting. It is `False` by default. Set it on
+`DoclingConverterManagerConfig` for local and Ray workers, and on
+`RQOrchestratorConfig` for RQ workers. If you rely on the server identity for
+tasks, set it to `True`, or send credentials in the coordinates. Private
+endpoints and sovereign clouds are operator settings in the server
+configuration. They are not request fields.
+
+!!! warning "Security risk of the opt-in"
+
+    With the opt-in, each client that can submit a task can read and write
+    everything that the server identity can reach. The client selects the
+    storage account endpoint. Give the identity only the
+    roles that all clients may use. Do not enable the opt-in on a server with
+    clients that you do not trust.
+
+The managed presigned storage does not need the opt-in. Its coordinates come
+from the operator.
+
+Example source that uses a connection string:
+
+```yaml
+sources:
+  - kind: azure_blob
+    account_name: mystorageaccount
+    container: documents
+    connection_string: "DefaultEndpointsProtocol=https;AccountName=..."
+```
 
 ### Google Drive
 
