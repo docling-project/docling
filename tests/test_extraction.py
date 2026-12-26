@@ -233,6 +233,288 @@ def test_threaded_model_stage_preserves_existing_failed_item_category() -> None:
     assert result[1].failure.category == FailureCategory.INFERENCE_FAILURE
 
 
+def test_threaded_model_stage_isolates_single_failing_page_in_batch() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import (
+        DoclingComponentType,
+        FailureCategory,
+        Page,
+    )
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    calls: list[list[int]] = []
+
+    def _model(_conv_res, pages):
+        calls.append([p.page_no for p in pages])
+        for p in pages:
+            if p.page_no == 2:
+                raise RuntimeError("page 2 inference crashed")
+        return pages
+
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_model,
+        batch_size=4,
+        batch_timeout=0.0,
+        queue_max_size=4,
+    )
+    conv_res = SimpleNamespace()
+    items = [
+        ThreadedItem(payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res)
+        for n in (1, 2, 3, 4)
+    ]
+
+    result = stage._process_batch(items)
+
+    assert calls == [[1, 2, 3, 4], [1], [2], [3], [4]]
+    assert [r.page_no for r in result] == [1, 2, 3, 4]
+    for idx in (0, 2, 3):
+        assert not result[idx].is_failed
+        assert result[idx].payload is items[idx].payload
+        assert result[idx].error is None
+        assert result[idx].failure is None
+    assert result[1].is_failed
+    assert result[1].failure is not None
+    assert result[1].failure.component_type == DoclingComponentType.MODEL
+    assert result[1].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[1].failure.page_no == 2
+    assert result[1].failure.error_message == "page 2 inference crashed"
+
+
+def test_threaded_model_stage_isolates_multiple_failing_pages_in_batch() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    def _model(_conv_res, pages):
+        for p in pages:
+            if p.page_no in (2, 4):
+                raise RuntimeError(f"boom on page {p.page_no}")
+        return pages
+
+    stage = ThreadedPipelineStage(
+        name="layout",
+        model=_model,
+        batch_size=4,
+        batch_timeout=0.0,
+        queue_max_size=4,
+    )
+    conv_res = SimpleNamespace()
+    items = [
+        ThreadedItem(payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res)
+        for n in (1, 2, 3, 4)
+    ]
+
+    result = stage._process_batch(items)
+
+    assert [r.page_no for r in result] == [1, 2, 3, 4]
+    assert not result[0].is_failed
+    assert result[0].payload is items[0].payload
+    assert not result[2].is_failed
+    assert result[2].payload is items[2].payload
+
+    assert result[1].is_failed
+    assert result[1].failure is not None
+    assert result[1].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[1].failure.page_no == 2
+    assert result[1].failure.error_message == "boom on page 2"
+
+    assert result[3].is_failed
+    assert result[3].failure is not None
+    assert result[3].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[3].failure.page_no == 4
+    assert result[3].failure.error_message == "boom on page 4"
+
+
+def test_threaded_model_stage_single_item_failure_does_not_retry() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    call_count = 0
+
+    def _model(_conv_res, _pages):
+        nonlocal call_count
+        call_count += 1
+        raise RuntimeError("single page failed")
+
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_model,
+        batch_size=4,
+        batch_timeout=0.0,
+        queue_max_size=4,
+    )
+    item = ThreadedItem(
+        payload=Page(page_no=1),
+        run_id=1,
+        page_no=1,
+        conv_res=SimpleNamespace(),
+    )
+
+    result = stage._process_batch([item])
+
+    assert call_count == 1
+    assert len(result) == 1
+    assert result[0].is_failed
+    assert result[0].failure is not None
+    assert result[0].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[0].failure.page_no == 1
+
+
+def test_threaded_model_stage_batch_retry_preserves_existing_failed_item() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import (
+        DoclingComponentType,
+        ErrorItem,
+        FailureCategory,
+        Page,
+    )
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    def _model(_conv_res, pages):
+        for p in pages:
+            if p.page_no == 3:
+                raise RuntimeError("page 3 failed")
+        return pages
+
+    prior_failure = ErrorItem(
+        component_type=DoclingComponentType.DOCUMENT_BACKEND,
+        module_name="preprocess",
+        error_message="Page 1 failed to parse.",
+        category=FailureCategory.BACKEND_FAILURE,
+        page_no=1,
+    )
+    prior_error = RuntimeError("Page 1 failed to parse.")
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_model,
+        batch_size=3,
+        batch_timeout=0.0,
+        queue_max_size=3,
+    )
+    conv_res = SimpleNamespace()
+    already_failed = ThreadedItem(
+        payload=Page(page_no=1),
+        run_id=1,
+        page_no=1,
+        conv_res=conv_res,
+        error=prior_error,
+        failure=prior_failure,
+        is_failed=True,
+    )
+    healthy = ThreadedItem(
+        payload=Page(page_no=2), run_id=1, page_no=2, conv_res=conv_res
+    )
+    failing = ThreadedItem(
+        payload=Page(page_no=3), run_id=1, page_no=3, conv_res=conv_res
+    )
+
+    result = stage._process_batch([already_failed, healthy, failing])
+
+    assert [r.page_no for r in result] == [1, 2, 3]
+    assert result[0].is_failed
+    assert result[0].failure == prior_failure
+    assert result[0].error is prior_error
+
+    assert not result[1].is_failed
+    assert result[1].payload is healthy.payload
+    assert result[1].failure is None
+
+    assert result[2].is_failed
+    assert result[2].failure is not None
+    assert result[2].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[2].failure.page_no == 3
+    assert result[2].failure.error_message == "page 3 failed"
+
+
+def test_threaded_model_stage_happy_batch_calls_model_once() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    calls: list[list[int]] = []
+
+    def _model(_conv_res, pages):
+        calls.append([p.page_no for p in pages])
+        return pages
+
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_model,
+        batch_size=4,
+        batch_timeout=0.0,
+        queue_max_size=4,
+    )
+    conv_res = SimpleNamespace()
+    items = [
+        ThreadedItem(payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res)
+        for n in (1, 2, 3)
+    ]
+
+    result = stage._process_batch(items)
+
+    assert calls == [[1, 2, 3]]
+    assert [r.page_no for r in result] == [1, 2, 3]
+    assert all(not r.is_failed for r in result)
+
+
+def test_threaded_model_stage_retry_validates_returned_page_count() -> None:
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import FailureCategory, Page
+    from docling.pipeline.standard_pdf_pipeline import (
+        ThreadedItem,
+        ThreadedPipelineStage,
+    )
+
+    def _model(_conv_res, pages):
+        return [p for p in pages if p.page_no != 2]
+
+    stage = ThreadedPipelineStage(
+        name="ocr",
+        model=_model,
+        batch_size=3,
+        batch_timeout=0.0,
+        queue_max_size=3,
+    )
+    conv_res = SimpleNamespace()
+    items = [
+        ThreadedItem(payload=Page(page_no=n), run_id=1, page_no=n, conv_res=conv_res)
+        for n in (1, 2, 3)
+    ]
+
+    result = stage._process_batch(items)
+
+    assert [r.page_no for r in result] == [1, 2, 3]
+    assert not result[0].is_failed
+    assert result[1].is_failed
+    assert result[1].failure is not None
+    assert result[1].failure.category == FailureCategory.INFERENCE_FAILURE
+    assert result[1].failure.page_no == 2
+    assert not result[2].is_failed
+
+
 def test_standard_pipeline_integrate_preserves_failed_page_category() -> None:
     from types import SimpleNamespace
 

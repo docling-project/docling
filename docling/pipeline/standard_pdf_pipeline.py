@@ -335,6 +335,50 @@ class ThreadedPipelineStage:
                 q.close()
 
     # ----------------------------------------------------- _process_batch()
+    def _mark_item_failed(self, item: ThreadedItem, exc: Exception) -> None:
+        item.is_failed = True
+        item.error = exc
+        item.failure = _make_error_item(
+            component_type=DoclingComponentType.MODEL,
+            module_name=self.name,
+            error=exc,
+            category=STAGE_FAILURE_CATEGORY.get(self.name, FailureCategory.UNKNOWN),
+            page_no=item.page_no,
+        )
+
+    def _run_model_on_items(
+        self, rid: int, items: list[ThreadedItem]
+    ) -> list[ThreadedItem]:
+        pages: list[Page] = []
+        for it in items:
+            assert it.payload is not None
+            pages.append(it.payload)
+        if _log.isEnabledFor(logging.DEBUG):
+            _t_start = time.time()
+            _t_mono = time.monotonic()
+        processed_pages = self._run_model(items[0].conv_res, pages)
+        if _log.isEnabledFor(logging.DEBUG):
+            _log.debug(
+                "PIPELINE_PROFILING Stage %s: run_id=%d pages=%s start=%.3f end=%.3f duration=%.3fs",
+                self.name,
+                rid,
+                [it.page_no for it in items],
+                _t_start,
+                time.time(),
+                time.monotonic() - _t_mono,
+            )
+        if len(processed_pages) != len(pages):  # strict mismatch guard
+            raise RuntimeError(f"Model {self.name} returned wrong number of pages")
+        return [
+            ThreadedItem(
+                payload=page,
+                run_id=rid,
+                page_no=items[idx].page_no,
+                conv_res=items[idx].conv_res,
+            )
+            for idx, page in enumerate(processed_pages)
+        ]
+
     def _process_batch(self, batch: Sequence[ThreadedItem]) -> list[ThreadedItem]:
         """Run *model* on *batch* grouped by run_id to maximise batching."""
         groups: dict[int, list[ThreadedItem]] = defaultdict(list)
@@ -387,51 +431,45 @@ class ThreadedPipelineStage:
                     result.extend(items)
                     continue
 
-                pages: list[Page] = [payload for _, payload in pages_with_payloads]
-                if _log.isEnabledFor(logging.DEBUG):
-                    _t_start = time.time()
-                    _t_mono = time.monotonic()
-                processed_pages = self._run_model(good[0].conv_res, pages)
-                if _log.isEnabledFor(logging.DEBUG):
-                    _log.debug(
-                        "PIPELINE_PROFILING Stage %s: run_id=%d pages=%s start=%.3f end=%.3f duration=%.3fs",
+                result.extend(self._run_model_on_items(rid, good))
+            except Exception as exc:
+                if len(good) == 1:
+                    _log.error(
+                        "Stage %s failed for run %d: %s",
                         self.name,
                         rid,
-                        [it.page_no for it in good],
-                        _t_start,
-                        time.time(),
-                        time.monotonic() - _t_mono,
+                        exc,
+                        exc_info=True,
                     )
-                if len(processed_pages) != len(pages):  # strict mismatch guard
-                    raise RuntimeError(
-                        f"Model {self.name} returned wrong number of pages"
-                    )
-                for idx, page in enumerate(processed_pages):
-                    result.append(
-                        ThreadedItem(
-                            payload=page,
-                            run_id=rid,
-                            page_no=good[idx].page_no,
-                            conv_res=good[idx].conv_res,
-                        )
-                    )
-            except Exception as exc:
-                _log.error(
-                    "Stage %s failed for run %d: %s", self.name, rid, exc, exc_info=True
+                    self._mark_item_failed(good[0], exc)
+                    result.extend(items)
+                    continue
+
+                _log.warning(
+                    "Stage %s failed for run %d batch of %d pages (%s); retrying pages individually: %s",
+                    self.name,
+                    rid,
+                    len(good),
+                    [it.page_no for it in good],
+                    exc,
                 )
+                retried_by_id: dict[int, ThreadedItem] = {}
                 for it in good:
-                    it.is_failed = True
-                    it.error = exc
-                    it.failure = _make_error_item(
-                        component_type=DoclingComponentType.MODEL,
-                        module_name=self.name,
-                        error=exc,
-                        category=STAGE_FAILURE_CATEGORY.get(
-                            self.name, FailureCategory.UNKNOWN
-                        ),
-                        page_no=it.page_no,
-                    )
-                result.extend(items)
+                    try:
+                        retried_by_id[id(it)] = self._run_model_on_items(rid, [it])[0]
+                    except Exception as page_exc:
+                        _log.error(
+                            "Stage %s failed for run %d, page %d: %s",
+                            self.name,
+                            rid,
+                            it.page_no,
+                            page_exc,
+                            exc_info=True,
+                        )
+                        self._mark_item_failed(it, page_exc)
+                        retried_by_id[id(it)] = it
+                for it in items:
+                    result.append(retried_by_id.get(id(it), it))
         return result
 
     # -------------------------------------------------------------- _emit()
