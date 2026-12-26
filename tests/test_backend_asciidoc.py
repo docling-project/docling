@@ -402,6 +402,7 @@ def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
     # title on the second line of a paragraph stay as Asciidoctor reads them.
     src = (
         b"[[install]]\nInstall\n-------\n\nRun the installer.\n\n"
+        b":foo: bar\nConfigured\n----------\n\n"
         b"Usage\n-----\nCall the tool.\n\n"
         b"Note\n------\nraw\n------\n\n"
         b"====\nInside\n------\nx\n------\n====\n\n"
@@ -418,6 +419,7 @@ def test_hyphen_underlined_title_is_a_section_not_a_listing() -> None:
     assert [(item.label, item.text) for item in doc.texts] == [
         (DocItemLabel.SECTION_HEADER, "Install"),
         (DocItemLabel.PARAGRAPH, "Run the installer."),
+        (DocItemLabel.SECTION_HEADER, "Configured"),
         (DocItemLabel.SECTION_HEADER, "Usage"),
         (DocItemLabel.PARAGRAPH, "Call the tool."),
         (DocItemLabel.PARAGRAPH, "Note"),
