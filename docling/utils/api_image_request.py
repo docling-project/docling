@@ -322,6 +322,23 @@ def api_image_request(
         return _failed_request("Could not encode the page image as PNG")
 
 
+def _stream_options_payload(user_opts: Any) -> dict[str, Any]:
+    """Build the stream_options fragment to merge into the request payload.
+
+    Returns an empty dict when the caller wants to omit the field.
+    - ``...``  (sentinel) → default: request the final usage chunk.
+    - ``None`` → omit stream_options (for servers that reject unknown fields).
+    - ``dict`` → merge user values over the defaults.
+    """
+    if user_opts is ...:
+        return {"stream_options": {"include_usage": True}}
+    if user_opts is not None:
+        merged: dict[str, Any] = {"include_usage": True}
+        merged.update(user_opts)
+        return {"stream_options": merged}
+    return {}
+
+
 def api_image_request_streaming(
     image: Image.Image,
     prompt: str,
@@ -372,10 +389,17 @@ def api_image_request_streaming(
             ]
 
             _apply_response_prefix(messages, params, response_prefix)
+            # Merge stream_options: default requests the final usage chunk.
+            # Pass stream_options=None to suppress the field entirely for
+            # servers that reject unknown fields with HTTP 400.
+            # Pass stream_options={...} to override or extend the defaults
+            # (user-supplied values win over the defaults).
+            _user_stream_opts = params.pop("stream_options", ...)
             payload = {
                 "messages": messages,
                 "stream": True,  # <-- critical for SSE streaming
                 **params,
+                **_stream_options_payload(_user_stream_opts),
             }
 
             # Debug: Log the payload to verify temperature is included
