@@ -1039,6 +1039,36 @@ def test_ordered_list_preserves_start_number():
     assert exported == "5. foo\n6. bar\n7. baz"
 
 
+@pytest.mark.parametrize(
+    ("markdown", "expected_items"),
+    [
+        pytest.param(
+            "1. ```sh\n   make\n   ```\n2. run\n3. test\n",
+            [("2.", "run"), ("3.", "test")],
+            id="code-block",
+        ),
+        pytest.param(
+            "5. > note\n\n1. run\n1. test\n",
+            [("6.", "run"), ("7.", "test")],
+            id="quote-in-loose-list",
+        ),
+        pytest.param("1. # Build\n2. run\n", [("2.", "run")], id="heading"),
+        pytest.param("1. a\n2.\n3. c\n", [("1.", "a"), ("3.", "c")], id="empty-item"),
+    ],
+)
+def test_ordered_list_counts_items_without_a_paragraph(
+    markdown: str, expected_items: list[tuple[str, str]]
+) -> None:
+    result = get_converter().convert_string(markdown, format=InputFormat.MD)
+    assert result.status == ConversionStatus.SUCCESS
+
+    items = [item for item in result.document.texts if isinstance(item, ListItem)]
+    assert [(item.marker, item.text) for item in items] == expected_items
+    lines = result.document.export_to_markdown().splitlines()
+    for marker, text in expected_items:
+        assert f"{marker} {text}" in lines
+
+
 def test_ordered_list_split_by_prose_preserves_numbers():
     """A procedure interrupted by prose must keep sequence numbers across the break.
 
