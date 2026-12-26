@@ -358,3 +358,159 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+def _custom_environment_markdown(definitions: str, body: str) -> str:
+    latex_content = (
+        "\\documentclass{article}\n"
+        f"{definitions}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert().export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "definitions, body, expected",
+    [
+        (
+            r"\newenvironment{note}{Note: }{ (end)}",
+            r"\begin{note}Body.\end{note}",
+            "Note: Body. (end)",
+        ),
+        (
+            r"\newenvironment*{note}{Note: }{}",
+            r"\begin{note}Body.\end{note}",
+            "Note: Body.",
+        ),
+        (
+            r"\newenvironment{hint}[1]{Hint for #1: }{}",
+            r"\begin{hint}{task 2}Body.\end{hint}",
+            "Hint for task 2: Body.",
+        ),
+        (
+            r"\newenvironment{hint}[2][task]{#1 #2: }{}",
+            r"\begin{hint}{one}A.\end{hint}"
+            + "\n\n"
+            + r"\begin{hint}[step]{two}B.\end{hint}",
+            "task one: A.\n\nstep two: B.",
+        ),
+        (
+            r"\newenvironment{steps}{\begin{enumerate}}{\end{enumerate}}",
+            r"\begin{steps}\item Open\item Close\end{steps}",
+            "1. Open\n2. Close",
+        ),
+        (
+            "\\newenvironment{inner}{In: }{}\n"
+            r"\newenvironment{outer}{\begin{inner}}{\end{inner}}",
+            r"\begin{outer}Body.\end{outer}",
+            "In: Body.",
+        ),
+        (
+            r"\newenvironment{aside}{\itshape}{}",
+            r"\begin{aside}Body.\end{aside}",
+            "Body.",
+        ),
+        (
+            r"\newenvironment{steps}{\begin{list}{(\roman{step})}"
+            r"{\usecounter{step}\setlength{\itemsep}{0ex}}}{\end{list}}",
+            r"\begin{steps}\item Open\item Close\end{steps}",
+            "- Open\n- Close",
+        ),
+        (
+            r"\newenvironment{claim}{\refstepcounter{claim}Claim: }{}",
+            r"\begin{claim}Body.\end{claim}",
+            "Claim: Body.",
+        ),
+        (
+            r"\newenvironment{cases}{\begin{list}{}{}}{\qed \end{list}}",
+            r"\begin{proof}\begin{cases}\item Done.\end{cases}\end{proof}",
+            "*Proof.*\n\n- Done.\n\n\u25fb",
+        ),
+        # An argument without braces is one character or one command.
+        (
+            r"\newenvironment{hint}[1]{Hint #1: }{}",
+            r"\begin{hint}2Body.\end{hint}",
+            "Hint 2: Body.",
+        ),
+        (
+            r"\newenvironment{hint}[1]{Hint #1: }{}",
+            r"\begin{hint}\S Body.\end{hint}",
+            "Hint \u00a7: Body.",
+        ),
+        (
+            r"\newenvironment{hint}[1]{Hint #1: }{}",
+            "\\begin{hint}% number\n{2}Body.\\end{hint}",
+            "Hint 2: Body.",
+        ),
+        # A use with a missing argument is left alone, together with its end.
+        (
+            r"\newenvironment{hint}[1]{Hint #1: }{ (end)}",
+            r"\begin{hint}\end{hint} After.",
+            "After.",
+        ),
+        # Comments between the parts of a definition are common.
+        (
+            "\\newenvironment{note}% name\n{Note: }% begin\n{ (end)}",
+            r"\begin{note}Body.\end{note}",
+            "Note: Body. (end)",
+        ),
+        (
+            "\\newenvironment{hint}% name\n[1]% count\n{Hint #1: }{}",
+            r"\begin{hint}{2}Body.\end{hint}",
+            "Hint 2: Body.",
+        ),
+        (
+            r"\newenvironment{t}[1][{a]b}]{#1: }{}",
+            r"\begin{t}Body.\end{t}",
+            "a]b: Body.",
+        ),
+        (
+            "\\newenvironment{a*}{Old: }{}\n\\renewenvironment{a*}{New: }{}",
+            r"\begin{a*}Body.\end{a*}",
+            "Body.",
+        ),
+        # Definitions that call each other must not multiply without limit.
+        (
+            "\\newenvironment{p}{\\begin{q}\\begin{q}}{}\n"
+            "\\newenvironment{q}{\\begin{p}\\begin{p}}{}",
+            r"\begin{p}Body.",
+            "Body.",
+        ),
+        # An environment that the backend handles keeps its own handling.
+        (
+            r"\newenvironment{quote}{Quote: }{}",
+            r"\begin{quote}Body.\end{quote}",
+            "Body.",
+        ),
+        # A redefined environment keeps the previous behavior.
+        (
+            "\\newenvironment{note}{Old: }{}\n\\renewenvironment{note}{New: }{}",
+            r"\begin{note}Body.\end{note}",
+            "Body.",
+        ),
+        # A definition that calls itself must not loop.
+        (
+            r"\newenvironment{loop}{\begin{loop}}{\end{loop}}",
+            r"\begin{loop}Body.\end{loop}",
+            "Body.",
+        ),
+    ],
+)
+def test_latex_custom_environment_is_expanded(definitions, body, expected):
+    assert _custom_environment_markdown(definitions, body) == expected
+
+
+def test_latex_custom_environment_is_not_expanded_in_verbatim():
+    markdown = _custom_environment_markdown(
+        r"\newenvironment{note}{Note: }{}",
+        "\\begin{verbatim}\n\\begin{note}x\\end{note}\n\\end{verbatim}",
+    )
+
+    assert "\\begin{note}x\\end{note}" in markdown
+    assert "Note:" not in markdown

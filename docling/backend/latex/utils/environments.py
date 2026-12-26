@@ -1,0 +1,253 @@
+# SPDX-FileCopyrightText: The Docling Contributors
+# SPDX-License-Identifier: MIT
+
+"""Expand the environments that a document defines with ``\\newenvironment``."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
+from docling.backend.latex.context import MacroExpansionBudget
+
+
+def _skip_latex_space(text: str, cursor: int) -> int:
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    return cursor
+
+
+def _latex_group_end(text: str, start: int, opening: str, closing: str) -> int:
+    depth = 0
+    index = start
+    while index < len(text):
+        if (
+            text[index] == "\\"
+            and index + 1 < len(text)
+            and text[index + 1] in "\\{}[]%"
+        ):
+            index += 2
+            continue
+        if text[index] == "%":
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline + 1
+            continue
+        if opening == "[" and text[index] == "{":
+            index = _latex_group_end(text, index, "{", "}")
+            continue
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
+
+
+def _strip_latex_comments(text: str) -> str:
+    command_letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@"
+    parts: list[str] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in "\\%":
+            parts.append(text[index : index + 2])
+            index += 2
+            continue
+        if text[index] == "%":
+            newline = text.find("\n", index)
+            next_index = len(text) if newline < 0 else newline + 1
+            while next_index < len(text) and text[next_index] == "%":
+                newline = text.find("\n", next_index)
+                next_index = len(text) if newline < 0 else newline + 1
+            if next_index < len(text) and text[next_index] in command_letters:
+                word_start = index
+                while word_start > 0 and text[word_start - 1] in command_letters:
+                    word_start -= 1
+                slash = word_start - 1
+                if slash >= 0 and text[slash] == "\\":
+                    while slash > 0 and text[slash - 1] == "\\":
+                        slash -= 1
+                    if (word_start - slash) % 2 == 1:
+                        # A space ends the command without taking its argument.
+                        parts.append(" ")
+            index = next_index
+            continue
+        parts.append(text[index])
+        index += 1
+    return "".join(parts)
+
+
+_ENVIRONMENT_TOKEN = re.compile(
+    # Comments, verbatim text and line breaks are matched first and kept as is.
+    r"(?P<skip>%[^\n]*"
+    r"|\\begin\{(?P<verbatim>verbatim\*?|lstlisting|minted)\}.*?\\end\{(?P=verbatim)\}"
+    r"|\\verb\*?(?P<delimiter>[^A-Za-z*\s]).*?(?P=delimiter)"
+    r"|\\[\\%])"
+    r"|\\(?P<command>begin|end)\s*\{(?P<name>[^{}]+)\}",
+    re.DOTALL,
+)
+_MAX_ENVIRONMENT_DEPTH = 10
+# Environments that the backend reads itself. A definition does not replace them.
+HANDLED_ENVIRONMENTS = (
+    ENV_LIST
+    | ENV_MATH
+    | ENV_QUOTE
+    | ENV_THEOREM
+    | {"abstract", "document", "figure", "proof", "table", "thebibliography"}
+)
+# Commands in begin and end code to leave out. Counter and length commands print
+# nothing, but their arguments read as text. The backend drops \qed, and leaving
+# it in a proof would also remove the end-of-proof mark.
+_SILENT_COMMAND = re.compile(
+    r"\\(?:qed(?![A-Za-z])"
+    r"|(?:refstepcounter|stepcounter|usecounter)\s*\{[^{}]*\}"
+    r"|(?:setcounter|addtocounter|setlength|addtolength)\s*"
+    r"(?:\{[^{}]*\}|\\[A-Za-z@]+)\s*\{[^{}]*\})"
+)
+
+
+def _environment_code(code: str) -> str:
+    """Prepare begin or end code for the parser."""
+    code = _SILENT_COMMAND.sub("", code)
+    # The label and settings of a generic list are not text.
+    while match := re.search(r"\\begin\s*\{list\}", code):
+        cursor = match.end()
+        for _ in range(2):
+            start = _skip_latex_space(code, cursor)
+            if start < len(code) and code[start] == "{":
+                cursor = _latex_group_end(code, start, "{", "}")
+        code = code[: match.start()] + r"\begin{itemize}" + code[cursor:]
+    return re.sub(r"\\end\s*\{list\}", r"\\end{itemize}", code)
+
+
+@dataclass
+class CustomEnvironment:
+    begin: str
+    end: str
+    num_args: int = 0
+    opt_default: str | None = None
+
+
+def parse_environment_definition(
+    definition: str,
+) -> tuple[str, CustomEnvironment] | None:
+    """Read ``\\newenvironment{name}[n][default]{begin}{end}``."""
+    text = _strip_latex_comments(definition)
+    match = re.match(r"\\newenvironment\s*\*?\s*\{([^{}]+)\}", text)
+    if match is None:
+        return None
+    cursor = match.end()
+    options: list[str] = []
+    bodies: list[str] = []
+    for opening, closing, found in (("[", "]", options), ("{", "}", bodies)):
+        for _ in range(2):
+            cursor = _skip_latex_space(text, cursor)
+            if cursor < len(text) and text[cursor] == opening:
+                end = _latex_group_end(text, cursor, opening, closing)
+                found.append(text[cursor + 1 : end - 1])
+                cursor = end
+    if len(bodies) != 2 or (options and not options[0].strip().isdigit()):
+        return None
+    return match.group(1), CustomEnvironment(
+        begin=_environment_code(bodies[0]),
+        end=_environment_code(bodies[1]),
+        num_args=int(options[0]) if options else 0,
+        opt_default=options[1] if len(options) > 1 else None,
+    )
+
+
+# One argument written without braces: a command or a single character.
+_UNBRACED_ARGUMENT = re.compile(
+    r"(?!\\(?:begin|end)\b)(?:(\\[A-Za-z@]+)[ \t]*|\\.|[^{}$%])"
+)
+# The spaces and comments that TeX skips before an argument.
+_BEFORE_ARGUMENT = re.compile(r"(?:\s|%[^\n]*)*")
+
+
+def _skip_to_argument(text: str, cursor: int) -> int:
+    """Skip the spaces and comments before an argument."""
+    skipped = _BEFORE_ARGUMENT.match(text, cursor)
+    return skipped.end() if skipped else cursor
+
+
+def _fill_environment_begin(
+    environment: CustomEnvironment, text: str, cursor: int
+) -> tuple[str, int] | None:
+    """Put the arguments that follow ``\\begin{name}`` into the begin code."""
+    args: list[str] = []
+    if environment.opt_default is not None:
+        start = _skip_latex_space(text, cursor)
+        if start < len(text) and text[start] == "[":
+            cursor = _latex_group_end(text, start, "[", "]")
+            args.append(text[start + 1 : cursor - 1])
+        else:
+            args.append(environment.opt_default)
+    while len(args) < environment.num_args:
+        start = _skip_to_argument(text, cursor)
+        if start < len(text) and text[start] == "{":
+            cursor = _latex_group_end(text, start, "{", "}")
+            args.append(text[start + 1 : cursor - 1])
+        elif token := _UNBRACED_ARGUMENT.match(text, start):
+            cursor = token.end()
+            # TeX drops the spaces that follow a command name.
+            args.append(token.group(1) or token.group())
+        else:
+            return None
+
+    def argument(match: re.Match) -> str:
+        index = int(match.group(2)) - 1
+        if index >= len(args):
+            return match.group()
+        # Keep a command name apart from an argument that starts with a letter.
+        command = f"{match.group(1)} " if match.group(1) else ""
+        return command + args[index]
+
+    return re.sub(r"(\\[A-Za-z@]+)?#([1-9])", argument, environment.begin), cursor
+
+
+def expand_custom_environments(
+    text: str,
+    environments: dict[str, CustomEnvironment],
+    budget: MacroExpansionBudget,
+    active: frozenset[str] = frozenset(),
+) -> str:
+    """Replace custom environments with their begin and end code."""
+    if not environments or len(active) >= _MAX_ENVIRONMENT_DEPTH:
+        return text
+    pieces: list[str] = []
+    cursor = 0
+    # For each open environment, whether its \\begin was replaced.
+    opened: dict[str, list[bool]] = {}
+    for match in _ENVIRONMENT_TOKEN.finditer(text):
+        environment = environments.get(match.group("name"))
+        name = match.group("name")
+        if environment is None or name in active or match.start() < cursor:
+            continue
+        end = match.end()
+        uses = opened.setdefault(name, [])
+        if match.group("command") == "begin":
+            filled = _fill_environment_begin(environment, text, end)
+            uses.append(filled is not None)
+            if filled is None:
+                continue
+            code, end = filled
+        else:
+            # An \\end without a \\begin here closes one that another definition
+            # opened, so it is replaced too.
+            if uses and not uses.pop():
+                continue
+            code = environment.end
+        # Keep a final command name apart from the text that follows it.
+        if re.search(r"\\[A-Za-z@]+$", code):
+            code += " "
+        if not budget.spend(len(code)):
+            break
+        pieces.append(text[cursor : match.start()])
+        pieces.append(
+            expand_custom_environments(code, environments, budget, active | {name})
+        )
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces)

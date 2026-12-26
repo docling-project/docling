@@ -38,6 +38,16 @@ from docling.backend.latex.constants import (
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
+from docling.backend.latex.utils.environments import (
+    HANDLED_ENVIRONMENTS,
+    CustomEnvironment,
+    _latex_group_end,
+    _skip_latex_space,
+    _skip_to_argument,
+    _strip_latex_comments,
+    expand_custom_environments,
+    parse_environment_definition,
+)
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
@@ -80,70 +90,6 @@ _PYPDFIUM2_INSTALL_HINT = (
     "The 'pypdfium2' package is required to embed PDF images from LaTeX "
     "sources. Install it with `pip install 'docling-slim[format-pdf-pypdfium2]'`."
 )
-
-
-def _skip_latex_space(text: str, cursor: int) -> int:
-    while cursor < len(text) and text[cursor].isspace():
-        cursor += 1
-    return cursor
-
-
-def _latex_group_end(text: str, start: int, opening: str, closing: str) -> int:
-    depth = 0
-    index = start
-    while index < len(text):
-        if (
-            text[index] == "\\"
-            and index + 1 < len(text)
-            and text[index + 1] in "\\{}[]%"
-        ):
-            index += 2
-            continue
-        if text[index] == "%":
-            newline = text.find("\n", index)
-            index = len(text) if newline < 0 else newline + 1
-            continue
-        if text[index] == opening:
-            depth += 1
-        elif text[index] == closing:
-            depth -= 1
-            if depth == 0:
-                return index + 1
-        index += 1
-    return len(text)
-
-
-def _strip_latex_comments(text: str) -> str:
-    command_letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@"
-    parts: list[str] = []
-    index = 0
-    while index < len(text):
-        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in "\\%":
-            parts.append(text[index : index + 2])
-            index += 2
-            continue
-        if text[index] == "%":
-            newline = text.find("\n", index)
-            next_index = len(text) if newline < 0 else newline + 1
-            while next_index < len(text) and text[next_index] == "%":
-                newline = text.find("\n", next_index)
-                next_index = len(text) if newline < 0 else newline + 1
-            if next_index < len(text) and text[next_index] in command_letters:
-                word_start = index
-                while word_start > 0 and text[word_start - 1] in command_letters:
-                    word_start -= 1
-                slash = word_start - 1
-                if slash >= 0 and text[slash] == "\\":
-                    while slash > 0 and text[slash - 1] == "\\":
-                        slash -= 1
-                    if (word_start - slash) % 2 == 1:
-                        # A space ends the command without taking its argument.
-                        parts.append(" ")
-            index = next_index
-            continue
-        parts.append(text[index])
-        index += 1
-    return "".join(parts)
 
 
 def _optional_argument_default(argnlist: list) -> str | None:
@@ -313,9 +259,17 @@ class MacroHandlerMixin:
         return resolved, sub_nodes
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
-        """Expand legacy shortcuts without changing macro definitions."""
+        """Expand legacy shortcuts and custom environments.
+
+        Macro definitions are not changed.
+        """
         self._masked_macro_spans = self._macro_definition_spans(latex_text)
         shortcuts: dict[str, str] = {}
+        environments: dict[str, CustomEnvironment] = {}
+        # \renewenvironment is not supported, so leave those environments alone.
+        redefined = set(
+            re.findall(r"\\renewenvironment\s*\*?\s*\{([^{}]+)\}", latex_text)
+        )
         environment_alias = re.compile(r"\\(?:begin|end)\{[^{}]+\}|\$\$")
         fuzz_assignment = re.compile(
             r"\\[vh]fuzz\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
@@ -331,6 +285,9 @@ class MacroHandlerMixin:
                 segment = pattern.sub(
                     lambda match: shortcuts[match.group()[1:]], segment
                 )
+            segment = expand_custom_environments(
+                segment, environments, self._expansion_budget
+            )
             return fuzz_assignment.sub("", segment)
 
         pieces: list[str] = []
@@ -338,7 +295,14 @@ class MacroHandlerMixin:
         for start, end in self._masked_macro_spans:
             pieces.append(replace(latex_text[cursor:start]))
             definition = latex_text[start:end]
-            if definition.startswith(
+            if parsed := parse_environment_definition(definition):
+                name, environment = parsed
+                if (
+                    name not in redefined
+                    and name.rstrip("*") not in HANDLED_ENVIRONMENTS
+                ):
+                    environments[name] = environment
+            elif definition.startswith(
                 (r"\newcommand", r"\renewcommand", r"\providecommand")
             ):
                 definition_nodes, _, _ = LatexWalker(
@@ -404,6 +368,10 @@ class MacroHandlerMixin:
                 continue
             cursor = match.end()
             command = match.group("command")
+            # \newenvironment often has comments between its arguments.
+            skip = (
+                _skip_to_argument if command == "newenvironment" else _skip_latex_space
+            )
             if command in {"newif", "newlength", "newcounter", "newtheoremstyle"}:
                 end = _simple_declaration_end(text, command, cursor)
                 if end is not None:
@@ -411,10 +379,10 @@ class MacroHandlerMixin:
                 index = end if end is not None else match.end()
                 continue
             if command in MACROS_NEWCOMMAND | {"newenvironment", "newtheorem"}:
-                cursor = _skip_latex_space(text, cursor)
+                cursor = skip(text, cursor)
                 if cursor < len(text) and text[cursor] == "*":
                     cursor += 1
-                cursor = _skip_latex_space(text, cursor)
+                cursor = skip(text, cursor)
                 if cursor < len(text) and text[cursor] == "{":
                     cursor = _latex_group_end(text, cursor, "{", "}")
                 elif cursor < len(text) and text[cursor] == "\\":
@@ -423,21 +391,21 @@ class MacroHandlerMixin:
                         cursor += 1
                 option_count = 2 if command != "newtheorem" else 1
                 for _ in range(option_count):
-                    cursor = _skip_latex_space(text, cursor)
+                    cursor = skip(text, cursor)
                     if cursor < len(text) and text[cursor] == "[":
                         cursor = _latex_group_end(text, cursor, "[", "]")
             else:
                 while cursor < len(text) and text[cursor] != "{":
                     cursor += 1
-            cursor = _skip_latex_space(text, cursor)
+            cursor = skip(text, cursor)
             if cursor < len(text) and text[cursor] == "{":
                 end = _latex_group_end(text, cursor, "{", "}")
                 if command == "newenvironment":
-                    second = _skip_latex_space(text, end)
+                    second = skip(text, end)
                     if second < len(text) and text[second] == "{":
                         end = _latex_group_end(text, second, "{", "}")
                 elif command == "newtheorem":
-                    second = _skip_latex_space(text, end)
+                    second = skip(text, end)
                     if second < len(text) and text[second] == "[":
                         end = _latex_group_end(text, second, "[", "]")
                 spans.append((match.start(), end))
