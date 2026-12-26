@@ -264,14 +264,14 @@ During training, we employed label smoothing of value $\epsilon_{ls}=0.1$ [DBLP:
 \hline
 Model & BLEU & BLEU &  & Training Cost (FLOPs) & Training Cost (FLOPs) \\ \hline
 Model & EN-DE & EN-FR &  & EN-DE & EN-FR \\ \hline
-ByteNet \textbackslash{}citep\{NalBytenet2017\} & 23.75 &  &  &  &  \\ \hline
-Deep-Att + PosUnk \textbackslash{}citep\{DBLP:journals/corr/ZhouCWLX16\} &  & 39.2 &  &  & $1.0\cdot10^{20}$ \\ \hline
-GNMT + RL \textbackslash{}citep\{wu2016google\} & 24.6 & 39.92 &  & $2.3\cdot10^{19}$ & $1.4\cdot10^{20}$ \\ \hline
-ConvS2S \textbackslash{}citep\{JonasFaceNet2017\} & 25.16 & 40.46 &  & $9.6\cdot10^{18}$ & $1.5\cdot10^{20}$ \\ \hline
-MoE \textbackslash{}citep\{shazeer2017outrageously\} & 26.03 & 40.56 &  & $2.0\cdot10^{19}$ & $1.2\cdot10^{20}$ \\ \hline
-Deep-Att + PosUnk Ensemble \textbackslash{}citep\{DBLP:journals/corr/ZhouCWLX16\} &  & 40.4 &  &  & $8.0\cdot10^{20}$ \\ \hline
-GNMT + RL Ensemble \textbackslash{}citep\{wu2016google\} & 26.30 & 41.16 &  & $1.8\cdot10^{20}$ & $1.1\cdot10^{21}$ \\ \hline
-ConvS2S Ensemble \textbackslash{}citep\{JonasFaceNet2017\} & 26.36 & 41.29 &  & $7.7\cdot10^{19}$ & $1.2\cdot10^{21}$ \\ \hline
+ByteNet [NalBytenet2017] & 23.75 &  &  &  &  \\ \hline
+Deep-Att + PosUnk [DBLP:journals/corr/ZhouCWLX16] &  & 39.2 &  &  & $1.0\cdot10^{20}$ \\ \hline
+GNMT + RL [wu2016google] & 24.6 & 39.92 &  & $2.3\cdot10^{19}$ & $1.4\cdot10^{20}$ \\ \hline
+ConvS2S [JonasFaceNet2017] & 25.16 & 40.46 &  & $9.6\cdot10^{18}$ & $1.5\cdot10^{20}$ \\ \hline
+MoE [shazeer2017outrageously] & 26.03 & 40.56 &  & $2.0\cdot10^{19}$ & $1.2\cdot10^{20}$ \\ \hline
+Deep-Att + PosUnk Ensemble [DBLP:journals/corr/ZhouCWLX16] &  & 40.4 &  &  & $8.0\cdot10^{20}$ \\ \hline
+GNMT + RL Ensemble [wu2016google] & 26.30 & 41.16 &  & $1.8\cdot10^{20}$ & $1.1\cdot10^{21}$ \\ \hline
+ConvS2S Ensemble [JonasFaceNet2017] & 26.36 & 41.29 &  & $7.7\cdot10^{19}$ & $1.2\cdot10^{21}$ \\ \hline
 Transformer (base model) & 27.3 & 38.1 &  & $3.3\cdot10^{18}$ & $3.3\cdot10^{18}$ \\ \hline
 Transformer (big) & 28.4 & 41.8 &  & $2.3\cdot10^{19}$ & $2.3\cdot10^{19}$ \\ \hline
 \end{tabular}
@@ -333,18 +333,18 @@ In Table [tab:variations] rows (B), we observe that reducing the attention key s
 \begin{tabular}{|l|l|l|}
 \hline
 Parser & Training & WSJ 23 F1 \\ \hline
-Vinyals \& Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & WSJ only, discriminative & 88.3 \\ \hline
-Petrov et al. (2006) \textbackslash{}cite\{petrov-EtAl:2006:ACL\} & WSJ only, discriminative & 90.4 \\ \hline
-Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & WSJ only, discriminative & 90.4 \\ \hline
-Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & WSJ only, discriminative & 91.7 \\ \hline
+Vinyals \& Kaiser el al. (2014) [KVparse15] & WSJ only, discriminative & 88.3 \\ \hline
+Petrov et al. (2006) [petrov-EtAl:2006:ACL] & WSJ only, discriminative & 90.4 \\ \hline
+Zhu et al. (2013) [zhu-EtAl:2013:ACL] & WSJ only, discriminative & 90.4 \\ \hline
+Dyer et al. (2016) [dyer-rnng:16] & WSJ only, discriminative & 91.7 \\ \hline
 Transformer (4 layers) & WSJ only, discriminative & 91.3 \\ \hline
-Zhu et al. (2013) \textbackslash{}cite\{zhu-EtAl:2013:ACL\} & semi-supervised & 91.3 \\ \hline
-Huang \& Harper (2009) \textbackslash{}cite\{huang-harper:2009:EMNLP\} & semi-supervised & 91.3 \\ \hline
-McClosky et al. (2006) \textbackslash{}cite\{mcclosky-etAl:2006:NAACL\} & semi-supervised & 92.1 \\ \hline
-Vinyals \& Kaiser el al. (2014) \textbackslash{}cite\{KVparse15\} & semi-supervised & 92.1 \\ \hline
+Zhu et al. (2013) [zhu-EtAl:2013:ACL] & semi-supervised & 91.3 \\ \hline
+Huang \& Harper (2009) [huang-harper:2009:EMNLP] & semi-supervised & 91.3 \\ \hline
+McClosky et al. (2006) [mcclosky-etAl:2006:NAACL] & semi-supervised & 92.1 \\ \hline
+Vinyals \& Kaiser el al. (2014) [KVparse15] & semi-supervised & 92.1 \\ \hline
 Transformer (4 layers) & semi-supervised & 92.7 \\ \hline
-Luong et al. (2015) \textbackslash{}cite\{multiseq2seq\} & multi-task & 93.0 \\ \hline
-Dyer et al. (2016) \textbackslash{}cite\{dyer-rnng:16\} & generative & 93.3 \\ \hline
+Luong et al. (2015) [multiseq2seq] & multi-task & 93.0 \\ \hline
+Dyer et al. (2016) [dyer-rnng:16] & generative & 93.3 \\ \hline
 \end{tabular}
 \end{table}
 
