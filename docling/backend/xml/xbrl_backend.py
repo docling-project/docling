@@ -62,6 +62,7 @@ try:
     )
     from arelle.ModelDocument import Type
     from arelle.ModelDtsObject import ModelConcept
+    from arelle.ModelValue import QName
     from arelle.ModelXbrl import ModelXbrl
 
     from docling.backend.xml.xbrl_web_cache import FetchPolicyWebCache
@@ -305,6 +306,16 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 with _ARELLE_LOAD_LOCK:
                     _ArellePackageManager.reset()
                     cntlr = Cntlr.Cntlr()
+                    if is_inline and self.options.inline_transforms:
+                        # Only this report's model manager sees these transforms.
+                        # Arelle matches the expanded format name, not the prefix.
+                        cntlr.modelManager.customTransforms = {
+                            QName(None, namespace, name): transform
+                            for (
+                                namespace,
+                                name,
+                            ), transform in self.options.inline_transforms.items()
+                        }
                     # Apply the fetch options to every document that Arelle resolves.
                     # The copy of the instance and of the taxonomy folder is always
                     # readable.
