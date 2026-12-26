@@ -192,6 +192,13 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
+    # pylatexenc does not know these counter macros, so their arguments would be
+    # read as text.
+    db.add_context_category(
+        "docling-counters",
+        macros=[MacroSpec("addtocounter", "{{"), MacroSpec("stepcounter", "{")],
+        prepend=True,
+    )
     # Register the label argument and consume the optional no-link star
     # before the label on hyperref and cleveref references.
     db.add_context_category(

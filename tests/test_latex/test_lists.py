@@ -785,13 +785,38 @@ def _convert_latex(body: bytes) -> DoclingDocument:
             "1. Outer\n    3. Third",
             id="setcounter-nested-level",
         ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \addtocounter{enumi}{4}
+            \item Five
+            \addtocounter{enumi}{-2}
+            \item Four
+            \end{enumerate}
+            """,
+            "5. Five\n4. Four",
+            id="addtocounter",
+        ),
+        pytest.param(
+            rb"""
+            \begin{enumerate}
+            \stepcounter{enumi}
+            \item Two
+            \stepcounter{enumi}
+            \item Four
+            \end{enumerate}
+            """,
+            "2. Two\n4. Four",
+            id="stepcounter",
+        ),
     ],
 )
 def test_latex_enumerate_number_follows_the_counter(body, expected):
     """An enumerate numbers its items from the counter that LaTeX prints.
 
-    enumitem's ``start`` and ``resume`` and ``\\setcounter`` on the counter
-    of the list level set the number of the next item.
+    enumitem's ``start`` and ``resume``, and ``\\setcounter``, ``\\addtocounter``
+    and ``\\stepcounter`` on the counter of the list level, set the number of
+    the next item.
     """
     doc = _convert_latex(body)
 
