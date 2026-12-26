@@ -244,6 +244,40 @@ def test_latex_preserves_numbered_and_aligned_math_environments():
     assert r"\tag{1.2a}" in formulas[1]
 
 
+@pytest.mark.parametrize(
+    ("env_name", "env_args"),
+    [
+        ("xalignat", "{2}"),
+        ("xalignat*", "{2}"),
+        ("xxalignat", "{2}"),
+    ],
+)
+def test_latex_amsmath_xalignat_is_formula(env_name, env_args):
+    """amsmath xalignat and xxalignat are formulas, not text"""
+    formula = (
+        rf"\begin{{{env_name}}}{env_args}"
+        r"y &= \frac{h}{2} x + n & z &= \sum_{i=1}^{K} h_i x_i"
+        rf"\end{{{env_name}}}"
+    )
+    latex_content = (
+        rf"\begin{{document}}Before.{formula}After.\end{{document}}"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.TEXT, "Before."),
+        (DocItemLabel.FORMULA, formula),
+        (DocItemLabel.TEXT, "After."),
+    ]
+
+
 def test_latex_shortcuts_do_not_change_macro_definitions():
     latex_content = rb"""
     \documentclass{article}

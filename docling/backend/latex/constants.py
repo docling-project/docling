@@ -336,6 +336,8 @@ ENV_MATH = frozenset(
         "dmath",
         "dgroup",
         "darray",
+        "xalignat",
+        "xxalignat",
     ]
 )
 
