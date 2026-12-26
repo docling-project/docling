@@ -278,6 +278,10 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
                     self.content,
                     dialect=dialect,
                     doublequote=True,
+                    # Spaces after a comma are part of the field in RFC 4180.
+                    skipinitialspace=(
+                        dialect.delimiter != "," and dialect.skipinitialspace
+                    ),
                     strict=True,
                 )
                 self.csv_data = list(result)
