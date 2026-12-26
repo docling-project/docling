@@ -99,14 +99,14 @@ item-0 at level 0: unspecified: group _root_
       item-97 at level 3: text:  against [O3]/H
       item-98 at level 3: formula: \beta
       item-99 at level 3: text:  comprise the BPT diagram [1981P ...  physical state, and dust attenuation.
-  item-100 at level 1: text: The eight most frequently activa ... eatures SL17, SL138, SL157, and SL322.
+  item-100 at level 1: text: The eight most frequently activa ... res SL 17, SL 138, SL 157, and SL 322.
   item-101 at level 1: text: 
     item-102 at level 2: inline: group group
       item-103 at level 3: text: In Figure [fig:bpt-interpretatio ... e in overlapping regions of the [O3]/H
       item-104 at level 3: formula: \beta
       item-105 at level 3: text:  versus [N2]/H
       item-106 at level 3: formula: \alpha
-      item-107 at level 3: text:  space, but they all peak in dis ... for SL17 appear to be at higher [N2]/H
+      item-107 at level 3: text:  space, but they all peak in dis ... or SL 17 appear to be at higher [N2]/H
       item-108 at level 3: formula: \alpha
       item-109 at level 3: text:  and [O3]/H
       item-110 at level 3: formula: \beta
@@ -159,13 +159,13 @@ item-0 at level 0: unspecified: group _root_
         item-155 at level 4: text:  depend on SFNet feature activat ...  image cutout from the validation set.
   item-156 at level 1: text: 
     item-157 at level 2: inline: group group
-      item-158 at level 3: text: These linear relations are so si ... Z61 and Z256 features used to predict 
+      item-158 at level 3: text: These linear relations are so si ... 61 and Z 256 features used to predict 
       item-159 at level 3: formula: Z_{\rm gas}
       item-160 at level 3: text:  directly correspond to higher a ...  positively correlate with both [N2]/H
       item-161 at level 3: formula: \alpha
       item-162 at level 3: text:  and [O3]/H
       item-163 at level 3: formula: \beta
-      item-164 at level 3: text: ; we might interpret these morph ... Meanwhile, S322 correlates with [O3]/H
+      item-164 at level 3: text: ; we might interpret these morph ... eanwhile, S 322 correlates with [O3]/H
       item-165 at level 3: formula: \beta
       item-166 at level 3: text:  but anticorrelates with [N2]/H
       item-167 at level 3: formula: \alpha

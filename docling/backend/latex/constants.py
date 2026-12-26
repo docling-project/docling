@@ -249,6 +249,12 @@ MACROS_WORD_SEPARATOR = frozenset(
         "enspace",
         "enskip",
         "thinspace",
+        "medspace",
+        "thickspace",
+        # Short forms: \, (thin), \: (medium) and \; (thick) space.
+        ",",
+        ":",
+        ";",
         "hspace",
     ]
 )
