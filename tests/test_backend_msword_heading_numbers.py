@@ -311,3 +311,68 @@ def test_heading_without_a_number_stays_between_template_numbers(tmp_path):
     doc = _convert_docx(document, tmp_path)
 
     assert _heading_texts(doc) == ["1.1.1 Purpose", "Note", "1.1.2 Scope"]
+
+
+def _drop_start(document, ilvl: int) -> None:
+    """Remove the ``w:start`` of a level of the numbering definition."""
+    numbering = document.part.numbering_part.element
+    for abstract in numbering.findall(qn("w:abstractNum")):
+        if abstract.get(qn("w:abstractNumId")) != "90":
+            continue
+        for lvl in abstract.findall(qn("w:lvl")):
+            if lvl.get(qn("w:ilvl")) == str(ilvl):
+                for start in lvl.findall(qn("w:start")):
+                    lvl.remove(start)
+
+
+def test_heading_level_without_start_begins_at_zero(tmp_path):
+    """A level without ``w:start`` starts at 0 (ECMA-376 Part 1, 17.9.25)."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2")],
+        [("Chapter", 1), ("Section zero", 2), ("Section one", 2)],
+    )
+    _drop_start(document, 1)
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.0 Section zero", "1.1 Section one"]
+
+
+def test_empty_numbered_heading_still_takes_its_number(tmp_path):
+    """An empty numbered heading is counted, but is not added to the document."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("", 2), ("Second section", 2), ("Clause", 3)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == [
+        "1 Chapter",
+        "1.2 Second section",
+        "1.2.1 Clause",
+    ]
+
+
+def test_skipped_heading_level_shows_its_start_value(tmp_path):
+    """Heading 1 followed by Heading 3 shows the start value of level 2."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("Clause under a skipped level", 3)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.1.1 Clause under a skipped level"]
+
+
+def test_heading_after_a_skipped_level_follows_the_start_value(tmp_path):
+    """The skipped level counts as started: the next Heading 2 is 1.2."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("Deep clause", 3), ("Section", 2)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.1.1 Deep clause", "1.2 Section"]
