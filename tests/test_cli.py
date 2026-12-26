@@ -2198,6 +2198,29 @@ def test_cli_convert_without_local_model_stack_shows_install_hint(
     assert "pip install docling" in strip_ansi(result.stdout)
 
 
+def test_cli_convert_works_without_pypdfium2(tmp_path: Path) -> None:
+    """Local `docling convert` needs pypdfium2 only for `--pdf-backend pypdfium2`.
+
+    pypdfium2 comes with the format-pdf-pypdfium2 extra, and the default PDF
+    backend is docling-parse.
+    """
+    source = "./tests/data/md/sources/mixed.md"
+    script = (
+        "import sys\n"
+        "sys.modules['pypdfium2'] = None\n"
+        "from docling.cli.main import app\n"
+        "app()\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, "convert", source, "--output", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / f"{Path(source).stem}.md").exists()
+
+
 def test_cli_invalid_ocr_engine_is_rejected(tmp_path):
     """Test that invalid --ocr-engine is rejected."""
     result = runner.invoke(
