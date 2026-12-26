@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 
 import logging
-from collections.abc import Iterable
+from collections import deque
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -38,6 +40,7 @@ from docling.utils.profiling import TimeRecorder
 from docling.utils.utils import download_url_with_progress, safe_version
 
 if TYPE_CHECKING:
+    from rapidocr import RapidOCR
     from rapidocr.utils.typings import EngineType, OCRVersion
 
 _log = logging.getLogger(__name__)
@@ -523,7 +526,16 @@ class RapidOcrModel(BaseOcrModel):
             device = decide_device(accelerator_options.device)
             use_cuda = str(AcceleratorDevice.CUDA.value).lower() in device
             use_dml = accelerator_options.device == AcceleratorDevice.AUTO
-            intra_op_num_threads = accelerator_options.num_threads
+            if self.options.num_workers > 1 and use_cuda:
+                _log.warning(
+                    "RapidOCR num_workers is only used on the CPU, ignoring it."
+                )
+            elif self.options.num_workers > 1:
+                self.num_workers = self.options.num_workers
+            # The workers share the thread budget
+            intra_op_num_threads = max(
+                1, accelerator_options.num_threads // self.num_workers
+            )
             gpu_id = 0
             if use_cuda and ":" in device:
                 gpu_id = int(device.split(":")[1])
@@ -696,9 +708,14 @@ class RapidOcrModel(BaseOcrModel):
                 _log.debug("Overwriting RapidOCR params with user-provided values.")
                 params.update(user_params)
 
-            self.reader = RapidOCR(
-                params=params,
-            )
+            self._new_reader = lambda: RapidOCR(params=params)
+            self.reader = self._new_reader()
+            if self.num_workers > 1:
+                # RapidOCR 3.10 loads, and if needed downloads, its models on first
+                # use. Do it here, so that workers never download the same file at once.
+                for load in ("_load_det_model", "_load_cls_model", "_load_rec_model"):
+                    getattr(self.reader, load, lambda: None)()
+            self._idle_readers = deque([self.reader])
 
     def supported_ocr_languages(self) -> OcrLanguageSupport:
         return _ppocr_supported_languages(_rapidocr_vocabulary(self.options.backend))
@@ -848,13 +865,29 @@ class RapidOcrModel(BaseOcrModel):
 
                 yield page
 
+    @contextmanager
+    def _borrow_reader(self) -> Iterator["RapidOCR"]:
+        """Reserve a reader for one read: a reader keeps per-image state."""
+        if self.num_workers == 1:
+            yield self.reader
+            return
+        try:
+            reader = self._idle_readers.pop()
+        except IndexError:
+            reader = self._new_reader()
+        try:
+            yield reader
+        finally:
+            self._idle_readers.append(reader)
+
     def _read(self, image: Image.Image) -> list[_OcrLine] | None:
-        result = self.reader(
-            numpy.asarray(image),
-            use_det=self.options.use_det,
-            use_cls=self.options.use_cls,
-            use_rec=self.options.use_rec,
-        )
+        with self._borrow_reader() as reader:
+            result = reader(
+                numpy.asarray(image),
+                use_det=self.options.use_det,
+                use_cls=self.options.use_cls,
+                use_rec=self.options.use_rec,
+            )
         if result is None or result.boxes is None:
             return None
         return list(zip(result.boxes.tolist(), result.txts, result.scores))

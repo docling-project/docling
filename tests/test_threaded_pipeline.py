@@ -423,11 +423,11 @@ def test_threaded_pipeline_stage_shutdown_timeout():
         elapsed = time.monotonic() - start
 
         assert 1.0 <= elapsed < 5.0
-        assert stage._thread is not None and stage._thread.is_alive()
+        assert all(thread.is_alive() for thread in stage._threads)
     finally:
         release.set()
-        if stage._thread is not None:
-            stage._thread.join(timeout=5.0)
+        for thread in stage._threads:
+            thread.join(timeout=5.0)
 
 
 def test_threaded_pipeline_model_raises_timeout():
@@ -610,3 +610,192 @@ def test_threaded_pipeline_parallel_conversions_use_separate_model_threads():
     parallel.clear()
     converter.convert(_SINGLE_FILE, raises_on_error=True, page_range=(1, 1))
     assert len(layout_threads) == 2  # the next document reuses an idle set
+
+
+def _ocr_stage(model, num_workers: int, **kwargs) -> ThreadedPipelineStage:
+    return ThreadedPipelineStage(
+        name="ocr",
+        model=model,
+        batch_size=1,
+        batch_timeout=0.05,
+        queue_max_size=10,
+        num_workers=num_workers,
+        **kwargs,
+    )
+
+
+def _put_pages(stage: ThreadedPipelineStage, page_nos: list[int]) -> None:
+    for page_no in page_nos:
+        stage.input_queue.put(
+            ThreadedItem(
+                payload=Page(page_no=page_no), run_id=1, page_no=page_no, conv_res=None
+            )
+        )
+
+
+def test_stage_workers_emit_finished_pages_while_another_page_runs():
+    """A slow page must not hold back pages that other workers have finished."""
+    release = threading.Event()
+
+    def slow_first_page(conv_res, pages):
+        if pages[0].page_no == 1:
+            assert release.wait(timeout=30)
+        return pages
+
+    stage = _ocr_stage(slow_first_page, num_workers=2)
+    output = ThreadedQueue(10)
+    stage.add_output_queue(output)
+    stage.start()
+    try:
+        _put_pages(stage, [1, 2, 3])
+        stage.input_queue.close()
+        done = [output.get_batch(1, timeout=10)[0].page_no for _ in range(2)]
+        assert sorted(done) == [2, 3]
+        assert not output.closed  # page 1 is still running
+
+        release.set()
+        assert [item.page_no for item in output.get_batch(1, timeout=10)] == [1]
+        assert output.get_batch(1, timeout=10) == []
+        assert output.closed
+    finally:
+        release.set()
+        stage.stop()
+
+
+def test_stage_worker_failure_only_fails_its_own_page():
+    both_running = threading.Barrier(2, timeout=30)
+
+    def fail_page_1(conv_res, pages):
+        both_running.wait()
+        if pages[0].page_no == 1:
+            raise RuntimeError("ocr failed")
+        return pages
+
+    stage = _ocr_stage(fail_page_1, num_workers=2)
+    output = ThreadedQueue(10)
+    stage.add_output_queue(output)
+    stage.start()
+    try:
+        _put_pages(stage, [1, 2])
+        items = [output.get_batch(1, timeout=10)[0] for _ in range(2)]
+        assert {item.page_no: item.is_failed for item in items} == {1: True, 2: False}
+    finally:
+        stage.stop()
+
+
+def test_stage_reports_a_hung_call_of_any_worker():
+    """The model threads are not reused while one of several workers is hung."""
+    hung = threading.Event()
+    release = threading.Event()
+
+    def hang_on_page_1(conv_res, pages):
+        if pages[0].page_no == 1:
+            hung.set()
+            release.wait()
+        return pages
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        stage = _ocr_stage(
+            hang_on_page_1, num_workers=2, model_executor=executor, shutdown_timeout=5.0
+        )
+        output = ThreadedQueue(10)
+        stage.add_output_queue(output)
+        stage.start()
+        try:
+            _put_pages(stage, [1])
+            assert hung.wait(timeout=10)
+            _put_pages(stage, [2])  # finishes after the hung call started
+            assert output.get_batch(1, timeout=10)[0].page_no == 2
+            stage.stop()
+            assert not any(thread.is_alive() for thread in stage._threads)
+            assert stage.model_call_running
+        finally:
+            release.set()
+
+
+def _parallel_ocr_converter(ocr, num_workers: int, **options) -> DocumentConverter:
+    """A converter whose OCR model is the function `ocr`, called per page."""
+
+    class FakeOcrModel:
+        def __init__(self) -> None:
+            self.num_workers = num_workers
+
+        def __call__(self, conv_res, pages):
+            for page in pages:
+                ocr(page.page_no)
+                yield page
+
+    class FakeOcrPipeline(StandardPdfPipeline):
+        def _make_ocr_model(self, art_path):
+            return FakeOcrModel()
+
+    return DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=FakeOcrPipeline,
+                backend=ThreadedDoclingParseDocumentBackend,
+                pipeline_options=ThreadedPdfPipelineOptions(
+                    do_table_structure=False, **options
+                ),
+            )
+        }
+    )
+
+
+def test_threaded_pipeline_runs_ocr_workers_in_parallel():
+    all_running = threading.Barrier(3, timeout=60)
+    ocr_threads: set[threading.Thread] = set()
+
+    def ocr(page_no: int) -> None:
+        ocr_threads.add(threading.current_thread())
+        all_running.wait()  # fails if fewer than three pages run at once
+        time.sleep(0.2 * (3 - page_no % 3))  # finish out of page order
+
+    converter = _parallel_ocr_converter(ocr, num_workers=3)
+    for _ in range(2):  # the second document reuses the model threads
+        result = converter.convert(
+            _SINGLE_FILE, raises_on_error=True, page_range=(1, 6)
+        )
+        assert result.status == ConversionStatus.SUCCESS
+        assert [page.page_no for page in result.pages] == [1, 2, 3, 4, 5, 6]
+    assert len(ocr_threads) == 3
+
+
+def test_threaded_pipeline_timeout_with_a_hung_ocr_worker():
+    release = threading.Event()
+    hang = threading.Event()
+    hang.set()
+
+    def ocr(page_no: int) -> None:
+        if page_no == 1 and hang.is_set():
+            release.wait()
+
+    converter = _parallel_ocr_converter(
+        ocr,
+        num_workers=2,
+        document_timeout=10.0,
+        stage_shutdown_timeout_seconds=1.0,
+    )
+    try:
+        timed_out = converter.convert(
+            _SINGLE_FILE, raises_on_error=False, page_range=(1, 3)
+        )
+        assert timed_out.status == ConversionStatus.PARTIAL_SUCCESS
+        assert timed_out.has_timeout_errors()
+        assert [page.page_no for page in timed_out.pages] == [2, 3]
+
+        hang.clear()
+        result = converter.convert(
+            _SINGLE_FILE, raises_on_error=True, page_range=(1, 3)
+        )
+        assert result.status == ConversionStatus.SUCCESS
+    finally:
+        release.set()
+
+
+def test_default_max_pages_in_flight_covers_the_ocr_workers():
+    pipeline = StandardPdfPipeline.__new__(StandardPdfPipeline)
+    pipeline.pipeline_options = ThreadedPdfPipelineOptions()
+    pipeline._ocr_workers = 8
+
+    assert pipeline._max_pages_in_flight() == 16

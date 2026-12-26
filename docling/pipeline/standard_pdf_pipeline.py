@@ -242,7 +242,11 @@ class ThreadedQueue:
 
 
 class ThreadedPipelineStage:
-    """A single pipeline stage backed by one worker thread."""
+    """A single pipeline stage backed by one or more worker threads.
+
+    With several workers, batches run at the same time and leave the stage in the
+    order in which they finish.
+    """
 
     def __init__(
         self,
@@ -256,17 +260,23 @@ class ThreadedPipelineStage:
         postprocess: Callable[[ThreadedItem], None] | None = None,
         timed_out_run_ids: set[int] | None = None,
         model_executor: ThreadPoolExecutor | None = None,
+        num_workers: int = 1,
     ) -> None:
         self.name = name
         self.model = model
         self._model_executor = model_executor
-        self._model_call: Future[list[Page]] | None = None
+        self._model_calls: set[Future[list[Page]]] = set()
         self.batch_size = batch_size
         self.batch_timeout = batch_timeout
         self.shutdown_timeout = shutdown_timeout
         self.input_queue = ThreadedQueue(queue_max_size)
         self._outputs: list[ThreadedQueue] = []
-        self._thread: threading.Thread | None = None
+        self._threads = [
+            threading.Thread(target=self._run, name=f"Stage-{name}", daemon=False)
+            for _ in range(num_workers)
+        ]
+        self._active_workers = num_workers
+        self._active_workers_lock = threading.Lock()
         self._running = False
         self._postprocess = postprocess
         self._timed_out_run_ids = (
@@ -275,19 +285,19 @@ class ThreadedPipelineStage:
 
     @property
     def model_call_running(self) -> bool:
-        return self._model_call is not None and not self._model_call.done()
+        return any(not call.done() for call in list(self._model_calls))
 
     def _run_model(self, conv_res: ConversionResult, pages: list[Page]) -> list[Page]:
         if self._model_executor is None:
             return list(self.model(conv_res, pages))
-        self._model_call = self._model_executor.submit(
-            lambda: list(self.model(conv_res, pages))
-        )
-        while not wait([self._model_call], timeout=0.5).done:
+        call = self._model_executor.submit(lambda: list(self.model(conv_res, pages)))
+        self._model_calls.add(call)
+        while not wait([call], timeout=0.5).done:
             if not self._running:
-                self._model_call.cancel()
+                call.cancel()
                 raise RuntimeError(f"Stage {self.name} stopped during its model call")
-        return self._model_call.result()
+        self._model_calls.discard(call)
+        return call.result()
 
     # ---------------------------------------------------------------- wiring
     def add_output_queue(self, q: ThreadedQueue) -> None:
@@ -298,20 +308,19 @@ class ThreadedPipelineStage:
         if self._running:
             return
         self._running = True
-        self._thread = threading.Thread(
-            target=self._run, name=f"Stage-{self.name}", daemon=False
-        )
-        self._thread.start()
+        for thread in self._threads:
+            thread.start()
 
     def stop(self) -> None:
         if not self._running:
             return
         self._running = False
         self.input_queue.close()
-        if self._thread is not None:
-            # Give the thread self.shutdown_timeout seconds to finish naturally before abandoning
-            self._thread.join(timeout=self.shutdown_timeout)
-            if self._thread.is_alive():
+        # Give the threads self.shutdown_timeout seconds to finish naturally before abandoning
+        deadline = time.monotonic() + self.shutdown_timeout
+        for thread in self._threads:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
                 _log.warning(
                     "Stage %s thread did not terminate within %.1fs. "
                     "Thread is likely stuck in a blocking call and will be abandoned (resources may leak).",
@@ -331,8 +340,12 @@ class ThreadedPipelineStage:
         except Exception:  # pragma: no cover - top-level guard
             _log.exception("Fatal error in stage %s", self.name)
         finally:
-            for q in self._outputs:
-                q.close()
+            with self._active_workers_lock:
+                self._active_workers -= 1
+                is_last_worker = self._active_workers == 0
+            if is_last_worker:
+                for q in self._outputs:
+                    q.close()
 
     # ----------------------------------------------------- _process_batch()
     def _process_batch(self, batch: Sequence[ThreadedItem]) -> list[ThreadedItem]:
@@ -620,6 +633,8 @@ class RunContext:
 class StandardPdfPipeline(ConvertPipeline):
     """High-performance PDF pipeline with multi-threaded stages."""
 
+    _ocr_workers: int = 1
+
     def __init__(self, pipeline_options: ThreadedPdfPipelineOptions) -> None:
         super().__init__(pipeline_options)
         self.pipeline_options: ThreadedPdfPipelineOptions = pipeline_options
@@ -658,6 +673,7 @@ class StandardPdfPipeline(ConvertPipeline):
             )
         )
         self.ocr_model = self._make_ocr_model(art_path)
+        self._ocr_workers = self.ocr_model.num_workers
         layout_factory = get_layout_factory(
             allow_external_plugins=self.pipeline_options.allow_external_plugins
         )
@@ -767,7 +783,13 @@ class StandardPdfPipeline(ConvertPipeline):
             return opts.max_pages_in_flight
         return max(
             _MIN_DEFAULT_PAGES_IN_FLIGHT,
-            2 * max(opts.ocr_batch_size, opts.layout_batch_size, opts.table_batch_size),
+            2
+            * max(
+                opts.ocr_batch_size,
+                opts.layout_batch_size,
+                opts.table_batch_size,
+                self._ocr_workers,
+            ),
         )
 
     @staticmethod
@@ -799,12 +821,15 @@ class StandardPdfPipeline(ConvertPipeline):
     # ────────────────────────────────────────────────────────────────────────
 
     def _borrow_model_threads(self) -> dict[str, ThreadPoolExecutor]:
-        """Take an idle set of model threads, one per model stage, or create one."""
+        """Take an idle set of model threads, one per stage worker, or create one."""
         with self._model_threads_lock:
             if self._idle_model_threads:
                 return self._idle_model_threads.pop()
         return {
-            name: ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"Model-{name}")
+            name: ThreadPoolExecutor(
+                max_workers=self._ocr_workers if name == "ocr" else 1,
+                thread_name_prefix=f"Model-{name}",
+            )
             for name in _MODEL_STAGE_NAMES
         }
 
@@ -835,12 +860,14 @@ class StandardPdfPipeline(ConvertPipeline):
         ocr = ThreadedPipelineStage(
             name="ocr",
             model=self.ocr_model,
-            batch_size=opts.ocr_batch_size,
+            # A larger batch would hold back pages that other workers could read
+            batch_size=opts.ocr_batch_size if self._ocr_workers == 1 else 1,
             batch_timeout=opts.batch_polling_interval_seconds,
             queue_max_size=opts.queue_max_size,
             shutdown_timeout=opts.stage_shutdown_timeout_seconds,
             timed_out_run_ids=timed_out_run_ids,
             model_executor=model_threads["ocr"],
+            num_workers=self._ocr_workers,
         )
         layout = ThreadedPipelineStage(
             name="layout",
