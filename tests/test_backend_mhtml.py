@@ -668,3 +668,20 @@ def test_path_and_stream_preserve_original_origin(tmp_path: Path, name: str):
         assert doc.origin is not None
         assert doc.origin.filename == name
         assert doc.origin.mimetype == "application/x-mimearchive"
+
+
+def test_mhtml_helpers_tolerate_malformed_ipv6_url():
+    """A malformed IPv6 URL in Content-Location must not raise ValueError."""
+    bad = "https://[invalid/img.png"
+
+    assert HTMLDocumentBackend._mhtml_local_path(bad) is None
+    assert HTMLDocumentBackend._resolve_mhtml_base(bad, None) == "thismessage:/"
+    assert (
+        HTMLDocumentBackend._resolve_mhtml_base(bad, "https://example.com/root.html")
+        == "https://example.com/root.html"
+    )
+    assert (
+        HTMLDocumentBackend._join_mhtml_location("https://example.com/page.html", bad)
+        == bad
+    )
+    assert HTMLDocumentBackend._join_mhtml_location(bad, "img.png") == "img.png"
