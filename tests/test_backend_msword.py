@@ -3844,3 +3844,31 @@ def test_alt_main_part_detection_leaves_plain_docx_alone():
             )
             is True
         )
+
+
+def test_png_encoded_once_per_picture(monkeypatch, docx_paths):
+    """Each embedded picture is PNG-encoded exactly once.
+
+    Before, _handle_pictures test-encoded every image to PNG and reopened it
+    just to prove Pillow could handle it; ImageRef.from_pil encoded the same
+    data again when saving. The fix decodes once instead, so the only PNG
+    encode left is the real one in from_pil.
+    """
+    from PIL import PngImagePlugin
+
+    docx_path = next(p for p in docx_paths if p.name == "docx_grouped_images.docx")
+
+    encode_calls = 0
+    real_save = PngImagePlugin._save
+
+    def counting_save(im, fp, filename):
+        nonlocal encode_calls
+        encode_calls += 1
+        return real_save(im, fp, filename)
+
+    monkeypatch.setitem(Image.SAVE, "PNG", counting_save)
+
+    document = get_converter().convert(docx_path).document
+
+    assert len(document.pictures) == 6
+    assert encode_calls == len(document.pictures)
