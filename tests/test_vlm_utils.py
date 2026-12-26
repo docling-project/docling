@@ -3,6 +3,7 @@
 
 """Unit tests for VLM utility functions."""
 
+import pytest
 from docling_core.types.doc import Size
 
 from docling.utils.vlm_utils import (
@@ -64,6 +65,10 @@ class TestStripStopStrings:
         result = strip_stop_strings(texts, ["<|im_end|>", "<|endoftext|>"])
         assert result == ["<div>content</div>"]
 
+    def test_ignores_empty_stop_string(self):
+        assert strip_stop_strings(["hello world"], [""]) == ["hello world"]
+        assert strip_stop_strings(["hello<|im_end|>"], ["", "<|im_end|>"]) == ["hello"]
+
 
 class TestStripTrailingToken:
     """Tests for pad-token removal from decoded VLM outputs."""
@@ -81,6 +86,9 @@ class TestStripTrailingToken:
     def test_removes_repeated_padding(self):
         result = strip_trailing_token(["text<pad><pad><pad>"], "<pad>")
         assert result == ["text"]
+
+    def test_empty_token_returns_texts_unchanged(self):
+        assert strip_trailing_token(["hello", ""], "") == ["hello", ""]
 
 
 class TestComputeQwen2vlImageSize:
@@ -147,3 +155,30 @@ class TestComputeQwen2vlImageSize:
             width=500, height=700, max_size=2000
         )
         assert result_no_clamp == result_with_clamp
+
+    def test_thin_image_with_max_size_does_not_divide_by_zero(self):
+        result = compute_qwen2vl_image_size(width=2000, height=10, max_size=100)
+        assert result.width > 0
+        assert result.height > 0
+        assert result.width % 28 == 0
+        assert result.height % 28 == 0
+
+    def test_thin_image_with_zero_min_pixels_stays_at_least_factor(self):
+        result = compute_qwen2vl_image_size(width=600, height=10, min_pixels=0)
+        assert result.width >= 28
+        assert result.height >= 28
+        assert result.width % 28 == 0
+        assert result.height % 28 == 0
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"width": 0, "height": 100},
+            {"width": 100, "height": -5},
+            {"width": 100, "height": 100, "scale": 0},
+            {"width": 100, "height": 100, "factor": 0},
+        ],
+    )
+    def test_non_positive_dimensions_raise_value_error(self, kwargs):
+        with pytest.raises(ValueError):
+            compute_qwen2vl_image_size(**kwargs)
