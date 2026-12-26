@@ -3990,7 +3990,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             for img_tag in tag("img"):
                 if isinstance(img_tag, Tag):
-                    self._emit_image(img_tag, doc)
+                    img_ref = self._emit_image(img_tag, doc)
+                    if img_ref is not None:
+                        added_refs.append(img_ref)
             for input_tag in tag("input"):
                 if isinstance(input_tag, Tag):
                     input_ref = self._emit_input(input_tag, doc)

@@ -3772,3 +3772,232 @@ def test_details_in_table_cell_stays_in_the_cell(details: str):
     assert markdown.count("Run it twice") == 1
     assert "exampleRun" not in markdown
     assert markdown.rstrip().endswith("After the table")
+
+
+@pytest.mark.parametrize(
+    ("cell_html", "expected_child_labels", "expected_captions", "expected_hyperlink"),
+    [
+        (
+            '<td><p><img src="chart.png" alt="Sales chart"></p></td>',
+            [DocItemLabel.PICTURE],
+            ["Sales chart"],
+            None,
+        ),
+        (
+            '<td><p>Logo: <img src="logo.png" alt="Acme"></p></td>',
+            [DocItemLabel.TEXT, DocItemLabel.PICTURE],
+            ["Acme"],
+            None,
+        ),
+        (
+            '<td><p><img src="a.png" alt="First"><img src="b.png" alt="Second"></p></td>',
+            [DocItemLabel.PICTURE, DocItemLabel.PICTURE],
+            ["First", "Second"],
+            None,
+        ),
+        (
+            '<td><p><a href="https://example.com/chart"><img src="chart.png" alt="Chart link"></a></p></td>',
+            [DocItemLabel.PICTURE],
+            ["Chart link"],
+            "https://example.com/chart",
+        ),
+        (
+            '<td><p><strong>Bold</strong> label <img src="badge.png" alt="Badge"></p></td>',
+            [GroupLabel.INLINE, DocItemLabel.PICTURE],
+            ["Badge"],
+            None,
+        ),
+        (
+            '<td><address>HQ <img src="map.png" alt="Office map"></address></td>',
+            [DocItemLabel.TEXT, DocItemLabel.PICTURE],
+            ["Office map"],
+            None,
+        ),
+        (
+            '<td><summary><img src="icon.png" alt="Summary icon"></summary></td>',
+            [DocItemLabel.PICTURE],
+            ["Summary icon"],
+            None,
+        ),
+        (
+            '<td><figure><p><img src="fig.png" alt="Alt"></p>'
+            "<figcaption>Figure caption</figcaption></figure></td>",
+            [DocItemLabel.PICTURE],
+            ["Figure caption"],
+            None,
+        ),
+    ],
+    ids=[
+        "p-image-only",
+        "p-text-and-image",
+        "p-multiple-images",
+        "p-linked-image",
+        "p-formatted-text-and-image",
+        "address-image",
+        "standalone-summary-image",
+        "figure-paragraph-image",
+    ],
+)
+def test_table_cell_keeps_images_inside_paragraph_blocks(
+    cell_html: str,
+    expected_child_labels: list[DocItemLabel | GroupLabel],
+    expected_captions: list[str],
+    expected_hyperlink: str | None,
+):
+    html = (
+        "<html><body><h1>Title</h1><table>"
+        "<tr><th>Item</th><th>Preview</th></tr>"
+        f"<tr><td>Row</td>{cell_html}</tr>"
+        "</table><p>After the table</p></body></html>"
+    ).encode()
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    cell = next(
+        c
+        for c in doc.tables[0].data.table_cells
+        if c.start_row_offset_idx == 1 and c.start_col_offset_idx == 1
+    )
+    assert isinstance(cell, RichTableCell)
+
+    cell_group = cell.ref.resolve(doc)
+    assert [
+        child.resolve(doc).label for child in cell_group.children
+    ] == expected_child_labels
+
+    assert len(doc.pictures) == len(expected_captions)
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [c.text for c in captions] == expected_captions
+    for picture, caption in zip(doc.pictures, captions):
+        assert picture.parent == cell.ref
+        assert picture.captions == [caption.get_ref()]
+        assert caption.parent == picture.get_ref()
+        assert (
+            str(caption.hyperlink) if caption.hyperlink else None
+        ) == expected_hyperlink
+
+    title = next(t for t in doc.texts if t.label == DocItemLabel.TITLE)
+    after = next(t for t in doc.texts if t.text == "After the table")
+    assert [child.cref for child in doc.body.children] == [title.self_ref]
+    assert [child.cref for child in title.children] == [
+        doc.tables[0].self_ref,
+        after.self_ref,
+    ]
+
+    markdown = doc.export_to_markdown()
+    blocks = markdown.rstrip().split("\n\n")
+    assert blocks[0] == "# Title"
+    assert blocks[-1] == "After the table"
+    assert len(blocks) == 3
+    assert blocks[1].splitlines()[-1].startswith("|")
+
+
+def test_table_header_cell_and_body_parent_keep_paragraph_image():
+    html = (
+        b"<html><body><table>"
+        b'<tr><th><p><img src="header.png" alt="Header icon"></p></th></tr>'
+        b'<tr><td><p><img src="body.png" alt="Body chart"></p></td></tr>'
+        b"</table><p>After the table</p></body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    header_cell, body_cell = doc.tables[0].data.table_cells
+    assert header_cell.column_header is True
+    assert body_cell.column_header is False
+    assert isinstance(header_cell, RichTableCell)
+    assert isinstance(body_cell, RichTableCell)
+
+    assert len(doc.pictures) == 2
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [c.text for c in captions] == ["Header icon", "Body chart"]
+    for cell, picture, caption in zip((header_cell, body_cell), doc.pictures, captions):
+        assert picture.parent == cell.ref
+        assert picture.captions == [caption.get_ref()]
+        assert caption.parent == picture.get_ref()
+
+    after = next(t for t in doc.texts if t.text == "After the table")
+    assert [child.cref for child in doc.body.children] == [
+        doc.tables[0].self_ref,
+        after.self_ref,
+    ]
+
+    blocks = doc.export_to_markdown().rstrip().split("\n\n")
+    assert len(blocks) == 2
+    assert blocks[0].splitlines()[-1].startswith("|")
+    assert blocks[-1] == "After the table"
+
+
+def test_table_cell_details_summary_image_stays_in_details_group():
+    html = (
+        b"<html><body><table>"
+        b"<tr><th>Option</th><th>Notes</th></tr>"
+        b'<tr><td>retry</td><td><details><summary><img src="icon.png" alt="Icon"> More</summary>'
+        b'<p><img src="detail.png" alt="Detail"></p></details></td></tr>'
+        b"</table><p>After the table</p></body></html>"
+    )
+    doc = _convert_html(html)
+
+    assert len(doc.tables) == 1
+    cell = next(
+        c
+        for c in doc.tables[0].data.table_cells
+        if c.start_row_offset_idx == 1 and c.start_col_offset_idx == 1
+    )
+    assert isinstance(cell, RichTableCell)
+
+    cell_group = cell.ref.resolve(doc)
+    assert len(cell_group.children) == 1
+    details_group = cell_group.children[0].resolve(doc)
+    assert details_group.label == GroupLabel.SECTION
+    assert details_group.name == "details"
+    assert details_group.parent == cell.ref
+
+    assert len(doc.pictures) == 2
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [c.text for c in captions] == ["Icon", "Detail"]
+    for picture, caption in zip(doc.pictures, captions):
+        assert picture.parent == details_group.get_ref()
+        assert picture.captions == [caption.get_ref()]
+        assert caption.parent == picture.get_ref()
+
+    after = next(t for t in doc.texts if t.text == "After the table")
+    assert [child.cref for child in doc.body.children] == [
+        doc.tables[0].self_ref,
+        after.self_ref,
+    ]
+
+
+def test_paragraph_images_outside_table_unchanged():
+    html = (
+        b"<html><body><h1>Title</h1>"
+        b'<p>Intro <img src="a.png" alt="Img A"></p>'
+        b'<p><img src="b.png" alt="Img B"></p>'
+        b'<figure><p><img src="c.png" alt="Img C"></p>'
+        b"<figcaption>Fig C</figcaption></figure>"
+        b"</body></html>"
+    )
+    doc = _convert_html(html)
+
+    title = next(t for t in doc.texts if t.label == DocItemLabel.TITLE)
+    intro = next(t for t in doc.texts if t.text == "Intro")
+    assert len(doc.pictures) == 3
+    assert [child.cref for child in doc.body.children] == [title.self_ref]
+    assert [child.cref for child in title.children] == [
+        intro.self_ref,
+        *(pic.self_ref for pic in doc.pictures),
+    ]
+    assert [child.resolve(doc).label for child in title.children] == [
+        DocItemLabel.TEXT,
+        DocItemLabel.PICTURE,
+        DocItemLabel.PICTURE,
+        DocItemLabel.PICTURE,
+    ]
+    assert intro.parent == title.get_ref()
+
+    captions = [t for t in doc.texts if t.label == DocItemLabel.CAPTION]
+    assert [c.text for c in captions] == ["Img A", "Img B", "Fig C"]
+    for picture, caption in zip(doc.pictures, captions):
+        assert picture.parent == title.get_ref()
+        assert picture.captions == [caption.get_ref()]
+        assert caption.parent == picture.get_ref()
