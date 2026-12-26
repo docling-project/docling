@@ -384,6 +384,86 @@ def test_latex_starred_table_and_figure():
     assert len(doc.pictures) >= 1
 
 
+_LONGTABLE_FIRST_HEAD = r"\caption{Units}\\ \hline Item & Qty \\ \hline \endfirsthead"
+_LONGTABLE_HEAD = r"""\caption[]{Units (continued)}\\
+\multicolumn{2}{c}{Continued from previous page} \\ Item & Qty \\ \endhead"""
+_LONGTABLE_FOOT = r"\multicolumn{2}{r}{Continued on next page} \\ \endfoot"
+_LONGTABLE_LAST_FOOT = r"\hline Total & 7 \\ \endlastfoot"
+_LONGTABLE_BODY = r"Widgets & 3 \\ Gears & 4 \\"
+
+
+@pytest.mark.parametrize(
+    "content,expected_rows",
+    [
+        pytest.param(
+            [
+                _LONGTABLE_FIRST_HEAD,
+                _LONGTABLE_HEAD,
+                _LONGTABLE_FOOT,
+                _LONGTABLE_LAST_FOOT,
+                _LONGTABLE_BODY,
+            ],
+            [["Item", "Qty"], ["Widgets", "3"], ["Gears", "4"], ["Total", "7"]],
+            id="all-sections",
+        ),
+        pytest.param(
+            [
+                _LONGTABLE_HEAD,
+                _LONGTABLE_FIRST_HEAD,
+                _LONGTABLE_LAST_FOOT,
+                _LONGTABLE_FOOT,
+                _LONGTABLE_BODY,
+            ],
+            [["Item", "Qty"], ["Widgets", "3"], ["Gears", "4"], ["Total", "7"]],
+            id="sections-in-another-order",
+        ),
+        pytest.param(
+            [_LONGTABLE_FIRST_HEAD, r"Total & 7 \\ \endfoot", _LONGTABLE_BODY],
+            [["Item", "Qty"], ["Widgets", "3"], ["Gears", "4"], ["Total", "7"]],
+            id="foot-on-every-page-is-after-the-body",
+        ),
+        pytest.param(
+            [
+                r"\caption{Units}\\ Item & Qty \endhead Total & 7 \endfoot",
+                r"Widgets & 3 \\ Gears & 4",
+            ],
+            [["Item", "Qty"], ["Widgets", "3"], ["Gears", "4"], ["Total", "7"]],
+            id="section-marker-ends-the-row",
+        ),
+        pytest.param(
+            [
+                r"\caption{Units}\\ Item & Qty \\ \multicolumn{2}{c}{} \endhead",
+                _LONGTABLE_BODY,
+            ],
+            [["Item", "Qty"], ["", ""], ["Widgets", "3"], ["Gears", "4"]],
+            id="empty-span-stays-in-its-section",
+        ),
+    ],
+)
+def test_latex_longtable_repeated_rows(content: list[str], expected_rows):
+    """The rows for page breaks are not data: the table reads as on one page."""
+    source = "\n".join(
+        [
+            r"\documentclass{article}\begin{document}\begin{longtable}{lr}",
+            *content,
+            r"\end{longtable}\end{document}",
+        ]
+    ).encode()
+    stream = BytesIO(source)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="longtable.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    assert [[cell.text for cell in row] for row in table.data.grid] == expected_rows
+    assert [ref.resolve(doc).text for ref in table.captions] == ["Units"]
+
+
 def test_latex_table_wrappers_are_tables():
     """tabular*, tabularx and longtable are parsed as tables, columns intact."""
     latex_content = rb"""
