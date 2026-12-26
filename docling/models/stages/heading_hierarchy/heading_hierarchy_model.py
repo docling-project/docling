@@ -373,20 +373,50 @@ def _infer_from_style(
 _MIN_ANCHOR_HEADINGS = 2
 
 
+def _credible_anchors(
+    ranks_by_level: dict[int, list[int]],
+) -> list[tuple[int, int]]:
+    """``(numbering level, typical style rank)`` of each level that can place other headings.
+
+    A level is out of order when a level above it is less prominent. Either of the two can be
+    the odd one: a list of "Chapter 2: ..." entries in small print above large "1." sections, or
+    one large "5.1.2 Release Notes" title below them. The numbered headings decide: the deeper
+    level is left out when the levels it contradicts have more headings than all the levels that
+    contradict those in the same way.
+    """
+    anchors = [
+        (level, median_low(ranks), len(ranks))
+        for level, ranks in sorted(ranks_by_level.items())
+    ]
+    credible: list[tuple[int, int]] = []
+    for i, (level, anchor, _) in enumerate(anchors):
+        contradicted = [above for above in anchors[:i] if above[1] > anchor]
+        if contradicted:
+            top, limit = contradicted[0][0], min(a for _, a, _ in contradicted)
+            support = sum(n for lvl, a, n in anchors if lvl > top and a < limit)
+            if support < sum(n for _, _, n in contradicted):
+                continue
+        credible.append((level, anchor))
+    return credible
+
+
 def _anchored_level(rank: int, anchors: list[tuple[int, int]]) -> int | None:
     """Numbering level for an unnumbered heading of the given style rank.
 
     ``anchors`` are ``(numbering level, style rank)`` pairs, top level first. Returns ``None``
-    when the heading is less prominent than every anchor.
+    when the heading belongs below the deepest level.
     """
-    upper = anchors[0][0]
     for level, anchor in anchors:
         if anchor == rank:
             return level
-        if anchor > rank:
+    upper = None
+    for level, anchor in anchors:
+        if anchor < rank:
+            upper = level
+        elif upper is not None:
             return upper
-        upper = level
-    return None
+    # Nothing less prominent follows: below every level, or above them when none outranks it.
+    return anchors[0][0] if upper is None else None
 
 
 def _align_style_to_numbering(
@@ -400,7 +430,9 @@ def _align_style_to_numbering(
     headings that share its style. A heading styled between two levels takes the upper one, so
     it holds the numbered headings that follow it, and a heading more prominent than every
     numbered heading takes the top level. Only headings less prominent than every level get new
-    levels, below the deepest one. The numbered headings keep their levels.
+    levels, below the deepest one. Levels styled against the order of most numbered headings do
+    not place other headings, see :func:`_credible_anchors`. The numbered headings keep their
+    levels.
     """
     ranks_by_level: dict[int, list[int]] = {}
     for i, level in numbering_levels.items():
@@ -411,9 +443,7 @@ def _align_style_to_numbering(
             **{i: r for i, r in style_ranks.items() if i not in numbering_levels},
             **numbering_levels,
         }
-    anchors = sorted(
-        (level, median_low(ranks)) for level, ranks in ranks_by_level.items()
-    )
+    anchors = _credible_anchors(ranks_by_level)
 
     levels = dict(numbering_levels)
     below: dict[int, int] = {}

@@ -212,6 +212,11 @@ and not beside it. This placement needs at least two numbered headings with a kn
 single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
 scale for the others.
 
+A document can also style its levels out of order, for example a list of `Chapter 2: …` entries
+in small print before large `1.` sections, or a large `5.1.2 Release Notes` title before them. When
+a deeper level is more prominent than a level above it, Docling counts the numbered headings on
+both sides. If fewer of them support the deeper level, it does not place other headings.
+
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than
 the declared point size. "Securing and protecting" therefore measures a couple of points taller
