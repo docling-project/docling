@@ -138,6 +138,19 @@ def test_doubled_quotes_with_non_comma_delimiter():
     assert [cell.text for cell in cells] == ["a", "b", 'say "x"', "2"]
 
 
+def test_comma_delimited_fields_keep_leading_spaces() -> None:
+    csv_bytes = b"record, code\r\nfirst,  AB12\r\nsecond,AB12\r\n"
+    result = get_converter().convert(
+        DocumentStream(name="codes.csv", stream=BytesIO(csv_bytes)),
+        raises_on_error=True,
+    )
+    expected = ["record", " code", "first", "  AB12", "second", "AB12"]
+    table = result.document.tables[0]
+    assert [cell.text for cell in table.data.table_cells] == expected
+    exported_table = result.document.export_to_dict()["tables"][0]
+    assert [cell["text"] for cell in exported_table["data"]["table_cells"]] == expected
+
+
 @pytest.mark.parametrize(
     "payload, expected",
     [
