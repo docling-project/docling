@@ -116,6 +116,7 @@ class InputFormat(str, Enum):
     ODS = "ods"
     ODP = "odp"
     XML_USPTO = "xml_uspto"
+    XML_EPO = "xml_epo"
     XML_JATS = "xml_jats"
     XML_XBRL = "xml_xbrl"
     XML_DOCLANG = "xml_doclang"
@@ -176,6 +177,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.ODS: ["ods", "ots"],
     InputFormat.ODP: ["odp", "otp"],
     InputFormat.XML_USPTO: ["xml", "txt"],
+    InputFormat.XML_EPO: ["xml"],
     InputFormat.METS_GBS: ["tar.gz"],
     InputFormat.MEDIAWIKI: ["wiki", "wikitext", "xml.gz", "wiki.gz", "wikitext.gz"],
     InputFormat.JSON_DOCLING: ["json"],
@@ -253,6 +255,7 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
         "application/vnd.oasis.opendocument.presentation-template",
     ],
     InputFormat.XML_USPTO: ["application/xml", "text/plain"],
+    InputFormat.XML_EPO: ["application/xml"],
     InputFormat.METS_GBS: ["application/mets+xml"],
     InputFormat.MEDIAWIKI: ["text/plain", "application/xml"],
     InputFormat.JSON_DOCLING: ["application/json"],

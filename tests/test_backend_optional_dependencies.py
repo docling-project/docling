@@ -32,6 +32,7 @@ _TEX_SAMPLE = (
 )
 _JATS_SAMPLE = Path(__file__).parent / "data" / "jats" / "sources" / "pone.0234687.nxml"
 _USPTO_SAMPLE = Path(__file__).parent / "data" / "uspto" / "sources" / "ipg08672134.xml"
+_EPO_SAMPLE = Path(__file__).parent / "data" / "epo" / "sources" / "ep_synthetic_b1.xml"
 _PDF_SAMPLE = (
     Path(__file__).parent / "data" / "pdf" / "fixtures" / "bookmark_sample.pdf"
 )
@@ -161,6 +162,14 @@ def test_converter_constructs_without_optional_backend_dependency(
             _USPTO_SAMPLE,
             "XML_USPTO",
             "format-xml-uspto",
+        ),
+        (
+            "lxml",
+            "docling.backend.xml.epo_backend",
+            "PatentEpoDocumentBackend",
+            _EPO_SAMPLE,
+            "XML_EPO",
+            "format-xml-epo",
         ),
         (
             "docling_parse",

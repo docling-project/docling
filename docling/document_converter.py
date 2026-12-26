@@ -63,6 +63,7 @@ from docling.backend.opendocument_backend import (
 from docling.backend.webvtt_backend import WebVTTDocumentBackend
 from docling.backend.xml.doclang_archive_backend import DocLangArchiveBackend
 from docling.backend.xml.doclang_backend import DocLangDocumentBackend
+from docling.backend.xml.epo_backend import PatentEpoDocumentBackend
 from docling.backend.xml.jats_backend import JatsDocumentBackend
 from docling.backend.xml.mediawiki_backend import MediaWikiDocumentBackend
 from docling.backend.xml.uspto_backend import PatentUsptoDocumentBackend
@@ -265,6 +266,11 @@ class HTMLFormatOption(FormatOption):
 class PatentUsptoFormatOption(FormatOption):
     pipeline_cls: Type = SimplePipeline
     backend: Type[PatentUsptoDocumentBackend] = PatentUsptoDocumentBackend
+
+
+class PatentEpoFormatOption(FormatOption):
+    pipeline_cls: Type = SimplePipeline
+    backend: Type[PatentEpoDocumentBackend] = PatentEpoDocumentBackend
 
 
 class XMLJatsFormatOption(FormatOption):
@@ -529,6 +535,7 @@ def _get_default_option(format: InputFormat) -> FormatOption:
         InputFormat.HTML: HTMLFormatOption(),
         InputFormat.MHTML: HTMLFormatOption(),
         InputFormat.XML_USPTO: PatentUsptoFormatOption(),
+        InputFormat.XML_EPO: PatentEpoFormatOption(),
         InputFormat.XML_JATS: XMLJatsFormatOption(),
         InputFormat.XML_DOCLANG: XMLDocLangFormatOption(),
         InputFormat.MEDIAWIKI: MediaWikiFormatOption(),
