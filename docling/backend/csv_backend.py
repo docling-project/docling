@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Final, Optional, Set, Union, cast
@@ -180,6 +180,44 @@ def _count_outside_brackets(line: str, char: str) -> int:
     return count
 
 
+def _strip_spaces_before_csv_quotes(
+    lines: Iterable[str], quotechar: str
+) -> Iterator[str]:
+    """Skip spaces before opening quotes in comma-delimited input."""
+    opening_quote = re.compile(rf"(?:^|(?<=[,\r\n])) *{re.escape(quotechar)}")
+    in_quotes = False
+    for line in lines:
+        parts: list[str] = []
+        copy_from = 0
+        position = 0
+        while position < len(line):
+            if in_quotes:
+                closing_quote = line.find(quotechar, position)
+                if closing_quote == -1:
+                    break
+                position = closing_quote + 1
+                # A doubled quote is part of the value. Stay in the quoted field.
+                in_quotes = line.startswith(quotechar, position)
+                if in_quotes:
+                    position += 1
+                continue
+
+            match = opening_quote.search(line, position)
+            if match is None:
+                break
+            quote_position = match.end() - 1
+            if match.start() < quote_position:
+                parts.append(line[copy_from : match.start()])
+                copy_from = quote_position
+            position = match.end()
+            in_quotes = True
+
+        if parts:
+            parts.append(line[copy_from:])
+            line = "".join(parts)
+        yield line
+
+
 class CsvDocumentBackend(DeclarativeDocumentBackend):
     content: StringIO
 
@@ -269,15 +307,24 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
             dialect = _BASE_DIALECT
 
         self.content.seek(data_start)
+        lines: Iterable[str] = self.content
+        skip_initial_space = dialect.skipinitialspace
+        if dialect.delimiter == "," and skip_initial_space:
+            # Keep spaces in unquoted fields while still accepting padded quotes.
+            if dialect.quotechar is not None:
+                lines = _strip_spaces_before_csv_quotes(lines, dialect.quotechar)
+            skip_initial_space = False
+
         # The limit is process-wide, so the lock stops concurrent conversions
         # from restoring it while another one is parsing.
         with _FIELD_SIZE_LIMIT_LOCK:
             previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
             try:
                 result = csv.reader(
-                    self.content,
+                    lines,
                     dialect=dialect,
                     doublequote=True,
+                    skipinitialspace=skip_initial_space,
                     strict=True,
                 )
                 self.csv_data = list(result)
