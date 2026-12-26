@@ -278,6 +278,58 @@ def test_ixbrl_report_converts_as_html_without_fetch_options(caplog):
     assert "converted as HTML, without its XBRL facts" in caplog.text
 
 
+def test_multi_entity_facts_retain_scheme_and_identifier(tmp_path: Path) -> None:
+    """Two schemes can assign the same number to different reporting entities."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    contexts = "".join(
+        f'<context id="c{i}"><entity><identifier scheme="urn:registry:{registry}">'
+        f"{number}</identifier></entity><period><instant>2025-12-31</instant></period></context>"
+        for i, (registry, number) in enumerate(
+            [("a", "007"), ("b", "007"), ("a", "008")]
+        )
+    )
+    facts = "".join(
+        f'<us-gaap:Assets contextRef="c{i}" unitRef="usd" decimals="0">100</us-gaap:Assets>'
+        for i in (2, 0, 1)
+    )
+    report = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<xbrl xmlns="http://www.xbrl.org/2003/instance" '
+        'xmlns:us-gaap="http://fasb.org/us-gaap/2025" '
+        'xmlns:iso4217="http://www.xbrl.org/2003/iso4217" '
+        'xmlns:link="http://www.xbrl.org/2003/linkbase" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<link:schemaRef xlink:href="mlac-20251231.xsd" xlink:type="simple"/>'
+        f'{contexts}<unit id="usd"><measure>iso4217:USD</measure></unit>{facts}</xbrl>'
+    )
+    doc = _convert_with_taxonomy(
+        DocumentStream(name="entities.xml", stream=BytesIO(report.encode())),
+        sources / "mlac-taxonomy",
+    )
+    saved = tmp_path / "entities.json"
+    doc.save_as_json(saved)
+    for result in (doc, DoclingDocument.load_from_json(saved)):
+        rows = [
+            values
+            for _, concept, values in _fact_rows(result)
+            if concept == "us-gaap:Assets"
+        ]
+        assert rows == [
+            [
+                "value: 100",
+                "period: 2025-12-31",
+                "currency: USD",
+                "decimals: 0",
+                f"entity: {entity}",
+            ]
+            for entity in (
+                "{urn:registry:a}008",
+                "{urn:registry:a}007",
+                "{urn:registry:b}007",
+            )
+        ]
+
+
 def test_xbrl_divide_unit_keeps_denominator(documents):
     """A fact measured in a divide unit must report both of its measures.
 

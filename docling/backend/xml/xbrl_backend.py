@@ -159,6 +159,30 @@ def _absolutize_missing_refs(content: bytes, base_dir: Path, source_uri: str) ->
     return _REF_TAG_RE.sub(_replace_tag, content)
 
 
+def _numeric_fact_entities(model: ModelXbrl) -> dict[str, tuple[str, str]]:
+    """Identify reporting entities only when numeric facts span multiple entities."""
+    entities: dict[str, tuple[str, str]] = {}
+    for fact in model.facts:
+        if not (
+            fact.concept is not None
+            and fact.concept.isNumeric
+            and fact.localName
+            and fact.value
+        ):
+            continue
+        context = fact.context
+        if (
+            context is None
+            or context.id in entities
+            or context.entityIdentifierElement is None
+        ):
+            continue
+        scheme, identifier = context.entityIdentifier
+        if scheme and identifier:
+            entities[context.id] = (scheme, identifier)
+    return entities if len(set(entities.values())) > 1 else {}
+
+
 def _warn_unresolved_facts(model: ModelXbrl) -> None:
     """Warn when the facts of the instance cannot be linked to their concepts.
 
@@ -563,6 +587,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
 
         # Text blocks (as HTML)
 
+        entities = _numeric_fact_entities(self.model_xbrl)
         html_options = HTMLBackendOptions(
             enable_local_fetch=False,
             enable_remote_fetch=False,
@@ -656,6 +681,11 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 ]
 
                 if fact.context is not None:
+                    if fact.context.id in entities:
+                        scheme, identifier = entities[fact.context.id]
+                        value_cells.append(
+                            (f"entity: {{{scheme}}}{identifier}", "entity")
+                        )
                     for dimension_qname, dimension in fact.context.qnameDims.items():
                         member_text = None
                         if dimension.isExplicit and dimension.memberQname is not None:
