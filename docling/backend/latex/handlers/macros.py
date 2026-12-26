@@ -38,7 +38,11 @@ from docling.backend.latex.constants import (
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    VERBATIM_PATTERN,
+    alias_target,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
@@ -327,9 +331,12 @@ class MacroHandlerMixin:
                 names = "|".join(
                     re.escape(name) for name in sorted(shortcuts, key=len, reverse=True)
                 )
-                pattern = re.compile(r"\\(?:" + names + r")(?![A-Za-z@])")
+                pattern = re.compile(
+                    VERBATIM_PATTERN + r"|\\(?:" + names + r")(?![A-Za-z@])", re.DOTALL
+                )
                 segment = pattern.sub(
-                    lambda match: shortcuts[match.group()[1:]], segment
+                    lambda match: shortcuts.get(match.group()[1:], match.group()),
+                    segment,
                 )
             return fuzz_assignment.sub("", segment)
 
@@ -360,10 +367,12 @@ class MacroHandlerMixin:
                 self._custom_macro_opt_defaults.pop(match.group(1), None)
             for name, expansion in self._custom_macros.items():
                 body = expansion.strip()
-                if self._custom_macro_num_args.get(
-                    name
-                ) == 0 and environment_alias.fullmatch(body):
+                if self._custom_macro_num_args.get(name) != 0:
+                    shortcuts.pop(name, None)
+                elif environment_alias.fullmatch(body):
                     shortcuts[name] = body
+                elif target := alias_target(body, self._custom_macros, shortcuts):
+                    shortcuts[name] = target
                 else:
                     shortcuts.pop(name, None)
             pieces.append(re.sub(r"[^\n]", " ", definition))
