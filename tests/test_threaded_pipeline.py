@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import gc
+import os
+import signal
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -10,6 +14,7 @@ from pathlib import Path
 import pytest
 from matplotlib.figure import Figure
 
+import docling.pipeline.standard_pdf_pipeline as pipeline_module
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
     ThreadedDoclingParsePageBackend,
@@ -528,6 +533,102 @@ def test_threaded_pipeline_reuses_model_threads_across_documents():
     for stage, threads in threads_by_stage.items():
         assert len(threads) == 1, stage
         assert next(iter(threads)).name.startswith("Model-"), stage
+
+
+def test_threaded_pipeline_reuses_model_threads_across_pipelines():
+    """Regression test for #5096.
+
+    Dropping a pipeline and building a new one must not start a new set of
+    model threads: on CUDA, PyTorch per-thread state is never freed when a
+    thread exits, so a new set per pipeline leaks host memory on every
+    converter rebuild. Sequential conversions from fresh pipelines must
+    therefore reuse the same model thread per stage.
+    """
+    threads_by_stage: dict[str, set[threading.Thread]] = {}
+
+    def record(stage):
+        threads_by_stage.setdefault(stage, set()).add(threading.current_thread())
+
+    for _ in range(3):
+        converter = _intercepting_converter(record)
+        result = converter.convert(
+            _SINGLE_FILE, raises_on_error=True, page_range=(1, 1)
+        )
+        assert result.status == ConversionStatus.SUCCESS
+        del converter
+        gc.collect()
+
+    assert set(threads_by_stage) == set(_MODEL_ATTRS)
+    for stage, threads in threads_by_stage.items():
+        assert len(threads) == 1, stage
+        assert next(iter(threads)).name.startswith("Model-"), stage
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires os.fork")
+@pytest.mark.parametrize("lock_held_at_fork", [False, True])
+def test_threaded_pipeline_forked_child_gets_a_usable_model_thread_pool(
+    lock_held_at_fork: bool,
+):
+    """A forked child must not borrow executors whose threads died in the fork.
+
+    Only the forking thread survives ``os.fork()``. An idle executor inherited
+    from the parent would accept work in the child and never run it, and a pool
+    lock held by another thread at fork time would never be released.
+    """
+    idle = {
+        name: ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"Model-{name}")
+        for name in pipeline_module._MODEL_STAGE_NAMES
+    }
+    for executor in idle.values():
+        executor.submit(lambda: None).result()  # start the worker thread
+    with pipeline_module._MODEL_THREADS_LOCK:
+        pipeline_module._IDLE_MODEL_THREADS.append(idle)
+
+    holder_has_lock = threading.Event()
+    release_lock = threading.Event()
+
+    def hold_lock() -> None:
+        with pipeline_module._MODEL_THREADS_LOCK:
+            holder_has_lock.set()
+            release_lock.wait(timeout=30)
+
+    holder = threading.Thread(target=hold_lock)
+    try:
+        if lock_held_at_fork:
+            holder.start()
+            assert holder_has_lock.wait(timeout=5)
+
+        pid = os.fork()
+        if pid == 0:  # child
+            exit_code = 2
+            try:
+                borrowed = object.__new__(StandardPdfPipeline)._borrow_model_threads()
+                ran = borrowed["ocr"].submit(lambda: 42).result(timeout=5)
+                exit_code = 0 if ran == 42 else 3
+            finally:
+                os._exit(exit_code)
+
+        deadline = time.monotonic() + 20
+        status = None
+        while status is None and time.monotonic() < deadline:
+            finished, raw_status = os.waitpid(pid, os.WNOHANG)
+            if finished:
+                status = os.waitstatus_to_exitcode(raw_status)
+            else:
+                time.sleep(0.05)
+        if status is None:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        assert status == 0, f"forked child did not get a working pool ({status})"
+    finally:
+        release_lock.set()
+        if holder.is_alive():
+            holder.join()
+        with pipeline_module._MODEL_THREADS_LOCK:
+            if idle in pipeline_module._IDLE_MODEL_THREADS:
+                pipeline_module._IDLE_MODEL_THREADS.remove(idle)
+        for executor in idle.values():
+            executor.shutdown(wait=False, cancel_futures=True)
 
 
 def test_threaded_pipeline_recovers_after_a_model_error():
