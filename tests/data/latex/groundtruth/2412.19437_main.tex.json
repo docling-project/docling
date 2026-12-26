@@ -5060,8 +5060,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\begin{align}\n    \\mathbf{h}_{t}^{\\prime} & = \\mathbf{u}_{t} + \\sum_{i=1}^{N_{s}} {\\operatorname{FFN}^{(s)}_{i}\\left( \\mathbf{u}_{t} \\right)} + \\sum_{i=1}^{N_r} {g_{i,t} \\operatorname{FFN}^{(r)}_{i}\\left( \\mathbf{u}_{t} \\right)}, \\\\\n    g_{i,t} & = \\frac{g^{\\prime}_{i,t}}{\\sum_{j=1}^{N_r} g^{\\prime}_{j,t}}, \\\\\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} \\in \\operatorname{Topk} (\\{ s_{j, t} | 1 \\leq j \\leq N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}, \n    \\end{cases} \\\\\n    s_{i,t} & = \\operatorname{Sigmoid} \\left( {\\mathbf{u}_{t}}^{T} \\mathbf{e}_{i} \\right),\n\\end{align}",
-      "text": "\\begin{align}\n    \\mathbf{h}_{t}^{\\prime} & = \\mathbf{u}_{t} + \\sum_{i=1}^{N_{s}} {\\operatorname{FFN}^{(s)}_{i}\\left( \\mathbf{u}_{t} \\right)} + \\sum_{i=1}^{N_r} {g_{i,t} \\operatorname{FFN}^{(r)}_{i}\\left( \\mathbf{u}_{t} \\right)}, \\\\\n    g_{i,t} & = \\frac{g^{\\prime}_{i,t}}{\\sum_{j=1}^{N_r} g^{\\prime}_{j,t}}, \\\\\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} \\in \\operatorname{Topk} (\\{ s_{j, t} | 1 \\leq j \\leq N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}, \n    \\end{cases} \\\\\n    s_{i,t} & = \\operatorname{Sigmoid} \\left( {\\mathbf{u}_{t}}^{T} \\mathbf{e}_{i} \\right),\n\\end{align}"
+      "orig": "\\begin{align}\n    \\mathbf{h}_{t}^{\\prime} & = \\mathbf{u}_{t} + \\sum_{i=1}^{N_{s}} {\\operatorname{FFN}^{(s)}_{i}\\left( \\mathbf{u}_{t} \\right)} + \\sum_{i=1}^{N_r} {g_{i,t} \\operatorname{FFN}^{(r)}_{i}\\left( \\mathbf{u}_{t} \\right)}, \\\\\n    g_{i,t} & = \\frac{g^{\\prime}_{i,t}}{\\sum_{j=1}^{N_r} g^{\\prime}_{j,t}}, \\\\\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} \\in \\operatorname{Topk} (\\{ s_{j, t} | 1 \\leqslant j \\leqslant N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}, \n    \\end{cases} \\\\\n    s_{i,t} & = \\operatorname{Sigmoid} \\left( {\\mathbf{u}_{t}}^{T} \\mathbf{e}_{i} \\right),\n\\end{align}",
+      "text": "\\begin{align}\n    \\mathbf{h}_{t}^{\\prime} & = \\mathbf{u}_{t} + \\sum_{i=1}^{N_{s}} {\\operatorname{FFN}^{(s)}_{i}\\left( \\mathbf{u}_{t} \\right)} + \\sum_{i=1}^{N_r} {g_{i,t} \\operatorname{FFN}^{(r)}_{i}\\left( \\mathbf{u}_{t} \\right)}, \\\\\n    g_{i,t} & = \\frac{g^{\\prime}_{i,t}}{\\sum_{j=1}^{N_r} g^{\\prime}_{j,t}}, \\\\\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} \\in \\operatorname{Topk} (\\{ s_{j, t} | 1 \\leqslant j \\leqslant N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}, \n    \\end{cases} \\\\\n    s_{i,t} & = \\operatorname{Sigmoid} \\left( {\\mathbf{u}_{t}}^{T} \\mathbf{e}_{i} \\right),\n\\end{align}"
     },
     {
       "self_ref": "#/texts/163",
@@ -5549,8 +5549,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\begin{align}\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} + b_i \\in \\operatorname{Topk} (\\{ s_{j, t} + b_j | 1 \\leq j \\leq N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}.\n    \\end{cases}\n\\end{align}",
-      "text": "\\begin{align}\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} + b_i \\in \\operatorname{Topk} (\\{ s_{j, t} + b_j | 1 \\leq j \\leq N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}.\n    \\end{cases}\n\\end{align}"
+      "orig": "\\begin{align}\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} + b_i \\in \\operatorname{Topk} (\\{ s_{j, t} + b_j | 1 \\leqslant j \\leqslant N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}.\n    \\end{cases}\n\\end{align}",
+      "text": "\\begin{align}\n    g^{\\prime}_{i,t} & = \\begin{cases} \n    s_{i,t}, & s_{i,t} + b_i \\in \\operatorname{Topk} (\\{ s_{j, t} + b_j | 1 \\leqslant j \\leqslant N_r \\}, K_{r}), \\\\\n    0, & \\text{otherwise}.\n    \\end{cases}\n\\end{align}"
     },
     {
       "self_ref": "#/texts/203",
@@ -5710,8 +5710,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\begin{align}\n    \\mathcal{L}_{\\mathrm{Bal}} & = \\alpha \\sum_{i=1}^{N_r}{f_i P_i}, \\\\\n    % f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1}( \\text{Expert $i$ } & \\text{belongs to the Top-$K_r$ set for Token $t$} ), \\\\\n    f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1} & \\left( s_{i,t} \\in \\operatorname{Topk} ( \\{ s_{j, t} | 1 \\leq j \\leq N_r \\}, K_{r} ) \\right), \\\\\n    s^{\\prime}_{i,t} & = \\frac{s_{i,t}}{\\sum_{j=1}^{N_r} s_{j,t}}, \\\\\n    P_i & = \\frac{1}{T} \\sum_{t=1}^{T}{s^{\\prime}_{i,t}},\n\\end{align}",
-      "text": "\\begin{align}\n    \\mathcal{L}_{\\mathrm{Bal}} & = \\alpha \\sum_{i=1}^{N_r}{f_i P_i}, \\\\\n    % f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1}( \\text{Expert $i$ } & \\text{belongs to the Top-$K_r$ set for Token $t$} ), \\\\\n    f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1} & \\left( s_{i,t} \\in \\operatorname{Topk} ( \\{ s_{j, t} | 1 \\leq j \\leq N_r \\}, K_{r} ) \\right), \\\\\n    s^{\\prime}_{i,t} & = \\frac{s_{i,t}}{\\sum_{j=1}^{N_r} s_{j,t}}, \\\\\n    P_i & = \\frac{1}{T} \\sum_{t=1}^{T}{s^{\\prime}_{i,t}},\n\\end{align}"
+      "orig": "\\begin{align}\n    \\mathcal{L}_{\\mathrm{Bal}} & = \\alpha \\sum_{i=1}^{N_r}{f_i P_i}, \\\\\n    % f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1}( \\text{Expert $i$ } & \\text{belongs to the Top-$K_r$ set for Token $t$} ), \\\\\n    f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1} & \\left( s_{i,t} \\in \\operatorname{Topk} ( \\{ s_{j, t} | 1 \\leqslant j \\leqslant N_r \\}, K_{r} ) \\right), \\\\\n    s^{\\prime}_{i,t} & = \\frac{s_{i,t}}{\\sum_{j=1}^{N_r} s_{j,t}}, \\\\\n    P_i & = \\frac{1}{T} \\sum_{t=1}^{T}{s^{\\prime}_{i,t}},\n\\end{align}",
+      "text": "\\begin{align}\n    \\mathcal{L}_{\\mathrm{Bal}} & = \\alpha \\sum_{i=1}^{N_r}{f_i P_i}, \\\\\n    % f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1}( \\text{Expert $i$ } & \\text{belongs to the Top-$K_r$ set for Token $t$} ), \\\\\n    f_i = \\frac{N_r}{K_r T} \\sum_{t=1}^{T} \\mathds{1} & \\left( s_{i,t} \\in \\operatorname{Topk} ( \\{ s_{j, t} | 1 \\leqslant j \\leqslant N_r \\}, K_{r} ) \\right), \\\\\n    s^{\\prime}_{i,t} & = \\frac{s_{i,t}}{\\sum_{j=1}^{N_r} s_{j,t}}, \\\\\n    P_i & = \\frac{1}{T} \\sum_{t=1}^{T}{s^{\\prime}_{i,t}},\n\\end{align}"
     },
     {
       "self_ref": "#/texts/216",
@@ -10645,8 +10645,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\begin{equation}\n\\begin{split}\n    \\mathcal{J}_{GRPO}(\\theta) &= \\mathbb{E}{[q \\sim P(Q), \\{o_i\\}_{i=1}^G \\sim \\pi_{\\theta_{old}}(O|q)]}  \\\\\n    & \\frac{1}{G}\\sum_{i=1}^G \\left( \\min \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)} A_i, \\text{clip} \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)}, 1 - \\epsilon, 1 + \\epsilon \\right)  A_i \\right) - \\beta \\mathbb{D}_{KL}\\left(\\pi_{\\theta} || \\pi_{ref}\\right)\\right) ,\n\\end{split}\n\n\\end{equation}",
-      "text": "\\begin{equation}\n\\begin{split}\n    \\mathcal{J}_{GRPO}(\\theta) &= \\mathbb{E}{[q \\sim P(Q), \\{o_i\\}_{i=1}^G \\sim \\pi_{\\theta_{old}}(O|q)]}  \\\\\n    & \\frac{1}{G}\\sum_{i=1}^G \\left( \\min \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)} A_i, \\text{clip} \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)}, 1 - \\epsilon, 1 + \\epsilon \\right)  A_i \\right) - \\beta \\mathbb{D}_{KL}\\left(\\pi_{\\theta} || \\pi_{ref}\\right)\\right) ,\n\\end{split}\n\n\\end{equation}"
+      "orig": "\\begin{equation}\n\\begin{split}\n    \\mathcal{J}_{GRPO}(\\theta) &= \\mathbb{E}{[q \\sim P(Q), \\{o_i\\}_{i=1}^G \\sim \\pi_{\\theta_{old}}(O|q)]}  \\\\\n    & \\frac{1}{G}\\sum_{i=1}^G \\left( \\min \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)} A_i, \\text{clip} \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)}, 1 - \\varepsilon, 1 + \\varepsilon \\right)  A_i \\right) - \\beta \\mathbb{D}_{KL}\\left(\\pi_{\\theta} || \\pi_{ref}\\right)\\right) ,\n\\end{split}\n\n\\end{equation}",
+      "text": "\\begin{equation}\n\\begin{split}\n    \\mathcal{J}_{GRPO}(\\theta) &= \\mathbb{E}{[q \\sim P(Q), \\{o_i\\}_{i=1}^G \\sim \\pi_{\\theta_{old}}(O|q)]}  \\\\\n    & \\frac{1}{G}\\sum_{i=1}^G \\left( \\min \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)} A_i, \\text{clip} \\left( \\frac{\\pi_\\theta(o_i |q)}{\\pi_{\\theta_{old}}(o_i |q)}, 1 - \\varepsilon, 1 + \\varepsilon \\right)  A_i \\right) - \\beta \\mathbb{D}_{KL}\\left(\\pi_{\\theta} || \\pi_{ref}\\right)\\right) ,\n\\end{split}\n\n\\end{equation}"
     },
     {
       "self_ref": "#/texts/611",
@@ -10697,8 +10697,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\epsilon",
-      "text": "\\epsilon"
+      "orig": "\\varepsilon",
+      "text": "\\varepsilon"
     },
     {
       "self_ref": "#/texts/615",

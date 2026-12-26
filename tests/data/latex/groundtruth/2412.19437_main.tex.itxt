@@ -678,7 +678,7 @@ item-0 at level 0: unspecified: group _root_
   item-631 at level 1: text: 
     item-632 at level 2: inline: group group
       item-633 at level 3: text: where 
-      item-634 at level 3: formula: \epsilon
+      item-634 at level 3: formula: \varepsilon
       item-635 at level 3: text:  and 
       item-636 at level 3: formula: \beta
       item-637 at level 3: text:  are hyper-parameters; 

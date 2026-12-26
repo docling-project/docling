@@ -46,7 +46,7 @@ try:  # pragma: no cover - import-time guard
         LatexSpecialsNode,
         LatexWalker,
     )
-    from pylatexenc.macrospec import MacroSpec
+    from pylatexenc.macrospec import LatexContextDb, MacroSpec
 
     _PYLATEXENC_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
@@ -101,6 +101,8 @@ class LatexDocumentBackend(
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
+        # Parsed nodes of each input file, by resolved path.
+        self._input_nodes: dict[str, list] = {}
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
         # Nesting level of the enumerate being read, and the number of the last
@@ -155,24 +157,20 @@ class LatexDocumentBackend(
         else:
             self.latex_preamble = ""
 
-        parser_context = LATEX_CONTEXT_DB.filter_context()
-        # A siunitx name that the document defines can take fewer arguments. The
-        # expansion then reads them from the nodes that follow.
-        source_macros = [
-            MacroSpec(name, "")
-            for name, count in self._custom_macro_num_args.items()
-            if count == 0 or name in SIUNITX_MACROS
-        ]
-        if source_macros:
-            parser_context.add_context_category(
-                "docling-source-macros", macros=source_macros, prepend=True
+        def parse() -> list:
+            walker = LatexWalker(
+                preprocessed_text,
+                tolerant_parsing=True,
+                latex_context=self._parser_context(),
             )
-        walker = LatexWalker(
-            preprocessed_text, tolerant_parsing=True, latex_context=parser_context
-        )
+            nodes, _pos, _len = walker.get_latex_nodes()
+            return nodes
 
         try:
-            nodes, _pos, _len = walker.get_latex_nodes()
+            nodes = parse()
+            self._extract_custom_macros(nodes)
+            if self._load_input_macros(nodes):
+                nodes = parse()
         except Exception as e:
             _log.warning(f"LaTeX parsing failed: {e}. Using fallback text extraction.")
             doc.add_text(label=DocItemLabel.TEXT, text=self.latex_text)
@@ -185,7 +183,6 @@ class LatexDocumentBackend(
         self._tikz_futures = []  # type: ignore
 
         try:
-            self._extract_custom_macros(nodes)
             self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
@@ -205,6 +202,132 @@ class LatexDocumentBackend(
             self._tikz_executor.shutdown(wait=False)
 
         return doc
+
+    def _read_input(self, node) -> tuple[str, list] | None:
+        """Parse the file of an ``\\input`` or ``\\include`` macro.
+
+        Returns the resolved path and the parsed nodes, or None when the file is
+        missing, outside the source directory, already being read, or too deep.
+        The caller adds the path to ``_input_stack`` while it uses the nodes.
+        """
+        filepath = self._extract_macro_arg(node)
+        if not filepath or self._source_dir is None:
+            return None
+        base_dir = self._source_dir.resolve()
+        input_path = self._source_dir / filepath
+        if not input_path.suffix:
+            input_path = input_path.with_suffix(".tex")
+
+        try:
+            if not input_path.resolve().is_relative_to(base_dir):
+                _log.warning(
+                    f"Path traversal attempt blocked for input file: {filepath}"
+                )
+                return None
+        except ValueError:
+            _log.warning(
+                f"Invalid path for input file (different drive or traversal): {filepath}"
+            )
+            return None
+
+        resolved = str(input_path.resolve())
+        if resolved in self._input_stack:
+            _log.warning(f"Circular \\input detected: {filepath}")
+            return None
+        if len(self._input_stack) >= 10:
+            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
+            return None
+        if not input_path.exists():
+            return None
+        if resolved in self._input_nodes:
+            return resolved, self._input_nodes[resolved]
+        try:
+            # The masked spans are positions in the main file, so keep them.
+            masked_spans = self._masked_macro_spans
+            try:
+                content = self._preprocess_custom_macros(
+                    decode_latex_content(input_path)
+                )
+            finally:
+                self._masked_macro_spans = masked_spans
+            sub_walker = LatexWalker(
+                content, tolerant_parsing=True, latex_context=self._parser_context()
+            )
+            sub_nodes, _, _ = sub_walker.get_latex_nodes()
+        except Exception as e:
+            _log.debug(f"Failed to load input file {filepath}: {e}")
+            return None
+        _log.debug(f"Loaded input file: {input_path}")
+        self._input_nodes[resolved] = sub_nodes
+        return resolved, sub_nodes
+
+    def _parser_context(self) -> "LatexContextDb":
+        """Return the parser context with the macros that the source defines."""
+        context = LATEX_CONTEXT_DB.filter_context()
+        # A siunitx name that the document defines can take fewer arguments. The
+        # expansion then reads them from the nodes that follow.
+        source_macros = [
+            MacroSpec(name, "")
+            for name, count in self._custom_macro_num_args.items()
+            if count == 0 or name in SIUNITX_MACROS
+        ]
+        if source_macros:
+            context.add_context_category(
+                "docling-source-macros", macros=source_macros, prepend=True
+            )
+        return context
+
+    def _load_input_macros(self, nodes: list) -> bool:
+        """Register the macros that ``\\input`` and ``\\include`` files define.
+
+        A definition in the main file wins, because a document redefines a shared
+        macro after it reads the file.
+
+        Returns True when a file redefines a built-in macro that takes arguments,
+        such as ``\\c``, as one that takes none, or redefines a siunitx macro. The
+        main file was then parsed with the wrong arguments.
+        """
+        macros = dict(self._custom_macros)
+        num_args = dict(self._custom_macro_num_args)
+        opt_defaults = dict(self._custom_macro_opt_defaults)
+        self._visit_inputs(nodes, set())
+        for name in macros:
+            self._custom_macro_opt_defaults.pop(name, None)
+        self._custom_macros.update(macros)
+        self._custom_macro_num_args.update(num_args)
+        self._custom_macro_opt_defaults.update(opt_defaults)
+        for name in self._custom_macros.keys() - macros.keys():
+            builtin = LATEX_CONTEXT_DB.get_macro_spec(name)
+            if (
+                builtin is not None
+                and builtin.args_parser.argspec
+                and (self._custom_macro_num_args[name] == 0 or name in SIUNITX_MACROS)
+            ):
+                return True
+        return False
+
+    def _visit_inputs(self, nodes: list, seen: set[str], depth: int = 0) -> None:
+        """Read each input file one time, in document order."""
+        if depth > 10:
+            return
+        for node in nodes:
+            if isinstance(node, LatexMacroNode) and node.macroname in (
+                "input",
+                "include",
+            ):
+                loaded = self._read_input(node)
+                if loaded is None or loaded[0] in seen:
+                    continue
+                resolved, sub_nodes = loaded
+                seen.add(resolved)
+                self._input_stack.add(resolved)
+                try:
+                    self._visit_inputs(sub_nodes, seen)
+                finally:
+                    self._input_stack.discard(resolved)
+                continue
+            for child_nodes in iter_child_nodelists(node):
+                self._visit_inputs(child_nodes, seen, depth + 1)
 
     def _preserve_source_commands(self, nodes, doc: DoclingDocument) -> None:
         """Keep source commands in a layer supported by DocLang."""

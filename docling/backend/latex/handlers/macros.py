@@ -37,7 +37,6 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
-from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
@@ -261,56 +260,7 @@ class MacroHandlerMixin:
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
-
-    def _read_input(self, node) -> tuple[str, list] | None:
-        """Parse the file of an ``\\input`` or ``\\include`` macro.
-
-        Returns the resolved path and the parsed nodes, or None when the file is
-        missing, outside the source directory, already being read, or too deep.
-        The caller adds the path to ``_input_stack`` while it uses the nodes.
-        """
-        from pylatexenc.latexwalker import LatexWalker
-
-        filepath = self._extract_macro_arg(node)
-        if not filepath or self._source_dir is None:
-            return None
-        base_dir = self._source_dir.resolve()
-        input_path = self._source_dir / filepath
-        if not input_path.suffix:
-            input_path = input_path.with_suffix(".tex")
-
-        try:
-            if not input_path.resolve().is_relative_to(base_dir):
-                _log.warning(
-                    f"Path traversal attempt blocked for input file: {filepath}"
-                )
-                return None
-        except ValueError:
-            _log.warning(
-                f"Invalid path for input file (different drive or traversal): {filepath}"
-            )
-            return None
-
-        resolved = str(input_path.resolve())
-        if resolved in self._input_stack:
-            _log.warning(f"Circular \\input detected: {filepath}")
-            return None
-        if len(self._input_stack) >= 10:
-            _log.warning(f"\\input depth limit (10) reached, skipping: {filepath}")
-            return None
-        if not input_path.exists():
-            return None
-        try:
-            content = decode_latex_content(input_path)
-            sub_walker = LatexWalker(
-                content, tolerant_parsing=True, latex_context=LATEX_CONTEXT_DB
-            )
-            sub_nodes, _, _ = sub_walker.get_latex_nodes()
-        except Exception as e:
-            _log.debug(f"Failed to load input file {filepath}: {e}")
-            return None
-        _log.debug(f"Loaded input file: {input_path}")
-        return resolved, sub_nodes
+        def _read_input(self, node: Any) -> tuple[str, list] | None: ...
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
