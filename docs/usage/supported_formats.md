@@ -39,6 +39,8 @@ BOM-detected encoding, conversion fails with an error that names the encoding
 and retains the decoder error as its cause.
 
 For comma-delimited CSV, Docling preserves leading spaces in unquoted fields.
+If Docling detects a dialect that skips spaces after delimiters, it still
+accepts spaces before an opening quote, as in `first, "A,B"`.
 
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
