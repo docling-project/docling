@@ -522,7 +522,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 list_continuation = False
 
             # Caption
-            elif self._is_caption(line) and len(caption_data) == 0:
+            elif self._is_caption(line) and len(caption_data) == 0 and not text_data:
                 item = self._parse_caption(line)
                 caption_data.append(item["text"])
 
@@ -956,7 +956,6 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             or cls._is_section_header(line)
             or cls._is_table_line(line)
             or cls._is_picture(line)
-            or cls._is_caption(line)
         ):
             return False
         item.text = item.orig = cls._join_lines([item.text, stripped_line])
