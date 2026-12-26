@@ -3770,11 +3770,13 @@ _DOCX_MAIN_CONTENT_TYPE = (
 )
 _ALT_MAIN_CONTENT_TYPES = [
     ("docm", "application/vnd.ms-word.document.macroEnabled.main+xml"),
+    ("docm", "application/vnd.ms-word.document.macroenabled.main+xml"),
     (
         "dotx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
     ),
     ("dotm", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"),
+    ("dotm", "application/vnd.ms-word.template.macroenabledtemplate.main+xml"),
 ]
 
 
