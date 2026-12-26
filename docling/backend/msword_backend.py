@@ -4918,12 +4918,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         pil_image = normalize_image_for_png(
                             open_image(image_data, PICTURE_IMAGE_FORMATS)
                         )
-                        # Try to ensure the image is usable by converting to PNG
-                        # This will fail for WMF/EMF files that PIL can't render
-                        test_bytes = BytesIO()
-                        pil_image.save(test_bytes, format="PNG")
-                        test_bytes.seek(0)
-                        pil_image = Image.open(test_bytes, formats=["PNG"])
+                        # Try to ensure the image is usable by decoding it.
+                        # This fails for WMF/EMF files that PIL can't render,
+                        # so the LibreOffice fallback is unchanged. Decoding
+                        # here instead of test-encoding to PNG avoids a
+                        # throwaway PNG encode; ImageRef.from_pil below is the
+                        # one real encode.
+                        pil_image.load()
                     except (
                         Image.DecompressionBombError,
                         UnidentifiedImageError,
@@ -5002,10 +5003,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         pil_image = normalize_image_for_png(
                             open_image(image_data, PICTURE_IMAGE_FORMATS)
                         )
-                        test_bytes = BytesIO()
-                        pil_image.save(test_bytes, format="PNG")
-                        test_bytes.seek(0)
-                        pil_image = Image.open(test_bytes, formats=["PNG"])
+                        # Decode to make sure the image is usable; a WMF/EMF
+                        # file Pillow can't render fails here, so the
+                        # LibreOffice fallback is unchanged, and the only PNG
+                        # encode left is the real one in ImageRef.from_pil.
+                        pil_image.load()
                     except Exception as e:
                         _log.debug(f"Direct PIL loading failed: {e}")
                         pil_image = None
