@@ -722,3 +722,45 @@ def test_grpc_errors_do_not_leak_backend_address():
         client.get_model_metadata()
 
     assert str(port) not in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "bad_chunk",
+    [
+        "data: null",
+        "data: []",
+        'data: "ping"',
+        'data: {"choices": null}',
+        'data: {"choices": [null]}',
+        'data: {"choices": [{"delta": "bad"}]}',
+    ],
+)
+@patch("docling.utils.api_image_request._make_retry_session")
+def test_streaming_skips_malformed_sse_chunks_and_keeps_text(
+    mock_session_factory, bad_chunk
+):
+    lines = [
+        'data: {"choices": [{"delta": {"content": "Hello "}}]}',
+        bad_chunk,
+        'data: {"choices": [{"delta": {"content": "world!"}, "finish_reason": "stop"}]}',
+        "data: [DONE]",
+    ]
+    response = MagicMock()
+    response.ok = True
+    response.status_code = 200
+    response.headers = {"content-type": "text/event-stream"}
+    response.__enter__.return_value = response
+    response.__exit__.return_value = None
+    response.iter_lines.return_value = iter(lines)
+    mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+        response
+    )
+
+    img = Image.new("RGB", (4, 4), color="white")
+    res = api_image_request_streaming(
+        img, "describe", "http://localhost:8000/v1/chat/completions"
+    )
+
+    assert res.stop_reason == VlmStopReason.END_OF_SEQUENCE
+    assert res.text == "Hello world!"
+    assert res.error is None
