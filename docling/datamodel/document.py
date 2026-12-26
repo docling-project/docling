@@ -676,6 +676,7 @@ _ZIP_SUFFIX_MIMETYPES = {
     ".pages": FormatToMimeType[InputFormat.IWORK_PAGES][0],
     ".numbers": FormatToMimeType[InputFormat.IWORK_NUMBERS][0],
     ".key": FormatToMimeType[InputFormat.IWORK_KEYNOTE][0],
+    ".hwpx": FormatToMimeType[InputFormat.HWPX][0],
 }
 """Formats that are ZIP containers, by the extension that tells them apart.
 
@@ -1179,6 +1180,8 @@ class _DocumentConversionInput(BaseModel):
                         odf_mime = raw.decode("ascii", errors="ignore")
                         if odf_mime.startswith("application/vnd.oasis.opendocument."):
                             return odf_mime.strip()
+                        if odf_mime.strip() == FormatToMimeType[InputFormat.HWPX][0]:
+                            return FormatToMimeType[InputFormat.HWPX][0]
         except (zipfile.BadZipFile, OSError):
             pass
         finally:
@@ -1300,6 +1303,8 @@ class _DocumentConversionInput(BaseModel):
             mime = FormatToMimeType[InputFormat.PPTX][0]
         elif ext in FormatToExtensions[InputFormat.PPT]:
             mime = FormatToMimeType[InputFormat.PPT][0]
+        elif ext in FormatToExtensions[InputFormat.HWPX]:
+            mime = FormatToMimeType[InputFormat.HWPX][0]
         elif ext in FormatToExtensions[InputFormat.XLSX]:
             mime = FormatToMimeType[InputFormat.XLSX][0]
         elif ext in FormatToExtensions[InputFormat.XLS]:
