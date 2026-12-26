@@ -9,23 +9,26 @@ item-0 at level 0: unspecified: group _root_
   item-8 at level 1: section_header: Highlights
   item-9 at level 1: list: group list
     item-10 at level 2: list_item: Faster conversion
-    item-11 at level 2: list_item: Fewer allocations
-      item-12 at level 3: list: group list
-        item-13 at level 4: list_item: Nested detail
-  item-14 at level 1: list: group list
-    item-15 at level 2: list_item: First step
-    item-16 at level 2: list_item: Second step
+    item-11 at level 2: list_item: 
+      item-12 at level 3: inline: group group
+        item-13 at level 4: text: Fewer
+        item-14 at level 4: text:  allocations
+      item-15 at level 3: list: group list
+        item-16 at level 4: list_item: Nested detail
   item-17 at level 1: list: group list
-    item-18 at level 2: checkbox_selected: Write tests
-    item-19 at level 2: checkbox_unselected: Ship it
-  item-20 at level 1: text: Old caveat
-  item-21 at level 1: code: print("hello")
-  item-22 at level 1: table with [2x2]
-    item-23 at level 2: unspecified: group table_cell
-      item-24 at level 3: text: alpha
-    item-25 at level 2: unspecified: group table_cell
-      item-26 at level 3: text: 1
-      item-27 at level 3: text: primary
-  item-28 at level 1: picture
-    item-28 at level 2: caption: Architecture diagram
-    item-29 at level 2: caption: Architecture diagram
+    item-18 at level 2: list_item: First step
+    item-19 at level 2: list_item: Second step
+  item-20 at level 1: list: group list
+    item-21 at level 2: checkbox_selected: Write tests
+    item-22 at level 2: checkbox_unselected: Ship it
+  item-23 at level 1: text: Old caveat
+  item-24 at level 1: code: print("hello")
+  item-25 at level 1: table with [2x2]
+    item-26 at level 2: unspecified: group table_cell
+      item-27 at level 3: text: alpha
+    item-28 at level 2: unspecified: group table_cell
+      item-29 at level 3: text: 1
+      item-30 at level 3: text: primary
+  item-31 at level 1: picture
+    item-31 at level 2: caption: Architecture diagram
+    item-32 at level 2: caption: Architecture diagram

@@ -147,6 +147,68 @@ def test_list_item_text_keeps_boundary_before_rich_paragraph():
     assert doc.export_to_markdown() == "- Intro\n\n  more **x** y"
 
 
+def test_list_item_keeps_styles_of_mixed_runs():
+    # A leading paragraph with several styled runs does not fit the single
+    # formatting and hyperlink of an item, so it stays an inline group.
+    link = {"type": "link", "attrs": {"href": "https://x.com"}}
+    payload = {
+        "doc": {
+            "type": "doc",
+            "content": [
+                {
+                    "type": "bullet_list",
+                    "content": [
+                        {
+                            "type": "list_item",
+                            "content": [
+                                {
+                                    "type": "paragraph",
+                                    "content": [
+                                        {"type": "text", "text": "see "},
+                                        {
+                                            "type": "text",
+                                            "text": "the docs",
+                                            "marks": [link],
+                                        },
+                                        {"type": "text", "text": " first"},
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "type": "check_list",
+                    "content": [
+                        {
+                            "type": "check_list_item",
+                            "attrs": {"checked": True},
+                            "content": [
+                                {
+                                    "type": "paragraph",
+                                    "content": [
+                                        {"type": "text", "text": "buy "},
+                                        {
+                                            "type": "text",
+                                            "text": "milk",
+                                            "marks": [{"type": "strong"}],
+                                        },
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ],
+        }
+    }
+    doc = get_converter().convert(_boxnote_stream(payload)).document
+
+    assert doc.export_to_markdown() == (
+        "- see [the docs](https://x.com/) first\n\n- [x] buy **milk**"
+    )
+
+
 def test_safe_hyperlink_is_kept():
     doc = (
         get_converter()

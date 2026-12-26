@@ -257,13 +257,19 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         """Split a list item into its own text and any nested blocks.
 
         The leading paragraph becomes the item text; everything else (nested
-        lists, extra paragraphs) is returned to be added as children.
+        lists, extra paragraphs) is returned to be added as children. A leading
+        paragraph that mixes styled spans is returned with the children instead,
+        so each span keeps its formatting and hyperlink.
         """
         content = item.get("content", [])
         text, formatting, hyperlink = "", None, None
         if content and content[0].get("type") == "paragraph":
-            text, formatting, hyperlink = self._collapse(content[0].get("content", []))
-            content = content[1:]
+            runs = self._runs(content[0].get("content", []))
+            if len(runs) == 1 or not any(fmt or link for _, fmt, link in runs):
+                text, formatting, hyperlink = self._collapse(
+                    content[0].get("content", [])
+                )
+                content = content[1:]
         nested: list[dict] = list(content)
         return text, formatting, hyperlink, nested
 
@@ -395,9 +401,8 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
     def _collapse(self, content: list[dict]) -> _Run:
         """Reduce inline content to a single run.
 
-        Headings and list items take one formatting and one hyperlink, so a
-        single styled span keeps its style and a mixed span falls back to plain
-        joined text.
+        A heading takes one formatting and one hyperlink, so a single styled
+        span keeps its style and a mixed span falls back to plain joined text.
         """
         runs = self._runs(content)
         if len(runs) == 1:

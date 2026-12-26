@@ -5,7 +5,7 @@ We shipped a **new** parser. See the [docs](https://example.com/docs) for detail
 ## Highlights
 
 - Faster conversion
-- Fewer allocations
+- *Fewer* allocations
     - Nested detail
 
 1. First step
