@@ -54,6 +54,10 @@ _COMMENT_BLOCK_DELIMITER_RE = re.compile(r"/{4,}")
 # dots opens a literal block: the count is a minimum, so "-----" opens a listing
 # just as "----" does.
 _VERBATIM_DELIMITER_RE = re.compile(r"-{4,}|\.{4,}")
+# A Markdown-style fence, which Asciidoctor reads as a listing block: exactly three
+# unindented backticks and an optional language. A backtick after them means the
+# line is inline code, not a fence.
+_BACKTICK_FENCE_RE = re.compile(r"```(?!`)([^`]*)")
 # Only a hyphen run introduces a listing, i.e. a block that takes a
 # "[source,lang]" attribute.
 _LISTING_DELIMITER_RE = re.compile(r"-{4,}")
@@ -653,7 +657,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if block_data is not None:
                 # Inside a verbatim block: only the matching closer ends it,
                 # and a "//" line here is content rather than a comment.
-                if stripped == block_delimiter:
+                # A backtick fence is not closed by an indented line.
+                closer = line.rstrip() if block_delimiter == "```" else stripped
+                if closer == block_delimiter:
                     yield _LiteralBlock(
                         text="\n".join(block_data), language=block_language
                     )
@@ -704,6 +710,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 block_data = []
                 block_delimiter = stripped
                 block_language = None
+                i += 1
+                continue
+
+            fence = _BACKTICK_FENCE_RE.fullmatch(line.rstrip())
+            if fence is not None:
+                block_data = []
+                block_delimiter = "```"
+                block_language = str(fence[1]).split(",")[0].strip() or None
                 i += 1
                 continue
 
