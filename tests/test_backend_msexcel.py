@@ -1960,6 +1960,102 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "number_format", "expected"),
+    [
+        # Color-only negative currency & percent formats return str(value).
+        (-1234.56, '"$"#,##0.00;[Red]"$"#,##0.00', "-1234.56"),
+        (-1234.56, '"$"#,##0.00_);[Red]"$"#,##0.00', "-1234.56"),
+        (-1234.56, '"$"#,##0;[Red]"$"#,##0', "-1234.56"),
+        (-1234.56, "[$€-407] #,##0.00;[Red][$€-407] #,##0.00", "-1234.56"),
+        (-1234.56, "#,##0.00 [$€-407];[Red]#,##0.00 [$€-407]", "-1234.56"),
+        (-1234.56, "[$₹-4009] #,##0.00;[Red][$₹-4009] #,##0.00", "-1234.56"),
+        (-0.125, "0.0%;[Red]0.0%", "-0.125"),
+        (-1234.56, '[Green]"$"#,##0.00;[Red]"$"#,##0.00', "-1234.56"),
+        (-1234.56, '"$"#,##0.00;[Red]"$"#,##0.00;"-"', "-1234.56"),
+        # Mismatched quoting, layout, or precision with no negative marker.
+        (-1234.56, '"$"#,##0.00;[Red]$#,##0.00', "-1234.56"),
+        (-1234.56, "[$$-409]#,##0.00;[Red]$#,##0.00", "-1234.56"),
+        (-1234.56, '_"$"* #,##0.00_;[Red]"$"#,##0.00', "-1234.56"),
+        (-0.125, "0.0%;[Red]0.00%", "-0.125"),
+        (-5000, '"$"#,##0.00" USD";[Red]$#,##0.00" USD"', "-5000"),
+        (-1234.56, "#,##0.00;[Red]#,##0.00", "-1234.56"),
+        # Negative values that round to zero still keep their sign.
+        (-0.001, '"$"#,##0.00;[Red]"$"#,##0.00', "-0.001"),
+        (-0.001, '"$"#,##0.00;[Red]$#,##0.00', "-0.001"),
+        # Literal "-" in both sections does not distinguish negative values.
+        (-1234.56, '"USD-"#,##0.00;[Red]"USD-"#,##0.00', "-1234.56"),
+        (-1234.56, '"$-"#,##0.00;[Red]"$-"#,##0.00', "-1234.56"),
+        (-1234.56, '"$-"#,##0.00;[Red]$-#,##0.00', "-1234.56"),
+        # Explicit negative markers stay formatted.
+        (-1234.56, '"$"#,##0.00;[Red]-"$"#,##0.00', "-$1,234.56"),
+        (-1234.56, '"$"#,##0.00;[Red]"$"-#,##0.00', "$-1,234.56"),
+        (-1234.56, '"$"#,##0.00;[Red]("$"#,##0.00)', "($1,234.56)"),
+        (-1234.56, '"$"#,##0.00_);[Red]("$"#,##0.00)', "($1,234.56)"),
+        (-1234.56, '"$"#,##0.00;"$"#,##0.00-', "$1,234.56-"),
+        (-0.125, "0.0%;[Red]-0.0%", "-12.5%"),
+        (-0.125, "0.0%;[Red](0.0%)", "(12.5%)"),
+        (-1234.56, '"$"#,##0.00', "-$1,234.56"),
+        (-0.001, '"$"#,##0.00', "$0.00"),
+        (-1234.56, '"$"#,##0.00;"\u2212$"#,##0.00', "\u2212$1,234.56"),
+        # Positive and zero values in color-only formats stay formatted.
+        (1234.56, '"$"#,##0.00;[Red]"$"#,##0.00', "$1,234.56"),
+        (0, '"$"#,##0.00;[Red]"$"#,##0.00', "$0.00"),
+        (0, '"$"#,##0.00;[Red]"$"#,##0.00;"-"', "-"),
+        (0.125, "0.0%;[Red]0.0%", "12.5%"),
+        (0, "0.0%;[Red]0.0%", "0.0%"),
+    ],
+)
+def test_color_only_negative_number_formats_preserve_sign(
+    value: int | float, number_format: str, expected: str
+) -> None:
+    assert _format_excel_value(value, number_format) == expected
+
+
+def test_xlsx_color_only_negative_formats_keep_negative_sign(tmp_path: Path) -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    rows = [
+        ("Positive", 1234.56, '"$"#,##0.00;[Red]"$"#,##0.00', "$1,234.56"),
+        ("Red currency loss", -1234.56, '"$"#,##0.00;[Red]"$"#,##0.00', "-1234.56"),
+        ("Zero", 0, '"$"#,##0.00;[Red]"$"#,##0.00', "$0.00"),
+        ("Red bare dollar loss", -1234.56, '"$"#,##0.00;[Red]$#,##0.00', "-1234.56"),
+        (
+            "Red euro loss",
+            -1234.56,
+            "[$€-407] #,##0.00;[Red][$€-407] #,##0.00",
+            "-1234.56",
+        ),
+        ("Red percent loss", -0.125, "0.0%;[Red]0.0%", "-0.125"),
+        ("Red rounding loss", -0.001, '"$"#,##0.00;[Red]"$"#,##0.00', "-0.001"),
+        ("Explicit minus", -1234.56, '"$"#,##0.00;[Red]-"$"#,##0.00', "-$1,234.56"),
+        (
+            "Explicit parens",
+            -1234.56,
+            '"$"#,##0.00_);[Red]("$"#,##0.00)',
+            "($1,234.56)",
+        ),
+    ]
+    sheet.append(["Case", "Value"])
+    for row_index, (label, value, number_format, _) in enumerate(rows, start=2):
+        sheet.cell(row_index, 1, label)
+        sheet.cell(row_index, 2, value).number_format = number_format
+    path = tmp_path / "color_only_negative_formats.xlsx"
+    workbook.save(path)
+
+    document = get_converter().convert(path).document
+    table = document.tables[0].data
+    assert [
+        (cell.start_row_offset_idx, cell.text)
+        for cell in table.table_cells
+        if cell.start_col_offset_idx == 1
+    ] == [
+        (0, "Value"),
+        *[(index, expected) for index, (_, _, _, expected) in enumerate(rows, start=1)],
+    ]
+
+
 def test_xlsx_keeps_excel_number_formats(tmp_path: Path) -> None:
     """Table cell text uses the stored number format, not str(value)."""
     workbook = Workbook()

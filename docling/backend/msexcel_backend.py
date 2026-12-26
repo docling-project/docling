@@ -232,6 +232,12 @@ def _literal_section_text(section: str) -> str:
     return " ".join(text.split())
 
 
+def _normalize_currency_section(section: str, currency_class: str) -> str:
+    """Remove quote delimiters and escapes around currency layout characters."""
+    normalized = section.replace('"', "")
+    return re.sub(rf"\\([()${currency_class} -])", r"\1", normalized)
+
+
 def _displayed_cell_text(cell: Cell | MergedCell) -> str:
     """Return the cell text as Excel would display it.
 
@@ -301,13 +307,19 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         return ""
     if _LITERAL_ONLY_SECTION_RE.fullmatch(section):
         return _literal_section_text(section)
+    positive_section = _strip_section_layout(sections[0]) if section_index == 1 else ""
+    # Formats like ``"$"#,##0.00;[Red]"$"#,##0.00`` or ``0" kg";[Red]0" kg"`` mark
+    # a negative value only with the color, which is not in the text. Keep the
+    # value, which has its sign.
+    if section_index == 1 and section == positive_section:
+        return str(value)
     with_text = _format_number_with_text(
         value, section, negative=value < 0 and section_index == 0
     )
     if with_text is not None:
-        # ``0" kg";[Red]0" kg"`` marks a negative value only with the color, which
-        # is not in the text. Keep the value, which has its sign.
-        if section_index == 1 and section == _strip_section_layout(sections[0]):
+        if section_index == 1 and with_text == _format_number_with_text(
+            abs(value), positive_section, negative=False
+        ):
             return str(value)
         return with_text
     if any(
@@ -316,8 +328,7 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
         return str(value)
     currency_symbols = _currency_symbols()
     currency_class = re.escape(currency_symbols)
-    normalized = section.replace('"', "")
-    normalized = re.sub(rf"\\([()${currency_class} -])", r"\1", normalized)
+    normalized = _normalize_currency_section(section, currency_class)
     match = re.fullmatch(
         rf"(?P<prefix>[{currency_class}( -]*)(?P<number>#,##0|0)"
         rf"(?:\.(?P<decimals>0{{1,15}}))?(?P<suffix>[{currency_class}% )-]*)",
@@ -327,6 +338,16 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     if match is None or normalized.count("%") > 1 or currency_signs > 1:
         return str(value)
     if not currency_signs and "%" not in normalized:
+        return str(value)
+    prefix = match.group("prefix")
+    suffix = match.group("suffix")
+    has_negative_marker = (
+        "-" in prefix or "-" in suffix or ("(" in prefix and ")" in suffix)
+    )
+    if section_index == 1 and (
+        not has_negative_marker
+        or normalized == _normalize_currency_section(positive_section, currency_class)
+    ):
         return str(value)
     amount = Decimal(str(abs(value)))
     if not amount.is_finite():
@@ -341,7 +362,7 @@ def _format_excel_number(value: int | float, fmt: str) -> str:
     grouping = "," if "," in match.group("number") else ""
     # Excel shows no minus sign for a negative value that is rounded to zero.
     sign = "-" if value < 0 and section_index == 0 and rounded else ""
-    return f"{sign}{match.group('prefix')}{rounded:{grouping}.{decimals}f}{match.group('suffix')}"
+    return f"{sign}{prefix}{rounded:{grouping}.{decimals}f}{suffix}"
 
 
 def _format_number_with_text(
