@@ -376,3 +376,31 @@ def test_heading_after_a_skipped_level_follows_the_start_value(tmp_path):
     doc = _convert_docx(document, tmp_path)
 
     assert _heading_texts(doc) == ["1 Chapter", "1.1.1 Deep clause", "1.2 Section"]
+
+
+def test_empty_numbered_heading_syncs_caption_numbering(tmp_path):
+    """An empty heading moves the chapter number used by a caption template.
+
+    Level 1 is a caption template, ``Table %1.%2``, that shares the numId of the
+    headings. The empty second ``Heading 1`` still takes number 2, so a caption
+    right after it is ``Table 2.1``, and the caption counter restarts.
+    """
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "Table %1.%2")],
+        [("First chapter", 1)],
+    )
+    document.add_paragraph("First caption", style="Caption")
+    document.add_heading("", level=1)
+    document.add_paragraph("Second caption", style="Caption")
+    document.add_heading("Third chapter", level=1)
+    for paragraph in document.paragraphs:
+        if paragraph.style.name == "Caption":
+            num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+            num_pr.get_or_add_ilvl().val = 1
+            num_pr.get_or_add_numId().val = _NUM_ID
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 First chapter", "3 Third chapter"]
+    captions = [item.text for item in doc.texts if "caption" in item.text]
+    assert captions == ["Table 1.1 First caption", "Table 2.1 Second caption"]
