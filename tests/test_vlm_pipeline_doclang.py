@@ -170,3 +170,26 @@ def test_doclang_table_cells_keep_their_page_locations(
         table = reloaded.tables[0]
         assert table.prov[0].bbox.as_tuple() == pytest.approx((128, 128, 384, 384))
         assert table.data.table_cells[0].bbox == table.prov[0].bbox
+
+
+def test_doclang_fragment_ignores_closing_tag_inside_cdata() -> None:
+    pipeline = _pipeline(1.0)
+    fragment = (
+        "<doclang><text><![CDATA[A completion that does not end in </doclang>, "
+        "is not well-formed XML.]]></text></doclang>"
+    )
+
+    assert pipeline._extract_doclang_fragment(f"{fragment} trailing") == fragment
+
+
+def test_doclang_fragment_stops_at_first_closing_tag_outside_cdata() -> None:
+    pipeline = _pipeline(1.0)
+    fragment = "<doclang><text>a<![CDATA[x]]>b</text></doclang>"
+
+    assert pipeline._extract_doclang_fragment(f"{fragment}<doclang>") == fragment
+
+
+def test_doclang_fragment_is_none_for_unterminated_cdata() -> None:
+    pipeline = _pipeline(1.0)
+
+    assert pipeline._extract_doclang_fragment("<doclang><![CDATA[ </doclang>") is None
