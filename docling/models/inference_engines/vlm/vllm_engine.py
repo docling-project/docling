@@ -281,6 +281,9 @@ class VllmVlmEngine(BaseVlmEngine):
                 **load_cfg,
             }
             llm_kwargs["model_impl"] = self.options.model_impl
+            llm_kwargs.setdefault(
+                "tensor_parallel_size", self.options.tensor_parallel_size
+            )
 
             if self.device == "cpu":
                 llm_kwargs.setdefault("enforce_eager", True)
