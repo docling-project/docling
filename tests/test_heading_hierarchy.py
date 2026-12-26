@@ -273,6 +273,22 @@ def test_non_marker_text_is_ignored():
     assert _parse_marker("Y-axis") is None
     assert _parse_marker("X-ray Imaging") is None
     assert _parse_marker("1.5-fold increase") is None
+    for text in (
+        "Chapter Idea",
+        "Article Introduction",
+        "Part Views",
+        "Article Civil Procedure",
+        "Section Overview",
+        "2024 Annual Financial Report",
+        "2024-2025 Budget",
+        "10-K Filing",
+        "1.5-fold increase",
+    ):
+        assert _strip_marker(text) == text
+    assert _strip_marker("Chapter 2D Powers") == "Powers"
+    assert _strip_marker("Chapter: Scope") == "Scope"
+    assert _match_score("Chapter Idea", "ea") < 0.8
+    assert _match_score("Part Views", "ews") < 0.8
 
 
 def test_numbering_delimiter_variants():
