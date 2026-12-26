@@ -66,12 +66,22 @@ try:  # pragma: no cover - import-time guard
     from marko.ext.gfm import elements as _gfm_el
     from marko.helpers import MarkoExtension
 
+    from docling.backend.utils.markdown_footnotes import (
+        FOOTNOTE_EXTENSION,
+        FootnoteDef,
+        footnote_text,
+        replace_footnote_refs,
+        starts_footnote,
+    )
+
     class _GfmParagraph(_gfm_el.Paragraph):
         @classmethod
         def break_paragraph(
             cls, source: marko.source.Source, lazy: bool = False
         ) -> bool:
             if super().break_paragraph(source, lazy):
+                return True
+            if starts_footnote(source):
                 return True
             if "Table" in source.parser.block_elements:
                 # Paragraph.parse consumes the line through source.match, so the
@@ -856,6 +866,17 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         if element in visited:
             return
 
+        if isinstance(element, FootnoteDef):
+            self._pending_hard_line_breaks = 0
+            self._pending_soft_line_break = False
+            note = _decode_char_references(footnote_text(element).strip())
+            doc.add_text(
+                label=DocItemLabel.FOOTNOTE,
+                parent=parent_item,
+                text=f"{element.marker}: {note}" if note else element.marker,
+            )
+            return
+
         # The payloads below this size were pushed by enclosing elements.
         creation_stack_size = len(creation_stack)
 
@@ -1351,8 +1372,9 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         if self.is_valid():
             # The GFM extension gives tables a structured AST with inline
             # children per cell, enabling RichTableCell for formatted content.
-            marko_parser = Markdown(extensions=[_GFM_EXTENSION])
+            marko_parser = Markdown(extensions=[_GFM_EXTENSION, FOOTNOTE_EXTENSION])
             parsed_ast = marko_parser.parse(self.markdown)
+            replace_footnote_refs(parsed_ast)
             _merge_adjacent_text_runs(parsed_ast)
             self._iterate_elements(
                 element=parsed_ast,
