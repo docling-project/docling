@@ -293,7 +293,9 @@ _IMPLIED_END_TAGS: Final = {
 _TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
 
 _LIST_TAGS: Final = frozenset({"ul", "ol", "dl"})
-_LIST_AND_TABLE_TAGS: Final = _LIST_TAGS | frozenset({"table"})
+# Block content nested in a list item that is emitted as its own item (a nested
+# list, a table, a code block), so its text stays out of the list item's text.
+_NESTED_BLOCK_TAGS: Final = _LIST_TAGS | frozenset({"table", "pre"})
 
 _CODE_TAG_SET: Final = {"code", "kbd", "samp"}
 
@@ -2911,7 +2913,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             )
         # Indexes in `result` where a block child starts or ends: a word boundary.
         block_edges: set[int] = set()
-        if not ignore_list or (tag.name not in _LIST_AND_TABLE_TAGS):
+        if not ignore_list or (tag.name not in _NESTED_BLOCK_TAGS):
             for child in tag:
                 if isinstance(child, Tag) and child.name in _FORMAT_TAG_MAP:
                     with self._use_format([child.name]):
@@ -3285,11 +3287,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 if not self._has_list_ancestor(elem, li):
                     self._handle_block(elem, doc)
                     self.parents[self.level + 1] = None
-            elif elem.name == "table":
-                # Dispatch nested tables to the block handler so they are parsed
-                # as tables instead of being flattened into the list item text.
+            elif elem.name in {"table", "pre"}:
+                # Dispatch nested tables and code blocks to the block handler so
+                # they are parsed as tables / code items instead of being
+                # flattened into the list item text (flattening a <pre> would
+                # collapse its line breaks, #6191).
                 # No _has_list_ancestor-style guard is needed here (unlike the
-                # list branch): _handle_block consumes the whole table, so its
+                # list branch): _handle_block consumes the whole element, so its
                 # descendants are never re-walked by _process_nested_element.
                 self._handle_block(elem, doc)
                 self.parents[self.level + 1] = None
@@ -3577,8 +3581,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     if current_dt_item:
                         self.parents[self.level + 1] = current_dt_item
                     with self._use_list_item_context(current_dt_item):
-                        for nested in child.find_all("dl", recursive=False):
-                            self._handle_list(nested, doc)
+                        # Nested lists, tables, code blocks and images are
+                        # emitted under the term, as for a <dd>; their text is
+                        # already excluded from the term text above.
+                        processed_elements = set()
+                        self._process_list_item_nested_content(
+                            child, doc, processed_elements
+                        )
 
                 elif child_name == "dd":
                     has_nested_dl = child.find("dl", recursive=False) is not None
@@ -3703,9 +3712,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                     )
                     if list_item is None and any(
                         not self._has_list_ancestor(elem, li)
-                        for elem in li.find_all(["table", "img"])
+                        for elem in li.find_all(["table", "img", "pre"])
                     ):
-                        # An item without text still holds its table or image
+                        # An item without text still holds its table, image or
+                        # code block
                         list_item = doc.add_list_item(
                             text="",
                             enumerated=is_ordered,

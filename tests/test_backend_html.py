@@ -1724,6 +1724,94 @@ def test_nested_table_in_description_list_item():
     assert len(doc.tables) == 1
 
 
+def test_preformatted_block_in_list_item():
+    """Regression for #6191: a <pre> nested inside an <li> must keep its line
+    breaks instead of being flattened into the list item's text.
+
+    Previously the code block was collapsed onto one line, which silently
+    corrupted config snippets and shell commands in numbered instructions.
+    """
+    html = (
+        b"<html><body><ol>"
+        b"<li><p>Create the config file:</p>"
+        b"<pre><code>server:\n  host: 10.0.0.5\n  ports:\n"
+        b"    - 8080\n    - 8443</code></pre></li>"
+        b"<li>Restart the service.</li>"
+        b"</ol></body></html>"
+    )
+    doc = _convert_html(html)
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == [
+        "server:\n  host: 10.0.0.5\n  ports:\n    - 8080\n    - 8443"
+    ]
+    list_items = [item for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    assert [item.text for item in list_items] == [
+        "Create the config file:",
+        "Restart the service.",
+    ]
+    # The code block hangs under its list item, and numbering is preserved.
+    assert code_items[0].parent.cref == list_items[0].self_ref
+    md = doc.export_to_markdown()
+    assert "1. Create the config file:" in md
+    assert "2. Restart the service." in md
+    assert md.count("host: 10.0.0.5") == 1
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        # <pre> as a direct child of <li>, without a <code> child
+        b"<li>Run:<pre>make build\nmake test</pre></li>",
+        # <pre> wrapped in a <div> inside <li> (reaches the pre branch via the
+        # generic else-recursion path)
+        b"<li>Run:<div><pre>make build\nmake test</pre></div></li>",
+    ],
+)
+def test_preformatted_block_in_list_item_wrappers(inner):
+    """#6191: the code block is parsed regardless of an intermediate wrapper."""
+    doc = _convert_html(b"<html><body><ul>" + inner + b"</ul></body></html>")
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == ["make build\nmake test"]
+
+
+def test_list_item_with_only_preformatted_block():
+    """#6191: an <li> holding only a <pre> still gets an item for its code
+    block, so the following items keep their numbering (as for tables)."""
+    html = (
+        b"<html><body><ol>"
+        b"<li><pre>echo one\necho two</pre></li>"
+        b"<li>Next step.</li>"
+        b"</ol></body></html>"
+    )
+    doc = _convert_html(html)
+
+    list_items = [item for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    assert [item.text for item in list_items] == ["", "Next step."]
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == ["echo one\necho two"]
+    assert code_items[0].parent.cref == list_items[0].self_ref
+    assert "2. Next step." in doc.export_to_markdown()
+
+
+def test_preformatted_block_in_description_list_item():
+    """#6191: same fix applies to a <pre> nested in a <dl>/<dd> or <dt>."""
+    html = (
+        b"<html><body><dl>"
+        b"<dt>Config<pre>debug = true\nlevel = 2</pre></dt>"
+        b"<dd>Set:<pre>x = 1\ny = 2</pre></dd>"
+        b"</dl></body></html>"
+    )
+    doc = _convert_html(html)
+
+    code_items = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert [item.text for item in code_items] == [
+        "debug = true\nlevel = 2",
+        "x = 1\ny = 2",
+    ]
+
+
 def test_description_lists():
     """Test that HTML description lists (<dl>, <dt>, <dd>) are properly parsed."""
     test_set: list[tuple[bytes, str]] = []
