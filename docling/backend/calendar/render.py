@@ -243,9 +243,13 @@ def _time_fields(entry: Component) -> list[str]:
         end = property_time(end_prop) if end_prop is not None else None
         last_day = None
         if end is not None and end.all_day:
-            last_day = end.value - timedelta(days=1)
+            if end.value > start.value:
+                last_day = end.value - timedelta(days=1)
         elif end is None and duration is not None and duration >= timedelta(days=1):
-            last_day = start.value + duration - timedelta(days=1)
+            try:
+                last_day = start.value + (duration - timedelta(days=1))
+            except OverflowError:
+                last_day = None
         if end is not None and not end.all_day:
             fields.append(f"Start: {format_time(start)}")
             fields.append(f"End: {format_time(end)}")

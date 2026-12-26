@@ -227,6 +227,8 @@ def test_event_times(converter, lines, expected):
         ("FREQ=DAILY;BYHOUR=9,17", None),
         ("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=MO,SU", None),
         ("FREQ=FORTNIGHTLY", None),
+        ("FREQ=DAILY;COUNT=0", None),
+        ("FREQ=DAILY;COUNT=-3", None),
     ],
 )
 def test_describe_rrule(rule, expected):
@@ -387,3 +389,55 @@ def test_describe_rrule_monthly_and_yearly_day_without_position(rule, expected):
     BYMONTHDAY in a yearly rule without BYMONTH is a day of every month.
     """
     assert describe_rrule(rule) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "P99999999999D",
+        "-P99999999999D",
+        "-P999999999DT1S",
+        "P9999999999W",
+        "PT999999999999999S",
+        f"P{'9' * 5000}D",
+    ],
+)
+def test_parse_duration_returns_none_on_overflow(raw):
+    assert parse_duration(raw) is None
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # Out-of-range duration must not crash conversion.
+        (
+            ["DTSTART:20261020T090000Z", "DURATION:P99999999999D"],
+            ["E", "Start: 2026-10-20 09:00 UTC"],
+        ),
+        # Exclusive all-day DTEND at date.min must not underflow date(1, 1, 1) - 1 day.
+        (
+            ["DTSTART;VALUE=DATE:00010101", "DTEND;VALUE=DATE:00010101"],
+            ["E", "Date: 0001-01-01 (all day)"],
+        ),
+        # All-day DTSTART near date.max with a valid or overflowing duration must not crash.
+        (
+            ["DTSTART;VALUE=DATE:99991230", "DURATION:P2D"],
+            ["E", "Start: 9999-12-30 (all day)", "End: 9999-12-31 (all day)"],
+        ),
+        (
+            ["DTSTART;VALUE=DATE:99991231", "DURATION:P1D"],
+            ["E", "Date: 9999-12-31 (all day)"],
+        ),
+        (
+            ["DTSTART;VALUE=DATE:99991231", "DURATION:P10D"],
+            ["E", "Date: 9999-12-31 (all day)"],
+        ),
+    ],
+)
+def test_out_of_range_durations_and_dates_do_not_crash(converter, lines, expected):
+    raw = _calendar("BEGIN:VEVENT", "SUMMARY:E", *lines, "END:VEVENT")
+
+    result = _convert(converter, raw)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert _texts(result.document) == expected
