@@ -62,6 +62,9 @@ _ENUMERATOR = re.compile(
 _CITATION = re.compile(r"\s+[a-z]-\d", re.IGNORECASE)
 # A keyword ends where its tail can start; a keyword with a dot of its own needs no boundary.
 _BOUNDARY = r"(?=\s|$|[.:\u2013\u2014-])"
+_STRIP_ENUMERATOR = re.compile(
+    _GAP + r"([^\s.,:;)\]\u2013\u2014-]+)(?=\s|$|[.,:;)\]\u2013\u2014-])", re.IGNORECASE
+)
 
 
 def is_roman_numeral(token: str) -> bool:
@@ -111,17 +114,15 @@ class KeywordLexicon:
             _nfc(word).lower() for word in number_words
         }
         self._leading_marker = re.compile(
-            r"^\s*(?:(?:"
-            + "|".join(
-                _word_pattern(word) + (r"\b" if word[-1].isalnum() else "")
-                for word, _ in entries
-            )
-            + r")[\s.:]*[0-9ivxlcdm]*"
-            r"|§+\s*[0-9.]+"
-            r"|\(?[0-9]+(?:\.[0-9]+)*[.)\]]?"
-            r"|\(?[A-Za-z]{1,2}(?:[.)\]]|(?=\s*[:\-\u2013\u2014]))"
-            r")[\s.:)\-\u2013\u2014]*",
-            re.IGNORECASE,
+            r"^\s*(?:"
+            r"§+\s*[0-9.]+"
+            r"|\(?\d+(?:\.\d+)+(?=[\s.)\]]|[:\-\u2013\u2014](?=\s|$)|$)"
+            r"|\(?\d+(?:\s*(?:\.(?!\d)|[)\]]|[:\-\u2013\u2014](?=\s|$)))"
+            r")[\s.:)\-\u2013\u2014]*"
+        )
+        self._leading_letter = re.compile(
+            r"^\(?\s*([A-Za-z]+)\s*(?:\.|[)\]]|[:\-\u2013\u2014](?=\s|$))"
+            r"[\s.:)\-\u2013\u2014]*"
         )
 
     def family(self, text: str) -> str | None:
@@ -156,7 +157,23 @@ class KeywordLexicon:
         in NFD (decomposed accents) must strip the same marker as its NFC twin.
         The result feeds matching only; the heading text itself is never rewritten.
         """
-        return self._leading_marker.sub("", _nfc(text or ""), count=1)
+        s = _nfc(text or "").strip()
+        if self.family(s) is not None:
+            kw = self._keyword.match(s)
+            if kw is None:
+                return s
+            end = kw.end()
+            m = _STRIP_ENUMERATOR.match(s, end)
+            if m is not None and self._is_enumerator(m.group(1), with_words=True):
+                end = m.end()
+            return re.sub(r"^[\s.:)\-\u2013\u2014]+", "", s[end:], count=1)
+        letter = self._leading_letter.match(s)
+        if letter is not None:
+            token = letter.group(1)
+            if len(token) == 1 or is_roman_numeral(token):
+                return s[letter.end() :]
+            return s
+        return self._leading_marker.sub("", s, count=1)
 
     def _is_enumerator(self, token: str, with_words: bool = False) -> bool:
         """True for a number, a single letter or a valid Roman numeral.
