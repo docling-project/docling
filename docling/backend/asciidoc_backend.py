@@ -11,6 +11,7 @@ from typing import Final, Optional, Union
 
 from docling_core.types.doc import (
     ContentLayer,
+    DescriptionMetaField,
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
@@ -20,6 +21,7 @@ from docling_core.types.doc import (
     ImageRef,
     ListItem,
     NodeItem,
+    PictureMeta,
     TableCell,
     TableData,
     TextItem,
@@ -129,6 +131,51 @@ _INLINE_FORMAT_RE: Final = re.compile(
     r"|(?<!\w)\*(?P<bold>[^*\s](?:[^*]*?[^*\s])?)\*(?!\w)"
     r"|(?<!\w)_(?P<italic>[^_\s](?:[^_]*?[^_\s])?)_(?!\w)"
 )
+
+
+def _split_attributes(text: str) -> list[str]:
+    """Split an attribute list on commas outside quoted values."""
+    parts: list[str] = []
+    start = 0
+    quoted = False
+    escaped = False
+    last_char = ""  # the last non-blank character since the last comma
+    for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quoted:
+            if char == '"':
+                quoted = False
+        elif char == ",":
+            parts.append(text[start:index])
+            start = index + 1
+            last_char = ""
+            continue
+        elif char == '"' and last_char in ("", "="):
+            # AsciiDoc quoting only starts an attribute value.
+            quoted = True
+        if not char.isspace():
+            last_char = char
+    if quoted:
+        # An unterminated quoted value: keep the plain comma split.
+        parts = []
+        start = 0
+        for index, char in enumerate(text):
+            if char == ",":
+                parts.append(text[start:index])
+                start = index + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _unquote_attribute(value: str) -> str:
+    """Strip the double quotes that wrap a quoted AsciiDoc attribute value."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return value[1:-1].replace('\\"', '"')
+    return value
 
 
 @dataclass(frozen=True)
@@ -789,11 +836,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 else None
             )
             image = self._image_loader.load_image_ref(item["uri"], base_path)
-        doc.add_picture(
+        picture = doc.add_picture(
             image=image,
             caption=caption,
             parent=last_list_item if in_list else self._get_current_parent(parents),
         )
+        alt_text = item.get("alt", "").strip()
+        if alt_text:
+            picture.meta = PictureMeta(description=DescriptionMetaField(text=alt_text))
         return caption_data, in_list, last_list_item
 
     def _add_block(
@@ -1540,19 +1590,32 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         mtch = re.match(r"^image::(.+)\[(.*)\]$", line)
         if mtch:
             picture_path = mtch.group(1).strip()
-            attributes = mtch.group(2).split(",")
+            attributes = _split_attributes(mtch.group(2))
             picture_info = {"type": "picture", "uri": picture_path}
 
             # Extract optional attributes (alt text, width, height, alignment)
-            if attributes:
-                alt_parts = [attributes[0].strip()] if attributes[0] else [""]
-                for attr in attributes[1:]:
-                    if "=" in attr:
-                        key, value = attr.split("=", 1)
-                        picture_info[key.strip()] = value.strip()
-                    else:
-                        alt_parts.append(attr.strip())
-                picture_info["alt"] = ", ".join(alt_parts)
+            alt_parts: list[str] = []
+            named_alt: Optional[str] = None
+            for raw_attr in attributes:
+                attr = raw_attr.strip()
+                if not attr:
+                    continue
+                if len(attr) >= 2 and attr[0] == '"' and attr[-1] == '"':
+                    alt_parts.append(_unquote_attribute(attr))
+                    continue
+                key, sep, value = attr.partition("=")
+                if sep:
+                    key = key.strip()
+                    value = _unquote_attribute(value)
+                    picture_info[key] = value
+                    if key == "alt":
+                        named_alt = value
+                else:
+                    alt_parts.append(_unquote_attribute(attr))
+
+            alt_text = named_alt if named_alt is not None else ", ".join(alt_parts)
+            if alt_text:
+                picture_info["alt"] = alt_text
 
             return picture_info
 
