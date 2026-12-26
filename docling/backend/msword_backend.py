@@ -4918,12 +4918,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         pil_image = normalize_image_for_png(
                             open_image(image_data, PICTURE_IMAGE_FORMATS)
                         )
-                        # Try to ensure the image is usable by converting to PNG
-                        # This will fail for WMF/EMF files that PIL can't render
-                        test_bytes = BytesIO()
-                        pil_image.save(test_bytes, format="PNG")
-                        test_bytes.seek(0)
-                        pil_image = Image.open(test_bytes, formats=["PNG"])
+                        # Decode the pixels now, so that a broken picture or a
+                        # WMF/EMF that Pillow cannot draw raises OSError here.
+                        pil_image.load()
                     except (
                         Image.DecompressionBombError,
                         UnidentifiedImageError,
@@ -5002,10 +4999,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         pil_image = normalize_image_for_png(
                             open_image(image_data, PICTURE_IMAGE_FORMATS)
                         )
-                        test_bytes = BytesIO()
-                        pil_image.save(test_bytes, format="PNG")
-                        test_bytes.seek(0)
-                        pil_image = Image.open(test_bytes, formats=["PNG"])
+                        # Decode the pixels now, so that a broken picture or a
+                        # WMF/EMF that Pillow cannot draw raises OSError here.
+                        pil_image.load()
                     except Exception as e:
                         _log.debug(f"Direct PIL loading failed: {e}")
                         pil_image = None
