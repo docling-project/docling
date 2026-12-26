@@ -349,6 +349,8 @@ class LayoutPostprocessor:
             if cluster.label in self.CONTAINER_TYPES
         ]
 
+        self._trim_pictures_below_headings(picture_clusters)
+
         nested_clusters = table_clusters + picture_clusters
         for cluster in nested_clusters:
             children = [
@@ -413,6 +415,59 @@ class LayoutPostprocessor:
             self._set_cluster_children(container, direct_children + nested_children)
 
         return picture_clusters + table_clusters + container_clusters
+
+    def _trim_pictures_below_headings(self, pictures: list[Cluster]) -> None:
+        """Cut a picture back to its bitmap when it only overshoots to a heading.
+
+        The layout model can predict a picture box that starts above the drawn
+        bitmap and covers the heading printed there. Pictures that are not
+        accounted for by a single bitmap are left alone.
+
+        A picture's own title above the bitmap looks the same as a section
+        heading, so it is also kept in the body.
+        """
+        if self.page._backend is None:
+            return
+
+        bitmaps: list[BoundingBox] | None = None
+        for picture in pictures:
+            contained = [
+                regular
+                for regular in self.regular_clusters
+                if regular.bbox.intersection_over_self(picture.bbox) > 0.8
+            ]
+            if all(c.label != DocItemLabel.SECTION_HEADER for c in contained):
+                continue
+
+            if bitmaps is None:
+                bitmaps = list(self.page._backend.get_bitmap_rects())
+            overlapping = [
+                bitmap
+                for bitmap in bitmaps
+                if bitmap.intersection_over_self(picture.bbox) > 0
+            ]
+            if len(overlapping) != 1:
+                continue
+            bitmap = overlapping[0]
+
+            above = [c for c in contained if c.bbox.t < bitmap.t]
+            if not above or any(
+                c.label != DocItemLabel.SECTION_HEADER or c.bbox.b > bitmap.t
+                for c in above
+            ):
+                continue
+
+            # Space beyond the heading means the picture has other content there.
+            topmost = min(above, key=lambda c: c.bbox.t).bbox
+            if topmost.t - picture.bbox.t > topmost.height:
+                continue
+
+            trimmed = picture.bbox.model_copy(update={"t": bitmap.t})
+            if (
+                trimmed.intersection_over_self(bitmap) > 0.8
+                and bitmap.intersection_over_self(trimmed) > 0.8
+            ):
+                picture.bbox = trimmed
 
     def _set_cluster_children(self, cluster: Cluster, children: list[Cluster]) -> None:
         if not children:
