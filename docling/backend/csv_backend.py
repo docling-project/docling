@@ -241,12 +241,16 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
         self.content.seek(0)
         # Dialect detection: the larger sample is only read on fallback.
         head = self.content.readline()
+        leading_blanks = 0
         while head in ("\n", "\r\n", "\r"):
+            leading_blanks += 1
             head = self.content.readline()
         data_start = 0
+        skipped_lines = 0
         sep = _parse_sep_hint(head)
         if sep is not None:
             data_start = self.content.tell()
+            skipped_lines = leading_blanks + 1
             head = self.content.readline()
         sample_start = self.content.tell() - len(head)
 
@@ -271,27 +275,25 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
         self.content.seek(data_start)
         # The limit is process-wide, so the lock stops concurrent conversions
         # from restoring it while another one is parsing.
+        rows: list[list[str]] = []
+        result = csv.reader(
+            self.content, dialect=dialect, doublequote=True, strict=True
+        )
         with _FIELD_SIZE_LIMIT_LOCK:
             previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
             try:
-                result = csv.reader(
-                    self.content,
-                    dialect=dialect,
-                    doublequote=True,
-                    strict=True,
-                )
-                self.csv_data = list(result)
+                # Skip blank lines, but count records of empty fields such as ",,".
+                rows.extend(row for row in result if row)
             except csv.Error as e:
+                # line_num includes embedded newlines but starts after the sep= hint.
                 raise DocumentLoadError(
-                    f"CsvDocumentBackend could not parse document with hash {self.document_hash}."
+                    f"CsvDocumentBackend could not parse document with hash {self.document_hash} "
+                    f"at record {len(rows) + 1} (line {skipped_lines + result.line_num}): {e}"
                 ) from e
             finally:
                 csv.field_size_limit(previous_limit)
 
-        # csv.reader yields [] for blank lines; ["", ...] for empty-field rows like ",,".
-        # Filtering on truthiness keeps the latter and drops the former.
-        self.csv_data = [row for row in self.csv_data if row]
-
+        self.csv_data = rows
         _log.info(f"Detected {len(self.csv_data)} lines")
 
         # Parse the CSV into a structured document model

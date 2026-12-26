@@ -754,3 +754,23 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
         "user0",
         "0",
     ]
+
+
+@pytest.mark.parametrize(
+    ("payload", "location"),
+    [
+        (b'id,name\n1,"a\nb"\n2,"bad"x\n', "record 3 (line 4)"),
+        (b'sep=;\r\nid;name\r\n\r\n1;"unfinished\r\nfield', "record 2 (line 5)"),
+        (b'\nsep=;\nid;name\n1;"bad"x\n', "record 2 (line 4)"),
+        (b'\n\n"unfinished', "record 1 (line 3)"),
+        (b'id,name\n,\n2,"bad"x\n', "record 3 (line 3)"),
+    ],
+)
+def test_csv_parse_error_location(payload: bytes, location: str) -> None:
+    """Count nonblank records including the header and report the physical line where parsing failed."""
+    result = get_converter().convert(
+        DocumentStream(name="bad.csv", stream=BytesIO(payload)),
+        raises_on_error=False,
+    )
+    assert result.status == ConversionStatus.FAILURE
+    assert location in result.errors[0].error_message
