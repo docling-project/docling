@@ -138,6 +138,45 @@ def _fact_rows(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
     ]
 
 
+def test_reported_parent_keeps_its_facts_after_child(tmp_path: Path) -> None:
+    """The MLAC presentation linkbase makes operating income a child of G&A."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    report = (sources / "mlac-20251231.xml").read_bytes()
+    # Put a child fact before the two parent facts, keeping all IDs and values.
+    start = report.index(b"<us-gaap:OperatingIncomeLoss ")
+    end = report.index(b"</us-gaap:OperatingIncomeLoss>", start) + len(
+        b"</us-gaap:OperatingIncomeLoss>"
+    )
+    parent = report.index(b"<us-gaap:GeneralAndAdministrativeExpense ")
+    reordered = (
+        report[:parent] + report[start:end] + report[parent:start] + report[end:]
+    )
+    doc = _convert_with_taxonomy(
+        DocumentStream(name="child-first.xml", stream=BytesIO(reordered)),
+        sources / "mlac-taxonomy",
+    )
+    saved = tmp_path / "graph.json"
+    doc.save_as_json(saved)
+    for result in (doc, DoclingDocument.load_from_json(saved)):
+        graph = result.key_value_items[0].graph
+        cells = {cell.cell_id: cell for cell in graph.cells}
+        facts = {
+            link.source_cell_id
+            for link in graph.links
+            if link.label == GraphLinkLabel.TO_VALUE
+            and cells[link.target_cell_id].orig == "value"
+        }
+        owned = [
+            link.target_cell_id
+            for link in graph.links
+            if link.label == GraphLinkLabel.TO_CHILD
+            and link.target_cell_id in facts
+            and cells[link.source_cell_id].orig == cells[link.target_cell_id].orig
+        ]
+        assert len(facts) == 319
+        assert sorted(owned) == sorted(facts)
+
+
 def test_mlac_share_class_dimension_survives_json(tmp_path: Path) -> None:
     """Keep the real filing's share-class member on its complete numeric fact."""
     sources = Path(__file__).parent / "data" / "xbrl" / "sources"
