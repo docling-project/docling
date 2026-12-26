@@ -227,8 +227,7 @@ def test_nested_level_without_start_restarts_at_zero(tmp_path):
         )
     )
     num = parse_xml(
-        f'<w:num {nsdecls("w")} w:numId="98">'
-        '<w:abstractNumId w:val="91"/></w:num>'
+        f'<w:num {nsdecls("w")} w:numId="98"><w:abstractNumId w:val="91"/></w:num>'
     )
     numbering.append(num)
     for text, ilvl in [
