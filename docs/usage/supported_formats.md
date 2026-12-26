@@ -45,8 +45,9 @@ In Markdown prose, inline HTML `<br>` tags become hard line breaks in paragraphs
 headings, and list items. Code spans, code blocks, and escaped tags stay literal.
 The document representation keeps heading line breaks; Markdown export normalizes
 them to spaces in plain headings. Headings with formatted inline content follow
-the existing Markdown hard-break serialization. Inline HTML inside Markdown table
-cells follows separate handling.
+the existing Markdown hard-break serialization. In a Markdown table cell with
+formatted content, such as bold text, code, or a link, a `<br>` tag between two parts
+of the text keeps them apart. A cell with only plain text keeps the tag as literal text.
 
 PowerPoint equations stored as Office Math (OMML) in text shapes are converted to
 LaTeX formula items. Equations mixed with text or list content retain their order.
