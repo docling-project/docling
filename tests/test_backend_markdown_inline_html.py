@@ -1,11 +1,14 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from pathlib import Path
+
 import pytest
 from docling_core.types.doc import CodeItem, DocItemLabel, ListItem, TextItem
 
+from docling.datamodel.backend_options import MarkdownBackendOptions
 from docling.datamodel.base_models import InputFormat
-from docling.document_converter import DocumentConverter
+from docling.document_converter import DocumentConverter, MarkdownFormatOption
 
 pytestmark = pytest.mark.cross_platform
 
@@ -179,3 +182,56 @@ def test_inline_html_break_preserves_formatted_heading_content() -> None:
     assert runs[1].formatting is not None
     assert runs[1].formatting.bold
     assert doc.body.children[-1].resolve(doc).text == "After"
+
+
+_TAG_LIKE_TEXT = (
+    "Press <Enter> to go.\n<!-- note -->\n\n<your name>\n\n- Item <one><br>two\n"
+)
+_TAG_LIKE_KEPT = [
+    (DocItemLabel.TEXT, "Press <Enter> to go. <!-- note -->"),
+    (DocItemLabel.TEXT, "<your name>"),
+    (DocItemLabel.LIST_ITEM, "Item <one><br>two"),
+]
+
+
+def _converter(parse_html: bool | None) -> DocumentConverter:
+    options = MarkdownBackendOptions(parse_html=parse_html)
+    return DocumentConverter(
+        format_options={InputFormat.MD: MarkdownFormatOption(backend_options=options)}
+    )
+
+
+@pytest.mark.parametrize(
+    ("parse_html", "expected"),
+    [
+        (None, _TAG_LIKE_KEPT),
+        (
+            True,
+            [
+                (DocItemLabel.TEXT, "Press to go."),
+                (DocItemLabel.LIST_ITEM, "Item\ntwo"),
+            ],
+        ),
+    ],
+)
+def test_plain_text_parse_html(
+    tmp_path: Path,
+    parse_html: bool | None,
+    expected: list[tuple[DocItemLabel, str]],
+) -> None:
+    """Plain text keeps tag-like text unless `parse_html` turns HTML on."""
+    path = tmp_path / "notes.txt"
+    path.write_text(_TAG_LIKE_TEXT, encoding="utf-8")
+
+    doc = _converter(parse_html).convert(path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == expected
+
+
+def test_markdown_parse_html_off() -> None:
+    """`parse_html=False` keeps tag-like text in Markdown input."""
+    result = _converter(False).convert_string(_TAG_LIKE_TEXT, format=InputFormat.MD)
+
+    assert [(item.label, item.text) for item in result.document.texts] == (
+        _TAG_LIKE_KEPT
+    )
