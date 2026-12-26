@@ -2434,6 +2434,62 @@ def test_ods_sheet_names_filter(tmp_path: Path):
     assert doc_single.groups[0].name == "sheet: Sheet2", "Should only have Sheet2"
 
 
+def test_ods_nested_row_groups_keep_their_rows(tmp_path: Path):
+    """Test the rows of a sheet with more than one outline level.
+
+    Calc nests a row group in another for each level, as Data > Subtotals does,
+    and puts the repeated header rows inside the group that they belong to. Only
+    the rows directly in an outer group were converted.
+    """
+    path = tmp_path / "subtotals.ods"
+    doc = OdfDocument("spreadsheet")
+    doc.body.clear()
+
+    def rows(*names: str) -> list[Row]:
+        result = []
+        for name in names:
+            row = Row()
+            row.append_cell(Cell(name))
+            result.append(row)
+        return result
+
+    def wrap(tag: str, *children: Element) -> Element:
+        element = Element.from_tag(tag)
+        for child in children:
+            element.append(child)
+        return element
+
+    group = "table:table-row-group"
+    sheet = Table("Sheet1")
+    sheet.append(
+        wrap(
+            group,
+            wrap("table:table-header-rows", *rows("Region")),
+            wrap(group, *rows("North 1", "North 2")),
+            *rows("North Sum"),
+            wrap(group, *rows("South 1")),
+            *rows("South Sum"),
+        )
+    )
+    sheet.append(*rows("Grand Sum"))
+    doc.body.append(sheet)
+    doc.save(str(path))
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODS])
+    tables = list(converter.convert(path).document.tables)
+
+    assert len(tables) == 1
+    assert [cell.text for row in tables[0].data.grid for cell in row] == [
+        "Region",
+        "North 1",
+        "North 2",
+        "North Sum",
+        "South 1",
+        "South Sum",
+        "Grand Sum",
+    ]
+
+
 def test_ods_sheet_padded_to_the_full_grid(tmp_path: Path):
     """Test a sheet that LibreOffice padded towards its full grid.
 
