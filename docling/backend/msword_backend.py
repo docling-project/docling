@@ -69,6 +69,7 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
+from docling.backend.utils.table_spans import MAX_COLSPAN, clamp_span
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import FormatToMimeType
 from docling.datamodel.document import InputDocument, InputFormat
@@ -4545,15 +4546,20 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # Some producers omit the grid or declare fewer columns than the rows use.
         grid = element.find(qn("w:tblGrid"))
         declared_cols = len(grid.findall(qn("w:gridCol"))) if grid is not None else 0
-        max_row_cols = max(
-            (
-                row.grid_cols_before
-                + sum(tc.grid_span for tc in self._row_cells(row._tr))
-                + row.grid_cols_after
-                for row in rows
-            ),
-            default=0,
-        )
+        row_layouts: list[tuple[int, list[tuple[CT_Tc, int]]]] = []
+        max_row_cols = 0
+        for row in rows:
+            cells = self._row_cells(row._tr)
+            cols_before = min(max(row.grid_cols_before, 0), MAX_COLSPAN)
+            cols_after = min(max(row.grid_cols_after, 0), MAX_COLSPAN)
+            cell_spans = [(tc, clamp_span(tc.grid_span, MAX_COLSPAN)) for tc in cells]
+            row_col_limit = max(declared_cols, len(cells), MAX_COLSPAN)
+            row_cols = min(
+                cols_before + sum(span for _, span in cell_spans) + cols_after,
+                row_col_limit,
+            )
+            max_row_cols = max(max_row_cols, row_cols)
+            row_layouts.append((cols_before, cell_spans))
         num_cols = max(declared_cols, max_row_cols)
         _log.debug(f"Table grid with {num_rows} rows and {num_cols} columns")
 
@@ -4584,12 +4590,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         elem_ref.append(docling_table.get_ref())
 
         open_cells: dict[int, TableCell] = {}
-        for row_idx, row in enumerate(rows):
-            grid_col = row.grid_cols_before
-            for tc in MsWordDocumentBackend._row_cells(row._tr):
+        for row_idx, (cols_before, cell_spans) in enumerate(row_layouts):
+            grid_col = cols_before
+            for tc, raw_col_span in cell_spans:
                 if grid_col >= num_cols:
                     break
-                col_span = tc.grid_span
+                col_span = clamp_span(raw_col_span, num_cols - grid_col)
 
                 spanned = open_cells.get(grid_col)
                 if tc.vMerge == ST_Merge.CONTINUE and spanned is not None:
