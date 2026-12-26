@@ -117,6 +117,26 @@ def _keep_media(conv_res: ConversionResult) -> None:
         track.audio = media
 
 
+def _stream_to_temp_file(stream: BytesIO, suffix: str) -> Path:
+    """Copy a media stream to a named temporary file, which the caller deletes.
+
+    When the copy fails, for example because the disk is full, the partial file is
+    deleted here, because the caller does not get its path.
+    """
+    tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    temp_file_path = Path(tmp_file.name)
+    try:
+        with tmp_file:
+            tmp_file.write(stream.getvalue())
+    except BaseException:  # also when the user stops the conversion
+        try:
+            temp_file_path.unlink()
+        except OSError as exc:
+            _log.warning(f"Failed to delete temporary file {temp_file_path}: {exc}")
+        raise
+    return temp_file_path
+
+
 def _process_conversation(
     conversation: list["_ConversationItem"], conv_res: ConversionResult
 ) -> None:
@@ -322,9 +342,7 @@ class _NativeWhisperModel:
         if isinstance(path_or_stream, BytesIO):
             # For BytesIO, write to a temporary file (whisper needs a file path)
             suffix = Path(conv_res.input.file.name).suffix or ".wav"
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_file:
-                tmp_file.write(path_or_stream.getvalue())
-                temp_file_path = Path(tmp_file.name)
+            temp_file_path = _stream_to_temp_file(path_or_stream, suffix)
             audio_path = temp_file_path
         elif isinstance(path_or_stream, Path):
             audio_path = path_or_stream
@@ -428,11 +446,7 @@ class _LocalAudioTranscriber(ABC):
         try:
             if isinstance(path_or_stream, BytesIO):
                 suffix = Path(conv_res.input.file.name).suffix or ".wav"
-                with tempfile.NamedTemporaryFile(
-                    delete=False, suffix=suffix
-                ) as tmp_file:
-                    temp_file_path = Path(tmp_file.name)
-                    tmp_file.write(path_or_stream.getvalue())
+                temp_file_path = _stream_to_temp_file(path_or_stream, suffix)
                 audio_path = temp_file_path
             else:
                 audio_path = path_or_stream
@@ -851,9 +865,7 @@ class _WhisperS2TModel:
 
         if isinstance(path_or_stream, BytesIO):
             suffix = Path(conv_res.input.file.name).suffix or ".wav"
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_file:
-                tmp_file.write(path_or_stream.getvalue())
-                temp_file_path = Path(tmp_file.name)
+            temp_file_path = _stream_to_temp_file(path_or_stream, suffix)
             audio_path = temp_file_path
         elif isinstance(path_or_stream, Path):
             audio_path = path_or_stream
