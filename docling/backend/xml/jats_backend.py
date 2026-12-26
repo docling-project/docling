@@ -410,11 +410,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return JatsDocumentBackend._get_node_text(name_node)
 
     @staticmethod
-    def _parse_name_alternatives(node: etree._Element) -> str:
+    def _parse_name_alternatives(
+        node: etree._Element,
+        order: tuple[str, ...] = ("prefix", "given-names", "surname", "suffix"),
+    ) -> str:
         for tag_name in ["name", "string-name", "collab-name", "collab"]:
             for name_node in node.xpath(tag_name):
                 if tag_name == "name":
-                    name = JatsDocumentBackend._parse_structured_name(name_node)
+                    name = JatsDocumentBackend._parse_structured_name(
+                        name_node, order=order
+                    )
                 else:
                     name = JatsDocumentBackend._get_node_text(name_node)
                 if name:
@@ -726,10 +731,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         # Author names: surname before given-names (citation format).
         names = []
-        for name_node in node.xpath(".//name"):
-            name_str = JatsDocumentBackend._parse_structured_name(
-                name_node, order=("surname", "given-names")
-            )
+        order = ("surname", "given-names")
+        for name_node in node.xpath("./* | ./person-group/*"):
+            if name_node.tag == "name":
+                name_str = self._parse_structured_name(name_node, order=order)
+            elif name_node.tag == "name-alternatives":
+                name_str = self._parse_name_alternatives(name_node, order=order)
+            elif name_node.tag in ("collab", "collab-name", "string-name"):
+                name_str = self._get_node_text(name_node)
+            else:
+                continue
             if name_str:
                 names.append(name_str)
         etal_node = node.xpath(".//etal")
