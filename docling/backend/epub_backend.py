@@ -39,6 +39,15 @@ _log = logging.getLogger(__name__)
 # An attribute value cannot hold a literal "<" either, but it can hold a ">".
 _START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
 
+# Match a <body> start tag or self-closing <body/> without matching tag names
+# that merely start with "body" (such as <bodytext>) or stopping at a ">"
+# inside a quoted attribute value.
+_BODY_OPEN_TAG = re.compile(
+    r"""<body(?=[\s/>])(?:[^<>"']|"[^"<]*"|'[^'<]*')*>""",
+    re.IGNORECASE,
+)
+_BODY_CLOSE_TAG = re.compile(r"</body\s*>", re.IGNORECASE)
+
 # General purpose bit 11 of a ZIP entry: its name is encoded as UTF-8.
 _ZIP_UTF8_NAME_FLAG = 0x800
 
@@ -411,6 +420,25 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
 
         return xhtml_data.decode("utf-8")
 
+    @staticmethod
+    def _extract_body_content(xhtml_text: str) -> str:
+        """Extract inner markup from the XHTML ``<body>`` element.
+
+        Handles self-closing ``<body/>`` tags (returning an empty string so
+        ``<head>`` content is not leaked), quoted ``>`` characters inside
+        ``<body>`` attributes, and avoids matching unrelated tags whose name
+        merely starts with ``body`` (such as ``<bodytext>``).
+        """
+        body_open = _BODY_OPEN_TAG.search(xhtml_text)
+        if body_open is None:
+            return xhtml_text
+        if body_open.group(0)[:-1].rstrip().endswith("/"):
+            return ""
+        body_close = _BODY_CLOSE_TAG.search(xhtml_text, body_open.end())
+        if body_close is None:
+            return xhtml_text
+        return xhtml_text[body_open.end() : body_close.start()]
+
     @override
     def is_valid(self) -> bool:
         return self.valid
@@ -510,16 +538,7 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
                 xhtml_text = self._decode_content_file(xhtml_data)
 
                 # Extract the body content from the XHTML
-                # Simple extraction - find content between <body> tags
-                body_match = re.search(
-                    r"<body[^>]*>(.*?)</body>", xhtml_text, re.DOTALL | re.IGNORECASE
-                )
-
-                if body_match:
-                    body_content = body_match.group(1)
-                else:
-                    # If no body tags, use the whole content
-                    body_content = xhtml_text
+                body_content = self._extract_body_content(xhtml_text)
 
                 # Fix internal links: convert file.xhtml#anchor to #anchor
                 # This is necessary because we're combining all XHTML files into one HTML
