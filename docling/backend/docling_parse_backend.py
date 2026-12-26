@@ -193,9 +193,14 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
         return _visible_text_cells(segmented_page.textline_cells)
 
     def get_bitmap_rects(self, scale: float = 1) -> Iterable[BoundingBox]:
-        segmented_page = self.get_segmented_page()
-        if segmented_page is None:
+        if not self.is_valid():
             return []
+        # Materialize the bitmaps alone: text cells are costly on dense pages.
+        segmented_page = self._seg_page or self._result.get_page(
+            _make_docling_parse_page_content_config(
+                create_words=False, create_textlines=False, compute_shapes=False
+            )
+        )
 
         page_height = self.get_size().height
         cropboxes: list[BoundingBox] = []
