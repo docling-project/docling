@@ -12,6 +12,9 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
 from pptx.oxml.ns import qn
 from pptx.util import Inches
 
@@ -139,3 +142,44 @@ def _picture_fill_rid_from_xml(xml: str):
     return MsPowerpointDocumentBackend._picture_fill_rid(
         SimpleNamespace(_element=element)
     )
+
+
+@pytest.mark.parametrize("kind", ["picture", "fill", "fallback"])
+def test_office_svg_picture(tmp_path: Path, kind: str):
+    """An Office SVG keeps its position even without a raster fallback."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    if kind == "fill":
+        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(1), Inches(1))
+        fill = etree.SubElement(shape._element.spPr, qn("a:blipFill"))
+        blip = etree.SubElement(fill, qn("a:blip"))
+    else:
+        png = BytesIO()
+        Image.new("RGB", (32, 32), "red").save(png, "PNG")
+        pic = slide.shapes.add_picture(png, 0, 0, Inches(1), Inches(1))
+        blip = pic._element.blipFill.blip
+        if kind == "picture":
+            del blip.attrib[qn("r:embed")]
+
+    part = Part(
+        PackURI("/ppt/media/icon.svg"),
+        "image/svg+xml",
+        slide.part.package,
+        b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>',
+    )
+    ext = etree.SubElement(etree.SubElement(blip, qn("a:extLst")), qn("a:ext"))
+    ext.set("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}")
+    svg = etree.SubElement(
+        ext, "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip"
+    )
+    svg.set(qn("r:embed"), slide.part.relate_to(part, RT.IMAGE))
+    path = tmp_path / "svg.pptx"
+    prs.save(path)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="Skipping .*picture")
+        doc = get_converter().convert(path).document
+
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].prov[0].page_no == 1
+    assert (doc.pictures[0].image is not None) == (kind == "fallback")
