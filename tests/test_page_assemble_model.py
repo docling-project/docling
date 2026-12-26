@@ -78,6 +78,20 @@ class TestSanitizeTextLigatures:
         """Space after ligature at word boundary (not before word char) is preserved."""
         assert model.sanitize_text(["\ufb01eld of view"]) == "field of view"
 
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("sta\ufb00 meeting", "staff meeting"),
+            ("turn o\ufb00 the light", "turn off the light"),
+            ("the cli\ufb00 is high", "the cliff is high"),
+            ("stu\ufb00 to do", "stuff to do"),
+            ("a \ufb01 eld", "a field"),
+        ],
+    )
+    def test_ligature_ending_word_preserves_following_space(self, model, raw, expected):
+        """Word-final ligatures must keep the following word-boundary space."""
+        assert model.sanitize_text([raw]) == expected
+
     def test_multiple_ligatures_in_text(self, model):
         """Multiple ligatures in a single text block are all expanded."""
         # "ﬁeld" + space + "ﬂow" → "field flow"
