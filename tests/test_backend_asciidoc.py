@@ -1693,3 +1693,12 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+def test_more_than_six_equals_signs_is_not_a_heading() -> None:
+    doc = _convert_adoc(b"====== Deepest\n\n============ RESULTS ============\n")
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.SECTION_HEADER, "Deepest"),
+        (DocItemLabel.PARAGRAPH, "============ RESULTS ============"),
+    ]
