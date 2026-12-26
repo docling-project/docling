@@ -1240,6 +1240,27 @@ def test_email_backend_labels_unnamed_attachments_by_position():
     assert first == second
 
 
+def test_email_backend_keeps_real_ten_letter_attachment_filenames():
+    """A real filename shaped like a mail-parser generated name is kept."""
+    message = EmailMessage()
+    message["Subject"] = "Named attachments"
+    message["From"] = "Alice Example <alice@example.com>"
+    message["To"] = "bob@example.com"
+    message.set_content("See attached.")
+    for filename in ("attachment.txt", "references.txt"):
+        message.add_attachment(
+            b"x", maintype="text", subtype="plain", filename=filename
+        )
+
+    markdown = _convert_email(
+        message, EmailBackendOptions(list_attachments=True)
+    ).export_to_markdown()
+
+    assert "- attachment.txt (text/plain)" in markdown
+    assert "- references.txt (text/plain)" in markdown
+    assert "attachment-1" not in markdown
+
+
 def test_msg_backend_lists_attachments_when_enabled():
     in_path = Path("tests/data/email/sources/msg_with_attachment.msg")
     in_doc = InputDocument(

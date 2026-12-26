@@ -6,6 +6,7 @@ from __future__ import annotations
 import codecs
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from email.header import decode_header, make_header
@@ -74,7 +75,7 @@ _ADDRESS_SPECIALS = re.compile(r'[][()<>@,:;"\\]')
 # mail-parser gives an attachment part without a filename a random name of ten
 # lowercase letters ending in ".txt" (disposition "attachment") or ".rtf"
 # (RTF parts). The name changes on every run and hides the real content type,
-# so it is treated as unnamed here.
+# so a generated name is treated as unnamed unless a message part declares it.
 _MAILPARSER_SYNTHETIC_FILENAME = re.compile(r"[a-z]{10}\.(?:txt|rtf)")
 _ADDRESS_ESCAPES = re.compile(r'[\\"]')
 
@@ -837,6 +838,20 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         mail_date = self.mail.date
         return mail_date.isoformat() if isinstance(mail_date, datetime) else ""
 
+    def _get_declared_attachment_filenames(self) -> Counter[str]:
+        """Count the filenames that the message parts declare themselves."""
+        assert self.mail is not None
+
+        declared: Counter[str] = Counter()
+        for part in self.mail.message.walk():
+            if part.is_multipart():
+                continue
+            part_filename = part.get_filename()
+            if part_filename:
+                filename = self._decode_rfc2047(part_filename)
+                declared[self._header_safe(filename)] += 1
+        return declared
+
     def _get_attachment_labels(self) -> list[str]:
         """Return one display label per attachment (name, optional content type).
 
@@ -847,11 +862,15 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         """
         assert self.mail is not None
 
+        declared_filenames = self._get_declared_attachment_filenames()
         labels: list[str] = []
         for index, attachment in enumerate(self.mail.attachments or []):
             filename = self._header_safe(attachment.get("filename") or "")
             if _MAILPARSER_SYNTHETIC_FILENAME.fullmatch(filename):
-                filename = ""
+                if declared_filenames[filename]:
+                    declared_filenames[filename] -= 1
+                else:
+                    filename = ""
             if not filename:
                 filename = f"attachment-{index + 1}"
             content_type = self._header_safe(attachment.get("mail_content_type") or "")
