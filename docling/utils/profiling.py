@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import math
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -27,19 +28,36 @@ class ProfilingItem(BaseModel):
     start_timestamps: List[datetime] = []
 
     def total(self) -> float:
-        return np.sum(self.times)  # type: ignore
+        return float(np.sum(self.times)) if self.times else 0.0
 
     def avg(self) -> float:
-        return np.average(self.times)  # type: ignore
+        return float(np.average(self.times)) if self.times else 0.0
 
     def std(self) -> float:
-        return np.std(self.times)  # type: ignore
+        return float(np.std(self.times)) if self.times else 0.0
 
     def mean(self) -> float:
-        return np.mean(self.times)  # type: ignore
+        return float(np.mean(self.times)) if self.times else 0.0
 
     def percentile(self, perc: float) -> float:
-        return np.percentile(self.times, perc)  # type: ignore
+        return float(np.percentile(self.times, perc)) if self.times else 0.0
+
+
+def build_profiling_summary_row(
+    stage_key: str, item: ProfilingItem
+) -> dict[str, str | int | float]:
+    """Build one CLI summary row for a profiling stage using 0-100 percentiles."""
+    return {
+        "Stage": stage_key,
+        "count": item.count,
+        "total": item.total(),
+        "mean": item.avg(),
+        "median": item.percentile(50.0),
+        "min": item.percentile(0.0),
+        "max": item.percentile(100.0),
+        "0.1 percentile": item.percentile(10.0),
+        "0.9 percentile": item.percentile(90.0),
+    }
 
 
 class TimeRecorder:
@@ -49,14 +67,15 @@ class TimeRecorder:
         key: str,
         scope: ProfilingScope = ProfilingScope.PAGE,
     ):
-        if settings.debug.profile_pipeline_timings:
+        self._enabled = settings.debug.profile_pipeline_timings
+        if self._enabled:
             if key not in conv_res.timings:
                 conv_res.timings[key] = ProfilingItem(scope=scope)
             self.conv_res = conv_res
             self.key = key
 
     def __enter__(self):
-        if settings.debug.profile_pipeline_timings:
+        if self._enabled:
             self.start = time.monotonic()
             self.conv_res.timings[self.key].start_timestamps.append(
                 datetime.now(timezone.utc)
@@ -64,7 +83,7 @@ class TimeRecorder:
         return self
 
     def __exit__(self, *args):
-        if settings.debug.profile_pipeline_timings:
+        if self._enabled:
             elapsed = time.monotonic() - self.start
             self.conv_res.timings[self.key].times.append(elapsed)
             self.conv_res.timings[self.key].count += 1
@@ -119,6 +138,8 @@ class TimeIntervalRecorder:
             return
         if self._closed:
             raise RuntimeError("add() called on a closed TimeIntervalRecorder")
+        if not math.isfinite(secs) or secs < 0:
+            raise ValueError(f"secs must be a finite non-negative number, got {secs!r}")
         self._total += secs
 
     def close(self) -> None:

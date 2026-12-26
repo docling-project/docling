@@ -138,7 +138,7 @@ from docling.datamodel.vlm_engine_options import (
 )
 from docling.datamodel.vlm_prompts import DocLangTask
 from docling.utils.mediawiki_input import is_mediawiki_xml_file
-from docling.utils.profiling import ProfilingItem
+from docling.utils.profiling import ProfilingItem, build_profiling_summary_row
 from docling.utils.progress import ProgressPrinter
 
 # The local model stack (scipy, torch, packaging, …) is absent on lightweight
@@ -840,17 +840,7 @@ def export_documents(
                 for col in metric_columns:
                     table.add_column(col, style="bold")
                 for stage_key, item in conv_res.timings.items():
-                    col_dict = {
-                        "Stage": stage_key,
-                        "count": item.count,
-                        "total": item.total(),
-                        "mean": item.avg(),
-                        "median": item.percentile(0.5),
-                        "min": item.percentile(0.0),
-                        "max": item.percentile(1.0),
-                        "0.1 percentile": item.percentile(0.1),
-                        "0.9 percentile": item.percentile(0.9),
-                    }
+                    col_dict = build_profiling_summary_row(stage_key, item)
                     row_values = [str(col_dict[col]) for col in metric_columns]
                     table.add_row(*row_values)
 
