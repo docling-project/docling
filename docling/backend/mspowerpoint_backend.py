@@ -79,6 +79,7 @@ from docling.backend.utils.archive_limits import (
 from docling.backend.utils.chartex import CHARTEX_NAMESPACE, read_chartex
 from docling.backend.utils.charts import (
     ChartContent,
+    align_to_categories,
     build_chart_grid,
     build_chart_table,
     chart_points_to_list,
@@ -2212,7 +2213,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         The series of every plot become columns in drawing order, so a
         combination chart keeps its line series next to its column series.
         The categories come from the first plot that has them, and the title of
-        that plot's category axis goes in the top-left cell.
+        that plot's category axis goes in the top-left cell. A later plot can
+        have its own category axis, and its values then go to the rows of their
+        labels (see ``align_to_categories``).
 
         Args:
             chart: A python-pptx ``Chart`` object.
@@ -2226,11 +2229,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         max_rows = max_chart_data_rows(1 + num_series)
         category_levels: list[list[str]] = []
         categories: list[str] = []
+        category_axis = None
         corner = ""
         columns: list[tuple[str, list[str]]] = []
         for x_chart in plots:
+            axis = self._category_axis(chart, x_chart)
+            own_categories: list[str] = []
             if not categories and not category_levels:
-                axis = self._category_axis(chart, x_chart)
+                category_axis = axis
                 ser = x_chart.find(qn("c:ser"))
                 category_levels = read_chart_category_levels(
                     ser.find(qn("c:cat")) if ser is not None else None, max_rows
@@ -2238,11 +2244,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 if not category_levels:
                     categories = self._category_labels(chart, axis, x_chart, max_rows)
                 corner = self._axis_title_text(axis) if axis is not None else ""
+            elif axis is not None and axis is not category_axis:
+                # The hidden second axis of a date chart shows serial numbers.
+                # The format of the first axis makes the same dates equal.
+                own_categories = self._category_labels(
+                    chart, category_axis, x_chart, max_rows
+                )
             for ser, _ in self._plot_series(x_chart):
                 # python-pptx's series.name reads cached references only, not c:tx/c:v.
                 names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
                 name = names[0] if names else ""
                 values = self._series_values(ser, x_chart, max_rows)
+                if own_categories:
+                    values = align_to_categories(values, own_categories, categories)
                 columns.append((name, values))
 
         if not columns:

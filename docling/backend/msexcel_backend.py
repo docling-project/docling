@@ -73,6 +73,7 @@ from docling.backend.utils.archive_limits import (
 )
 from docling.backend.utils.charts import (
     MAX_CHART_TABLE_CELLS,
+    align_to_categories,
     build_category_levels,
     build_chart_grid,
     build_chart_table,
@@ -2892,6 +2893,20 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 labels.append(label)
         return labels or [PictureClassificationLabel.OTHER_CHART]
 
+    @staticmethod
+    def _category_axis_id(plot: Any) -> int | None:
+        """Return the id of the axis that holds a plot's categories.
+
+        Args:
+            plot: An openpyxl chart object.
+
+        Returns:
+            The axis id, or None for a pie or doughnut plot, which has no axis.
+        """
+        if isinstance(plot, (PieChart, PieChart3D, DoughnutChart, ProjectedPieChart)):
+            return None
+        return plot.x_axis.axId
+
     @classmethod
     def _category_axis_title(cls, plot: Any) -> str:
         """Return the title of the axis that holds a plot's categories.
@@ -2962,7 +2977,9 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         The series of every plot become columns in drawing order, so a
         combination chart keeps its line series next to its column series.
         The categories come from the first series that has them, and the title
-        of its plot's category axis goes in the top-left cell.
+        of its plot's category axis goes in the top-left cell. A later plot can
+        have its own category axis, and its values then go to the rows of their
+        labels (see ``align_to_categories``).
 
         The table has at most ``MAX_CHART_TABLE_CELLS`` cells, so each column
         reads at most its share of them from the workbook.
@@ -2986,6 +3003,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
 
         category_levels: list[list[str]] = []
         categories: list[str] = []
+        category_axis_id: int | None = None
         corner = ""
         for plot, series in plot_series:
             if series.cat is not None and series.cat.multiLvlStrRef is not None:
@@ -3003,16 +3021,24 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
             cat_ref = self._ref_formula(series.cat) or self._ref_formula(series.xVal)
             if cat_ref:
                 categories = self._resolve_reference(cat_ref, column_cells)
+                category_axis_id = self._category_axis_id(plot)
                 corner = self._category_axis_title(plot)
                 break
 
         columns: list[tuple[str, list[str]]] = []
 
-        for _, series in plot_series:
+        for plot, series in plot_series:
             value_ref = self._ref_formula(series.val) or self._ref_formula(series.yVal)
             values = (
                 self._resolve_reference(value_ref, column_cells) if value_ref else []
             )
+            # Plots on one axis share the categories of its first series.
+            axis_id = self._category_axis_id(plot)
+            if categories and axis_id is not None and axis_id != category_axis_id:
+                own_ref = self._ref_formula(plot.series[0].cat)
+                if own_ref:
+                    own_categories = self._resolve_reference(own_ref, column_cells)
+                    values = align_to_categories(values, own_categories, categories)
 
             name_ref = self._ref_formula(series.tx)
             if name_ref:

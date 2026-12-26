@@ -311,3 +311,46 @@ def test_chart_category_levels(tmp_path: Path, depth: int):
         ]
     )
     assert _grid(_only_chart(path)) == expected
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        # Each label names one row, so the values follow the labels.
+        (("Jun", "Apr", "May"), ["103", "201", "347"]),
+        # Labels that do not name one row each leave the values in place.
+        (("Jun", "Apr", "Apr"), ["347", "103", "201"]),
+        (("Q1", "Q2", "Q3"), ["347", "103", "201"]),
+    ],
+)
+def test_second_category_axis_places_values_by_label(
+    tmp_path: Path, labels: tuple[str, ...], expected: list[str]
+):
+    """A line plot has its own category axis, with labels in another order."""
+    workbook = Workbook()
+    sheet = workbook.worksheets[0]
+    sheet.append(["Month", "Orders", "Month", "Revenue"])
+    for row in zip(("Apr", "May", "Jun"), (15, 22, 39), labels, (347, 103, 201)):
+        sheet.append(row)
+    bars, lines = BarChart(), LineChart()
+    for plot, column in ((bars, 1), (lines, 3)):
+        plot.add_data(
+            Reference(sheet, min_col=column + 1, min_row=1, max_row=4),
+            titles_from_data=True,
+        )
+        plot.set_categories(Reference(sheet, min_col=column, min_row=2, max_row=4))
+    lines.x_axis.axId = 300
+    lines.y_axis.axId = 200
+    bars += lines
+    sheet.add_chart(bars, "F2")
+    path = tmp_path / "two_category_axes.xlsx"
+    workbook.save(path)
+
+    grid = _grid(_only_chart(path))
+
+    assert [row[:2] for row in grid[1:]] == [
+        ["Apr", "15"],
+        ["May", "22"],
+        ["Jun", "39"],
+    ]
+    assert [row[2] for row in grid[1:]] == expected

@@ -33,7 +33,10 @@ _LINES = {
 
 
 def _save_combo_chart_deck(
-    path: Path, second_plot: str = "lineChart", linked_axis_title: bool = False
+    path: Path,
+    second_plot: str = "lineChart",
+    linked_axis_title: bool = False,
+    second_plot_order: Optional[list[int]] = None,
 ) -> None:
     """Save a deck whose chart draws columns and a second plot on a second axis.
 
@@ -48,7 +51,8 @@ def _save_combo_chart_deck(
     ``General`` number format, so it shows serial numbers, not dates. The
     category axis is titled "Region Position" and the value axes "Bar Sales".
     With ``linked_axis_title`` the category axis title is linked to a cell, so
-    its text is in a cell cache instead of in rich text.
+    its text is in a cell cache instead of in rich text. ``second_plot_order``
+    gives the months of the second plot, by index, in the order of its own axis.
     """
     import copy
 
@@ -97,6 +101,12 @@ def _save_combo_chart_deck(
     for ser in bar_chart.findall(qn("c:ser"))[len(_BARS) :]:
         for invert in ser.findall(qn("c:invertIfNegative")):
             ser.remove(invert)
+        if second_plot_order is not None:
+            for source in (ser.find(qn("c:cat")), ser.find(qn("c:val"))):
+                texts = source.xpath(".//c:pt/c:v")
+                shown = [texts[month].text for month in second_plot_order]
+                for text, value in zip(texts, shown):
+                    text.text = value
         second.append(ser)
     if second_plot == "lineChart":
         etree.SubElement(second, qn("c:marker")).set("val", "1")
@@ -288,6 +298,20 @@ def test_combo_chart_lists_each_plot_type_and_keeps_all_series(tmp_path: Path):
     assert grid[0][1:] == ["East", "West", "North", "South", "Margin", "Target"]
     assert grid[1][1:] == ["85", "94", "91", "71", "0.126", "0.091"]
     assert len(grid) == 1 + len(_MONTHS)
+
+
+def test_second_category_axis_in_another_order_keeps_its_months(tmp_path: Path):
+    """A plot on its own category axis can list the months in another order.
+
+    Its values go to the rows of their months, so the table is the same as for
+    a chart whose two axes have one order. The second axis is a hidden text
+    axis, so its months are serial numbers in the file.
+    """
+    same, other = tmp_path / "same.pptx", tmp_path / "other.pptx"
+    _save_combo_chart_deck(same)
+    _save_combo_chart_deck(other, second_plot_order=[*range(6, 12), *range(6)])
+
+    assert _grid(_only_chart(other)) == _grid(_only_chart(same))
 
 
 def test_stock_plot_keeps_its_series_next_to_the_other_plots(tmp_path: Path):
