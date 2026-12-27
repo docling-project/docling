@@ -107,6 +107,8 @@ class AcceleratorOptions(BaseSettings):
             )
             # Check if to set the num_threads from the alternative envvar
             if input_num_threads is None or blank_env_num_threads:
+                if blank_env_num_threads:
+                    data.pop("num_threads", None)
                 omp_num_threads = os.getenv("OMP_NUM_THREADS")
                 if (
                     not (docling_num_threads and docling_num_threads.strip())

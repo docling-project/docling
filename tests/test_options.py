@@ -133,6 +133,11 @@ def test_accelerator_options():
     os.environ["OMP_NUM_THREADS"] = "8"
     ao8 = AcceleratorOptions()
     assert ao8.num_threads == 8
+    # Fall back to default when DOCLING_NUM_THREADS is blank and OMP_NUM_THREADS is unset or invalid
+    del os.environ["OMP_NUM_THREADS"]
+    assert AcceleratorOptions().num_threads == 4
+    os.environ["OMP_NUM_THREADS"] = "0"
+    assert AcceleratorOptions().num_threads == 4
     del os.environ["DOCLING_NUM_THREADS"]
     del os.environ["OMP_NUM_THREADS"]
 
