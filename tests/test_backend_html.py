@@ -3600,6 +3600,38 @@ def test_gfm_task_list_renders_checkbox_with_text():
     assert markdown == "- [x] done\n- [ ] todo"
 
 
+def test_task_list_keeps_text_after_wrapped_checkbox():
+    doc = _convert_html(
+        b"<ul>"
+        b"<li><label><input type='checkbox' checked disabled>"
+        b"<span class='task-list-indicator'></span></label> Publish <em>notes</em></li>"
+        b"<li><label><input type='checkbox'></label> Review</li>"
+        b"<li><label><input type='radio'></label> Archive</li>"
+        b"</ul>"
+    )
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.CHECKBOX_SELECTED, "Publish notes"),
+        (DocItemLabel.CHECKBOX_UNSELECTED, "Review"),
+        (DocItemLabel.CHECKBOX_UNSELECTED, "Archive"),
+    ]
+    assert (
+        doc.export_to_markdown() == "- [x] Publish notes\n- [ ] Review\n- [ ] Archive"
+    )
+
+
+def test_task_list_does_not_share_text_between_wrapped_checkboxes():
+    doc = _convert_html(
+        b"<ul>"
+        b"<li><label><input type='checkbox'></label> Draft</li>"
+        b"<li><label><input type='checkbox'></label>"
+        b"<label><input type='checkbox'>Review</label></li>"
+        b"</ul>"
+    )
+
+    assert [item.text for item in doc.texts] == ["Draft", "", "Review"]
+
+
 def test_task_list_item_keeps_nested_content_list_item():
     # An <li> holding a checkbox plus real block content still gets its list
     # item; only the pure checkbox+text form is consumed by the checkbox.

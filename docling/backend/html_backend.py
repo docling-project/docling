@@ -3446,12 +3446,14 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             return list_item
 
     def _emit_task_list_inputs(
-        self, inputs_in_li: list[Tag], doc: DoclingDocument
+        self, li: Tag, inputs_in_li: list[Tag], doc: DoclingDocument
     ) -> None:
         """Emit the checkbox items of a task-list <li> under the list group."""
         for input_tag in inputs_in_li:
             if isinstance(input_tag, Tag):
-                self._emit_input(input_tag, doc)
+                self._emit_input(
+                    input_tag, doc, task_item=li if len(inputs_in_li) == 1 else None
+                )
 
     def _is_task_list_item(
         self, li: Tag, inputs_in_li: list[Tag], custom_checkboxes_in_li: list[Tag]
@@ -3722,7 +3724,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
                 if list_item or inputs_in_li or custom_checkboxes_in_li:
                     if task_list_inputs:
-                        self._emit_task_list_inputs(inputs_in_li, doc)
+                        self._emit_task_list_inputs(li, inputs_in_li, doc)
                         continue
 
                     with self._use_list_item_context(list_item):
@@ -5861,7 +5863,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         return docling_pic.get_ref()
 
-    def _emit_input(self, input_tag: Tag, doc: DoclingDocument) -> Optional[RefItem]:
+    def _emit_input(
+        self, input_tag: Tag, doc: DoclingDocument, *, task_item: Optional[Tag] = None
+    ) -> Optional[RefItem]:
         if self._is_suppressed_tag(input_tag):
             return None
         input_type = self._get_attr_as_string(input_tag, "type").lower()
@@ -5882,7 +5886,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 # sibling text inside its list item, e.g. <li><input checked>done</li>.
                 # That text is the checkbox's label. Only plain-list parents are
                 # considered, so nested blocks cannot leak into the label.
-                input_parent = input_tag.parent
+                # The input may also sit in an inline wrapper without text, such as
+                # an empty <label>. The list handler then passes the task item.
+                input_parent = task_item if task_item is not None else input_tag.parent
                 if (
                     isinstance(input_parent, Tag)
                     and input_parent.name == "li"
