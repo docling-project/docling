@@ -4537,10 +4537,23 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         """
         elem_ref: list[RefItem] = []
         table: Table = Table(element, self.docx_obj)
-        rows = [
-            _Row(tr, table)
-            for tr in MsWordDocumentBackend._unwrapped_children(element, "tr")
-        ]
+        rows: list[_Row] = []
+        merge_breaks: dict[int, set[int]] = {}
+        for tr in self._unwrapped_children(element, "tr"):
+            row = _Row(tr, table)
+            if tr.find("./w:trPr/w:del", namespaces=_OOXML_NAMESPACES) is None:
+                rows.append(row)
+                continue
+
+            # A deleted merge anchor must not attach later cells to the row above.
+            col = row.grid_cols_before
+            for tc in self._row_cells(tr):
+                if tc.vMerge == ST_Merge.RESTART:
+                    merge_breaks.setdefault(len(rows), set()).add(col)
+                col += tc.grid_span
+
+        if not rows:
+            return elem_ref
         num_rows = len(rows)
         # Some producers omit the grid or declare fewer columns than the rows use.
         grid = element.find(qn("w:tblGrid"))
@@ -4585,6 +4598,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         open_cells: dict[int, TableCell] = {}
         for row_idx, row in enumerate(rows):
+            for col in merge_breaks.get(row_idx, ()):
+                open_cells.pop(col, None)
             grid_col = row.grid_cols_before
             for tc in MsWordDocumentBackend._row_cells(row._tr):
                 if grid_col >= num_cols:
