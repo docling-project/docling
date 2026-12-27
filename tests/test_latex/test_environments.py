@@ -323,6 +323,35 @@ def test_latex_code_environment_in_environment_definition(definition):
     ] == [(DocItemLabel.TITLE, "Paper"), (DocItemLabel.TEXT, "Run x = 1 now.")]
 
 
+@pytest.mark.parametrize(
+    "document",
+    ["%s", "\\documentclass{article}\n\\begin{document}\n%s\n\\end{document}\n"],
+    ids=["no_document_environment", "in_the_body"],
+)
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\newcommand{\\bcode}{\\begin{lstlisting}}",
+        "\\newenvironment{py}{\\begin{minted}{python}}{\\end{minted}}",
+        "\\renewenvironment{py}{\n\\begin{minted}{python}\n}{\n\\end{minted}\n}",
+    ],
+)
+def test_latex_code_environment_in_definition_outside_preamble(document, definition):
+    """A definition in a chapter file or in the body does not hide what follows."""
+    content = (
+        f"Before.\n\n{definition}\n\nMiddle.\n\n"
+        "\\begin{lstlisting}\n$ ls\n\\end{lstlisting}\n\nAfter."
+    )
+    doc = _convert((document % content).encode())
+
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "Before.",
+        "Middle.",
+        "$ ls",
+        "After.",
+    ]
+
+
 def test_latex_subequations_environment():
     """Test subequations wrapper environment passes through inner equations."""
     latex_content = rb"""

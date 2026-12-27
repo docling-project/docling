@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -158,6 +159,7 @@ except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
 
 
+@lru_cache(maxsize=1)
 def _document_start(source: str) -> int:
     """Return the index of ``\\begin{document}``, or -1. One in a comment is not it."""
     start = source.find(r"\begin{document}")
