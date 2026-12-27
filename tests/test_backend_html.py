@@ -332,6 +332,125 @@ def test_table_zero_span_defaults_to_one():
     ]
 
 
+@pytest.mark.parametrize("section", ["", "thead", "tbody", "tfoot", "TBODY"])
+def test_table_in_row_outside_cell_becomes_a_sibling(section: str) -> None:
+    section_open = f"<{section}>" if section else ""
+    section_close = f"</{section}>" if section else ""
+    source = (
+        f"<table>{section_open}<tr><td>Summary</td></tr><tr>"
+        "<table><tr><td>Invoice 42 is paid.</td></tr></table>"
+        "<table><tr><td>Second invoice.</td></tr></table>"
+        "<td><p>After the invoices.</p></td></tr>"
+        f"{section_close}</table><p>After the tables.</p>"
+    )
+    stream = DocumentStream(name="invoice.html", stream=BytesIO(source.encode()))
+    doc = DocumentConverter().convert(stream).document
+
+    assert [ref.resolve(doc) for ref in doc.body.children] == [
+        *doc.tables,
+        *doc.texts,
+    ]
+    expected = ["Summary", "Invoice 42 is paid.", "Second invoice."]
+    assert [table.data.grid[0][0].text for table in doc.tables] == expected
+    for export in (doc.export_to_html(), doc.export_to_markdown()):
+        positions = [
+            export.index(text)
+            for text in [*expected, "After the invoices.", "After the tables."]
+        ]
+        assert positions == sorted(positions)
+
+
+@pytest.mark.parametrize(
+    "following",
+    [
+        "<td>{}</td></tr>",
+        "</tr><tr><td>{}</td></tr>",
+        "{}</tr>",
+        "</tr>{}",
+    ],
+)
+def test_heading_after_table_in_row_keeps_preceding_text(following: str) -> None:
+    source = (
+        "<table><tr><td>Invoice 42</td></tr><tr><td>Order</td><td>1001</td>"
+        "<table><tr><td>Total due</td><td>150 EUR</td></tr></table>"
+        + following.format("<h2>Payment terms</h2><p>Pay within 30 days.</p>")
+        + "</table>"
+    )
+    doc = _convert_html(source.encode())
+
+    assert [table.content_layer for table in doc.tables] == [ContentLayer.BODY] * 2
+    assert [cell.text for cell in doc.tables[0].data.grid[1]] == ["Order", "1001"]
+    for export in (doc.export_to_markdown(), doc.export_to_html()):
+        for text in (
+            "Invoice 42",
+            "Total due",
+            "150 EUR",
+            "Payment terms",
+            "Pay within 30 days.",
+        ):
+            assert export.count(text) == 1
+
+
+def test_heading_after_table_in_row_stays_local_to_the_table() -> None:
+    doc = _convert_html(
+        b"<table><tr><td>Summary</td></tr><tr>"
+        b"<table><tr><td>Invoice</td></tr></table></tr>"
+        b"<tr><td><h2>Terms</h2><p>Payment</p></td></tr></table>"
+        b"<p>Outside</p>"
+    )
+
+    assert doc.texts[-1].text == "Outside"
+    assert doc.texts[-1].parent == doc.body.get_ref()
+
+
+def test_table_in_row_preserves_following_cells_and_rows() -> None:
+    doc = _convert_html(
+        b"<table><tr><th>Item</th><th>Price</th></tr><tr>"
+        b"<table><tr><td>Fruit</td></tr></table></tr>"
+        b"<tr><td>Apple</td><td>10</td></tr>"
+        b"<tr><td>Pear</td><td>20</td></tr></table>"
+    )
+
+    assert [table.data.num_rows for table in doc.tables] == [1, 1]
+    assert [item.text for item in doc.texts] == ["Apple", "10", "Pear", "20"]
+
+
+@pytest.mark.parametrize("cell", ["td", "th"])
+def test_table_inside_cell_stays_nested(cell: str) -> None:
+    doc = _convert_html(
+        (
+            f"<table><tr><{cell}>"
+            "<table><tr><td><strong>Cell content.</strong></td></tr></table>"
+            f"</{cell}></tr></table>"
+        ).encode()
+    )
+
+    outer, inner = doc.tables
+    assert doc.body.children == [outer.get_ref()]
+    assert inner.data.grid[0][0].text == "Cell content."
+    rich_cell = outer.data.grid[0][0]
+    assert isinstance(rich_cell, RichTableCell)
+    assert rich_cell.ref is not None
+    assert [ref.resolve(doc) for ref in rich_cell.ref.resolve(doc).children] == [inner]
+
+
+@pytest.mark.parametrize(
+    "outer_attributes", ["hidden", 'style="display: none"', 'aria-hidden="true"']
+)
+def test_table_in_hidden_row_is_not_recovered(outer_attributes: str) -> None:
+    doc = _convert_html(
+        (
+            "<p>Visible.</p><table>"
+            f"<tr {outer_attributes}>"
+            "<table><tr><td>Hidden invoice.</td></tr></table>"
+            "</tr></table>"
+        ).encode()
+    )
+
+    assert doc.export_to_markdown() == "Visible."
+    assert [table.data.table_cells for table in doc.tables] == [[]]
+
+
 def test_table_cell_text_separates_inline_text_from_block():
     # Inline text directly inside a <td> followed by a <p> used to be
     # concatenated without a separator in TableCell.text ("Kingdomof Norway").
