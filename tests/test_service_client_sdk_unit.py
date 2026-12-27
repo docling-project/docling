@@ -3276,6 +3276,66 @@ def test_convert_download_failure_degrades_gracefully(tmp_path: Path) -> None:
             client.convert(source)
 
 
+@pytest.mark.parametrize("many", [False, True], ids=["convert", "convert_all"])
+def test_presigned_result_with_multiple_documents_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, many: bool
+) -> None:
+    response = _presigned_response(
+        [
+            {
+                "artifact_type": "json",
+                "mime_type": "application/json",
+                "uri": "https://dl.example.org/sample.json",
+            }
+        ]
+    )
+    response.documents = [
+        response.documents[0].model_copy(update={"filename": name})
+        for name in ("a.pdf", "b.pdf", "c.pdf")
+    ]
+    response.num_converted = response.num_succeeded = len(response.documents)
+
+    async def fake_each(self, items, **kwargs):
+        for item in items:
+            yield item, response
+
+    async def fake_download_async(self, uri):
+        return _embedded_json_bytes()
+
+    source = tmp_path / "archive.zip"
+    source.write_bytes(b"PK\x03\x04")
+    message = (
+        "Presigned result contained 3 documents. "
+        "The client returns one document per source. Convert the files separately."
+    )
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        if many:
+            monkeypatch.setattr(_ASYNC_CLIENT, "submit_and_retrieve_each", fake_each)
+            client._download_artifact_bytes_async = MethodType(
+                fake_download_async, client
+            )
+            (result,) = client.convert_all([source])
+            assert result.status == ConversionStatus.FAILURE
+            assert [error.error_message for error in result.errors] == [message]
+        else:
+            client._submit_convert_task = MethodType(
+                lambda self, **kwargs: _status_response("task-x", "pending"), client
+            )
+            client._wait_for_terminal_status = MethodType(
+                lambda self, task_id, timeout: _status_response(task_id, "success"),
+                client,
+            )
+            client._fetch_presigned_result = MethodType(
+                lambda self, task_id, last_status: response, client
+            )
+            client._download_artifact_bytes = MethodType(
+                lambda self, uri: _embedded_json_bytes(), client
+            )
+            with pytest.raises(ConversionError) as exc:
+                client.convert(source)
+            assert message in str(exc.value)
+
+
 def test_convert_presigned_failed_item_preserves_server_errors(tmp_path: Path) -> None:
     # A server-side FAILURE arrives with the real status/errors and no document
     # artifacts; materialization must surface those, not a generic "no artifact".
