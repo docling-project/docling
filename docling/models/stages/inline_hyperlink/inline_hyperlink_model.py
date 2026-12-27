@@ -62,7 +62,7 @@ class LinkedPage(PageChars):
         self.uris: list[str | None] = uris.tolist()
 
 
-# Returns a 1-based page, or None when it has no links or cannot be read.
+# Returns a 1-based page, or None when it cannot be read.
 LinkedPageLookup = Callable[[int], LinkedPage | None]
 
 
@@ -99,12 +99,18 @@ class InlineHyperlinkModel:
                     backend.path_or_stream,
                     password.get_secret_value() if password else None,
                 ) as pdf:
-                    self.link_items(document, _LinkedPageCache(pdf).get)
+                    pages = _LinkedPageCache(pdf)
+                    self.link_items(document, pages.get, pages.has_links)
             except Exception as exc:
                 _log.warning(f"Inline hyperlink recovery failed: {exc}")
         return document
 
-    def link_items(self, document: DoclingDocument, page_for: LinkedPageLookup) -> None:
+    def link_items(
+        self,
+        document: DoclingDocument,
+        page_for: LinkedPageLookup,
+        has_links: Callable[[int], bool],
+    ) -> None:
         """Put each link on the text it covers, in every body text and list item."""
         referenced = referenced_items(document)
         # Compute first: applying a rewrite adds items to the document.
@@ -113,6 +119,7 @@ class InlineHyperlinkModel:
             for item, _ in document.iterate_items(with_groups=False)
             if isinstance(item, TextItem)
             and is_candidate(document, item, referenced)
+            and any(has_links(prov.page_no) for prov in item.prov)
             and (runs := _linked_runs(document, item, page_for))
         ]
         for item, (runs, links, provs) in found:
@@ -124,24 +131,32 @@ class InlineHyperlinkModel:
 
 
 class _LinkedPageCache:
-    """Read each page once, and its characters only when it has links."""
+    """Look up pages. Links are quick to read, so they show which characters to read."""
 
     def __init__(self, pdf):
         self.pdf = pdf
+        self.linked: dict[int, bool] = {}
         self.pages: dict[int, LinkedPage | None] = {}
+
+    def has_links(self, page_no: int) -> bool:
+        if page_no not in self.linked:
+            # PDFium reports a page it cannot read only by raising.
+            try:
+                self.linked[page_no] = bool(read_page_links(self.pdf, page_no - 1))
+            except Exception as exc:
+                _log.debug(f"Cannot read links of page {page_no}: {exc}")
+                self.linked[page_no] = False
+        return self.linked[page_no]
 
     def get(self, page_no: int) -> LinkedPage | None:
         if page_no not in self.pages:
-            # PDFium reports a page it cannot read only by raising.
             try:
-                links = read_page_links(self.pdf, page_no - 1)
-                self.pages[page_no] = (
-                    LinkedPage(read_page_chars(self.pdf, page_no - 1), links)
-                    if links
-                    else None
+                self.pages[page_no] = LinkedPage(
+                    read_page_chars(self.pdf, page_no - 1),
+                    read_page_links(self.pdf, page_no - 1),
                 )
             except Exception as exc:
-                _log.debug(f"Cannot read links of page {page_no}: {exc}")
+                _log.debug(f"Cannot read characters of page {page_no}: {exc}")
                 self.pages[page_no] = None
         return self.pages[page_no]
 

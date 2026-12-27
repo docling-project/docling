@@ -33,6 +33,9 @@ _INVISIBLE_RENDER_MODES = frozenset({3, 7})
 # Each link box is compared with every character of its page, and a small file can repeat
 # one box many times. Links past this limit are ignored.
 MAX_PAGE_LINK_BOXES = 10_000
+# Links of a small file can share one long URI, and each link keeps its own copy. Links
+# with a longer URI are ignored.
+MAX_LINK_URI_BYTES = 2048
 
 
 @dataclass(frozen=True)
@@ -153,6 +156,8 @@ def read_page_links(pdf: pdfium.PdfDocument, page_index: int) -> list[PdfLink]:
                 ):
                     continue
                 length = pdfium_c.FPDFAction_GetURIPath(pdf.raw, action, None, 0)
+                if length > MAX_LINK_URI_BYTES:
+                    continue
                 buffer = ctypes.create_string_buffer(length)
                 pdfium_c.FPDFAction_GetURIPath(pdf.raw, action, buffer, length)
                 uri = buffer.value.decode("utf-8", errors="replace")

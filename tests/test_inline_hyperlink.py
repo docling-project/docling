@@ -5,6 +5,7 @@
 
 from pathlib import Path
 
+import pypdfium2 as pdfium
 import pytest
 from docling_core.types.doc import (
     BoundingBox,
@@ -28,6 +29,7 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.models.stages.inline_hyperlink.inline_hyperlink_model import (
     InlineHyperlinkModel,
     LinkedPage,
+    _LinkedPageCache,
 )
 from docling.utils import pdf_char_geometry
 from docling.utils.pdf_char_geometry import (
@@ -109,7 +111,7 @@ def _apply(document: DoclingDocument, pdf_path: Path) -> DoclingDocument:
     model = InlineHyperlinkModel(InlineHyperlinkOptions(enabled=True))
     with open_pdf(pdf_path) as pdf:
         page = LinkedPage(read_page_chars(pdf, 0), read_page_links(pdf, 0))
-        model.link_items(document, lambda page_no: page)
+        model.link_items(document, lambda page_no: page, lambda page_no: True)
     return document
 
 
@@ -188,7 +190,7 @@ def test_links_part_of_a_text_without_spaces():
     )
     document = _document(text)
     InlineHyperlinkModel(InlineHyperlinkOptions(enabled=True)).link_items(
-        document, lambda page_no: page
+        document, lambda page_no: page, lambda page_no: True
     )
 
     assert document.export_to_markdown() == f"詳見[使用手冊]({DEMO})說明"
@@ -227,6 +229,41 @@ def test_link_boxes_of_a_page_are_limited(tmp_path, monkeypatch):
 
     with open_pdf(pdf_path) as pdf:
         assert [len(link.boxes) for link in read_page_links(pdf, 0)] == [2, 1]
+
+
+def test_link_with_a_very_long_uri_is_ignored(tmp_path):
+    """Annotations can share one long URI, and each would keep a copy of it."""
+    links = [("[50 698 80 712]", DEMO + "a" * 2048), _LINKS[1]]
+    pdf_path = _write_pdf(tmp_path / "a.pdf", [_LINE], links)
+
+    with open_pdf(pdf_path) as pdf:
+        assert [link.uri for link in read_page_links(pdf, 0)] == [DECK]
+
+
+def test_run_after_a_page_break_is_located_on_its_own_page(tmp_path):
+    """The second page has no links, but its characters locate the text after the break."""
+    first, second = "Read the manual before you start any work here, then", "follow it"
+    pages = [
+        _write_pdf(tmp_path / "a.pdf", [(700, first)], [("[102 698 141 712]", DEMO)]),
+        _write_pdf(tmp_path / "b.pdf", [(700, second)], []),
+    ]
+    joined = pdfium.PdfDocument.new()
+    for page in pages:
+        joined.import_pages(pdfium.PdfDocument(page))
+    joined.save(tmp_path / "joined.pdf")
+
+    document = _document(f"{first} {second}")
+    document.add_page(page_no=2, size=Size(width=612, height=792))
+    prov = document.texts[0].prov
+    prov.append(prov[0].model_copy(update={"page_no": 2}))
+    with open_pdf(tmp_path / "joined.pdf") as pdf:
+        cache = _LinkedPageCache(pdf)
+        model = InlineHyperlinkModel(InlineHyperlinkOptions(enabled=True))
+        model.link_items(document, cache.get, cache.has_links)
+
+    last = document.texts[-1]
+    assert last.text.endswith("then follow it")
+    assert [p.page_no for p in last.prov] == [1, 2]
 
 
 def test_text_without_links_is_unchanged(tmp_path):
