@@ -320,16 +320,27 @@ def convert_to_modern_format(
             input_path = source
 
         with _isolated_libreoffice_profile() as profile_arg:
-            _run_hardened_soffice(
-                _build_soffice_command(
-                    libreoffice_cmd,
-                    profile_arg,
-                    target_format=target_suffix,
-                    outdir=str(tmp_dir),
-                    input_path=str(input_path),
-                ),
-                timeout_s=timeout_s,
-            )
+            try:
+                _run_hardened_soffice(
+                    _build_soffice_command(
+                        libreoffice_cmd,
+                        profile_arg,
+                        target_format=target_suffix,
+                        outdir=str(tmp_dir),
+                        input_path=str(input_path),
+                    ),
+                    timeout_s=timeout_s,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(
+                    f"LibreOffice timed out after {timeout_s}s converting "
+                    f".{source_suffix} to .{target_suffix}"
+                ) from exc
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"LibreOffice failed with exit status {exc.returncode} "
+                    f"converting .{source_suffix} to .{target_suffix}"
+                ) from exc
 
         converted_path = tmp_dir / (input_path.stem + "." + target_suffix)
         if not converted_path.exists():
