@@ -125,9 +125,15 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
             _log.debug(f"Found {len(self.content_files)} content files in EPUB")
         except ArchiveLimitError as e:
             _log.error(f"EPUB archive exceeds the configured limits: {e}")
+            if self.epub_zip is not None:
+                self.epub_zip.close()
+                self.epub_zip = None
             raise
         except Exception as e:
             _log.error(f"Failed to initialize EPUB backend: {e}")
+            if self.epub_zip is not None:
+                self.epub_zip.close()
+                self.epub_zip = None
             raise DocumentLoadError(
                 f"Could not initialize EPUB backend for file with hash {self.document_hash}."
             ) from e
