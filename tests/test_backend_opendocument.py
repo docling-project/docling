@@ -2523,6 +2523,73 @@ def test_ods_repeated_content_is_limited(
     assert "max_repeated_cells" in caplog.text
 
 
+def _add_ods_sheet_style(ods: OdfDocument, name: str, display: str) -> None:
+    """Add a sheet style with ``table:display``, as Calc saves it."""
+    style = Style("table", name=name)
+    style.set_properties(area="table", **{"table:display": display})
+    ods.insert_style(style, automatic=True)
+
+
+def test_ods_hidden_sheet_goes_to_invisible_layer(tmp_path: Path):
+    """A hidden sheet is left out of the export.
+
+    All its content stays available in ``ContentLayer.INVISIBLE``: tables, the
+    paragraphs of a rich cell, and pictures. A sheet is visible if its style
+    says so, does not exist, or is not set.
+    """
+    ods = OdfDocument("spreadsheet")
+    ods.body.clear()
+    _add_ods_sheet_style(ods, "ta_shown", "true")
+    _add_ods_sheet_style(ods, "ta_hidden", "false")
+    image_path = tmp_path / "logo.png"
+    Image.new("RGB", (4, 4), "red").save(image_path)
+    image_uri = ods.add_file(str(image_path))
+
+    for name, style_name in [
+        ("Shown", "ta_shown"),
+        ("Hidden", "ta_hidden"),
+        ("Unknown style", "ta_missing"),
+        ("No style", None),
+    ]:
+        sheet = Table(name, style=style_name)
+        sheet.set_value("A1", f"{name} value")
+        rich_cell = Cell()
+        rich_cell.append(Paragraph(f"{name} first"))
+        rich_cell.append(Paragraph(f"{name} second"))
+        sheet.set_cell("B1", rich_cell)
+        shapes = Element.from_tag("table:shapes")
+        shapes.append(Frame.image_frame(image_uri, size=("1cm", "1cm")))
+        sheet.insert(shapes, position=0)
+        ods.body.append(sheet)
+    path = tmp_path / "hidden_sheet.ods"
+    ods.save(str(path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path).document
+    )
+
+    layers_by_page: dict[int, set[ContentLayer]] = {}
+    for item in [*document.tables, *document.pictures]:
+        layers_by_page.setdefault(item.prov[0].page_no, set()).add(item.content_layer)
+    assert layers_by_page == {
+        1: {ContentLayer.BODY},
+        2: {ContentLayer.INVISIBLE},
+        3: {ContentLayer.BODY},
+        4: {ContentLayer.BODY},
+    }
+    assert len(document.pictures) == 4
+
+    for exported in (document.export_to_markdown(), document.export_to_html()):
+        assert "Hidden" not in exported
+        for name in ("Shown", "Unknown style", "No style"):
+            assert f"{name} value" in exported
+            assert f"{name} second" in exported
+
+    everything = document.export_to_markdown(included_content_layers=set(ContentLayer))
+    assert "Hidden value" in everything
+    assert "Hidden second" in everything
+
+
 @pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
 def test_ods_offset_table_keeps_unclamped_page_size(hidden: bool):
     """Offset ODS tables preserve their full extent on visible and hidden sheets."""
@@ -2531,7 +2598,8 @@ def test_ods_offset_table_keeps_unclamped_page_size(hidden: bool):
 
     sheet = Table("Sheet")
     if hidden:
-        sheet.set_attribute("table:display", "false")
+        _add_ods_sheet_style(ods, "ta_hidden", "false")
+        sheet.style = "ta_hidden"
     sheet.set_value("B2", "a")
     sheet.set_value("C2", "b")
     sheet.set_value("B3", "1")

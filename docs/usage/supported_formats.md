@@ -54,6 +54,10 @@ Word and PowerPoint equations use LaTeX math notation for symbols such as arrows
 superscript digits, and fractions. For example, Markdown exports an inline
 equation containing x→0 as `$x \rightarrow 0$`.
 
+Hidden sheets of XLSX and ODS files are kept in the invisible content layer. Default
+Markdown, HTML, and text exports omit this layer; include `ContentLayer.INVISIBLE` in
+`included_content_layers` to export it.
+
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
 file inside the package, or the link of a linked file. Set `keep_media=True` in the
