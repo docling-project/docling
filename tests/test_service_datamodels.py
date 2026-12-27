@@ -10,6 +10,7 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
+from docling.datamodel.service.chunking import HierarchicalChunkerOptions
 from docling.datamodel.service.options import ExtractDocumentsOptions
 from docling.datamodel.service.requests import (
     AnyHttpSourceRequest,
@@ -24,6 +25,7 @@ from docling.datamodel.service.requests import (
     GoogleDriveSourceRequest,
     HttpSourceRequest,
     S3SourceRequest,
+    make_request_model,
 )
 from docling.datamodel.service.responses import (
     ArtifactRef,
@@ -654,3 +656,19 @@ def test_confidence_report_tolerant_to_pages_none() -> None:
     restored = ConfidenceReport.model_validate(legacy_payload)
     assert restored.parse_score == 0.85
     assert restored.pages == {}
+
+
+def test_hierarchical_chunk_request_keeps_always_emit_headings() -> None:
+    request_model = make_request_model(HierarchicalChunkerOptions)
+    request = request_model.model_validate(
+        {
+            "sources": [{"kind": "http", "url": "https://example.com/doc.pdf"}],
+            "chunking_options": {"always_emit_headings": True},
+        }
+    )
+
+    assert request.chunking_options.always_emit_headings is True
+    dumped = request.model_dump(mode="json")
+    assert dumped["chunking_options"]["always_emit_headings"] is True
+
+    assert HierarchicalChunkerOptions().always_emit_headings is False
