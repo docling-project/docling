@@ -145,6 +145,8 @@ def _relabel_windows_1252_parts(message: Message) -> bool:
             if codecs.lookup(part.get_content_charset("")).name != "iso8859-1":
                 continue
             payload = part.get_payload(decode=True)
+            if not payload:
+                continue
             if payload.decode("cp1252") == payload.decode("latin-1"):
                 continue
         except (LookupError, ValueError):
