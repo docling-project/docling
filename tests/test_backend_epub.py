@@ -184,15 +184,25 @@ def test_epub_backend_closes_zip_when_archive_limit_is_exceeded(tmp_path, monkey
     assert opened_archives[0].fp is None
 
 
-def test_epub_backend_keeps_caller_stream_open_when_initialization_fails():
+def test_epub_backend_keeps_caller_stream_open_when_initialization_fails(monkeypatch):
     stream = BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:
         archive.writestr("mimetype", "application/epub+zip")
     stream.seek(0)
 
+    opened_archives = []
+    real_zip_file = zipfile.ZipFile
+
+    def recording_zip_file(*args, **kwargs):
+        archive = real_zip_file(*args, **kwargs)
+        opened_archives.append(archive)
+        return archive
+
+    monkeypatch.setattr("docling.backend.epub_backend.ZipFile", recording_zip_file)
     with pytest.raises(DocumentLoadError):
         EpubDocumentBackend(_input_document(stream), stream)
 
+    assert opened_archives[0].fp is None
     assert not stream.closed
 
 
