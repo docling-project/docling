@@ -13,6 +13,7 @@ from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
+        LatexCharsNode,
         LatexWalker,
         ParsingState,
         get_default_latex_context_db,
@@ -22,6 +23,7 @@ try:  # pragma: no cover - import-time guard
         MacroSpec,
         MacroStandardArgsParser,
         ParsedMacroArgs,
+        ParsedVerbatimArgs,
     )
 
     _PYLATEXENC_AVAILABLE = True
@@ -123,8 +125,47 @@ try:  # pragma: no cover - import-time guard
             )
             return args, pos, end - pos
 
+    class _CodeEnvironmentArgsParser(MacroStandardArgsParser):
+        """Read the body of a code environment as it is, as LaTeX does.
+
+        Parsed as LaTeX, a lone ``$`` or brace in the code hides the ``\\end``,
+        and the rest of the document is lost with it. The body becomes the
+        argument, as pylatexenc does for ``verbatim``.
+        """
+
+        def __init__(self, envname: str) -> None:
+            super().__init__("")
+            self._closing = f"\\end{{{envname}}}"
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = w.s.find(self._closing, pos)
+            # The preamble holds definitions, not code, for example
+            # \renewenvironment{py}{\begin{minted}{python}}{\end{minted}}
+            if end == -1 or pos < _document_start(w.s):
+                return super().parse_args(w, pos, parsing_state=parsing_state)
+            body = w.make_node(
+                LatexCharsNode,
+                parsing_state=parsing_state,
+                chars=w.s[pos:end],
+                pos=pos,
+                len=end - pos,
+            )
+            return ParsedVerbatimArgs(verbatim_chars_node=body), pos, end - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+
+def _document_start(source: str) -> int:
+    """Return the index of ``\\begin{document}``, or -1. One in a comment is not it."""
+    start = source.find(r"\begin{document}")
+    while start != -1 and re.search(
+        r"(?<!\\)%", source[source.rfind("\n", 0, start) + 1 : start]
+    ):
+        start = source.find(r"\begin{document}", start + 1)
+    return start
 
 
 def _skip_whitespace(source: str, index: int) -> int:
@@ -163,6 +204,16 @@ def _build_context_db() -> Any:
             MacroSpec("rowcolors", "*[{{{"),
             MacroSpec("arrayrulecolor", "[{"),
             MacroSpec("doublerulesepcolor", "[{"),
+        ],
+        prepend=True,
+    )
+    # pylatexenc reads the body of verbatim as it is, but not that of the other
+    # environments that are converted to code.
+    db.add_context_category(
+        "docling-code",
+        environments=[
+            EnvironmentSpec(name, _CodeEnvironmentArgsParser(name))
+            for name in ("lstlisting", "minted")
         ],
         prepend=True,
     )

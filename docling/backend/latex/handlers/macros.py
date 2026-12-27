@@ -58,6 +58,7 @@ try:  # pragma: no cover - import-time guard
         LatexWalker,
         LatexWalkerParseError,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -1256,6 +1257,8 @@ class MacroHandlerMixin:
             elif isinstance(node, LatexEnvironmentNode):
                 if node.envname in ["equation", "align", "gather"]:
                     text_parts.append(node.latex_verbatim())
+                elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+                    text_parts.append(f"\n{self._nodes_to_text([node])}\n")
                 else:
                     text_parts.append(
                         self._custom_expansion_nodes_to_text(node.nodelist or [])
