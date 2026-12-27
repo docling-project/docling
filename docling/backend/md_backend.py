@@ -87,7 +87,7 @@ try:  # pragma: no cover - import-time guard
     class _GfmStrikethrough(marko.inline.InlineElement):
         """GFM double-tilde strikethrough element matching ``~~text~~``."""
 
-        pattern = re.compile(r"(?<!~)~~([^~]+)~~(?!~)")
+        pattern = re.compile(r"(?<!~)~~(?!~)((?:[^~]|~(?!~))+)~~(?!~)")
         priority = 5
         parse_children = True
         parse_group = 1

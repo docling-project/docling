@@ -1778,3 +1778,90 @@ def test_image_caption_is_parented_under_its_picture():
 
     assert list_picture.parent.cref != "#/body"
     assert table_picture.parent.cref != "#/body"
+
+
+@pytest.mark.parametrize(
+    ("markdown", "expected_runs"),
+    [
+        pytest.param("~~approx ~5%~~", [("approx ~5%", True)], id="single-tilde"),
+        pytest.param("~~path ~/foo~~", [("path ~/foo", True)], id="home-path"),
+        pytest.param(
+            "~~price ~10 to ~20~~",
+            [("price ~10 to ~20", True)],
+            id="multiple-single-tildes",
+        ),
+        pytest.param("~~foo~bar~~", [("foo~bar", True)], id="inline-tilde"),
+        pytest.param(
+            "~~a ~1~~ and ~~b ~2~~",
+            [("a ~1", True), (" and ", False), ("b ~2", True)],
+            id="two-spans-same-line",
+        ),
+    ],
+)
+def test_gfm_strikethrough_allows_internal_single_tilde(
+    markdown: str, expected_runs: list[tuple[str, bool]]
+):
+    """Double-tilde GFM strikethrough must allow single `~` inside its span."""
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    runs = [
+        (t.text, bool(t.formatting and t.formatting.strikethrough)) for t in doc.texts
+    ]
+    assert runs == expected_runs
+
+
+def test_gfm_strikethrough_with_single_tilde_and_nested_formatting():
+    """Nested inline formatting inside strikethrough with single `~` is preserved."""
+    doc = _convert_markdown("~~**bold ~5%**~~", MarkdownBackendOptions())
+
+    assert len(doc.texts) == 1
+    item = doc.texts[0]
+    assert item.text == "bold ~5%"
+    assert item.formatting is not None
+    assert item.formatting.strikethrough is True
+    assert item.formatting.bold is True
+
+
+def test_gfm_strikethrough_with_single_tilde_in_rich_table_cell():
+    """Table cells containing strikethrough with single `~` emit RichTableCell."""
+    from docling_core.types.doc import RichTableCell, TextItem
+
+    markdown = "| Col |\n| --- |\n| ~~approx ~5%~~ |\n"
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert len(doc.tables) == 1
+    cells = doc.tables[0].data.table_cells
+    cell = cells[1]
+    assert isinstance(cell, RichTableCell)
+    assert cell.text == "approx ~5%"
+    assert cell.ref is not None
+    group = cell.ref.resolve(doc)
+    inline = group.children[0].resolve(doc)
+    items = [ref.resolve(doc) for ref in inline.children]
+    assert any(
+        isinstance(i, TextItem)
+        and i.text == "approx ~5%"
+        and i.formatting is not None
+        and i.formatting.strikethrough is True
+        for i in items
+    )
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        pytest.param("~5% to ~10%", id="single-tildes-only"),
+        pytest.param("value ~~~triple~~~ end", id="triple-tildes"),
+        pytest.param("value ~~a~~~ end", id="unbalanced-closing-triple"),
+        pytest.param("value ~~~a~~ end", id="unbalanced-opening-triple"),
+        pytest.param("value ~~~~ end", id="four-tildes"),
+        pytest.param("value ~~a~~~~b~~ end", id="adjacent-four-tildes"),
+    ],
+)
+def test_gfm_strikethrough_rejects_non_double_tilde_delimiters(markdown: str):
+    """Single, triple, and quadruple tilde runs must not parse as strikethrough."""
+    doc = _convert_markdown(markdown, MarkdownBackendOptions())
+
+    assert doc.texts
+    assert "".join(t.text for t in doc.texts) == markdown
+    assert not any(t.formatting and t.formatting.strikethrough for t in doc.texts)
