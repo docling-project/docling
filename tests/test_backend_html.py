@@ -138,9 +138,21 @@ def test_html_mathml_tex_annotation_in_table_cell():
     assert [cell.text for cell in doc.tables[0].data.table_cells] == ["eq", "E^2=m"]
 
 
-def test_html_mathml_without_tex_annotation_keeps_its_symbols():
-    doc = _convert_html(f"<p>Let {_MATHML.format(annotation='')} hold.</p>".encode())
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        pytest.param("", id="none"),
+        pytest.param(
+            '<annotation encoding="application/x-tex"></annotation>', id="empty"
+        ),
+    ],
+)
+def test_html_mathml_without_tex_annotation_keeps_its_symbols(annotation: str):
+    doc = _convert_html(
+        f"<p>Let {_MATHML.format(annotation=annotation)} hold.</p>".encode()
+    )
 
+    assert not [item for item in doc.texts if item.label == DocItemLabel.FORMULA]
     assert doc.export_to_markdown() == "Let E2=m hold."
 
 
