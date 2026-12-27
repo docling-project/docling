@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import logging
 import sys
+import tracemalloc
 import zipfile
 from datetime import datetime
 from io import BytesIO
@@ -2564,6 +2565,36 @@ def test_ods_many_tables_read_each_row_once(
         4 * idx for idx in range(num_tables)
     ]
     assert rows_read <= 4 * num_tables
+
+
+def test_odt_repeated_cells_are_not_stored(tmp_path: Path):
+    """Test that a text document does not store the copies of a repeated cell.
+
+    Only sheets have a limit on repeated cells. A small text document can declare
+    many copies, so the backend must read them one at a time.
+    """
+    path = tmp_path / "repeated.odt"
+    doc = OdfDocument("text")
+    doc.body.clear()
+    table = Table("Table1")
+    row = Row()
+    row.append_cell(Cell("A"))
+    row.append_cell(Cell(repeated=20_000))
+    table.append_row(row)
+    doc.body.append(table)
+    doc.save(str(path))
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODT])
+    tracemalloc.start()
+    try:
+        tables = converter.convert(path).document.tables
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert [cell.text for cell in tables[0].data.table_cells] == ["A"]
+    # The stored copies need more than 7 MB.
+    assert peak < 4_000_000
 
 
 @pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])

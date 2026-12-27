@@ -22,9 +22,10 @@ from __future__ import annotations
 import functools
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import islice
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -432,6 +433,9 @@ def _odf_table_rows(table: OdfTable) -> list[list[Any]]:
     ``OdfTable.traverse`` reads the full table again on each call and clones each
     copy of a repeated row. The backend looks at a sheet several times, so it
     reads the rows one time. All copies of a repeated row share one list.
+
+    Memory grows with the declared repetitions. Use this function only after
+    ``_OdfRepeatBudget.fit``. Use ``_LazyOdfRows`` for all other tables.
     """
     rows: list[list[Any]] = []
     for row in cast(list[Any], table.get_elements(_ODF_TABLE_ROWS_XPATH)):
@@ -440,14 +444,41 @@ def _odf_table_rows(table: OdfTable) -> list[list[Any]]:
     return rows
 
 
-def _find_true_data_bounds(rows: list[list[Any]]) -> tuple[int, int, int, int]:
+class _LazyOdfRows:
+    """Read the rows of a table again on each pass, one cell at a time.
+
+    Text documents, presentations, and charts have no limit on repeated cells.
+    A small file can declare millions of copies, so the copies are not stored.
+    """
+
+    def __init__(self, table: OdfTable) -> None:
+        self._table = table
+
+    def __iter__(self) -> Iterator[Iterable[Any]]:
+        for row in self._table.traverse():
+            yield row.traverse()
+
+
+_OdfRows = list[list[Any]] | _LazyOdfRows
+
+
+def _odf_row_range(
+    rows: _OdfRows, min_row: int, max_row: int
+) -> Iterable[Iterable[Any]]:
+    """Return the rows from ``min_row`` to ``max_row``, both included."""
+    if isinstance(rows, list):
+        return rows[min_row : max_row + 1]
+    return islice(rows, min_row, max_row + 1)
+
+
+def _find_true_data_bounds(rows: _OdfRows) -> tuple[int, int, int, int]:
     """Find the true data boundaries (min/max rows and columns) in an ODS table.
 
     This function scans all cells to find the smallest rectangular region that contains
     all non-empty cells or merged cell ranges, similar to the Excel backend approach.
 
     Args:
-        rows: The rows of the ODF table to analyze, from ``_odf_table_rows``.
+        rows: The rows of the ODF table to analyze.
 
     Returns:
         A tuple (min_row, max_row, min_col, max_col) representing the 0-based indices
@@ -1447,7 +1478,7 @@ def _add_odf_child(
     elif isinstance(element, OdfTable):
         _add_table_from_odf(
             doc,
-            _odf_table_rows(element),
+            _LazyOdfRows(element),
             parent=parent,
             content_layer=content_layer,
             odf_obj=odf_obj,
@@ -1589,7 +1620,7 @@ def _chart_data_from_frame(
         return None
     for table in chart_tables:
         if isinstance(table, OdfTable) and table.name == "local-table":
-            table_data = _table_data_from_odf(_odf_table_rows(table))
+            table_data = _table_data_from_odf(_LazyOdfRows(table))
             if table_data is not None:
                 return table_data, chart_classification, chart_title
     return None
@@ -1833,7 +1864,7 @@ def _add_rich_cell_children(
 
 def _add_table_from_odf(
     doc: DoclingDocument,
-    rows: list[list[Any]],
+    rows: _OdfRows,
     parent: NodeItem | None,
     *,
     min_row: int | None = None,
@@ -1862,8 +1893,12 @@ def _add_table_from_odf(
         content_layer=content_layer,
     )
 
-    for row_idx, row in enumerate(rows[min_row : max_row + 1], start=min_row):
-        for col_idx, cell in enumerate(row[min_col : max_col + 1], start=min_col):
+    for row_idx, row in enumerate(
+        _odf_row_range(rows, min_row, max_row), start=min_row
+    ):
+        for col_idx, cell in enumerate(
+            islice(row, min_col, max_col + 1), start=min_col
+        ):
             if cell.tag == "table:covered-table-cell":
                 continue
 
@@ -1937,7 +1972,7 @@ def _table_region_has_rich_cell(
 
 
 def _table_data_from_odf(
-    rows: list[list[Any]],
+    rows: _OdfRows,
     min_row: int | None = None,
     max_row: int | None = None,
     min_col: int | None = None,
@@ -1950,7 +1985,7 @@ def _table_data_from_odf(
     exist beyond the actual data.
 
     Args:
-        rows: The rows of the ODF table to convert, from ``_odf_table_rows``.
+        rows: The rows of the ODF table to convert.
         min_row: Optional minimum row index (0-based). If None, will be computed.
         max_row: Optional maximum row index (0-based). If None, will be computed.
         min_col: Optional minimum column index (0-based). If None, will be computed.
@@ -1972,8 +2007,12 @@ def _table_data_from_odf(
     cells: list[TableCell] = []
 
     # Only process rows and columns within the data bounds
-    for row_idx, row in enumerate(rows[min_row : max_row + 1], start=min_row):
-        for col_idx, cell in enumerate(row[min_col : max_col + 1], start=min_col):
+    for row_idx, row in enumerate(
+        _odf_row_range(rows, min_row, max_row), start=min_row
+    ):
+        for col_idx, cell in enumerate(
+            islice(row, min_col, max_col + 1), start=min_col
+        ):
             if cell.tag == "table:covered-table-cell":
                 # Spanned-over cells are skipped; the anchoring cell carries the span.
                 continue
@@ -2520,7 +2559,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         for tbl in frame.get_elements("descendant::table:table"):
             _add_table_from_odf(
                 doc,
-                _odf_table_rows(tbl),
+                _LazyOdfRows(tbl),
                 parent=parent,
                 odf_obj=self.odf_obj,
                 image_loader=self._image_loader,
