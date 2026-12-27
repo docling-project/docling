@@ -15,6 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
+from docling.utils.paragraph_lead_in import merge_paragraph_lead_ins
 
 _log = logging.getLogger(__name__)
 
@@ -291,6 +292,11 @@ class LayoutPostprocessor:
 
             clusters = self._adjust_cluster_bboxes(clusters)
             clusters = self._remove_overlapping_clusters(clusters, "regular")
+
+        # The layout model can label the emphasized first lines of a paragraph as a
+        # section header. The lines are read from the cells of the clusters.
+        if not self.options.skip_cell_assignment:
+            clusters = merge_paragraph_lead_ins(clusters)
 
         return clusters
 
