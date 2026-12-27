@@ -1599,15 +1599,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
             # Filter out images inside textboxes to prevent double-extraction
             # (they will be properly extracted by _handle_textbox_content instead)
-            def _in_textbox(elem):
-                return any(
-                    etree.QName(anc).localname in ["txbxContent", "textbox"]
-                    for anc in elem.iterancestors()
-                )
-
-            drawing_blip = [x for x in _raw_drawing_blip if not _in_textbox(x)]
-            drawingml_els = [x for x in _raw_drawingml_els if not _in_textbox(x)]
-            vml_images = [x for x in _raw_vml_images if not _in_textbox(x)]
+            drawing_blip = [
+                x for x in _raw_drawing_blip if not self._is_in_textbox(x, element)
+            ]
+            drawingml_els = [
+                x for x in _raw_drawingml_els if not self._is_in_textbox(x, element)
+            ]
+            vml_images = [
+                x for x in _raw_vml_images if not self._is_in_textbox(x, element)
+            ]
 
             # Check for textbox content - check multiple textbox formats.
             # Skip container elements (tbl, sdt) that recursively walk their
@@ -3249,17 +3249,42 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 return False
         return False
 
+    @staticmethod
+    def _is_in_textbox(element: etree._Element, walked: etree._Element) -> bool:
+        """Return True when a textbox below ``walked`` holds ``element``.
+
+        A textbox around ``walked`` does not count: when ``walked`` is in a table
+        cell of a textbox, this walk is what extracts the images of the cell.
+        """
+        for ancestor in element.iterancestors():
+            if ancestor is walked:
+                return False
+            if etree.QName(ancestor).localname in {"txbxContent", "textbox"}:
+                return True
+        return False
+
+    @staticmethod
+    def _get_textbox_table(paragraph: etree._Element) -> etree._Element | None:
+        """Return the outermost table around a paragraph inside its text box."""
+        table: etree._Element | None = None
+        for ancestor in paragraph.iterancestors():
+            if ancestor.tag == f"{_W_NS_CLARK}txbxContent":
+                break
+            if ancestor.tag == f"{_W_NS_CLARK}tbl":
+                table = ancestor
+        return table
+
     def _collect_textbox_paragraphs(
         self, textbox_elements: list[etree._Element]
     ) -> dict[etree._Element | None, list[tuple[etree._Element, int | None]]]:
-        """Collect and organize paragraphs from textbox elements.
+        """Collect and organize paragraphs and tables from textbox elements.
 
         Args:
             textbox_elements: List of textbox-related XML elements to process.
 
         Returns:
             A mapping from container element (or None) to a list of
-            ``(paragraph_element, position)`` tuples.
+            ``(paragraph_or_table_element, position)`` tuples.
         """
         # Elements, not their ``id()`` -- see ``processed_textbox_elements``.
         processed_paragraphs: set[etree._Element] = set()
@@ -3307,12 +3332,21 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 if container_id not in container_paragraphs:
                     container_paragraphs[container_id] = []
 
+                # A table is one block, in place of the paragraphs in its cells.
+                # Number the blocks in document order: an index among siblings
+                # does not compare between a cell and the text box itself.
+                blocks = container_paragraphs[container_id]
+                collected_tables: set[etree._Element] = set()
                 for p in paragraphs:
-                    if p not in processed_paragraphs:
-                        processed_paragraphs.add(p)
-                        container_paragraphs[container_id].append(
-                            (p, self._get_paragraph_position(p))
-                        )
+                    if p in processed_paragraphs:
+                        continue
+                    processed_paragraphs.add(p)
+                    table = self._get_textbox_table(p)
+                    if table is None:
+                        blocks.append((p, len(blocks)))
+                    elif table not in collected_tables:
+                        collected_tables.add(table)
+                        blocks.append((table, len(blocks)))
             else:
                 # Try to extract any paragraphs from unknown elements
                 paragraphs = element.findall(".//w:p", namespaces=element.nsmap)
@@ -3372,6 +3406,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         # Process all the paragraphs
         for p, _ in all_paragraphs:
+            if p.tag == f"{_W_NS_CLARK}tbl":
+                try:
+                    elem_ref.extend(self._handle_tables(p, doc))
+                except Exception as err:
+                    _log.warning(f"Could not parse a table in a text box: {err}")
+                continue
+
             elem_ref.extend(self._handle_text_elements(p, doc))
 
             # Extract embedded images inside the text box
