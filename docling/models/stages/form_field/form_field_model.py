@@ -204,6 +204,17 @@ def _atom_sources(
     return sources, unsure
 
 
+def _description(widgets: Iterable[PdfWidget]) -> str:
+    """The tooltips (/TU) of one item's widgets, as the form's author wrote them.
+
+    The widgets of a radio group share one tooltip, while the parts of a composite
+    field can each have their own. Each distinct tooltip is kept once, on its own
+    line, in widget order.
+    """
+    tooltips = ((widget.widget_description or "").strip() for widget in widgets)
+    return "\n".join(dict.fromkeys(tooltip for tooltip in tooltips if tooltip))
+
+
 def _build_units(
     assignment: Assignment, values: list[FieldValuePrediction]
 ) -> list[_Unit]:
@@ -224,6 +235,9 @@ def _build_units(
                     hint_text=""
                     if candidate.hint is None
                     else assignment.key_texts[candidate.hint].text,
+                    description=_description(
+                        assignment.values[m].native for m in candidate.members
+                    ),
                 ),
                 list(candidate.members),
                 # Table-cell keys have no atoms: the table keeps its text.
@@ -232,7 +246,14 @@ def _build_units(
         )
         owned.update(candidate.members)
     units += [
-        _Unit(FieldItemPrediction(values=[value]), [m], None)
+        _Unit(
+            FieldItemPrediction(
+                values=[value],
+                description=_description([assignment.values[m].native]),
+            ),
+            [m],
+            None,
+        )
         for m, value in enumerate(values)
         if m not in owned
     ]
@@ -573,11 +594,17 @@ class PdfFormFieldModel(BasePageModel, HuggingFaceModelDownloadMixin):
         """Every retained widget as an unkeyed value, placed by FORM region."""
         assert page.size is not None and page.parsed_page is not None
         values: list[FieldValuePrediction] = []
+        items: list[tuple[BoundingBox, FieldItemPrediction]] = []
         for widget in page.parsed_page.widgets:
             bbox = widget.rect.to_bounding_box().to_top_left_origin(page.size.height)
-            if not is_skipped(widget, bbox):
-                values.append(self._normalize_widget(widget, bbox))
-        items = [(value.bbox, FieldItemPrediction(values=[value])) for value in values]
+            if is_skipped(widget, bbox):
+                continue
+            value = self._normalize_widget(widget, bbox)
+            values.append(value)
+            item = FieldItemPrediction(
+                values=[value], description=_description([widget])
+            )
+            items.append((bbox, item))
         return _Plan(_form_regions(items, page), set(), {}, set(), values)
 
     def _commit(self, page: Page, plan: _Plan) -> None:

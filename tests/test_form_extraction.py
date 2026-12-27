@@ -82,6 +82,7 @@ def _widget(
     field_type: str = "/Tx",
     appearance_state: str | None = None,
     field_flags: int = 0,
+    tooltip: str | None = None,
 ) -> PdfWidget:
     return PdfWidget(
         index=index,
@@ -89,6 +90,7 @@ def _widget(
             bbox.to_bottom_left_origin(page_height=100)
         ),
         widget_text=text,
+        widget_description=tooltip,
         widget_field_type=field_type,
         widget_appearance_state=appearance_state,
         widget_field_flags=field_flags,
@@ -294,6 +296,61 @@ def test_suppresses_rendered_duplicate_of_filled_widget() -> None:
     assert form.children == []  # child ref pruned so assembly stays consistent
     # A printed number is never a key: the value stays keyless.
     assert _regions(page)[0][1][0].key_text == ""
+
+
+def test_tooltips_become_descriptions_and_never_keys() -> None:
+    # The paragraph hosts a composite field: two of its three widgets share a
+    # tooltip. The widget below has a tooltip but no printed text to key it, and
+    # the last one has a blank tooltip.
+    paragraph = _text_cluster(
+        1,
+        BoundingBox(l=10, t=10, r=90, b=20),
+        "check here and enter amount repaid and interest:",
+    )
+    widgets = [
+        _widget(
+            0,
+            BoundingBox(l=30, t=12, r=34, b=18),
+            "",
+            field_type="/Btn",
+            appearance_state="/Off",
+            tooltip="Line 7. Repaid.",
+        ),
+        _widget(
+            1,
+            BoundingBox(l=55, t=12, r=68, b=18),
+            "1221.00",
+            tooltip=" Line 7. Repaid. ",
+        ),
+        _widget(
+            2,
+            BoundingBox(l=74, t=12, r=87, b=18),
+            "12.50",
+            tooltip="Line 7. Interest.",
+        ),
+        _widget(3, BoundingBox(l=10, t=70, r=40, b=78), "Ada", tooltip="First name"),
+        _widget(4, BoundingBox(l=10, t=90, r=40, b=98), "x", tooltip="  "),
+    ]
+    page = Page(page_no=1, size=Size(width=100, height=100))
+    page.parsed_page = MagicMock(widgets=widgets)
+    page.predictions.layout = LayoutPrediction(clusters=[paragraph])
+
+    doc = _materialize(page)
+
+    fields = []
+    for item in doc.field_items:
+        children = [child.resolve(doc) for child in item.children]
+        keys = [c.text for c in children if c.label == DocItemLabel.FIELD_KEY]
+        fields.append((keys, item.description))
+    assert fields == [
+        (
+            ["check here and enter amount repaid and interest:"],
+            "Line 7. Repaid.\nLine 7. Interest.",
+        ),
+        ([], "First name"),
+        ([], None),
+    ]
+    assert "First name" not in [item.text for item in doc.texts]
 
 
 def _checkbox_cluster(cluster_id: int, bbox: BoundingBox) -> Cluster:
@@ -511,6 +568,8 @@ def test_widget_in_table_goes_into_its_cell_with_value_only(caplog) -> None:
     # the column: the table already says both, so the empty cell TableFormer
     # did not list becomes a rich cell holding only the value.
     page, table = _table_page(with_structure=True)
+    assert page.parsed_page is not None
+    page.parsed_page.widgets[0].widget_description = "Amount for 2025"
 
     with caplog.at_level("WARNING"):
         doc = _materialize(page)
@@ -526,6 +585,7 @@ def test_widget_in_table_goes_into_its_cell_with_value_only(caplog) -> None:
     region = _cell_region(doc, 1, 1)
     assert region.label == DocItemLabel.FIELD_REGION
     (field_item,) = doc.field_items
+    assert field_item.description == "Amount for 2025"
     assert field_item.parent is not None
     assert field_item.parent.cref == region.self_ref
     children = [child.resolve(doc) for child in field_item.children]
@@ -642,7 +702,7 @@ def test_keying_failure_keeps_values_without_keys(caplog, monkeypatch) -> None:
         id=1, label=DocItemLabel.FORM, bbox=BoundingBox(l=0, t=0, r=100, b=60)
     )
     widgets = [
-        _widget(0, BoundingBox(l=10, t=10, r=18, b=18), "Ada"),
+        _widget(0, BoundingBox(l=10, t=10, r=18, b=18), "Ada", tooltip="First name"),
         _widget(1, BoundingBox(l=10, t=30, r=18, b=38), "Lovelace"),
     ]
     page = Page(page_no=1, size=Size(width=100, height=100))
@@ -655,10 +715,9 @@ def test_keying_failure_keeps_values_without_keys(caplog, monkeypatch) -> None:
     assert "Form field keying failed on page 1" in caplog.text
     ((source, items),) = _regions(page)
     assert source == form.id
-    assert [(item.key_text, item.values[0].text) for item in items] == [
-        ("", "Ada"),
-        ("", "Lovelace"),
-    ]
+    assert [
+        (item.key_text, item.values[0].text, item.description) for item in items
+    ] == [("", "Ada", "First name"), ("", "Lovelace", "")]
     assert key in page.predictions.layout.clusters
 
 

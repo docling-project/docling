@@ -87,7 +87,8 @@ a field hint. A section header or formula used as a key stays inside the key.
 Fields keep their widget order and sit among the surrounding text by page
 geometry. A widget in a detected table goes into its table cell, with a key
 only from text in that same cell. PDF field
-names are not used as keys, and PDF-specific widget metadata is not stored in
+names and tooltips are not used as keys. A widget's tooltip is kept in
+`FieldItem.description`; other PDF-specific widget metadata is not stored in
 the `DoclingDocument`. Use `generate_parsed_pages=True` to retain raw widgets
 on parsed pages when needed. Backends without page-local widgets produce no
 fields; table cells need `do_table_structure=True`. Not available in the
