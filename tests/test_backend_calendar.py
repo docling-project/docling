@@ -387,3 +387,54 @@ def test_describe_rrule_monthly_and_yearly_day_without_position(rule, expected):
     BYMONTHDAY in a yearly rule without BYMONTH is a day of every month.
     """
     assert describe_rrule(rule) == expected
+
+
+def _event_with_description(description: str) -> bytes:
+    return _calendar(
+        "BEGIN:VEVENT",
+        "DTSTART;VALUE=DATE:20261201",
+        "SUMMARY:Meetup",
+        f"DESCRIPTION:{description}",
+        "ATTENDEE:mailto:ann@example.com",
+        "END:VEVENT",
+    )
+
+
+@pytest.mark.parametrize(
+    "description, expected",
+    [
+        # Google Calendar writes the HTML of a formatted description.
+        ('<a href="https://example.com/">Site</a>', "[Site](https://example.com/)"),
+        (
+            "<b>Agenda</b><br><ul><li>One</li><li>Two</li></ul>Bye&nbsp\\;now",
+            "**Agenda**\n\n- One\n- Two\n\nBye now",
+        ),
+        ("<h1>Plan</h1><h3>Day 1</h3>", "### Plan\n\n#### Day 1"),
+        # A line break is kept in text, but not inside a tag or beside <br>.
+        ("<b>Agenda</b>\\n\\n- one\\n- two", "**Agenda**\n\n- one  \n- two"),
+        ('<a\\nhref="https://example.com/">A</a>', "[A](https://example.com/)"),
+        ("One<br>\\nTwo", "One  \nTwo"),
+        # A table with formatted cells is added as Markdown text.
+        (
+            "<h2>Plan</h2><table><tr><td><b>A</b> 1</td><td>B</td></tr></table>",
+            "### Plan\n\n| **A** 1   | B   |  \n|-----------|-----|",
+        ),
+        # Text that only holds angle brackets is not HTML.
+        ("a < b\\, List<int>", "a < b, List<int>"),
+        ("Mail <ann@example.com>", "Mail <ann@example.com>"),
+    ],
+)
+def test_html_description(converter, description, expected):
+    doc = _convert(converter, _event_with_description(description)).document
+
+    markdown = doc.export_to_markdown(escape_html=False)
+    body = markdown.partition("(all day)")[2].partition("### Attendees")[0]
+    assert body.replace("\xa0", " ").strip() == expected
+
+
+def test_html_description_is_kept_as_text_without_beautifulsoup(converter, monkeypatch):
+    monkeypatch.setattr("docling.backend.html_backend._BS4_AVAILABLE", False)
+
+    doc = _convert(converter, _event_with_description("<b>Agenda</b>")).document
+
+    assert "<b>Agenda</b>" in _texts(doc)
