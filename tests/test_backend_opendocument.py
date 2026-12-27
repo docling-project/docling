@@ -2523,6 +2523,49 @@ def test_ods_repeated_content_is_limited(
     assert "max_repeated_cells" in caplog.text
 
 
+def test_ods_many_tables_read_each_row_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that the rows of a sheet are read one time for all of its tables.
+
+    The backend read the full sheet again for each table, so the time was
+    proportional to the number of tables multiplied by the number of rows.
+    """
+    num_tables = 20
+    path = tmp_path / "many_tables.ods"
+    doc = OdfDocument("spreadsheet")
+    doc.body.clear()
+    sheet = Table("Sheet1")
+    for table_idx in range(num_tables):
+        for text in (f"head {table_idx}", f"value {table_idx}"):
+            row = Row()
+            row.append_cell(Cell(text))
+            sheet.append_row(row)
+        # Two empty rows separate the tables.
+        sheet.append_row(Row(width=1, repeated=2))
+    doc.body.append(sheet)
+    doc.save(str(path))
+
+    rows_read = 0
+    traverse = Row.traverse
+
+    def counting_traverse(self, *args, **kwargs):
+        nonlocal rows_read
+        rows_read += 1
+        return traverse(self, *args, **kwargs)
+
+    monkeypatch.setattr(Row, "traverse", counting_traverse)
+    tables = DocumentConverter().convert(path).document.tables
+
+    assert [[cell.text for cell in table.data.table_cells] for table in tables] == [
+        [f"head {idx}", f"value {idx}"] for idx in range(num_tables)
+    ]
+    assert [table.prov[0].bbox.t for table in tables] == [
+        4 * idx for idx in range(num_tables)
+    ]
+    assert rows_read <= 4 * num_tables
+
+
 @pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
 def test_ods_offset_table_keeps_unclamped_page_size(hidden: bool):
     """Offset ODS tables preserve their full extent on visible and hidden sheets."""

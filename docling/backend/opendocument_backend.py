@@ -426,14 +426,28 @@ class _OdfRepeatBudget:
         return (declared, kept)
 
 
-def _find_true_data_bounds(table: OdfTable) -> tuple[int, int, int, int]:
+def _odf_table_rows(table: OdfTable) -> list[list[Any]]:
+    """Read the cells of each row of a table, with repetitions expanded.
+
+    ``OdfTable.traverse`` reads the full table again on each call and clones each
+    copy of a repeated row. The backend looks at a sheet several times, so it
+    reads the rows one time. All copies of a repeated row share one list.
+    """
+    rows: list[list[Any]] = []
+    for row in cast(list[Any], table.get_elements(_ODF_TABLE_ROWS_XPATH)):
+        repeated = 1 if row.repeated is None else row.repeated
+        rows.extend([list(row.traverse())] * repeated)
+    return rows
+
+
+def _find_true_data_bounds(rows: list[list[Any]]) -> tuple[int, int, int, int]:
     """Find the true data boundaries (min/max rows and columns) in an ODS table.
 
     This function scans all cells to find the smallest rectangular region that contains
     all non-empty cells or merged cell ranges, similar to the Excel backend approach.
 
     Args:
-        table: The ODF table to analyze.
+        rows: The rows of the ODF table to analyze, from ``_odf_table_rows``.
 
     Returns:
         A tuple (min_row, max_row, min_col, max_col) representing the 0-based indices
@@ -447,9 +461,9 @@ def _find_true_data_bounds(table: OdfTable) -> tuple[int, int, int, int]:
     span_max_row, span_max_col = 0, 0
 
     # Scan all rows and cells to find non-empty cells
-    for row_idx, row in enumerate(table.traverse()):
+    for row_idx, row in enumerate(rows):
         last_row = row_idx
-        for col_idx, cell in enumerate(row.traverse()):
+        for col_idx, cell in enumerate(row):
             last_col = max(last_col, col_idx)
             # Check if cell has content (value or is part of a span)
             if _odf_cell_has_content(cell) or cell.tag == "table:covered-table-cell":
@@ -1433,7 +1447,7 @@ def _add_odf_child(
     elif isinstance(element, OdfTable):
         _add_table_from_odf(
             doc,
-            element,
+            _odf_table_rows(element),
             parent=parent,
             content_layer=content_layer,
             odf_obj=odf_obj,
@@ -1575,7 +1589,7 @@ def _chart_data_from_frame(
         return None
     for table in chart_tables:
         if isinstance(table, OdfTable) and table.name == "local-table":
-            table_data = _table_data_from_odf(table)
+            table_data = _table_data_from_odf(_odf_table_rows(table))
             if table_data is not None:
                 return table_data, chart_classification, chart_title
     return None
@@ -1819,7 +1833,7 @@ def _add_rich_cell_children(
 
 def _add_table_from_odf(
     doc: DoclingDocument,
-    table: OdfTable,
+    rows: list[list[Any]],
     parent: NodeItem | None,
     *,
     min_row: int | None = None,
@@ -1833,7 +1847,7 @@ def _add_table_from_odf(
     comments: _OdfComments | None = None,
 ) -> TableItem | None:
     if min_row is None or max_row is None or min_col is None or max_col is None:
-        min_row, max_row, min_col, max_col = _find_true_data_bounds(table)
+        min_row, max_row, min_col, max_col = _find_true_data_bounds(rows)
 
     height = max_row - min_row + 1
     width = max_col - min_col + 1
@@ -1848,14 +1862,8 @@ def _add_table_from_odf(
         content_layer=content_layer,
     )
 
-    for row_idx, row in enumerate(table.traverse()):
-        if row_idx < min_row or row_idx > max_row:
-            continue
-
-        for col_idx, cell in enumerate(row.traverse()):
-            if col_idx < min_col or col_idx > max_col:
-                continue
-
+    for row_idx, row in enumerate(rows[min_row : max_row + 1], start=min_row):
+        for col_idx, cell in enumerate(row[min_col : max_col + 1], start=min_col):
             if cell.tag == "table:covered-table-cell":
                 continue
 
@@ -1912,19 +1920,15 @@ def _add_table_from_odf(
 
 
 def _table_region_has_rich_cell(
-    table: OdfTable,
+    rows: list[list[Any]],
     min_row: int,
     max_row: int,
     min_col: int,
     max_col: int,
     odf_obj: OdfDocument | None,
 ) -> bool:
-    for row_idx, row in enumerate(table.traverse()):
-        if row_idx < min_row or row_idx > max_row:
-            continue
-        for col_idx, cell in enumerate(row.traverse()):
-            if col_idx < min_col or col_idx > max_col:
-                continue
+    for row in rows[min_row : max_row + 1]:
+        for cell in row[min_col : max_col + 1]:
             if cell.tag != "table:covered-table-cell" and _odf_cell_is_rich(
                 cell, odf_obj
             ):
@@ -1933,7 +1937,7 @@ def _table_region_has_rich_cell(
 
 
 def _table_data_from_odf(
-    table: OdfTable,
+    rows: list[list[Any]],
     min_row: int | None = None,
     max_row: int | None = None,
     min_col: int | None = None,
@@ -1946,7 +1950,7 @@ def _table_data_from_odf(
     exist beyond the actual data.
 
     Args:
-        table: The ODF table to convert.
+        rows: The rows of the ODF table to convert, from ``_odf_table_rows``.
         min_row: Optional minimum row index (0-based). If None, will be computed.
         max_row: Optional maximum row index (0-based). If None, will be computed.
         min_col: Optional minimum column index (0-based). If None, will be computed.
@@ -1956,7 +1960,7 @@ def _table_data_from_odf(
     """
     # Find the actual data boundaries if not provided
     if min_row is None or max_row is None or min_col is None or max_col is None:
-        min_row, max_row, min_col, max_col = _find_true_data_bounds(table)
+        min_row, max_row, min_col, max_col = _find_true_data_bounds(rows)
 
     # Calculate the dimensions of the actual data region
     height = max_row - min_row + 1
@@ -1968,14 +1972,8 @@ def _table_data_from_odf(
     cells: list[TableCell] = []
 
     # Only process rows and columns within the data bounds
-    for row_idx, row in enumerate(table.traverse()):
-        if row_idx < min_row or row_idx > max_row:
-            continue
-
-        for col_idx, cell in enumerate(row.traverse()):
-            if col_idx < min_col or col_idx > max_col:
-                continue
-
+    for row_idx, row in enumerate(rows[min_row : max_row + 1], start=min_row):
+        for col_idx, cell in enumerate(row[min_col : max_col + 1], start=min_col):
             if cell.tag == "table:covered-table-cell":
                 # Spanned-over cells are skipped; the anchoring cell carries the span.
                 continue
@@ -2522,7 +2520,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         for tbl in frame.get_elements("descendant::table:table"):
             _add_table_from_odf(
                 doc,
-                tbl,
+                _odf_table_rows(tbl),
                 parent=parent,
                 odf_obj=self.odf_obj,
                 image_loader=self._image_loader,
@@ -2729,7 +2727,8 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         separate tables for each. Singleton cells can optionally be treated as text.
         """
         # Find all data tables in the sheet
-        data_tables = self._find_data_tables_in_sheet(table)
+        rows = _odf_table_rows(table)
+        data_tables = self._find_data_tables_in_sheet(rows)
 
         treat_singleton_as_text = (
             isinstance(self.options, OdsBackendOptions)
@@ -2740,7 +2739,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             min_row, max_row, min_col, max_col = data_table["bounds"]
             table_data = data_table["data"]
             has_rich_content = _table_region_has_rich_cell(
-                table, min_row, max_row, min_col, max_col, self.odf_obj
+                rows, min_row, max_row, min_col, max_col, self.odf_obj
             )
 
             # Check if this is a singleton (1x1 table)
@@ -2769,7 +2768,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 # Add as table with provenance information
                 _add_table_from_odf(
                     doc,
-                    table,
+                    rows,
                     parent,
                     min_row=min_row,
                     max_row=max_row,
@@ -2789,7 +2788,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 )
 
     def _find_data_tables_in_sheet(
-        self, table: OdfTable
+        self, rows: list[list[Any]]
     ) -> list[dict[str, tuple[int, int, int, int] | TableData]]:
         """Find all disconnected data tables in an ODS sheet using flood-fill.
 
@@ -2801,7 +2800,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
         # Get the overall data bounds
         overall_min_row, overall_max_row, overall_min_col, overall_max_col = (
-            _find_true_data_bounds(table)
+            _find_true_data_bounds(rows)
         )
 
         # Check if we found any data
@@ -2811,8 +2810,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             and overall_min_col == 0
             and overall_max_col == 0
         ):
-            first_cell = table.get_cell("A1")
-            if not _odf_cell_has_content(first_cell):
+            if not (rows and rows[0] and _odf_cell_has_content(rows[0][0])):
                 return []
 
         GAP_TOLERANCE = cast(OdsBackendOptions, self.options).gap_tolerance
@@ -2824,9 +2822,9 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         rows_with_values: set[int] = set()
         blank_spans: list[tuple[int, int, int, int]] = []
         last_row, last_col = 0, 0
-        for row_idx, row in enumerate(table.traverse()):
+        for row_idx, row in enumerate(rows):
             last_row = row_idx
-            for col_idx, cell in enumerate(row.traverse()):
+            for col_idx, cell in enumerate(row):
                 last_col = max(last_col, col_idx)
                 has_value = _odf_cell_has_content(cell)
                 if has_value:
@@ -2916,7 +2914,7 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             # Phase 2: Extract data for this table region
             # Create a sub-table with just this region
             data = _table_data_from_odf(
-                table, min_row=min_r, max_row=max_r, min_col=min_c, max_col=max_c
+                rows, min_row=min_r, max_row=max_r, min_col=min_c, max_col=max_c
             )
 
             if data is not None:
