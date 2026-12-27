@@ -3737,9 +3737,13 @@ def test_equation_accent_and_bar_fallbacks(tmp_path, inner_xml, expected):
 def test_equation_delimiter_and_fraction_edge_cases(tmp_path, inner_xml, expected):
     """OMML delimiter, fraction, radical, and limit elements handle symbol fixes and missing children."""
     assert OMML_TEXT_MAP["\U0001d6ff"] == "\\delta "
+    assert OMML_TEXT_MAP["\U0001d700"] == "\\varepsilon "
     assert OMML_TEXT_MAP["\U0001d707"] == "\\mu "
     assert OMML_TEXT_MAP["\U0001d708"] == "\\nu "
     assert OMML_TEXT_MAP["\U0001d70f"] == "\\tau "
+    assert OMML_TEXT_MAP["\U0001d711"] == "\\varphi "
+    assert OMML_TEXT_MAP["\U0001d716"] == "\\epsilon "
+    assert OMML_TEXT_MAP["\U0001d719"] == "\\phi "
 
     doc = _convert_omath_xml(tmp_path, "equation_edge.docx", inner_xml)
     assert [(item.label, item.text) for item in doc.texts] == [
