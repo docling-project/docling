@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Final, NamedTuple
 from urllib.parse import urlparse
@@ -4545,7 +4546,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         num_rows = len(rows)
         # Some producers omit the grid or declare fewer columns than the rows use.
         grid = element.find(qn("w:tblGrid"))
-        declared_cols = len(grid.findall(qn("w:gridCol"))) if grid is not None else 0
+        declared_cols = (
+            sum(1 for _ in islice(grid.iterchildren(qn("w:gridCol")), MAX_COLSPAN))
+            if grid is not None
+            else 0
+        )
         row_layouts: list[tuple[int, list[tuple[CT_Tc, int]]]] = []
         max_row_cols = 0
         for row in rows:
@@ -4553,10 +4558,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             cols_before = min(max(row.grid_cols_before, 0), MAX_COLSPAN)
             cols_after = min(max(row.grid_cols_after, 0), MAX_COLSPAN)
             cell_spans = [(tc, clamp_span(tc.grid_span, MAX_COLSPAN)) for tc in cells]
-            row_col_limit = max(declared_cols, len(cells), MAX_COLSPAN)
             row_cols = min(
                 cols_before + sum(span for _, span in cell_spans) + cols_after,
-                row_col_limit,
+                MAX_COLSPAN,
             )
             max_row_cols = max(max_row_cols, row_cols)
             row_layouts.append((cols_before, cell_spans))
