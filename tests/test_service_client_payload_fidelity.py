@@ -28,7 +28,17 @@ import pytest
 from pydantic import AnyUrl, BaseModel
 
 from docling.datamodel.base_models import ConversionStatus
-from docling.datamodel.pipeline_options import ProcessingPipeline, VlmConvertOptions
+from docling.datamodel.chart_extraction_options import ChartExtractionVlmEngineOptions
+from docling.datamodel.pipeline_options import (
+    CodeFormulaVlmOptions,
+    PictureDescriptionVlmEngineOptions,
+    ProcessingPipeline,
+    VlmConvertOptions,
+)
+from docling.datamodel.service.chunking import (
+    HierarchicalChunkerOptions,
+    HybridChunkerOptions,
+)
 from docling.datamodel.service.options import ConvertDocumentsOptions
 from docling.datamodel.service.responses import TaskStatusResponse
 from docling.datamodel.service.targets import InBodyTarget
@@ -185,6 +195,76 @@ def test_every_engine_variant_keeps_its_own_fields(client, recorder, engine, exp
 
     for key, value in expected.items():
         assert received.get(key) == value, f"{key} was lost in serialisation"
+
+
+@pytest.mark.parametrize(
+    ("field", "config"),
+    [
+        (
+            "vlm_pipeline_custom_config",
+            VlmConvertOptions.from_preset("granite_docling"),
+        ),
+        (
+            "picture_description_custom_config",
+            PictureDescriptionVlmEngineOptions.from_preset("smolvlm"),
+        ),
+        (
+            "code_formula_custom_config",
+            CodeFormulaVlmOptions.from_preset("codeformulav2"),
+        ),
+        (
+            "chart_extraction_custom_config",
+            ChartExtractionVlmEngineOptions.from_preset("granite_vision_v4"),
+        ),
+    ],
+)
+def test_custom_config_keeps_default_engine_type(client, recorder, field, config):
+    """The server needs engine_type, also when the caller did not set it."""
+    client.submit(
+        SOURCE,
+        options=ConvertDocumentsOptions(**{field: config}),
+        target=InBodyTarget(),
+    )
+
+    received = _submitted_options(recorder)
+    assert received[field]["engine_options"] == {"engine_type": "auto_inline"}
+    assert "chunking_options" not in received
+
+
+@pytest.mark.parametrize(
+    ("chunking", "expected"),
+    [
+        (
+            HybridChunkerOptions(max_tokens=512),
+            {"chunker": "hybrid", "max_tokens": 512},
+        ),
+        (HierarchicalChunkerOptions(), {"chunker": "hierarchical"}),
+    ],
+)
+@pytest.mark.parametrize("local", [False, True], ids=["url", "file"])
+def test_chunker_reaches_the_server(
+    client, recorder, tmp_path, chunking, expected, local
+):
+    """Without its tag, a chunker is rejected (URL) or read as hybrid (file)."""
+    source = SOURCE
+    if local:
+        source = tmp_path / "report.pdf"
+        source.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+    client.submit(
+        source,
+        options=ConvertDocumentsOptions(chunking_options=chunking),
+        target=InBodyTarget(),
+    )
+
+    if not local:
+        assert _submitted_options(recorder)["chunking_options"] == expected
+        return
+
+    upload = recorder.requests_for("POST", r"/v1/convert/file/async")[-1]
+    match = re.search(rb'name="chunking_options"\r\n\r\n(.*?)\r\n', upload.body)
+    assert match
+    assert json.loads(match[1]) == expected
 
 
 def test_free_form_custom_config_reaches_the_server_intact(client, recorder):

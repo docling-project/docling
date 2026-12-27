@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import enum
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,10 @@ class BaseChunkerOptions(BaseModel):
             description="Include both raw_text and text (contextualized) in response. If False, only text is included.",
         ),
     ] = False
+
+    def model_post_init(self, context: Any, /) -> None:
+        # The server selects the chunker by this tag, so exclude_unset must keep it.
+        self.model_fields_set.add("chunker")
 
 
 class HierarchicalChunkerOptions(BaseChunkerOptions):
