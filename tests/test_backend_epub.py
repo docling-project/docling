@@ -32,7 +32,11 @@ from PIL import Image
 
 from docling.backend.epub_backend import EpubDocumentBackend
 from docling.datamodel.backend_options import EpubBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    DoclingComponentType,
+    InputFormat,
+)
 from docling.datamodel.document import (
     ConversionResult,
     ConversionStatus,
@@ -545,6 +549,42 @@ def test_epub_utf16_content_document_is_read(tmp_path: Path):
 
     assert "Chapter 0 body." in text
     assert "Chapter 1 body." in text
+
+
+def test_epub_unreadable_content_document_is_reported(tmp_path: Path):
+    """The result names a content document that is left out of the document."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "damaged.epub",
+        hrefs=["ch1.xhtml", "missing.xhtml", "ch3.xhtml"],
+        names=["ch1.xhtml", "ch2.xhtml", "ch3.xhtml"],
+        bodies=["<p>One.</p>", "<p>Two.</p>", "<p>Three.</p>"],
+    )
+
+    result = get_converter().convert(epub_path)
+
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    assert [item.text for item in result.document.texts] == ["One.", "Three."]
+    (error,) = result.errors
+    assert error.component_type == DoclingComponentType.DOCUMENT_BACKEND
+    assert error.module_name == "EpubDocumentBackend"
+    assert "missing.xhtml" in error.error_message
+
+
+def test_epub_without_a_readable_content_document_fails(tmp_path: Path):
+    """An EPUB of which nothing can be read is not an empty document."""
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "damaged.epub",
+        hrefs=["missing1.xhtml", "missing2.xhtml"],
+        names=["ch1.xhtml", "ch2.xhtml"],
+        bodies=["<p>One.</p>", "<p>Two.</p>"],
+    )
+
+    result = get_converter().convert(epub_path, raises_on_error=False)
+
+    assert result.status == ConversionStatus.FAILURE
+    messages = " ".join(error.error_message for error in result.errors)
+    assert "missing1.xhtml" in messages
+    assert "missing2.xhtml" in messages
 
 
 def test_epub_link_fixing():

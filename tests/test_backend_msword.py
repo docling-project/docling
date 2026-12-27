@@ -41,7 +41,7 @@ from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
 from docling.backend.msword_backend import MsWordDocumentBackend
 from docling.backend.utils.archive_limits import ArchiveLimitError, ArchiveLimits
 from docling.datamodel.backend_options import MsWordBackendOptions
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import (
     ConversionResult,
     DoclingDocument,
@@ -3114,6 +3114,21 @@ def test_footnote_body_text_is_not_dropped_outside_plain_paragraphs(
         if item.label == DocItemLabel.FOOTNOTE
     ]
     assert expected in footnote_items
+
+
+def test_unreadable_notes_part_is_reported():
+    """The result names a notes part that is left out of the document."""
+    # The unclosed run makes the footnotes part invalid XML.
+    stream = DocumentStream(
+        name="notes.docx", stream=_docx_with_notes(footnote_body="<w:p><w:r>")
+    )
+    result = DocumentConverter(allowed_formats=[InputFormat.DOCX]).convert(stream)
+
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    (error,) = result.errors
+    assert "footnotes" in error.error_message
+    notes = [t.text for t in result.document.texts if t.label == DocItemLabel.FOOTNOTE]
+    assert notes == ["An endnote body."]
 
 
 def test_hidden_footnote_paragraph_is_left_out():

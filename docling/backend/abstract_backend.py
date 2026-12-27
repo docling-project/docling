@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import logging
 from abc import ABC, abstractmethod
 from io import BytesIO
 from pathlib import Path
@@ -15,8 +16,10 @@ from docling.datamodel.backend_options import (
 )
 
 if TYPE_CHECKING:
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import ErrorItem, InputFormat
     from docling.datamodel.document import InputDocument
+
+_log = logging.getLogger(__name__)
 
 
 class AbstractDocumentBackend(ABC):
@@ -83,10 +86,26 @@ class DeclarativeDocumentBackend(AbstractDocumentBackend):
         if options is None:
             options = DeclarativeBackendOptions()
         super().__init__(in_doc, path_or_stream, options)
+        # Content that convert() left out. The pipeline reports these errors in
+        # the conversion result, which is then a partial success.
+        self.recovered_errors: list[ErrorItem] = []
 
     @abstractmethod
     def convert(self) -> DoclingDocument:
         pass
+
+    def _record_error(self, message: str) -> None:
+        """Log and record content that convert() leaves out of the document."""
+        from docling.datamodel.base_models import DoclingComponentType, ErrorItem
+
+        _log.warning(message)
+        self.recovered_errors.append(
+            ErrorItem(
+                component_type=DoclingComponentType.DOCUMENT_BACKEND,
+                module_name=type(self).__name__,
+                error_message=message,
+            )
+        )
 
     def load_media(self, location: str) -> Optional[bytes]:
         """Return the bytes of a video or audio file that the document plays.

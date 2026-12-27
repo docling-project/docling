@@ -534,8 +534,13 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
             except ArchiveLimitError:
                 raise
             except Exception as e:
-                _log.warning(f"Failed to read content file {content_file}: {e}")
+                self._record_error(f"Failed to read content file {content_file}: {e}")
                 continue
+
+        if self.content_files and len(combined_html_parts) == 1:
+            raise DocumentLoadError(
+                f"None of the content files of EPUB {self.file.name} could be read."
+            )
 
         combined_html_parts.append("</body></html>")
         combined_html = "\n".join(combined_html_parts)
