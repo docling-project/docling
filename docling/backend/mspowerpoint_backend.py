@@ -88,12 +88,16 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.strict_ooxml import (
+    _is_strict_ooxml,
+    _normalize_strict_ooxml,
+)
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
 from docling.datamodel.document import InputDocument
-from docling.exceptions import DocumentLoadError
+from docling.exceptions import DocumentLoadError, SecurityError
 from docling.utils._inline_runs import trim_run_edges
 from docling.utils.image_utils import (
     PICTURE_IMAGE_FORMATS,
@@ -691,13 +695,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.valid: bool = False
         try:
             self._check_archive_limits()
-            if isinstance(self.path_or_stream, BytesIO):
-                self.pptx_obj = Presentation(self.path_or_stream)
-            elif isinstance(self.path_or_stream, Path):
-                self.pptx_obj = Presentation(str(self.path_or_stream))
+            package = self._transitional_package()
+            if isinstance(package, BytesIO):
+                self.pptx_obj = Presentation(package)
+            elif isinstance(package, Path):
+                self.pptx_obj = Presentation(str(package))
 
             self.valid = True
-        except ArchiveLimitError:
+        except (ArchiveLimitError, SecurityError):
             self.valid = False
             raise
         except Exception as e:
@@ -727,6 +732,22 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             )
         if isinstance(self.path_or_stream, BytesIO):
             self.path_or_stream.seek(0)
+
+    def _transitional_package(self) -> Union[BytesIO, Path]:
+        """Return the package to open, as a rewritten copy if it is Strict.
+
+        python-pptx knows only the Transitional names. ``path_or_stream`` is not
+        replaced, and is returned as it is for a Transitional package.
+
+        Raises:
+            SecurityError: If a Strict package has an unsafe member name.
+        """
+        with ZipFile(self.path_or_stream, "r") as zip_file:
+            if _is_strict_ooxml(zip_file):
+                return _normalize_strict_ooxml(zip_file, self._archive_limits)
+        if isinstance(self.path_or_stream, BytesIO):
+            self.path_or_stream.seek(0)
+        return self.path_or_stream
 
     def page_count(self) -> int:
         if self.is_valid():
