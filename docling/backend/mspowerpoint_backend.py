@@ -88,12 +88,13 @@ from docling.backend.utils.charts import (
 )
 from docling.backend.utils.image import normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
+from docling.backend.utils.ooxml import is_strict_ooxml, normalize_strict_ooxml
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
 from docling.datamodel.backend_options import MsPowerpointBackendOptions
 from docling.datamodel.base_models import FormatToMimeType, InputFormat
 from docling.datamodel.document import InputDocument
-from docling.exceptions import DocumentLoadError
+from docling.exceptions import DocumentLoadError, SecurityError
 from docling.utils._inline_runs import trim_run_edges
 from docling.utils.image_utils import (
     PICTURE_IMAGE_FORMATS,
@@ -690,14 +691,23 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.pptx_obj: Optional[presentation.Presentation] = None
         self.valid: bool = False
         try:
-            self._check_archive_limits()
-            if isinstance(self.path_or_stream, BytesIO):
+            with ZipFile(self.path_or_stream, "r") as zip_file:
+                self._check_archive_limits(zip_file)
+                normalized = (
+                    normalize_strict_ooxml(zip_file, self._archive_limits)
+                    if is_strict_ooxml(zip_file)
+                    else None
+                )
+            if normalized is not None:
+                self.pptx_obj = Presentation(normalized)
+            elif isinstance(self.path_or_stream, BytesIO):
+                self.path_or_stream.seek(0)
                 self.pptx_obj = Presentation(self.path_or_stream)
             elif isinstance(self.path_or_stream, Path):
                 self.pptx_obj = Presentation(str(self.path_or_stream))
 
             self.valid = True
-        except ArchiveLimitError:
+        except (ArchiveLimitError, SecurityError):
             self.valid = False
             raise
         except Exception as e:
@@ -707,7 +717,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
 
         return
 
-    def _check_archive_limits(self) -> None:
+    def _check_archive_limits(self, zip_file: ZipFile) -> None:
         """Check the decompressed sizes the PPTX archive declares.
 
         python-pptx decompresses the presentation members while it loads them,
@@ -716,17 +726,14 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         Raises:
             ArchiveLimitError: If the archive exceeds the configured limits.
         """
-        with ZipFile(self.path_or_stream, "r") as zip_file:
-            check_archive_limits(zip_file, self._archive_limits)
-            # python-pptx returns a slide part once for each entry of the slide
-            # list, and the conversion emits the slide content each time.
-            check_referenced_total(
-                self._archive_limits,
-                _slide_references(zip_file, self._archive_limits.max_file_bytes),
-                zip_file.infolist(),
-            )
-        if isinstance(self.path_or_stream, BytesIO):
-            self.path_or_stream.seek(0)
+        check_archive_limits(zip_file, self._archive_limits)
+        # python-pptx returns a slide part once for each entry of the slide
+        # list, and the conversion emits the slide content each time.
+        check_referenced_total(
+            self._archive_limits,
+            _slide_references(zip_file, self._archive_limits.max_file_bytes),
+            zip_file.infolist(),
+        )
 
     def page_count(self) -> int:
         if self.is_valid():
