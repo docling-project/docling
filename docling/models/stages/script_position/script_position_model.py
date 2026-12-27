@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from docling_core.types.doc import (
@@ -29,6 +30,7 @@ from docling_core.types.doc.document import (
     Script,
     TextItem,
 )
+from pydantic import AnyUrl
 
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import InputFormat
@@ -58,7 +60,7 @@ _TEXT_LABELS = frozenset(
 _BOX_TOLERANCE = 0.5
 
 
-class _Page:
+class PageChars:
     """A page's characters, with their centres in Docling's page frame."""
 
     def __init__(self, page: PdfPageChars):
@@ -97,17 +99,19 @@ class _Page:
 
 
 # Returns the characters of a 1-based page, or None when they cannot be read.
-PageLookup = Callable[[int], "_Page | None"]
+PageLookup = Callable[[int], "PageChars | None"]
 
 
 @dataclass
-class _Rewrite:
+class TextRewrite:
     """The runs computed for one text item, applied once every item is computed."""
 
     item: TextItem
     runs: list[ScriptRun]
     # The provenance of each run, one per page it is on.
     provs: list[list[ProvenanceItem]]
+    # The link of each run; by default the item's link, on its baseline runs.
+    hyperlinks: list[AnyUrl | Path | None] | None = None
 
 
 class ScriptPositionModel:
@@ -151,24 +155,20 @@ class ScriptPositionModel:
         return document
 
     def apply_scripts(
-        self, document: DoclingDocument, rewrites: list[_Rewrite]
+        self, document: DoclingDocument, rewrites: list[TextRewrite]
     ) -> None:
         """Move the text of each rewritten item into an inline group of its runs."""
         for rewrite in rewrites:
-            _apply(document, rewrite)
+            apply_rewrite(document, rewrite)
 
     def find_scripts(
         self, document: DoclingDocument, page_for: PageLookup
-    ) -> list[_Rewrite]:
+    ) -> list[TextRewrite]:
         """Compute the runs of every text item that holds superscript or subscript text."""
-        referenced = {
-            ref.cref
-            for item in [*document.tables, *document.pictures]
-            for ref in [*item.captions, *item.footnotes, *item.references]
-        }
+        referenced = referenced_items(document)
         rewrites = []
         for item, _ in document.iterate_items(with_groups=False):
-            if isinstance(item, TextItem) and _is_candidate(document, item, referenced):
+            if isinstance(item, TextItem) and is_candidate(document, item, referenced):
                 rewrite = _rewrite_for(document, item, page_for)
                 if rewrite is not None:
                     rewrites.append(rewrite)
@@ -180,20 +180,29 @@ class _PageCache:
 
     def __init__(self, pdf):
         self.pdf = pdf
-        self.pages: dict[int, _Page | None] = {}
+        self.pages: dict[int, PageChars | None] = {}
 
-    def get(self, page_no: int) -> _Page | None:
+    def get(self, page_no: int) -> PageChars | None:
         if page_no not in self.pages:
             # PDFium reports a page it cannot read only by raising.
             try:
-                self.pages[page_no] = _Page(read_page_chars(self.pdf, page_no - 1))
+                self.pages[page_no] = PageChars(read_page_chars(self.pdf, page_no - 1))
             except Exception as exc:
                 _log.debug(f"Cannot read characters of page {page_no}: {exc}")
                 self.pages[page_no] = None
         return self.pages[page_no]
 
 
-def _is_candidate(
+def referenced_items(document: DoclingDocument) -> set[str]:
+    """Return the captions, footnotes and references of tables and pictures."""
+    return {
+        ref.cref
+        for item in [*document.tables, *document.pictures]
+        for ref in [*item.captions, *item.footnotes, *item.references]
+    }
+
+
+def is_candidate(
     document: DoclingDocument, item: TextItem, referenced: set[str]
 ) -> bool:
     if not item.prov or not item.text:
@@ -210,18 +219,18 @@ def _is_candidate(
 
 def _rewrite_for(
     document: DoclingDocument, item: TextItem, page_for: PageLookup
-) -> _Rewrite | None:
-    chars, owners = _item_chars(document, item, page_for)
+) -> TextRewrite | None:
+    chars, owners = item_chars(document, item, page_for)
     # Cheap check first: matching the text to the characters costs more.
     if all(p == Script.BASELINE for p in script_positions(chars)):
         return None
     runs = script_runs(item.text, chars)
     if runs is None:
         return None
-    return _Rewrite(item, runs, [_run_provs(item, r, owners, page_for) for r in runs])
+    return TextRewrite(item, runs, [run_provs(item, r, owners, page_for) for r in runs])
 
 
-def _item_chars(
+def item_chars(
     document: DoclingDocument, item: TextItem, page_for: PageLookup
 ) -> tuple[list[PdfChar], list[tuple[int, int]]]:
     """Return the PDF characters in the item's boxes, with (page, index) of each."""
@@ -241,7 +250,7 @@ def _item_chars(
     return chars, owners
 
 
-def _run_provs(
+def run_provs(
     item: TextItem, run: ScriptRun, owners: list[tuple[int, int]], page_for: PageLookup
 ) -> list[ProvenanceItem]:
     """Box the run's characters on each page they are on, else use the item's first box.
@@ -283,7 +292,7 @@ def _run_provs(
     ]
 
 
-def _apply(document: DoclingDocument, rewrite: _Rewrite) -> None:
+def apply_rewrite(document: DoclingDocument, rewrite: TextRewrite) -> None:
     """Move an item's text into an inline group of its runs, held by the item.
 
     The item keeps its place, so a paragraph stays a paragraph block in the export and
@@ -300,7 +309,14 @@ def _apply(document: DoclingDocument, rewrite: _Rewrite) -> None:
         group = document.add_inline_group(parent=item, content_layer=item.content_layer)
     label = DocItemLabel.TEXT if isinstance(item, ListItem) else item.label
 
-    for run, provs in zip(rewrite.runs, rewrite.provs, strict=True):
+    # Each linked run exports as a link of its own, so a marker stays out of it.
+    hyperlinks = rewrite.hyperlinks or [
+        item.hyperlink if run.script == Script.BASELINE else None
+        for run in rewrite.runs
+    ]
+    for run, provs, hyperlink in zip(
+        rewrite.runs, rewrite.provs, hyperlinks, strict=True
+    ):
         formatting = None
         if run.script != Script.BASELINE or item.formatting is not None:
             formatting = (item.formatting or Formatting()).model_copy(
@@ -313,8 +329,7 @@ def _apply(document: DoclingDocument, rewrite: _Rewrite) -> None:
             prov=provs[0],
             parent=group,
             formatting=formatting,
-            # Each linked run exports as a link of its own, so a marker stays out of it.
-            hyperlink=item.hyperlink if run.script == Script.BASELINE else None,
+            hyperlink=hyperlink,
             content_layer=item.content_layer,
         )
         text_item.prov.extend(provs[1:])

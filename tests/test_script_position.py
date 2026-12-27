@@ -18,8 +18,8 @@ from docling_core.types.doc.document import InlineGroup, ListItem, Script, TextI
 
 from docling.datamodel.pipeline_options import ScriptPositionOptions
 from docling.models.stages.script_position.script_position_model import (
+    PageChars,
     ScriptPositionModel,
-    _Page,
 )
 from docling.utils.pdf_char_geometry import PdfChar, PdfPageChars
 from docling.utils.script_position import script_positions, script_runs
@@ -288,7 +288,7 @@ def test_stage_rewrites_paragraphs_and_list_items():
         parent=document.add_list_group(),
         prov=ProvenanceItem(page_no=1, bbox=_box(list_item), charspan=(0, 5)),
     )
-    page = _Page(
+    page = PageChars(
         PdfPageChars(
             chars=paragraph + list_item,
             rotation=0,
@@ -319,7 +319,7 @@ def test_stage_rewrites_paragraphs_and_list_items():
 
 def _stage(document: DoclingDocument, pages: dict[int, list[PdfChar]]) -> None:
     lookup = {
-        page_no: _Page(
+        page_no: PageChars(
             PdfPageChars(
                 chars=chars,
                 rotation=0,

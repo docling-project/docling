@@ -492,6 +492,32 @@ The runs keep a space beside a script only where the PDF shows a gap, so that "O
 June" becomes `21<sup>st</sup> of June`. Markdown and plain text have no script marks, so they
 give "21st of June".
 
+### Keep links inside PDF paragraphs
+
+By default, a paragraph or list item from a PDF has at most one link, and only when that
+link covers at least half of it. Docling can keep each web link on the words it covers:
+
+```python
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import (
+    InlineHyperlinkOptions,
+    PdfPipelineOptions,
+)
+from docling.document_converter import DocumentConverter, PdfFormatOption
+
+pipeline_options = PdfPipelineOptions()
+pipeline_options.inline_hyperlink_options = InlineHyperlinkOptions(enabled=True)
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+    }
+)
+```
+
+A text item with links on part of its text keeps its place, and its text moves into an
+inline group of runs that the item holds. Links in tables, headings and captions are not
+split.
 
 ### Use embedded PDF images for picture items
 

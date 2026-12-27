@@ -391,6 +391,16 @@ layer = "models"
 depends_on = ["docling.datamodel", "docling.utils"]
 
 [[modules]]
+path = "docling.models.stages.inline_hyperlink"
+layer = "models"
+depends_on = [
+  "docling.datamodel",
+  "docling.models.stages.script_position",
+  "docling.utils",
+  "docling.utils.pdf_char_geometry",
+]
+
+[[modules]]
 path = "docling.models.stages.script_position"
 layer = "models"
 depends_on = [
@@ -606,6 +616,7 @@ depends_on = [
   "docling.models.stages.code_formula",
   "docling.models.stages.form_field",
   "docling.models.stages.heading_hierarchy",
+  "docling.models.stages.inline_hyperlink",
   "docling.models.stages.page_assemble",
   "docling.models.stages.page_preprocessing",
   "docling.models.stages.reading_order",

@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 _MAX_HORIZONTAL_ANGLE = 0.01
 # PDF 32000 text rendering modes that paint no ink: invisible (3) and clipping only (7).
 _INVISIBLE_RENDER_MODES = frozenset({3, 7})
+# Each link box is compared with every character of its page, and a small file can repeat
+# one box many times. Links past this limit are ignored.
+MAX_PAGE_LINK_BOXES = 10_000
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,63 @@ def read_page_chars(pdf: pdfium.PdfDocument, page_index: int) -> PdfPageChars:
         display_size=Size(width=width, height=height),
         origin=(left_x, bottom_y),
     )
+
+
+@dataclass(frozen=True)
+class PdfLink:
+    """A web link of a page, in the same space as ``PdfChar``."""
+
+    uri: str
+    # (left, bottom, right, top) of each part; a link that wraps has one per line.
+    boxes: tuple[tuple[float, float, float, float], ...]
+
+
+def read_page_links(pdf: pdfium.PdfDocument, page_index: int) -> list[PdfLink]:
+    """Return the web links of a page (0-based), up to ``MAX_PAGE_LINK_BOXES`` boxes."""
+    import pypdfium2.raw as pdfium_c
+
+    links: list[PdfLink] = []
+    boxes_left = MAX_PAGE_LINK_BOXES
+    with pypdfium2_lock:
+        page = pdf[page_index]
+        try:
+            position = ctypes.c_int(0)
+            link = pdfium_c.FPDF_LINK()
+            while boxes_left > 0 and pdfium_c.FPDFLink_Enumerate(
+                page.raw, position, link
+            ):
+                action = pdfium_c.FPDFLink_GetAction(link)
+                if (
+                    not action
+                    or pdfium_c.FPDFAction_GetType(action) != pdfium_c.PDFACTION_URI
+                ):
+                    continue
+                length = pdfium_c.FPDFAction_GetURIPath(pdf.raw, action, None, 0)
+                buffer = ctypes.create_string_buffer(length)
+                pdfium_c.FPDFAction_GetURIPath(pdf.raw, action, buffer, length)
+                uri = buffer.value.decode("utf-8", errors="replace")
+                if uri and (boxes := _link_boxes(link, boxes_left, pdfium_c)):
+                    links.append(PdfLink(uri, boxes))
+                    boxes_left -= len(boxes)
+        finally:
+            page.close()
+    return links
+
+
+def _link_boxes(
+    link, limit: int, pdfium_c
+) -> tuple[tuple[float, float, float, float], ...]:
+    boxes = []
+    quad = pdfium_c.FS_QUADPOINTSF()
+    for index in range(min(pdfium_c.FPDFLink_CountQuadPoints(link), limit)):
+        if pdfium_c.FPDFLink_GetQuadPoints(link, index, quad):
+            xs = (quad.x1, quad.x2, quad.x3, quad.x4)
+            ys = (quad.y1, quad.y2, quad.y3, quad.y4)
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    rect = pdfium_c.FS_RECTF()
+    if not boxes and pdfium_c.FPDFLink_GetAnnotRect(link, rect):
+        boxes.append((rect.left, rect.bottom, rect.right, rect.top))
+    return tuple(boxes)
 
 
 def _read_chars(raw, count: int, pdfium_c) -> list[PdfChar]:
