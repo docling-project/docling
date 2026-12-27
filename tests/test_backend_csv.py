@@ -505,11 +505,13 @@ def test_sep_line_that_is_not_a_hint(csv_text: str, expected: list[str]) -> None
 
 def test_malformed_quoted_csv_is_a_load_error():
     """An unclosed quote used to escape convert() as csv.Error after sniffing."""
+    limit_before = csv.field_size_limit()
     conv_result = get_converter().convert(
         DocumentStream(name="bad.csv", stream=BytesIO(b'"unclosed quote,1,2\n')),
         raises_on_error=False,
     )
     assert conv_result.status == ConversionStatus.FAILURE
+    assert csv.field_size_limit() == limit_before
 
 
 def test_blank_lines_do_not_become_empty_rows():
@@ -697,6 +699,30 @@ def test_repeated_backend_conversion_preserves_dialect(delimiter: str):
             "1",
         ]
     assert first.export_to_dict() == second.export_to_dict()
+
+
+@pytest.mark.parametrize("delimiter", [";", "\t", "|"])
+def test_long_first_field_preserves_delimiter(delimiter: str) -> None:
+    # The first delimiter falls outside the fallback sample. The first-line
+    # check must accept the same field sizes as the full reader.
+    long_text = "x" * 131_073
+    payload = f"{long_text}{delimiter}label\nshort{delimiter}B\n".encode()
+    limit_before = csv.field_size_limit()
+
+    result = get_converter().convert(
+        DocumentStream(name="long_first_field.csv", stream=BytesIO(payload))
+    )
+
+    assert result.status == ConversionStatus.SUCCESS
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (2, 2)
+    assert [cell.text for cell in table.table_cells] == [
+        long_text,
+        "label",
+        "short",
+        "B",
+    ]
+    assert csv.field_size_limit() == limit_before
 
 
 def test_field_over_default_csv_limit_is_kept():

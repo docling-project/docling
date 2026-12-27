@@ -6,7 +6,8 @@ import logging
 import re
 import threading
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Final, Optional, Set, Union, cast
@@ -57,6 +58,17 @@ _FIELD_SIZE_LIMIT_LOCK: Final[threading.Lock] = threading.Lock()
 """Serializes changes to the process-wide csv field size limit."""
 
 
+@contextmanager
+def _csv_field_limit() -> Iterator[None]:
+    """Use the same field size limit for dialect checks and parsing."""
+    with _FIELD_SIZE_LIMIT_LOCK:
+        previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
+        try:
+            yield
+        finally:
+            csv.field_size_limit(previous_limit)
+
+
 def _parse_sep_hint(line: str) -> Optional[str]:
     """Return the delimiter named by an Excel `sep=` first line, if valid.
 
@@ -101,7 +113,8 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
         dialect = csv.Sniffer().sniff(head, _DELIMITERS)
         # Sniffer can succeed on a delimiter inside an unfinished quoted field.
         # Only trust the first-line dialect if it also parses a complete record.
-        next(csv.reader([head], dialect=dialect, doublequote=True, strict=True))
+        with _csv_field_limit():
+            next(csv.reader([head], dialect=dialect, doublequote=True, strict=True))
     except csv.Error:
         sample = read_sample()
         dialect = csv.Sniffer().sniff(sample, _DELIMITERS)
@@ -109,7 +122,8 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
         # only accept it if it also splits the header record. That record can
         # span several lines, so checking the first line is not enough.
         if dialect.delimiter == ":":
-            header = next(csv.reader(StringIO(sample), dialect, doublequote=True))
+            with _csv_field_limit():
+                header = next(csv.reader(StringIO(sample), dialect, doublequote=True))
             if len(header) < 2:
                 raise csv.Error("the sniffed ':' does not split the header")
         return dialect
@@ -269,10 +283,7 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
             dialect = _BASE_DIALECT
 
         self.content.seek(data_start)
-        # The limit is process-wide, so the lock stops concurrent conversions
-        # from restoring it while another one is parsing.
-        with _FIELD_SIZE_LIMIT_LOCK:
-            previous_limit = csv.field_size_limit(_MAX_FIELD_SIZE)
+        with _csv_field_limit():
             try:
                 result = csv.reader(
                     self.content,
@@ -285,8 +296,6 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
                 raise DocumentLoadError(
                     f"CsvDocumentBackend could not parse document with hash {self.document_hash}."
                 ) from e
-            finally:
-                csv.field_size_limit(previous_limit)
 
         # csv.reader yields [] for blank lines; ["", ...] for empty-field rows like ",,".
         # Filtering on truthiness keeps the latter and drops the former.
