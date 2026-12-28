@@ -96,12 +96,17 @@ def _set_text_by_line(
 
     The predictor returns the text and box of each matched token, but not its id.
     The source text cell is looked up from these, because it knows its rotation.
+    TableFormer copies the token boxes without change, so the lookup is exact. If
+    a token is not found, the cell keeps the text that the predictor joined.
     """
     matched = element.get("text_cell_bboxes") or []
-    if len(matched) > 1:
-        element["text"] = join_text_cells_by_line(
-            cells_by_token[_token_key(token["token"], token)] for token in matched
-        )
+    if len(matched) < 2:
+        return
+    cells = [cells_by_token.get(_token_key(token["token"], token)) for token in matched]
+    if any(cell is None for cell in cells):
+        _log.debug("A matched table token has no source text cell; keep its text.")
+        return
+    element["text"] = join_text_cells_by_line(c for c in cells if c is not None)
 
 
 class TableStructureModel(BaseTableStructureModel):
