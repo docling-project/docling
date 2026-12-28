@@ -1509,6 +1509,78 @@ def test_omitted_end_tags(html: str, expected: str):
     assert doc.export_to_markdown() == expected
 
 
+@pytest.mark.parametrize(
+    ("sections", "expected"),
+    [
+        (("thead", "tbody"), [["Heading"], ["Body"]]),
+        (("THEAD", "TBODY"), [["Heading"], ["Body"]]),
+        (("tbody", "tbody"), [["Body"], ["Body"]]),
+        (("tbody", "tfoot"), [["Body"], ["Total"]]),
+    ],
+    ids=["head-to-body", "uppercase", "adjacent-bodies", "body-to-foot"],
+)
+def test_table_omitted_row_group_end_tags(
+    sections: tuple[str, str], expected: list[list[str]]
+) -> None:
+    rows = {
+        "thead": "<tr><th>Heading",
+        "tbody": "<tr><td>Body",
+        "tfoot": "<tr><td>Total",
+    }
+    first, second = sections
+    start = f"<table><{first}>{rows[first.lower()]}"
+    rest = f"<{second}>{rows[second.lower()]}</table>"
+    converter = DocumentConverter(allowed_formats=[InputFormat.HTML])
+
+    for html in (start + f"</{first}>" + rest, start + rest):
+        doc = converter.convert(
+            DocumentStream(name="table.html", stream=BytesIO(html.encode()))
+        ).document
+        (table,) = doc.tables
+        assert [[cell.text for cell in row] for row in table.data.grid] == expected
+
+
+@pytest.mark.parametrize(
+    "group", ["", "<thead>", "<tbody>", "<tfoot>"], ids=["row", "head", "body", "foot"]
+)
+def test_table_omitted_colgroup_end_tag(group: str) -> None:
+    doc = _convert_html(f"<table><colgroup><col>{group}<tr><td>A</table>".encode())
+
+    (table,) = doc.tables
+    assert [[cell.text for cell in row] for row in table.data.grid] == [["A"]]
+
+
+def test_table_omitted_colgroup_end_tag_before_colgroup() -> None:
+    html = b"<table><colgroup><col><colgroup><col></colgroup><tr><td>A</table>"
+    backend = InputDocument(
+        path_or_stream=BytesIO(html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="table.html",
+    )._backend
+    assert isinstance(backend, HTMLDocumentBackend)
+    doc = backend.convert()
+
+    assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [["A"]]
+    assert backend.soup is not None
+    assert len(backend.soup.select("table > colgroup")) == 2
+
+
+def test_table_omitted_row_group_end_tags_keep_nested_table() -> None:
+    html = (
+        b"<table><tbody><tr><td>Outer"
+        b"<table><thead><tr><th>Inner<tbody><tr><td>Value</table>"
+        b"<tr><td>Tail</table>"
+    )
+    doc = _convert_html(html)
+    outer, inner = doc.tables
+    assert [[cell.text for cell in row] for row in inner.data.grid] == [
+        ["Inner"],
+        ["Value"],
+    ]
+    assert outer.data.grid[1][0].text == "Tail"
+
+
 def test_orig_keeps_source_text():
     """Regression for #4423: `text` is sanitized, `orig` keeps the source text."""
     html = (
