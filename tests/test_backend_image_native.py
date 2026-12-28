@@ -5,7 +5,7 @@ from io import BytesIO
 
 import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
-from PIL import Image, TiffImagePlugin
+from PIL import Image, ImageFile, TiffImagePlugin
 
 from docling.backend import image_backend
 from docling.backend.image_backend import ImageDocumentBackend, _ImagePageBackend
@@ -573,3 +573,68 @@ def test_tiff_frame_over_pixel_limit_is_rejected_on_load():
     with pytest.raises(ValueError, match="64x64 pixels exceeds the limit"):
         doc_backend.load_page(1)
     doc_backend.unload()
+
+
+def _cut(stream: DocumentStream, share: float = 0.5) -> DocumentStream:
+    data = stream.stream.getvalue()
+    return DocumentStream(
+        name=stream.name, stream=BytesIO(data[: int(len(data) * share)])
+    )
+
+
+@pytest.mark.parametrize("progressive", [False, True])
+@pytest.mark.parametrize("as_path", [False, True])
+def test_truncated_jpeg_keeps_the_part_that_is_present(
+    tmp_path, caplog, progressive, as_path
+):
+    image = Image.effect_noise((200, 160), 60).convert("RGB")
+    image.paste((255, 0, 0), (0, 0, 200, 40))
+    buf = BytesIO()
+    image.save(buf, format="JPEG", progressive=progressive, dpi=(144, 144))
+    source = _cut(DocumentStream(name="scan.jpg", stream=buf))
+    if as_path:
+        path = tmp_path / "scan.jpg"
+        path.write_bytes(source.stream.getvalue())
+        backend = InputDocument(
+            path_or_stream=path,
+            format=InputFormat.IMAGE,
+            backend=ImageDocumentBackend,
+            filename=path.name,
+        )._backend
+    else:
+        backend = _get_backend_from_stream(source)
+
+    page = backend.load_page(0)
+
+    assert page.get_size().as_tuple() == (100, 80)
+    red, green, blue = page.get_page_image(scale=2).getpixel((100, 15))
+    assert red > 200 and green < 60 and blue < 60
+    assert "incomplete JPEG" in caplog.text
+
+
+def test_truncated_jpeg_keeps_exif_orientation():
+    page = _get_backend_from_stream(
+        _cut(_make_jpeg_stream(200, 100, orientation=6), 0.95)
+    ).load_page(0)
+
+    assert page.get_size().as_tuple() == (100, 200)
+
+
+def test_truncated_jpeg_does_not_change_other_images(monkeypatch):
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
+    truncated = _cut(_make_jpeg_stream(), 0.9)
+    _get_backend_from_stream(truncated).load_page(0)
+
+    with pytest.raises(OSError, match="truncated"):
+        Image.open(BytesIO(truncated.stream.getvalue())).load()
+
+
+def test_truncated_png_is_rejected():
+    buf = BytesIO()
+    Image.effect_noise((200, 160), 60).save(buf, format="PNG")
+    backend = _get_backend_from_stream(
+        _cut(DocumentStream(name="scan.png", stream=buf))
+    )
+
+    with pytest.raises(OSError, match="truncated"):
+        backend.load_page(0)
