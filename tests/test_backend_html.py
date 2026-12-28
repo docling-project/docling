@@ -3306,6 +3306,36 @@ def test_link_and_image_outside_base_directory_keep_conversion(tmp_path: Path):
     assert all(pic.image is None for pic in doc.pictures)
 
 
+@pytest.mark.parametrize(
+    "href",
+    [
+        "mailto:info@example.com",
+        "tel:+15550100",
+        "ftp://example.com/pub/file.txt",
+        "javascript:void(0)",
+        "sms:+15550100",
+    ],
+)
+def test_scheme_link_keeps_target_with_local_source(tmp_path: Path, href: str):
+    """A mailto:, tel: or other URL link is kept as written; a path still resolves."""
+    html_path = tmp_path / "page.html"
+    html_path.write_text(
+        f'<html><body><p><a href="{href}">contact</a></p>'
+        '<p><a href="other.html">next</a></p></body></html>',
+        encoding="utf-8",
+    )
+    converter = _create_html_converter(
+        HTMLBackendOptions(enable_local_fetch=True, fetch_images=True)
+    )
+
+    doc = converter.convert(html_path).document
+
+    assert {t.text: t.hyperlink for t in doc.texts} == {
+        "contact": AnyUrl(href),
+        "next": tmp_path / "other.html",
+    }
+
+
 def test_html_newline_handling():
     """Test that HTML newlines are handled correctly per HTML spec.
 

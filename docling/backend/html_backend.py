@@ -2960,7 +2960,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             old_hyperlink: Union[AnyUrl, Path, None] = self.hyperlink
             if isinstance(this_href, str) and this_href:
                 try:
-                    this_href = self._resolve_relative_path(this_href)
+                    href = this_href.strip()
+                    scheme = urlparse(href).scheme
+                    # Paths (a one-letter scheme is a Windows drive), web, file:
+                    # and MHTML cid: links resolve; other URLs stay as written.
+                    if len(scheme) <= 1 or scheme in ("http", "https", "file", "cid"):
+                        href = self._resolve_relative_path(href)
+                    this_href = href
                 except ValueError:
                     # A link is not fetched: a target outside the base
                     # directory (e.g. "/about" or "../index.html") is kept
