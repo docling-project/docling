@@ -3,6 +3,7 @@
 
 """Tests for PowerPoint files saved as Strict Open XML presentations."""
 
+import codecs
 import re
 import zipfile
 from io import BytesIO
@@ -55,6 +56,26 @@ def _as_strict(source: Path | BytesIO) -> bytes:
     return stream.getvalue()
 
 
+def _write_strict_utf16(
+    source: Path | BytesIO, target: Path, encoding: str, bom: bytes
+) -> None:
+    """Re-encode the XML and relationship parts of a Strict Office file."""
+    parts = _read_parts(source)
+    xml_encoding = "UTF-16" if bom else encoding
+    for name, data in parts.items():
+        if name.endswith((".xml", ".rels")):
+            xml = data.decode("utf-8-sig").replace("UTF-8", xml_encoding, 1)
+            parts[name] = bom + xml.encode(encoding)
+
+    rels = parts["_rels/.rels"]
+    assert b"purl.oclc.org" not in rels
+    assert "purl.oclc.org" in rels.decode(encoding)
+
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+
 @pytest.fixture(scope="module")
 def strict_pptx() -> bytes:
     return _as_strict(_SAMPLE)
@@ -95,6 +116,28 @@ def test_pptx_strict_matches_sample(
         source = tmp_path / "strict.pptx"
         source.write_bytes(strict_pptx)
 
+    result = converter.convert(source)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.document.export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    ("encoding", "bom"),
+    [
+        pytest.param("UTF-16LE", codecs.BOM_UTF16_LE, id="le-bom"),
+        pytest.param("UTF-16BE", codecs.BOM_UTF16_BE, id="be-bom"),
+        pytest.param("UTF-16LE", b"", id="le-no-bom"),
+    ],
+)
+def test_pptx_strict_utf16_matches_sample(
+    tmp_path: Path, strict_pptx: bytes, encoding: str, bom: bytes
+) -> None:
+    source = tmp_path / "strict.pptx"
+    _write_strict_utf16(BytesIO(strict_pptx), source, encoding, bom)
+
+    converter = get_converter()
+    expected = converter.convert(_SAMPLE).document.export_to_markdown()
     result = converter.convert(source)
 
     assert result.status == ConversionStatus.SUCCESS

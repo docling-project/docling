@@ -7,6 +7,7 @@ Strict (ISO/IEC 29500-1) files use ``purl.oclc.org`` namespace and relationship
 URIs. python-docx and python-pptx know only the Transitional ones.
 """
 
+import codecs
 import re
 import zipfile
 from collections.abc import Callable
@@ -26,8 +27,8 @@ _STRICT_OOXML_NS_PREFIX: Final[str] = "http://purl.oclc.org/ooxml/"
 _TRANSITIONAL_NS_HOST: Final[str] = "http://schemas.openxmlformats.org/"
 """Host segment of all Transitional OOXML namespace URIs."""
 
-_STRICT_OOXML_MARKER: Final[bytes] = b"purl.oclc.org/ooxml"
-"""Byte string present in every Strict OOXML part that carries a Strict namespace URI."""
+_STRICT_OOXML_MARKER: Final[str] = "purl.oclc.org/ooxml"
+"""Text present in every Strict OOXML part that carries a Strict namespace URI."""
 
 _OOXML_ROOT_RELS: Final[str] = "_rels/.rels"
 """OPC root relationships part; its ``officeDocument`` type identifies Strict vs Transitional."""
@@ -62,6 +63,19 @@ def _strict_ns_to_transitional(strict_ns: str) -> str:
     return f"{_TRANSITIONAL_NS_HOST}{segment}/2006/{tail}"
 
 
+def _xml_encoding(content: bytes) -> str:
+    """Return the encoding of an XML part, from its BOM or its first ``<``.
+
+    The UTF-16 names include the byte order, so Python keeps a BOM as text when
+    it decodes the part and writes the same BOM back when it encodes it.
+    """
+    if content.startswith((codecs.BOM_UTF16_LE, b"<\x00")):
+        return "utf-16-le"
+    if content.startswith((codecs.BOM_UTF16_BE, b"\x00<")):
+        return "utf-16-be"
+    return "utf-8"
+
+
 def _is_strict_ooxml(archive: zipfile.ZipFile) -> bool:
     """Cheaply decide whether an open .docx archive is a Strict OOXML package.
 
@@ -70,7 +84,8 @@ def _is_strict_ooxml(archive: zipfile.ZipFile) -> bool:
     """
     try:
         with archive.open(_OOXML_ROOT_RELS) as root_rels:
-            return _STRICT_OOXML_MARKER in root_rels.read(_MAX_ROOT_RELS_SIZE)
+            content = root_rels.read(_MAX_ROOT_RELS_SIZE)
+        return _STRICT_OOXML_MARKER.encode(_xml_encoding(content)) in content
     except KeyError:
         # No root relationships: not a well-formed OOXML package. Let python-docx
         # deal with it on the unchanged path.
@@ -119,13 +134,14 @@ def _normalize_strict_ooxml(
     with zipfile.ZipFile(normalized, "w", zipfile.ZIP_DEFLATED) as target:
         for info in archive.infolist():
             content = read_member(archive, info, limits.max_file_bytes)
+            encoding = _xml_encoding(content)
             if info.filename.endswith((".xml", ".rels")) and (
-                _STRICT_OOXML_MARKER in content
+                _STRICT_OOXML_MARKER.encode(encoding) in content
             ):
                 content = _STRICT_OOXML_NS_RE.sub(
                     lambda match: _strict_ns_to_transitional(match.group(0)),
-                    content.decode("utf-8"),
-                ).encode("utf-8")
+                    content.decode(encoding),
+                ).encode(encoding)
             if edit_rels is not None and info.filename.endswith(".rels"):
                 content = edit_rels(content)
             target.writestr(info, content)
