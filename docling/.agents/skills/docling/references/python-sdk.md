@@ -687,7 +687,7 @@ from docling.document_converter import DocumentConverter, OxrFormatOption
 
 converter = DocumentConverter(
     format_options={
-        InputFormat.OXR: OxrFormatOption(
+        InputFormat.JSON_OXR: OxrFormatOption(
             backend_options=DeclarativeBackendOptions(enable_local_fetch=True)
         ),
     }

@@ -6,7 +6,7 @@
 from docling.datamodel.base_models import InputFormat
 
 _NAMED_INPUT_FORMATS: tuple[tuple[str, InputFormat], ...] = (
-    (".oxr.json", InputFormat.OXR),
+    (".oxr.json", InputFormat.JSON_OXR),
     (".dclg.xml", InputFormat.XML_DOCLANG),
     (".dclg", InputFormat.XML_DOCLANG),
     (".dclx", InputFormat.DCLX),
@@ -28,8 +28,8 @@ def json_input_format(content: bytes, formats: list[InputFormat]) -> InputFormat
     Docling JSON and OXR JSON share the ``application/json`` MIME type. Keep
     Docling JSON as the default and select OXR only for one of its markers.
     """
-    if InputFormat.OXR in formats and _is_oxr_json(content):
-        return InputFormat.OXR
+    if InputFormat.JSON_OXR in formats and _is_oxr_json(content):
+        return InputFormat.JSON_OXR
     return InputFormat.JSON_DOCLING
 
 

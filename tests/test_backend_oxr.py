@@ -36,7 +36,7 @@ def test_oxr_suffix_selects_the_oxr_format(oxr_path: Path) -> None:
     result = DocumentConverter().convert(oxr_path)
 
     assert result.status == ConversionStatus.SUCCESS
-    assert result.input.format == InputFormat.OXR
+    assert result.input.format == InputFormat.JSON_OXR
     assert "Adapter Fixture" in result.document.export_to_markdown()
 
 
@@ -49,7 +49,7 @@ def test_plain_json_with_oxr_markers_selects_the_oxr_format(
 
     result = DocumentConverter().convert(target)
 
-    assert result.input.format == InputFormat.OXR
+    assert result.input.format == InputFormat.JSON_OXR
     assert result.status == ConversionStatus.SUCCESS
 
 
@@ -61,7 +61,7 @@ def test_oxr_stream_name_selects_the_oxr_format(oxr_path: Path) -> None:
 
     result = DocumentConverter().convert(stream)
 
-    assert result.input.format == InputFormat.OXR
+    assert result.input.format == InputFormat.JSON_OXR
     assert result.status == ConversionStatus.SUCCESS
 
 
@@ -116,7 +116,7 @@ def test_oxr_format_option_enables_local_pictures(
     with_local_images = (
         DocumentConverter(
             format_options={
-                InputFormat.OXR: OxrFormatOption(
+                InputFormat.JSON_OXR: OxrFormatOption(
                     backend_options=DeclarativeBackendOptions(enable_local_fetch=True)
                 )
             }

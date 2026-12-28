@@ -555,7 +555,7 @@ def _get_default_option(format: InputFormat) -> FormatOption:
         InputFormat.IMAGE: ImageFormatOption(),
         InputFormat.PDF: PdfFormatOption(),
         InputFormat.JSON_DOCLING: DoclingJSONFormatOption(),
-        InputFormat.OXR: OxrFormatOption(),
+        InputFormat.JSON_OXR: OxrFormatOption(),
         InputFormat.AUDIO: AudioFormatOption(),
         InputFormat.VIDEO: VideoFormatOption(),
         InputFormat.VTT: FormatOption(

@@ -218,7 +218,7 @@ def test_guess_input_format_uses_docling_extension_map() -> None:
         assert client._guess_input_format("doc.asc") == InputFormat.ASCIIDOC
         assert client._guess_input_format("subtitles.vtt") == InputFormat.VTT
         assert client._guess_input_format("archive.tar.gz") == InputFormat.METS_GBS
-        assert client._guess_input_format("result.oxr.json") == InputFormat.OXR
+        assert client._guess_input_format("result.oxr.json") == InputFormat.JSON_OXR
 
 
 def test_result_404_after_failed_status_raises_conversion_error() -> None:

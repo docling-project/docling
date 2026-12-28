@@ -63,7 +63,7 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
     @override
     def supported_formats(cls) -> set[InputFormat]:
         """Return the input formats that this backend accepts."""
-        return {InputFormat.OXR}
+        return {InputFormat.JSON_OXR}
 
     def _get_doc_or_err(self) -> Union[DoclingDocument, Exception]:
         """Return the converted document, or the conversion error."""
