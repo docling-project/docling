@@ -53,6 +53,19 @@ def test_plain_json_with_oxr_markers_selects_the_oxr_format(
     assert result.status == ConversionStatus.SUCCESS
 
 
+def test_nested_oxr_markers_do_not_select_the_oxr_format(tmp_path: Path) -> None:
+    """Verify that nested markers do not select OXR for a plain JSON file."""
+    target = tmp_path / "nested.json"
+    target.write_text(
+        json.dumps({"outer": {"outputs": {}, "file_name": "x.pdf"}}),
+        encoding="utf-8",
+    )
+
+    result = DocumentConverter().convert(target, raises_on_error=False)
+
+    assert result.input.format == InputFormat.JSON_DOCLING
+
+
 def test_oxr_stream_name_selects_the_oxr_format(oxr_path: Path) -> None:
     """Verify that an OXR stream name selects the OXR input format."""
     stream = DocumentStream(
@@ -95,6 +108,7 @@ def test_invalid_oxr_json_reports_a_conversion_failure(
         result = DocumentConverter().convert(target, raises_on_error=False)
 
     assert result.status == ConversionStatus.FAILURE
+    assert "OXR JSON contains no pages" in result.errors[0].error_message
     assert any(
         "OXR JSON contains no pages" in record.message for record in caplog.records
     )

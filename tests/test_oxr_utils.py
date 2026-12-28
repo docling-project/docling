@@ -112,6 +112,16 @@ def test_accepts_the_saved_oxr_response_shapes(shape: str) -> None:
     assert doc.name == expected_name
 
 
+def test_bare_result_with_data_mapping_keeps_its_pages() -> None:
+    """Verify that a bare result can contain its own data mapping."""
+    result = _result([_page([_block("Text", "hello")])])
+    result["data"] = {"note": "metadata"}
+
+    doc = parse_oxr_result(result)
+
+    assert [item.text for item in doc.texts] == ["hello"]
+
+
 def test_preserves_page_order_block_order_and_canvas_geometry() -> None:
     """Verify page sorting, block order, and canvas coordinates."""
     first = _page(
@@ -228,6 +238,20 @@ def test_markdown_table_cell_with_html_text_stays_a_table() -> None:
         "name",
         "value",
         "<table>",
+        "1",
+    ]
+
+
+def test_markdown_table_cell_with_nul_keeps_the_nul() -> None:
+    """Verify that a literal NUL in a cell is not used as a placeholder."""
+    markdown = "| name | value |\n| --- | --- |\n| a\x00b | 1 |"
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "name",
+        "value",
+        "a\x00b",
         "1",
     ]
 

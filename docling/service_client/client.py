@@ -896,6 +896,15 @@ class _BaseDoclingServiceClient:
         return self._describe_source(source).source_name
 
     def _guess_input_format(self, name: str) -> InputFormat:
+        """Return the input format that a source name selects.
+
+        Args:
+            name: Source file name or URL path name.
+
+        Returns:
+            The mapped input format, or ``InputFormat.PDF`` for an unknown
+            suffix. Detection uses the name only.
+        """
         lowered = name.lower()
         extension = next(
             (

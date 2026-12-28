@@ -176,6 +176,11 @@ def _unwrap_result(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     data = payload.get("data")
     if not isinstance(data, Mapping):
         return payload
+    if "pages" in payload or "outputs" in payload:
+        return payload
+    if not any(key in data for key in ("result", "error", "task_id")):
+        # A bare result can carry its own "data" metadata mapping.
+        return payload
 
     _log_reported_warnings(data)
     result = data.get("result")
@@ -336,7 +341,9 @@ def _markdown_table_cells(line: str) -> list[str]:
         stripped = stripped[1:]
     if stripped.endswith("|"):
         stripped = stripped[:-1]
-    return [cell.strip() for cell in stripped.split("|")]
+    return [
+        cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)
+    ]
 
 
 def _markdown_table_data(markdown: str) -> TableData | None:
@@ -352,13 +359,13 @@ def _markdown_table_data(markdown: str) -> TableData | None:
     header_seen = False
     rows: list[list[str]] = []
     for row_idx, line in enumerate(lines):
-        cells = _markdown_table_cells(line.replace("\\|", "\x00"))
+        cells = _markdown_table_cells(line)
         # Only the second line can be the header separator. A later data row
         # such as ``| - | - |`` is content, not a separator.
         if row_idx == 1 and all(_TABLE_SEPARATOR.fullmatch(cell) for cell in cells):
             header_seen = True
             continue
-        rows.append([cell.replace("\x00", "|") for cell in cells])
+        rows.append(cells)
     if not rows:
         return None
 

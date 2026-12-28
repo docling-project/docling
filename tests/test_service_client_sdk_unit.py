@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+"""Unit tests for the Docling service client SDK."""
+
 import asyncio
 import io
 import json
