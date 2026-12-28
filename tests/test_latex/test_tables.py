@@ -144,6 +144,30 @@ def test_table_color_arguments_are_not_cell_text(row: bytes):
     assert cells == ["Model", "Top-1", "Ours", "79.3"]
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (rb"\phantom{0}9.1", "9.1"),
+        (rb"9.1\phantom{0}", "9.1"),
+        (rb"5\phantom{$^{*}$}", "5"),
+        (rb"\textbf{\phantom{0}9.1}", "9.1"),
+        (rb"\zero9.1", "9.1"),
+        (rb"\hphantom{0}9.1\vphantom{X}", "9.1"),
+    ],
+)
+def test_phantom_arguments_are_not_read(body: bytes, expected: str):
+    doc = _convert_latex(
+        rb"\documentclass{article}\newcommand{\zero}{\phantom{0}}\begin{document}"
+        + body
+        + rb"\begin{tabular}{ll}"
+        + body
+        + rb" & x\end{tabular}\end{document}"
+    )
+
+    assert doc.texts[-1].text == expected
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [expected, "x"]
+
+
 def test_table_cell_keeps_brackets_after_cellcolor():
     doc = _convert_latex(
         rb"\documentclass{article}\begin{document}"
