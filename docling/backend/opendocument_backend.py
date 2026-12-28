@@ -2484,6 +2484,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         first_text = len(doc.texts)
         first_table = len(doc.tables)
         first_picture = len(doc.pictures)
+        first_track = len(doc.tracks)
         yield
         if page_no not in doc.pages:
             return
@@ -2491,6 +2492,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             doc.texts[first_text:],
             doc.tables[first_table:],
             doc.pictures[first_picture:],
+            doc.tracks[first_track:],
         ):
             text_length = len(item.text) if isinstance(item, TextItem) else 0
             item.prov.append(
