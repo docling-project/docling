@@ -67,7 +67,7 @@ _ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
     AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B: _AsrPresetEntry(
         specs.NEMOTRON_3_5_TRANSCRIBE_30B_A4B,
         "Nemotron 3.5 Transcribe 30B-A4B",
-        "Offline transcription with the NVFP4 checkpoint on Apple Silicon (mlx-audio 0.6.8 or later).",
+        "Offline transcription with the NVFP4 checkpoint on Apple Silicon (mlx-audio 0.6.8 or later, Python 3.11 or later).",
     ),
     AsrModelType.NEMOTRON_3_5_ASR_STREAMING: _AsrPresetEntry(
         specs.NEMOTRON_3_5_ASR_STREAMING_PRESET,

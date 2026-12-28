@@ -310,6 +310,16 @@ def test_nemotron_transcribe_requires_offline_model_support(fake_mlx_audio: Mock
     fake_mlx_audio.assert_not_called()
 
 
+def test_nemotron_transcribe_message_names_the_python_limit():
+    old_python = asr_mlx_audio.nemotron_transcribe_upgrade_message((3, 10))
+    new_python = asr_mlx_audio.nemotron_transcribe_upgrade_message((3, 12))
+
+    assert "Python 3.11 or later" in old_python
+    assert "This Python is 3.10" in old_python
+    assert "pip install -U" not in old_python
+    assert "pip install -U 'mlx-audio>=0.6.8'" in new_python
+
+
 def test_nemotron_transcribe_keeps_speaker_changes_and_word_times(offline_mlx: Mock):
     options = _resolve_asr_options(AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B)
     assert isinstance(options, InlineAsrMlxAudioOptions)

@@ -416,7 +416,9 @@ pipeline_options.asr_options = InlineAsrOptions.from_preset(
 
 Use `nemotron_3_5_transcribe_30b_a4b` for offline transcription with the
 [NVFP4 checkpoint](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4).
-This preset requires `mlx-audio` 0.6.8 or later. It has no Transformers fallback.
+This preset requires `mlx-audio` 0.6.8 or later, and that release requires Python 3.11 or later.
+On Python 3.10, the `feat-asr-mlx-audio` extra installs an older `mlx-audio`, and the preset
+gives an error. It has no Transformers fallback.
 
 ```python
 from docling.datamodel import asr_model_specs

@@ -10,10 +10,12 @@ Metal device. Add `_transformers` or `_mlx_audio` to the name of such a preset t
 one engine. A forced `_mlx_audio` preset gives an error when it cannot run. The same ASR
 settings apply to video.
 
-For word timing and speaker labels, select `--asr-model granite_speech_4_1_2b_plus`.
-It gives one item for each phrase, with real times and a speaker label. Each feature
-costs one decoding pass. Use `--no-asr-timestamps` or `--no-asr-speakers` to switch one
-off.
+For word timing and speaker labels, select `--asr-model granite_speech_4_1_2b_plus`
+or, on Apple Silicon, `--asr-model nemotron_3_5_transcribe_30b_a4b`. Both give one
+item for each phrase, with real times and a speaker label. With Granite Speech Plus,
+each feature costs one extra decoding pass. Nemotron Transcribe adds no extra pass. It
+needs `mlx-audio` 0.6.8 or later, and so Python 3.11 or later. Use
+`--no-asr-timestamps` or `--no-asr-speakers` to switch one off.
 
 To see the supported models, run `docling models` (add `--asr` or `--vlm`, or
 `--family granite`). It lists them by family, with one column for each backend, and

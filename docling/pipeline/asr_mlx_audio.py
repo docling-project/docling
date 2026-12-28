@@ -31,6 +31,27 @@ MISSING_MLX_AUDIO_MESSAGE: Final[str] = (
     "`pip install 'docling-slim[feat-asr-mlx-audio]'`."
 )
 
+
+def nemotron_transcribe_upgrade_message(
+    python_version: tuple[int, int] = (sys.version_info.major, sys.version_info.minor),
+) -> str:
+    """Explain how to get an mlx-audio release with Nemotron Transcribe.
+
+    mlx-audio 0.6.6 and later require Python 3.11, so on Python 3.10 an upgrade
+    of mlx-audio alone cannot help.
+    """
+    message = (
+        "Nemotron Transcribe requires mlx-audio 0.6.8 or later, which requires "
+        "Python 3.11 or later."
+    )
+    if python_version < (3, 11):
+        return (
+            f"{message} This Python is {python_version[0]}.{python_version[1]}. "
+            "Use Python 3.11 or later, or select a different ASR model."
+        )
+    return f"{message} Upgrade with `pip install -U 'mlx-audio>=0.6.8'`."
+
+
 # The Nemotron streaming decoder holds back the last tokens of the audio. Added
 # silence lets it emit them.
 _NEMOTRON_TAIL_PADDING_SECONDS: Final = 2.0
@@ -118,9 +139,7 @@ class MlxAudioAsrDecoder:
             try:
                 from mlx_audio.stt.models import nemotron_transcribe
             except ImportError as exc:
-                raise ImportError(
-                    "Nemotron Transcribe requires mlx-audio 0.6.8 or later."
-                ) from exc
+                raise ImportError(nemotron_transcribe_upgrade_message()) from exc
         if not mx.metal.is_available():
             raise RuntimeError("The mlx-audio ASR backend needs a Metal device.")
 

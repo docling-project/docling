@@ -587,6 +587,13 @@ Granite and TurboCTC use FP32 weights on MPS to avoid BF16 normalization failure
 Plus defaults to plain transcription; speaker and timestamp tags are not parsed
 into tracks.
 The `_NC` preset uses a noncommercial license.
+On Apple Silicon, `NEMOTRON_3_5_TRANSCRIBE_30B_A4B` (preset ID
+`nemotron_3_5_transcribe_30b_a4b`) runs offline Nemotron 3.5 Transcribe on mlx-audio.
+It needs `mlx-audio` 0.6.8 or later, and so Python 3.11 or later. It has no
+Transformers fallback. It gives one item for each phrase, with real times and a
+speaker label, and adds no extra decoding pass. Set `word_timestamps=False` or
+`speaker_attribution=False` to switch one off. Use `prompt` for comma-separated
+names and technical terms.
 For real decoding checks, use `scripts/validate_asr_models.py` in a repository
 checkout. Repeat `--model` to select presets; without it, the script runs every
 ASR preset on the same fragment. It is outside normal pytest collection.
