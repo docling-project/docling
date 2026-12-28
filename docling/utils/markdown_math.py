@@ -25,10 +25,11 @@ _ESCAPED_BRACKET_TEXT = (
 )
 
 _MATH = re.compile(
-    r"(?<!\\)(?:\$\$([\s\S]*?)(?<!\\)\$\$"
+    r"(?:\$\$((?:\\[\s\S]|(?!\$\$)[^\\])*?)\$\$"
     # A dollar before a digit starts an amount, not a closing math delimiter.
-    r"|(?<!\$)\$(?![\s$])([^\n$]*?)(?<![\\\s])\$(?![\d$])"
-    rf"|\\\(([\s\S]*?)\\\)|\\\[(?!{_ESCAPED_BRACKET_TEXT})([\s\S]*?)\\\])"
+    r"|(?<!\$)\$(?![\s$])((?:\\[\s\S]|[^\n\\$])*?(?<!\s))\$(?![\d$])"
+    r"|\\\(((?:\\[\s\S]|(?!\\\))[^\\])*?)\\\)"
+    rf"|\\\[(?!{_ESCAPED_BRACKET_TEXT})((?:\\[\s\S]|(?!\\\])[^\\])*?)\\\])"
 )
 
 
@@ -60,6 +61,12 @@ def create_markdown_parser(*, inline_only: bool = False) -> marko.Markdown:
     if inline_only in _parsers.by_mode:
         return _parsers.by_mode[inline_only]
 
+    class EscapedMathDelimiter(marko.inline.InlineElement):
+        children: str
+        pattern = re.compile(r"\\\\|\\\$")
+        priority = 8
+        parse_group = 0
+
     class Math(marko.inline.InlineElement):
         children: str
         pattern = _MATH
@@ -85,6 +92,9 @@ def create_markdown_parser(*, inline_only: bool = False) -> marko.Markdown:
             display = match.group(1) is not None or match.group(4) is not None
             attrs = ' display="block"' if display else ""
             return f"<math{attrs}>{html.escape(latex.strip())}</math>"
+
+        def render_escaped_math_delimiter(self, element: EscapedMathDelimiter) -> str:
+            return html.escape(element.children[1:])
 
         def render_literal_code(self, element: LiteralCode) -> str:
             return element.children
@@ -119,6 +129,7 @@ def create_markdown_parser(*, inline_only: bool = False) -> marko.Markdown:
             *([] if inline_only else ["gfm"]),
             MarkoExtension(
                 elements=[
+                    EscapedMathDelimiter,
                     Math,
                     CodeSpan,
                     LiteralCode,
