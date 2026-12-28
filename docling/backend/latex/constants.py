@@ -221,6 +221,7 @@ MACROS_TEXT_SYMBOLS: dict[str, str] = {
     "textendash": "\u2013",
     "textemdash": "\u2014",
     "textdegree": "°",
+    "checkmark": "\N{CHECK MARK}",
     # A math symbol, but siunitx numbers use it in text: \qty{5 \pm 1}{\metre}.
     "pm": " ± ",
     "TeX": "TeX",
