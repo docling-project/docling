@@ -3016,3 +3016,324 @@ def test_odt_table_cell_is_rich_only_when_more_than_plain_text(tmp_path: Path):
     assert [run.text for run in runs] == ["H", "2", "O"]
     assert runs[1].formatting.script == Script.SUB
     assert "H<sub>2</sub>O" in document.export_to_html()
+
+
+def test_odp_slides_have_pages_and_provenance(tmp_path: Path):
+    """Each ODP slide creates a page sized from its master page layout.
+
+    Positioned shapes carry their box in points with TOPLEFT origin, unpositioned
+    shapes and synthetic slide titles fall back to the full slide, and speaker
+    notes get an empty box on their slide.
+    """
+    cm_to_pt = 72.0 / 2.54
+    image_path = tmp_path / "dot.png"
+    Image.new("RGB", (2, 2), "red").save(image_path)
+
+    deck = OdfDocument("presentation")
+    deck.body.clear()
+
+    page1 = DrawPage("page1", name="Slide 1", master_page="presentation")
+    page1.append(
+        Frame.text_frame(
+            "Title 1",
+            size=("20cm", "3cm"),
+            position=("2cm", "2cm"),
+            presentation_class="title",
+        )
+    )
+    body_frame = Frame(size=("20cm", "6cm"), position=("2cm", "6cm"))
+    textbox = Element.from_tag("<draw:text-box/>")
+    textbox.append(Paragraph("Body 1"))
+    bullets = OdfList()
+    bullets.append(ListItem("Bullet 1"))
+    textbox.append(bullets)
+    body_frame.append(textbox)
+    page1.append(body_frame)
+    page1.append(
+        Frame.image_frame(
+            deck.add_file(str(image_path)),
+            size=("4cm", "3cm"),
+            position=("1cm", "13cm"),
+        )
+    )
+    table_frame = Frame(size=("10cm", "4cm"), position=("6cm", "13cm"))
+    tbl = Table("SlideTable", width=2, height=1)
+    tbl.set_value("A1", "c1")
+    tbl.set_value("B1", "c2")
+    table_frame.append(tbl)
+    page1.append(table_frame)
+    deck.body.append(page1)
+
+    page2 = DrawPage("page2", name="Slide 2", master_page="presentation")
+    unpositioned = Element.from_tag(
+        '<draw:frame svg:width="5cm" svg:height="2cm">'
+        "<draw:text-box><text:p>Unpositioned text</text:p></draw:text-box>"
+        "</draw:frame>"
+    )
+    page2.append(unpositioned)
+    page2.append(
+        Element.from_tag(
+            "<presentation:notes>"
+            '<draw:frame presentation:class="notes"><draw:text-box>'
+            "<text:p>Speaker note 2</text:p>"
+            "</draw:text-box></draw:frame>"
+            "</presentation:notes>"
+        )
+    )
+    deck.body.append(page2)
+
+    path = tmp_path / "pages_prov.odp"
+    deck.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+
+    expected_w = 28.0 * cm_to_pt
+    expected_h = 21.0 * cm_to_pt
+    assert doc.num_pages() == 2
+    assert sorted(doc.pages) == [1, 2]
+    for page_no in (1, 2):
+        assert doc.pages[page_no].size.width == pytest.approx(expected_w, rel=1e-4)
+        assert doc.pages[page_no].size.height == pytest.approx(expected_h, rel=1e-4)
+
+    by_text = {t.text: t for t in doc.texts}
+    title1_prov = by_text["Title 1"].prov[0]
+    assert title1_prov.page_no == 1
+    assert title1_prov.charspan == (0, len("Title 1"))
+    assert title1_prov.bbox.coord_origin.value == "TOPLEFT"
+    assert title1_prov.bbox.as_tuple() == pytest.approx(
+        (2 * cm_to_pt, 2 * cm_to_pt, 22 * cm_to_pt, 5 * cm_to_pt), rel=1e-4
+    )
+
+    body1_prov = by_text["Body 1"].prov[0]
+    assert body1_prov.page_no == 1
+    assert body1_prov.bbox.as_tuple() == pytest.approx(
+        (2 * cm_to_pt, 6 * cm_to_pt, 22 * cm_to_pt, 12 * cm_to_pt), rel=1e-4
+    )
+
+    bullet1_prov = by_text["Bullet 1"].prov[0]
+    assert bullet1_prov.page_no == 1
+    assert bullet1_prov.bbox.as_tuple() == pytest.approx(
+        (2 * cm_to_pt, 6 * cm_to_pt, 22 * cm_to_pt, 12 * cm_to_pt), rel=1e-4
+    )
+
+    pic_prov = doc.pictures[0].prov[0]
+    assert pic_prov.page_no == 1
+    assert pic_prov.charspan == (0, 0)
+    assert pic_prov.bbox.as_tuple() == pytest.approx(
+        (1 * cm_to_pt, 13 * cm_to_pt, 5 * cm_to_pt, 16 * cm_to_pt), rel=1e-4
+    )
+
+    table_prov = doc.tables[0].prov[0]
+    assert table_prov.page_no == 1
+    assert table_prov.charspan == (0, 0)
+    assert table_prov.bbox.as_tuple() == pytest.approx(
+        (6 * cm_to_pt, 13 * cm_to_pt, 16 * cm_to_pt, 17 * cm_to_pt), rel=1e-4
+    )
+
+    # Synthetic slide title and unpositioned shape fall back to the whole slide.
+    for text in ("Slide 2", "Unpositioned text"):
+        prov = by_text[text].prov[0]
+        assert prov.page_no == 2
+        assert prov.charspan == (0, len(text))
+        assert prov.bbox.as_tuple() == pytest.approx(
+            (0.0, 0.0, expected_w, expected_h), rel=1e-4
+        )
+
+    note_item = next(t for t in doc.texts if t.content_layer == ContentLayer.NOTES)
+    assert note_item.text == "Speaker note 2"
+    note_prov = note_item.prov[0]
+    assert note_prov.page_no == 2
+    assert note_prov.charspan == (0, len("Speaker note 2"))
+    assert note_prov.bbox.as_tuple() == (0.0, 0.0, 0.0, 0.0)
+
+    md_p1 = doc.export_to_markdown(page_no=1)
+    md_p2 = doc.export_to_markdown(page_no=2)
+    assert "Title 1" in md_p1 and "Unpositioned text" not in md_p1
+    assert "Unpositioned text" in md_p2 and "Title 1" not in md_p2
+
+    doctags = doc.export_to_doctags()
+    assert "<page_break>" in doctags
+
+
+def test_odp_page_range_keeps_slide_page_numbers(odp_path: Path):
+    """page_range selects slides while keeping their 1-based page numbers."""
+    doc = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP])
+        .convert(odp_path, page_range=(2, 2))
+        .document
+    )
+
+    assert set(doc.pages) == {2}
+    assert all(p.page_no == 2 for item in doc.texts for p in item.prov)
+    assert all(item.prov for item in doc.texts)
+
+
+def test_odp_master_page_layouts_and_unit_conversions(tmp_path: Path):
+    """Slides resolve sizes from their own master page layout across ODF units."""
+    deck = OdfDocument("presentation")
+    deck.body.clear()
+
+    auto_styles = deck.styles.get_element("office:automatic-styles")
+    master_styles = deck.styles.get_element("office:master-styles")
+    auto_styles.append(
+        Element.from_tag(
+            '<style:page-layout style:name="PL_IN">'
+            '<style:page-layout-properties fo:page-width="10in" fo:page-height="5in"/>'
+            "</style:page-layout>"
+        )
+    )
+    auto_styles.append(
+        Element.from_tag(
+            '<style:page-layout style:name="PL_MM">'
+            '<style:page-layout-properties fo:page-width="254mm" fo:page-height="127mm"/>'
+            "</style:page-layout>"
+        )
+    )
+    master_styles.append(
+        Element.from_tag(
+            '<style:master-page style:name="MasterIn" style:page-layout-name="PL_IN"/>'
+        )
+    )
+    master_styles.append(
+        Element.from_tag(
+            '<style:master-page style:name="MasterMm" style:page-layout-name="PL_MM"/>'
+        )
+    )
+
+    slide1 = DrawPage("s1", name="Inch", master_page="MasterIn")
+    slide1.append(
+        Frame.text_frame(
+            "In pt",
+            size=("144pt", "72pt"),
+            position=("36pt", "1pc"),
+            presentation_class="title",
+        )
+    )
+    slide2 = DrawPage("s2", name="Mm", master_page="MasterMm")
+    slide2.append(
+        Frame.text_frame(
+            "In px",
+            size=("96px", "48px"),
+            position=("0", "96px"),
+            presentation_class="title",
+        )
+    )
+    deck.body.append(slide1)
+    deck.body.append(slide2)
+
+    path = tmp_path / "units.odp"
+    deck.save(str(path))
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+
+    assert doc.pages[1].size.width == pytest.approx(720.0)
+    assert doc.pages[1].size.height == pytest.approx(360.0)
+    assert doc.pages[2].size.width == pytest.approx(720.0)
+    assert doc.pages[2].size.height == pytest.approx(360.0)
+
+    by_text = {t.text: t for t in doc.texts}
+    assert by_text["In pt"].prov[0].bbox.as_tuple() == pytest.approx(
+        (36.0, 12.0, 180.0, 84.0)
+    )
+    assert by_text["In px"].prov[0].bbox.as_tuple() == pytest.approx(
+        (0.0, 72.0, 72.0, 108.0)
+    )
+
+
+def test_odp_missing_styles_xml_and_hostile_dimensions_fall_back_safely(tmp_path: Path):
+    """Missing styles.xml and malformed/extreme lengths fall back safely."""
+    deck = OdfDocument("presentation")
+    deck.body.clear()
+    auto_styles = deck.styles.get_element("office:automatic-styles")
+    master_styles = deck.styles.get_element("office:master-styles")
+    auto_styles.append(
+        Element.from_tag(
+            '<style:page-layout style:name="PL_BAD">'
+            '<style:page-layout-properties fo:page-width="1e308cm" fo:page-height="nan"/>'
+            "</style:page-layout>"
+        )
+    )
+    master_styles.append(
+        Element.from_tag(
+            '<style:master-page style:name="BadMaster" style:page-layout-name="PL_BAD"/>'
+        )
+    )
+    slide = DrawPage("s1", name="Hostile", master_page="BadMaster")
+    slide.append(
+        Frame.text_frame(
+            "Bad pos",
+            size=("-5cm", "2cm"),
+            position=("inf pt", "1cm"),
+            presentation_class="title",
+        )
+    )
+    slide.append(
+        Frame.text_frame(
+            "Good pos",
+            size=("100pt", "50pt"),
+            position=("10pt", "20pt"),
+        )
+    )
+    deck.body.append(slide)
+    hostile_path = tmp_path / "hostile.odp"
+    deck.save(str(hostile_path))
+
+    hostile_doc = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP])
+        .convert(hostile_path)
+        .document
+    )
+    assert hostile_doc.num_pages() == 1
+    assert hostile_doc.pages[1].size.width == 0.0
+    assert hostile_doc.pages[1].size.height == 0.0
+    hostile_texts = {t.text: t for t in hostile_doc.texts}
+    assert hostile_texts["Bad pos"].prov[0].bbox.as_tuple() == (0.0, 0.0, 0.0, 0.0)
+    assert hostile_texts["Good pos"].prov[0].bbox.as_tuple() == pytest.approx(
+        (10.0, 20.0, 110.0, 70.0)
+    )
+
+    no_styles_path = tmp_path / "no_styles.odp"
+    with (
+        zipfile.ZipFile(hostile_path, "r") as zin,
+        zipfile.ZipFile(no_styles_path, "w") as zout,
+    ):
+        for info in zin.infolist():
+            if info.filename != "styles.xml":
+                zout.writestr(info, zin.read(info.filename))
+
+    no_styles_doc = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP])
+        .convert(no_styles_path)
+        .document
+    )
+    assert no_styles_doc.num_pages() == 1
+    assert no_styles_doc.pages[1].size.width == 0.0
+    assert no_styles_doc.pages[1].size.height == 0.0
+
+
+def test_odp_media_track_without_preview_has_provenance(tmp_path: Path):
+    """A media-only frame still receives slide provenance on its track item."""
+    cm_to_pt = 72.0 / 2.54
+    deck = OdfDocument("presentation")
+    deck.body.clear()
+    slide = DrawPage("page1", name="Media", master_page="presentation")
+    frame = Frame(size=("4cm", "2cm"), position=("3cm", "5cm"))
+    frame.append(
+        Element.from_tag(
+            '<draw:plugin xlink:href="../sounds/tone.mp3" xlink:type="simple"'
+            ' xlink:show="embed" xlink:actuate="onLoad"'
+            ' draw:mime-type="application/vnd.sun.star.media"/>'
+        )
+    )
+    slide.append(frame)
+    deck.body.append(slide)
+    path = tmp_path / "track_prov.odp"
+    deck.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+    assert len(doc.tracks) == 1
+    prov = doc.tracks[0].prov[0]
+    assert prov.page_no == 1
+    assert prov.charspan == (0, 0)
+    assert prov.bbox.as_tuple() == pytest.approx(
+        (3 * cm_to_pt, 5 * cm_to_pt, 7 * cm_to_pt, 7 * cm_to_pt), rel=1e-4
+    )

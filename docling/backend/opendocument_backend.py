@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -172,6 +173,94 @@ _ODF_HREF_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _ODP_NOTES_PAGE_FIELD_CLASSES = frozenset(
     {"page", "page-number", "date-time", "header", "footer"}
 )
+
+_ODF_LENGTH_TO_PT: Final[dict[str, float]] = {
+    "pt": 1.0,
+    "in": 72.0,
+    "cm": 72.0 / 2.54,
+    "mm": 72.0 / 25.4,
+    "pc": 12.0,
+    "px": 72.0 / 96.0,
+}
+_ODF_LENGTH_RE: Final = re.compile(
+    r"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z]+)?\s*$"
+)
+# Bound untrusted document dimensions so malformed or extreme values cannot
+# produce non-finite or unbounded coordinates.
+_MAX_ODF_LENGTH_PT: Final[float] = 1_000_000.0
+
+
+def _parse_odf_length_pt(raw: Any) -> float | None:
+    """Parse an ODF/SVG length string into bounded points, or return None."""
+    if not isinstance(raw, str):
+        return None
+    match = _ODF_LENGTH_RE.match(raw)
+    if match is None:
+        return None
+    value = float(match.group(1))
+    if not math.isfinite(value):
+        return None
+    unit = (match.group(2) or "").lower()
+    if not unit:
+        return 0.0 if value == 0.0 else None
+    factor = _ODF_LENGTH_TO_PT.get(unit)
+    if factor is None:
+        return None
+    result = value * factor
+    if not math.isfinite(result) or abs(result) > _MAX_ODF_LENGTH_PT:
+        return None
+    return result
+
+
+def _odf_slide_bbox(slide_size: Size) -> BoundingBox:
+    """Return a TOPLEFT bounding box covering the whole slide."""
+    return BoundingBox(
+        l=0.0,
+        t=0.0,
+        r=slide_size.width,
+        b=slide_size.height,
+        coord_origin=CoordOrigin.TOPLEFT,
+    )
+
+
+def _odf_shape_bbox(element: Any, slide_size: Size) -> BoundingBox:
+    """Return a shape's TOPLEFT bounding box in points, or the whole slide."""
+    attrs = getattr(element, "attributes", {})
+    left = _parse_odf_length_pt(attrs.get("svg:x"))
+    top = _parse_odf_length_pt(attrs.get("svg:y"))
+    width = _parse_odf_length_pt(attrs.get("svg:width"))
+    height = _parse_odf_length_pt(attrs.get("svg:height"))
+    if (
+        left is None
+        or top is None
+        or width is None
+        or height is None
+        or width < 0.0
+        or height < 0.0
+    ):
+        return _odf_slide_bbox(slide_size)
+    return BoundingBox(
+        l=left,
+        t=top,
+        r=left + width,
+        b=top + height,
+        coord_origin=CoordOrigin.TOPLEFT,
+    )
+
+
+def _odf_prov_factory(
+    page_no: int, bbox: BoundingBox
+) -> Callable[[str], ProvenanceItem]:
+    """Return a builder that stamps items with ``page_no`` and a copy of ``bbox``."""
+
+    def make_prov(text: str = "") -> ProvenanceItem:
+        return ProvenanceItem(
+            page_no=page_no,
+            charspan=(0, len(text)),
+            bbox=bbox.model_copy(),
+        )
+
+    return make_prov
 
 
 def _odf_hyperlink_from_href(href: str | None) -> AnyUrl | Path | None:
@@ -726,6 +815,7 @@ def _add_odf_text_runs(
     label: DocItemLabel,
     parent: NodeItem | None,
     content_layer: ContentLayer | None,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> NodeItem | None:
     runs = _normalize_odf_text_runs(runs)
     if not runs:
@@ -735,6 +825,7 @@ def _add_odf_text_runs(
             label=label,
             parent=parent,
             text=runs[0].text,
+            prov=make_prov(runs[0].text) if make_prov is not None else None,
             content_layer=content_layer,
             formatting=runs[0].formatting,
             hyperlink=runs[0].hyperlink,
@@ -746,6 +837,7 @@ def _add_odf_text_runs(
             label=label,
             parent=inline_group,
             text=run.text,
+            prov=make_prov(run.text) if make_prov is not None else None,
             content_layer=content_layer,
             formatting=run.formatting,
             hyperlink=run.hyperlink,
@@ -760,6 +852,7 @@ def _add_odf_rich_block(
     add_block: Callable[..., NodeItem],
     parent: NodeItem | None,
     content_layer: ContentLayer | None,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> NodeItem | None:
     """Add a heading/title-like block from text runs.
 
@@ -775,18 +868,25 @@ def _add_odf_rich_block(
         return add_block(
             text=runs[0].text,
             parent=parent,
+            prov=make_prov(runs[0].text) if make_prov is not None else None,
             content_layer=content_layer,
             formatting=runs[0].formatting,
             hyperlink=runs[0].hyperlink,
         )
 
-    block = add_block(text="", parent=parent, content_layer=content_layer)
+    block = add_block(
+        text="",
+        parent=parent,
+        prov=make_prov("") if make_prov is not None else None,
+        content_layer=content_layer,
+    )
     inline_group = doc.add_inline_group(parent=block, content_layer=content_layer)
     for run in runs:
         doc.add_text(
             label=DocItemLabel.TEXT,
             parent=inline_group,
             text=run.text,
+            prov=make_prov(run.text) if make_prov is not None else None,
             content_layer=content_layer,
             formatting=run.formatting,
             hyperlink=run.hyperlink,
@@ -802,6 +902,7 @@ def _add_odf_heading(
     content_layer: ContentLayer | None,
     odf_obj: OdfDocument | None,
     comments: _OdfComments | None = None,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> None:
     level = max(1, element.get_attribute_integer("text:outline-level") or 1)
     if odf_obj is not None and _odf_hides_text(odf_obj, element):
@@ -813,6 +914,7 @@ def _add_odf_heading(
         add_block=lambda **kwargs: doc.add_heading(level=level, **kwargs),
         parent=parent,
         content_layer=content_layer,
+        make_prov=make_prov,
     )
     if comments is not None:
         comments.attach(doc, item, [element])
@@ -1324,6 +1426,7 @@ def _add_odf_images(
     *,
     image_loader: ImageResourceLoader | None = None,
     skip_object_replacements: bool = False,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> int:
     image_count = 0
     for image in images:
@@ -1342,7 +1445,12 @@ def _add_odf_images(
             image_ref = None
         if image_ref is None:
             continue
-        doc.add_picture(parent=parent, image=image_ref, content_layer=content_layer)
+        doc.add_picture(
+            parent=parent,
+            image=image_ref,
+            prov=make_prov("") if make_prov is not None else None,
+            content_layer=content_layer,
+        )
         image_count += 1
     return image_count
 
@@ -1353,6 +1461,8 @@ def _add_odf_media_track(
     parent: NodeItem,
     odf_obj: OdfDocument,
     pictures: list[PictureItem],
+    *,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> None:
     """Turn the video or audio that a frame plays into a track.
 
@@ -1377,7 +1487,11 @@ def _add_odf_media_track(
         return
     media = {kind: ref}
     if not pictures:
-        doc.add_track(parent=parent, **media)
+        doc.add_track(
+            parent=parent,
+            prov=make_prov("") if make_prov is not None else None,
+            **media,
+        )
         return
     picture = pictures[0]
     doc.insert_track(
@@ -1587,6 +1701,8 @@ def _add_odf_charts(
     parent: NodeItem | None,
     content_layer: ContentLayer | None,
     odf_obj: OdfDocument | None,
+    *,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> int:
     chart_count = 0
     frames = [element] if isinstance(element, Frame) else []
@@ -1612,13 +1728,17 @@ def _add_odf_charts(
                 label=DocItemLabel.CAPTION,
                 text=chart_title,
                 parent=parent,
+                prov=make_prov(chart_title) if make_prov is not None else None,
                 content_layer=content_layer,
             )
             if chart_title
             else None
         )
         chart = doc.add_picture(
-            parent=parent, content_layer=content_layer, caption=caption
+            parent=parent,
+            prov=make_prov("") if make_prov is not None else None,
+            content_layer=content_layer,
+            caption=caption,
         )
         chart.label = DocItemLabel.PICTURE
         chart.meta = PictureMeta(
@@ -1646,6 +1766,7 @@ def _add_odf_list(
     continued_state: _OdfListState | None = None,
     flatten_nested_text: bool = True,
     comments: _OdfComments | None = None,
+    make_prov: Callable[[str], ProvenanceItem] | None = None,
 ) -> _OdfListState | None:
     if not _odf_list_has_renderable_content(
         odf_list, flatten_nested_text=flatten_nested_text
@@ -1682,6 +1803,7 @@ def _add_odf_list(
                     level=level + 1,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
+                    make_prov=make_prov,
                 )
         return None
 
@@ -1726,6 +1848,7 @@ def _add_odf_list(
                     level=level + 1,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
+                    make_prov=make_prov,
                 )
             continue
         counter += 1
@@ -1740,6 +1863,7 @@ def _add_odf_list(
             flatten_nested_text=flatten_nested_text,
         )
         if len(runs) <= 1:
+            item_text = runs[0].text if runs else ""
             item = doc.add_list_item(
                 marker=marker,
                 enumerated=current_enumerated,
@@ -1748,7 +1872,8 @@ def _add_odf_list(
                 # renders hyperlinked children as "[text](href)" markdown, an
                 # image or a chart as "(href)" and a footnote as its citation
                 # and body, which would otherwise leak into the plain item text.
-                text=runs[0].text if runs else "",
+                text=item_text,
+                prov=make_prov(item_text) if make_prov is not None else None,
                 content_layer=content_layer,
                 formatting=runs[0].formatting if runs else None,
                 hyperlink=runs[0].hyperlink if runs else None,
@@ -1759,6 +1884,7 @@ def _add_odf_list(
                 enumerated=current_enumerated,
                 parent=list_group,
                 text="",
+                prov=make_prov("") if make_prov is not None else None,
                 content_layer=content_layer,
             )
             inline_group = doc.add_inline_group(
@@ -1769,6 +1895,7 @@ def _add_odf_list(
                     label=DocItemLabel.TEXT,
                     parent=inline_group,
                     text=run.text,
+                    prov=make_prov(run.text) if make_prov is not None else None,
                     content_layer=content_layer,
                     formatting=run.formatting,
                     hyperlink=run.hyperlink,
@@ -1787,6 +1914,7 @@ def _add_odf_list(
                 level=level + 1,
                 flatten_nested_text=flatten_nested_text,
                 comments=comments,
+                make_prov=make_prov,
             )
     return _OdfListState(
         group=list_group,
@@ -2345,24 +2473,64 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
         start_page, end_page = self.page_range
         for slide_idx, page in enumerate(self.odf_obj.body.get_draw_pages()):
-            if not start_page <= slide_idx + 1 <= end_page:
+            page_no = slide_idx + 1
+            if not start_page <= page_no <= end_page:
                 continue
-            slide_name = page.name or f"slide-{slide_idx + 1}"
+            slide_size = self._slide_size(page)
+            doc.add_page(page_no=page_no, size=slide_size)
+            slide_name = page.name or f"slide-{page_no}"
             slide_group = doc.add_group(
                 name=f"slide-{slide_idx}",
                 label=GroupLabel.CHAPTER,
                 parent=None,
             )
             if not self._slide_has_visible_title(page):
+                slide_prov = _odf_prov_factory(page_no, _odf_slide_bbox(slide_size))
                 doc.add_text(
                     label=DocItemLabel.TITLE,
                     parent=slide_group,
                     text=slide_name,
+                    prov=slide_prov(slide_name),
                 )
-            self._walk_slide(page, parent=slide_group, doc=doc)
+            self._walk_slide(
+                page,
+                parent=slide_group,
+                doc=doc,
+                page_no=page_no,
+                slide_size=slide_size,
+            )
             if self._is_slide_hidden(page):
                 self._hide_slide(doc, slide_group)
         return doc
+
+    def _slide_size(self, page: DrawPage) -> Size:
+        """Return slide dimensions in points from its master page layout."""
+        if "styles.xml" not in self.odf_obj.container.get_parts():
+            return Size(width=0.0, height=0.0)
+        master_page = None
+        master_name = page.get_attribute("draw:master-page-name")
+        if isinstance(master_name, str) and master_name:
+            master_page = self.odf_obj.get_style("master-page", master_name)
+        else:
+            master_styles = self.odf_obj.styles.get_element("office:master-styles")
+            if master_styles is not None:
+                master_page = master_styles.get_element("style:master-page")
+        if master_page is None:
+            return Size(width=0.0, height=0.0)
+        layout_name = master_page.get_attribute("style:page-layout-name")
+        if not isinstance(layout_name, str) or not layout_name:
+            return Size(width=0.0, height=0.0)
+        page_layout = self.odf_obj.get_style("page-layout", layout_name)
+        if page_layout is None:
+            return Size(width=0.0, height=0.0)
+        props = page_layout.get_element("style:page-layout-properties")
+        if props is None:
+            return Size(width=0.0, height=0.0)
+        width = _parse_odf_length_pt(props.get_attribute("fo:page-width"))
+        height = _parse_odf_length_pt(props.get_attribute("fo:page-height"))
+        if width is None or height is None or width <= 0.0 or height <= 0.0:
+            return Size(width=0.0, height=0.0)
+        return Size(width=width, height=height)
 
     @override
     def load_media(self, location: str) -> bytes | None:
@@ -2412,13 +2580,19 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         )
 
     def _walk_slide(
-        self, page: DrawPage, parent: NodeItem, doc: DoclingDocument
+        self,
+        page: DrawPage,
+        parent: NodeItem,
+        doc: DoclingDocument,
+        *,
+        page_no: int,
+        slide_size: Size,
     ) -> None:
         seen_text_content = False
         for element in page.children:
             tag = getattr(element, "tag", None)
             if tag == "presentation:notes":
-                self._walk_slide_notes(element, parent=parent, doc=doc)
+                self._walk_slide_notes(element, parent=parent, doc=doc, page_no=page_no)
                 continue
             if tag == "anim:par":
                 continue
@@ -2428,32 +2602,62 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             is_title = self._is_slide_title_element(element, not seen_text_content)
             if has_text:
                 seen_text_content = True
-            self._walk_slide_element(element, parent=parent, doc=doc, is_title=is_title)
+            self._walk_slide_element(
+                element,
+                parent=parent,
+                doc=doc,
+                is_title=is_title,
+                page_no=page_no,
+                slide_size=slide_size,
+            )
 
     def _walk_slide_element(
-        self, element: Any, parent: NodeItem, doc: DoclingDocument, *, is_title: bool
+        self,
+        element: Any,
+        parent: NodeItem,
+        doc: DoclingDocument,
+        *,
+        is_title: bool,
+        page_no: int,
+        slide_size: Size,
     ) -> None:
         if getattr(element, "tag", None) == "draw:g":
             # Shapes in a group keep their own text; walk them like slide children.
             for child in element.children:
-                self._walk_slide_element(child, parent=parent, doc=doc, is_title=False)
+                self._walk_slide_element(
+                    child,
+                    parent=parent,
+                    doc=doc,
+                    is_title=False,
+                    page_no=page_no,
+                    slide_size=slide_size,
+                )
         elif isinstance(element, Frame):
+            make_prov = _odf_prov_factory(page_no, _odf_shape_bbox(element, slide_size))
             self._walk_slide_frame(
                 element,
                 parent=parent,
                 doc=doc,
                 is_title=is_title,
+                make_prov=make_prov,
             )
         else:
+            make_prov = _odf_prov_factory(page_no, _odf_shape_bbox(element, slide_size))
             self._walk_textbox_children(
                 element.children,
                 parent=parent,
                 doc=doc,
                 is_title=is_title,
+                make_prov=make_prov,
             )
 
     def _walk_slide_notes(
-        self, notes: Element, parent: NodeItem, doc: DoclingDocument
+        self,
+        notes: Element,
+        parent: NodeItem,
+        doc: DoclingDocument,
+        *,
+        page_no: int,
     ) -> None:
         """Add the speaker notes of a slide to the notes content layer.
 
@@ -2461,6 +2665,10 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         slide. A notes page also shows a thumbnail of the slide and can show
         the slide number, date, header and footer, which are not notes.
         """
+        notes_prov = _odf_prov_factory(
+            page_no,
+            BoundingBox(l=0.0, t=0.0, r=0.0, b=0.0, coord_origin=CoordOrigin.TOPLEFT),
+        )
         for element in notes.children:
             if (
                 element.get_attribute("presentation:class")
@@ -2478,6 +2686,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                     parent=parent,
                     doc=doc,
                     content_layer=ContentLayer.NOTES,
+                    make_prov=notes_prov,
                 )
 
     @staticmethod
@@ -2510,6 +2719,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         doc: DoclingDocument,
         *,
         is_title: bool,
+        make_prov: Callable[[str], ProvenanceItem],
     ) -> None:
         chart_count = _add_odf_charts(
             doc,
@@ -2517,6 +2727,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             parent=parent,
             content_layer=None,
             odf_obj=self.odf_obj,
+            make_prov=make_prov,
         )
 
         for tbl in frame.get_elements("descendant::table:table"):
@@ -2524,6 +2735,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 doc,
                 tbl,
                 parent=parent,
+                prov=make_prov(""),
                 odf_obj=self.odf_obj,
                 image_loader=self._image_loader,
             )
@@ -2537,9 +2749,15 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             self.odf_obj,
             image_loader=self._image_loader,
             skip_object_replacements=chart_count > 0,
+            make_prov=make_prov,
         )
         _add_odf_media_track(
-            doc, frame, parent, self.odf_obj, doc.pictures[first_picture:]
+            doc,
+            frame,
+            parent,
+            self.odf_obj,
+            doc.pictures[first_picture:],
+            make_prov=make_prov,
         )
 
         for textbox in frame.get_elements("descendant::draw:text-box"):
@@ -2548,6 +2766,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 parent=parent,
                 doc=doc,
                 is_title=is_title,
+                make_prov=make_prov,
             )
 
     def _walk_textbox_children(
@@ -2558,6 +2777,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         *,
         is_title: bool = False,
         content_layer: ContentLayer | None = None,
+        make_prov: Callable[[str], ProvenanceItem] | None = None,
     ) -> None:
         previous_list_state: _OdfListState | None = None
         for el in elements:
@@ -2569,6 +2789,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                     parent=parent,
                     content_layer=content_layer,
                     odf_obj=self.odf_obj,
+                    make_prov=make_prov,
                 )
             elif isinstance(el, Paragraph):
                 previous_list_state = None
@@ -2578,6 +2799,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                     label=DocItemLabel.TITLE if is_title else DocItemLabel.TEXT,
                     parent=parent,
                     content_layer=content_layer,
+                    make_prov=make_prov,
                 )
             elif isinstance(el, OdfList):
                 previous_list_state = _add_odf_list(
@@ -2589,6 +2811,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                     enumerated=False,
                     continued_state=previous_list_state,
                     flatten_nested_text=False,
+                    make_prov=make_prov,
                 )
 
 
