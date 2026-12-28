@@ -6,6 +6,7 @@ import tracemalloc
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
@@ -1754,6 +1755,19 @@ def test_format_excel_value_matches_excel_display() -> None:
     assert _format_excel_value(1, "\\1\\.0#") == ("1", "1")
     assert _format_excel_value("1,000", "#,##0") == ("1,000", "1,000")
     assert _format_excel_value(True, "0.00") == ("True", "True")
+
+
+def test_format_excel_value_keeps_values_it_does_not_format() -> None:
+    """Values that the formats do not apply to keep ``str(value)`` in both."""
+    # openpyxl converts numbers with a date format when it reads a workbook;
+    # a number that is left is not read as a serial date in an assumed epoch.
+    assert _format_excel_value(45658, "yyyy-mm-dd") == ("45658", "45658")
+    assert _format_excel_value(45658.5, "m/d/yy h:mm") == ("45658.5", "45658.5")
+    # Other value types are not formatted.
+    assert _format_excel_value(Decimal("1234.5"), "#,##0.00") == (
+        "1234.5",
+        "1234.5",
+    )
 
 
 @pytest.mark.parametrize(
