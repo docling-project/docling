@@ -506,3 +506,24 @@ def test_quoted_printable_joined_value_is_limited(converter, monkeypatch):
     assert "swallowed" not in texts
     assert any("Room 1" in text for text in texts)
     assert "after" in texts
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (
+            ["DESCRIPTION;ENCODING=QUOTED-PRINTABLE:Meet at=", " noon"],
+            "Meet at noon",
+        ),
+        (
+            ["DESCRIPTION;ENCODING=QUOTED-PRINTABLE:Room=", " below"],
+            "Room below",
+        ),
+    ],
+)
+def test_quoted_printable_soft_break_keeps_leading_space(converter, lines, expected):
+    """A space that starts a quoted-printable continuation line is text, not a fold."""
+    result = _convert(converter, _quoted_printable_calendar(*lines))
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert expected in _texts(result.document)

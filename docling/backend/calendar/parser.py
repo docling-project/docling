@@ -7,8 +7,6 @@ import quopri
 import re
 from dataclasses import dataclass, field
 
-_FOLD_BYTES = re.compile(rb"\r\n[ \t]|\n[ \t]|\r[ \t]")
-_FOLD_TEXT = re.compile(r"\r\n[ \t]|\n[ \t]|\r[ \t]")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _PARAM_VALUE = re.compile(r'[^";:,]*')
@@ -166,7 +164,9 @@ def unfold_bytes(raw: bytes) -> bytes:
     Returns:
         The content with every line break that starts a fold removed.
     """
-    return _FOLD_BYTES.sub(b"", raw)
+    # latin-1 maps every byte to one character, so the shared unfolding can run
+    # on text and the bytes, including a UTF-8 character split by a fold, survive.
+    return _unfold(raw.decode("latin-1")).encode("latin-1")
 
 
 def unfold_text(text: str) -> str:
@@ -178,7 +178,87 @@ def unfold_text(text: str) -> str:
     Returns:
         The text with every line break that starts a fold removed.
     """
-    return _FOLD_TEXT.sub("", text)
+    return _unfold(text)
+
+
+def _unfold(text: str) -> str:
+    """Remove RFC 5545 folds, keeping the space that starts a quoted-printable continuation.
+
+    A fold is a line break followed by one space or tab, and both are removed.
+    A vCalendar 1.0 quoted-printable soft line break is different: only the
+    ``=`` at the end of the line and the line break are insignificant, so a
+    space or tab that starts the next line is part of the text. When the
+    current quoted-printable line ends with ``=``, the line break is kept and
+    the next line keeps its leading whitespace, so that ``parse_components``
+    can join the soft break itself.
+    """
+    out: list[str] = []
+    # State of the logical line that the next physical line may continue.
+    is_qp = False
+    soft_break = False
+    header: list[str] = []
+    header_done = False
+    in_quotes = False
+    prev_break = ""
+    started = False
+
+    def feed_header(chunk: str) -> None:
+        nonlocal header_done, is_qp, in_quotes
+        if header_done:
+            return
+        header.append(chunk)
+        for char in chunk:
+            if char == '"':
+                in_quotes = not in_quotes
+            elif char == ":" and not in_quotes:
+                header_done = True
+                parsed = _split_line("".join(header))
+                is_qp = parsed is not None and _is_quoted_printable(parsed[1])
+                header.clear()
+                return
+
+    def update_soft_break(chunk: str, whitespace_only_ends_line: bool = False) -> None:
+        nonlocal soft_break
+        stripped = chunk.rstrip(" 	")
+        if stripped:
+            soft_break = stripped.endswith("=")
+        elif chunk and whitespace_only_ends_line:
+            # A continuation made of spaces or tabs does not end with "=".
+            soft_break = False
+
+    pos = 0
+    pieces: list[tuple[str, str]] = []
+    for match in _LINE_BREAK.finditer(text):
+        pieces.append((text[pos : match.start()], match.group()))
+        pos = match.end()
+    pieces.append((text[pos:], ""))
+
+    for line, brk in pieces:
+        if started and line[:1] in (" ", "\t"):
+            if is_qp and soft_break:
+                out.append(prev_break)
+                out.append(line)
+                feed_header(line)
+                update_soft_break(line, whitespace_only_ends_line=True)
+            else:
+                rest = line[1:]
+                out.append(rest)
+                feed_header(rest)
+                update_soft_break(rest)
+        else:
+            if started:
+                out.append(prev_break)
+            out.append(line)
+            is_qp = False
+            soft_break = False
+            header = []
+            header_done = False
+            in_quotes = False
+            feed_header(line)
+            update_soft_break(line)
+            started = True
+        prev_break = brk
+    return "".join(out)
 
 
 def _can_contain(parent: str, child: str) -> bool:
