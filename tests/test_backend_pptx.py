@@ -1497,7 +1497,12 @@ def test_pptx_layout_list_marker_precedence(
 
 
 def _to_strict_ooxml_pptx(
-    transitional_bytes: bytes, extra_members: dict[str, bytes] | None = None
+    transitional_bytes: bytes,
+    extra_members: dict[str, bytes] | None = None,
+    *,
+    xml_encoding: str = "utf-8",
+    xml_bom: bytes = b"",
+    declared_encoding: str | None = None,
 ) -> bytes:
     """Rewrite a Transitional PPTX archive to use Strict OOXML namespaces."""
     from io import BytesIO
@@ -1513,6 +1518,10 @@ def _to_strict_ooxml_pptx(
     strict_re = re.compile(
         r"http://schemas\.openxmlformats\.org/([A-Za-z0-9_-]+)/2006(/[A-Za-z0-9_./-]*)?"
     )
+    encoding_decl_re = re.compile(
+        r'(<\?xml[^>]*\bencoding\s*=\s*["\'])[^"\']+(["\'])',
+        re.IGNORECASE,
+    )
     out = BytesIO()
     with (
         zipfile.ZipFile(BytesIO(transitional_bytes), "r") as src,
@@ -1521,9 +1530,12 @@ def _to_strict_ooxml_pptx(
         for info in src.infolist():
             content = src.read(info)
             if info.filename.endswith((".xml", ".rels")):
-                content = strict_re.sub(_to_strict_ns, content.decode("utf-8")).encode(
-                    "utf-8"
-                )
+                text = strict_re.sub(_to_strict_ns, content.decode("utf-8"))
+                if declared_encoding is not None:
+                    text = encoding_decl_re.sub(
+                        rf"\g<1>{declared_encoding}\g<2>", text, count=1
+                    )
+                content = xml_bom + text.encode(xml_encoding)
             dst.writestr(info, content)
         for name, content in (extra_members or {}).items():
             dst.writestr(name, content)
@@ -1563,6 +1575,53 @@ def test_strict_ooxml_pptx_loads_and_extracts_text(tmp_path: Path) -> None:
         texts = [item.text for item in doc.texts]
         assert "Title" in texts
         assert "Subtitle" in texts
+
+
+@pytest.mark.parametrize(
+    ("xml_encoding", "xml_bom", "declared_encoding"),
+    [
+        pytest.param("utf-16-le", b"\xff\xfe", "UTF-16", id="utf16-le-bom"),
+        pytest.param("utf-16-be", b"\xfe\xff", "UTF-16", id="utf16-be-bom"),
+        pytest.param("utf-16-le", b"", "UTF-16LE", id="utf16-le-no-bom"),
+    ],
+)
+def test_strict_ooxml_pptx_utf16_loads_and_extracts_text(
+    tmp_path: Path,
+    xml_encoding: str,
+    xml_bom: bytes,
+    declared_encoding: str,
+) -> None:
+    """Strict Open XML (.pptx) packages with UTF-16 XML/rels parts are detected and normalized."""
+    from io import BytesIO
+
+    from pptx import Presentation
+
+    from docling.backend.utils.ooxml import is_strict_ooxml
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[0])
+    slide.shapes.title.text = "Title"
+    slide.placeholders[1].text = "Subtitle"
+
+    transitional = BytesIO()
+    prs.save(transitional)
+    strict_bytes = _to_strict_ooxml_pptx(
+        transitional.getvalue(),
+        xml_encoding=xml_encoding,
+        xml_bom=xml_bom,
+        declared_encoding=declared_encoding,
+    )
+
+    with zipfile.ZipFile(BytesIO(strict_bytes)) as archive:
+        assert is_strict_ooxml(archive) is True
+
+    strict_path = tmp_path / f"strict_{xml_encoding}.pptx"
+    strict_path.write_bytes(strict_bytes)
+
+    doc = get_converter().convert(strict_path).document
+    texts = [item.text for item in doc.texts]
+    assert "Title" in texts
+    assert "Subtitle" in texts
 
 
 def test_strict_ooxml_pptx_rejects_zip_slip() -> None:

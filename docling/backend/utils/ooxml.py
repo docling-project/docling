@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 import zipfile
 from collections.abc import Callable
@@ -24,8 +25,22 @@ _STRICT_OOXML_NS_PREFIX: Final[str] = "http://purl.oclc.org/ooxml/"
 _TRANSITIONAL_NS_HOST: Final[str] = "http://schemas.openxmlformats.org/"
 """Host segment of all Transitional OOXML namespace URIs."""
 
-_STRICT_OOXML_MARKER: Final[bytes] = b"purl.oclc.org/ooxml"
-"""Byte string present in every Strict OOXML part that carries a Strict namespace URI."""
+_STRICT_OOXML_MARKER_TEXT: Final[str] = "purl.oclc.org/ooxml"
+_STRICT_OOXML_MARKER: Final[bytes] = _STRICT_OOXML_MARKER_TEXT.encode("ascii")
+"""ASCII byte string present in UTF-8/ASCII-compatible Strict OOXML parts."""
+
+_STRICT_OOXML_MARKERS: Final[tuple[bytes, ...]] = (
+    _STRICT_OOXML_MARKER,
+    _STRICT_OOXML_MARKER_TEXT.encode("utf-16-le"),
+    _STRICT_OOXML_MARKER_TEXT.encode("utf-16-be"),
+)
+"""Byte markers for Strict OOXML across UTF-8/ASCII-compatible and UTF-16 encodings."""
+
+_XML_ENCODING_DECL_RE: Final = re.compile(
+    rb'<\?xml[^>]*\bencoding\s*=\s*["\']([A-Za-z0-9._-]+)["\']',
+    re.IGNORECASE,
+)
+_XML_DECL_SCAN_BYTES: Final[int] = 256
 
 _OOXML_ROOT_RELS: Final[str] = "_rels/.rels"
 """OPC root relationships part; its ``officeDocument`` type identifies Strict vs Transitional."""
@@ -60,6 +75,35 @@ def strict_ns_to_transitional(strict_ns: str) -> str:
     return f"{_TRANSITIONAL_NS_HOST}{segment}/2006/{tail}"
 
 
+def _has_strict_marker(content: bytes) -> bool:
+    """Return whether raw XML/rels bytes contain the Strict OOXML URI marker."""
+    return any(marker in content for marker in _STRICT_OOXML_MARKERS)
+
+
+def _detect_xml_encoding(content: bytes) -> tuple[str, bytes]:
+    """Detect the encoding and leading BOM of an XML byte buffer."""
+    if content.startswith(codecs.BOM_UTF8):
+        return "utf-8", codecs.BOM_UTF8
+    if content.startswith(codecs.BOM_UTF16_LE):
+        return "utf-16-le", codecs.BOM_UTF16_LE
+    if content.startswith(codecs.BOM_UTF16_BE):
+        return "utf-16-be", codecs.BOM_UTF16_BE
+    if content.startswith(b"\x3c\x00"):
+        return "utf-16-le", b""
+    if content.startswith(b"\x00\x3c"):
+        return "utf-16-be", b""
+
+    match = _XML_ENCODING_DECL_RE.search(content[:_XML_DECL_SCAN_BYTES])
+    if match is not None:
+        declared = match.group(1).decode("ascii")
+        try:
+            codecs.lookup(declared)
+            return declared, b""
+        except LookupError:
+            pass
+    return "utf-8", b""
+
+
 def is_strict_ooxml(archive: zipfile.ZipFile) -> bool:
     """Cheaply decide whether an open OOXML archive is a Strict OOXML package.
 
@@ -68,7 +112,7 @@ def is_strict_ooxml(archive: zipfile.ZipFile) -> bool:
     """
     try:
         with archive.open(_OOXML_ROOT_RELS) as root_rels:
-            return _STRICT_OOXML_MARKER in root_rels.read(_MAX_ROOT_RELS_SIZE)
+            return _has_strict_marker(root_rels.read(_MAX_ROOT_RELS_SIZE))
     except KeyError:
         # No root relationships: not a well-formed OOXML package. Let the caller's
         # parser deal with it on the unchanged path.
@@ -115,13 +159,16 @@ def normalize_strict_ooxml(
     with zipfile.ZipFile(normalized, "w", zipfile.ZIP_DEFLATED) as target:
         for info in archive.infolist():
             content = read_member(archive, info, limits.max_file_bytes)
-            if info.filename.endswith((".xml", ".rels")) and (
-                _STRICT_OOXML_MARKER in content
+            if info.filename.endswith((".xml", ".rels")) and _has_strict_marker(
+                content
             ):
-                content = _STRICT_OOXML_NS_RE.sub(
+                encoding, bom = _detect_xml_encoding(content)
+                decoded = content[len(bom) :].decode(encoding)
+                rewritten = _STRICT_OOXML_NS_RE.sub(
                     lambda match: strict_ns_to_transitional(match.group(0)),
-                    content.decode("utf-8"),
-                ).encode("utf-8")
+                    decoded,
+                )
+                content = bom + rewritten.encode(encoding)
             if rels_transform is not None and info.filename.endswith(".rels"):
                 content = rels_transform(content)
             target.writestr(info, content)
