@@ -20,9 +20,11 @@ Known gaps to improve:
 from __future__ import annotations
 
 import functools
+import itertools
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -54,6 +56,7 @@ from docling_core.types.doc import (
     TableData,
     TableItem,
     TabularChartMetaField,
+    TextItem,
 )
 from PIL import Image as PILImage
 from pydantic import AnyUrl, ValidationError
@@ -203,6 +206,28 @@ def _load_odf_document(
         raise RuntimeError(
             f"OpenDocument backend could not load document with hash {document_hash}"
         ) from e
+
+
+# The number of digits is limited because the value comes from the document.
+_ODF_LENGTH = re.compile(
+    r"(?P<number>-?(?:\d{1,6}(?:\.\d{0,20})?|\.\d{1,20}))(?P<unit>cm|mm|in|pt|pc|px)"
+)
+_POINTS_PER_ODF_UNIT: Final[dict[str, float]] = {
+    "cm": 72 / 2.54,
+    "mm": 72 / 25.4,
+    "in": 72,
+    "pt": 1,
+    "pc": 12,
+    "px": 72 / 96,
+}
+
+
+def _odf_length_to_points(value: Any) -> float | None:
+    """Return an ODF length, such as ``2.54cm``, in points, or None if invalid."""
+    match = _ODF_LENGTH.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    return float(match["number"]) * _POINTS_PER_ODF_UNIT[match["unit"]]
 
 
 # Style families looked up by the backends, with the tag odfdo matches for each.
@@ -2309,6 +2334,12 @@ class OdtDocumentBackend(_OdfBaseBackend):
         )
 
 
+# The box of slide content that is not drawn on the slide, such as speaker notes.
+_OFF_SLIDE_BOX: Final = BoundingBox(
+    l=0, t=0, r=0, b=0, coord_origin=CoordOrigin.TOPLEFT
+)
+
+
 class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
     """Backend for OpenDocument Presentation (``.odp``) files."""
 
@@ -2343,10 +2374,19 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 f"Cannot convert doc with {self.document_hash} because the backend failed to init."
             )
 
+        slide_sizes = self._slide_sizes_by_master_page()
+        default_size = next(iter(slide_sizes.values()), Size())
         start_page, end_page = self.page_range
         for slide_idx, page in enumerate(self.odf_obj.body.get_draw_pages()):
-            if not start_page <= slide_idx + 1 <= end_page:
+            page_no = slide_idx + 1
+            if not start_page <= page_no <= end_page:
                 continue
+            slide_size = slide_sizes.get(
+                page.get_attribute("draw:master-page-name"), default_size
+            )
+            # A page needs a size: the DocTags export divides by it.
+            if slide_size.width > 0 and slide_size.height > 0:
+                doc.add_page(page_no=page_no, size=slide_size)
             slide_name = page.name or f"slide-{slide_idx + 1}"
             slide_group = doc.add_group(
                 name=f"slide-{slide_idx}",
@@ -2354,12 +2394,19 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 parent=None,
             )
             if not self._slide_has_visible_title(page):
-                doc.add_text(
-                    label=DocItemLabel.TITLE,
-                    parent=slide_group,
-                    text=slide_name,
-                )
-            self._walk_slide(page, parent=slide_group, doc=doc)
+                with self._provenance(doc, page_no, _OFF_SLIDE_BOX):
+                    doc.add_text(
+                        label=DocItemLabel.TITLE,
+                        parent=slide_group,
+                        text=slide_name,
+                    )
+            self._walk_slide(
+                page,
+                parent=slide_group,
+                doc=doc,
+                page_no=page_no,
+                slide_size=slide_size,
+            )
             if self._is_slide_hidden(page):
                 self._hide_slide(doc, slide_group)
         return doc
@@ -2374,6 +2421,85 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             str(self.path_or_stream) if isinstance(self.path_or_stream, Path) else None
         )
         return load_linked_media(location, self.options, base_path)
+
+    def _slide_sizes_by_master_page(self) -> dict[str, Size]:
+        """Return the slide size in points for each master page that states one."""
+        styles = self.odf_obj.styles
+        layout_sizes: dict[str, Size] = {}
+        for layout in styles.get_elements("//style:page-layout"):
+            properties = layout.get_element("style:page-layout-properties")
+            if properties is None:
+                continue
+            width = _odf_length_to_points(properties.get_attribute("fo:page-width"))
+            height = _odf_length_to_points(properties.get_attribute("fo:page-height"))
+            if width and height and width > 0 and height > 0:
+                name = layout.get_attribute("style:name")
+                layout_sizes[name] = Size(width=width, height=height)
+        slide_sizes: dict[str, Size] = {}
+        for master in styles.get_elements("//style:master-page"):
+            size = layout_sizes.get(master.get_attribute("style:page-layout-name"))
+            if size is not None:
+                slide_sizes[master.get_attribute("style:name")] = size
+        return slide_sizes
+
+    @staticmethod
+    def _shape_box(shape: Any, slide_size: Size) -> BoundingBox:
+        """Return the box of a shape in points from the top left of its slide.
+
+        The box is the whole slide when the shape does not state its place, or
+        when a ``draw:transform`` moves it away from the stated one.
+        """
+        left, top, width, height = (
+            _odf_length_to_points(shape.get_attribute(name))
+            for name in ("svg:x", "svg:y", "svg:width", "svg:height")
+        )
+        if (
+            left is None
+            or top is None
+            or width is None
+            or height is None
+            or width < 0
+            or height < 0
+            or shape.get_attribute("draw:transform") is not None
+        ):
+            left, top, width, height = 0, 0, slide_size.width, slide_size.height
+        return BoundingBox(
+            l=left,
+            t=top,
+            r=left + width,
+            b=top + height,
+            coord_origin=CoordOrigin.TOPLEFT,
+        )
+
+    @staticmethod
+    @contextmanager
+    def _provenance(
+        doc: DoclingDocument, page_no: int, bbox: BoundingBox
+    ) -> Iterator[None]:
+        """Give provenance to each item that is added to ``doc`` in this context.
+
+        Provenance must name a page of the document, so items on a slide without
+        a page get none.
+        """
+        first_text = len(doc.texts)
+        first_table = len(doc.tables)
+        first_picture = len(doc.pictures)
+        yield
+        if page_no not in doc.pages:
+            return
+        for item in itertools.chain(
+            doc.texts[first_text:],
+            doc.tables[first_table:],
+            doc.pictures[first_picture:],
+        ):
+            text_length = len(item.text) if isinstance(item, TextItem) else 0
+            item.prov.append(
+                ProvenanceItem(
+                    page_no=page_no,
+                    bbox=bbox.model_copy(),
+                    charspan=(0, text_length),
+                )
+            )
 
     @staticmethod
     def _hide_slide(doc: DoclingDocument, slide_group: NodeItem) -> None:
@@ -2412,13 +2538,20 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         )
 
     def _walk_slide(
-        self, page: DrawPage, parent: NodeItem, doc: DoclingDocument
+        self,
+        page: DrawPage,
+        parent: NodeItem,
+        doc: DoclingDocument,
+        *,
+        page_no: int,
+        slide_size: Size,
     ) -> None:
         seen_text_content = False
         for element in page.children:
             tag = getattr(element, "tag", None)
             if tag == "presentation:notes":
-                self._walk_slide_notes(element, parent=parent, doc=doc)
+                with self._provenance(doc, page_no, _OFF_SLIDE_BOX):
+                    self._walk_slide_notes(element, parent=parent, doc=doc)
                 continue
             if tag == "anim:par":
                 continue
@@ -2428,29 +2561,53 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
             is_title = self._is_slide_title_element(element, not seen_text_content)
             if has_text:
                 seen_text_content = True
-            self._walk_slide_element(element, parent=parent, doc=doc, is_title=is_title)
-
-    def _walk_slide_element(
-        self, element: Any, parent: NodeItem, doc: DoclingDocument, *, is_title: bool
-    ) -> None:
-        if getattr(element, "tag", None) == "draw:g":
-            # Shapes in a group keep their own text; walk them like slide children.
-            for child in element.children:
-                self._walk_slide_element(child, parent=parent, doc=doc, is_title=False)
-        elif isinstance(element, Frame):
-            self._walk_slide_frame(
+            self._walk_slide_element(
                 element,
                 parent=parent,
                 doc=doc,
                 is_title=is_title,
+                page_no=page_no,
+                slide_size=slide_size,
             )
-        else:
-            self._walk_textbox_children(
-                element.children,
-                parent=parent,
-                doc=doc,
-                is_title=is_title,
-            )
+
+    def _walk_slide_element(
+        self,
+        element: Any,
+        parent: NodeItem,
+        doc: DoclingDocument,
+        *,
+        is_title: bool,
+        page_no: int,
+        slide_size: Size,
+    ) -> None:
+        if getattr(element, "tag", None) == "draw:g":
+            # Shapes in a group keep their own text and slide coordinates; walk
+            # them like slide children.
+            for child in element.children:
+                self._walk_slide_element(
+                    child,
+                    parent=parent,
+                    doc=doc,
+                    is_title=False,
+                    page_no=page_no,
+                    slide_size=slide_size,
+                )
+            return
+        with self._provenance(doc, page_no, self._shape_box(element, slide_size)):
+            if isinstance(element, Frame):
+                self._walk_slide_frame(
+                    element,
+                    parent=parent,
+                    doc=doc,
+                    is_title=is_title,
+                )
+            else:
+                self._walk_textbox_children(
+                    element.children,
+                    parent=parent,
+                    doc=doc,
+                    is_title=is_title,
+                )
 
     def _walk_slide_notes(
         self, notes: Element, parent: NodeItem, doc: DoclingDocument
