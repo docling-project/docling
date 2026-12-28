@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "name": "footnote-01",
   "origin": {
     "mimetype": "application/zip",
@@ -36,25 +36,25 @@
         "$ref": "#/tables/2"
       },
       {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/5"
       },
       {
-        "$ref": "#/texts/17"
+        "$ref": "#/texts/19"
       },
       {
-        "$ref": "#/texts/27"
+        "$ref": "#/texts/29"
       },
       {
-        "$ref": "#/texts/32"
-      },
-      {
-        "$ref": "#/texts/35"
+        "$ref": "#/texts/34"
       },
       {
         "$ref": "#/texts/37"
       },
       {
-        "$ref": "#/texts/38"
+        "$ref": "#/texts/39"
+      },
+      {
+        "$ref": "#/texts/40"
       },
       {
         "$ref": "#/tables/3"
@@ -139,43 +139,37 @@
     {
       "self_ref": "#/groups/4",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/tables/2"
       },
       "children": [
         {
           "$ref": "#/texts/11"
         },
         {
-          "$ref": "#/texts/18"
-        },
-        {
-          "$ref": "#/texts/26"
-        },
-        {
-          "$ref": "#/texts/33"
+          "$ref": "#/texts/12"
         }
       ],
       "content_layer": "body",
-      "name": "list",
-      "label": "list"
+      "name": "rich_cell_group_0_2",
+      "label": "unspecified"
     },
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/11"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/12"
-        },
         {
           "$ref": "#/texts/13"
         },
         {
-          "$ref": "#/texts/14"
+          "$ref": "#/texts/20"
         },
         {
-          "$ref": "#/texts/15"
+          "$ref": "#/texts/28"
+        },
+        {
+          "$ref": "#/texts/35"
         }
       ],
       "content_layer": "body",
@@ -185,11 +179,20 @@
     {
       "self_ref": "#/groups/6",
       "parent": {
-        "$ref": "#/texts/15"
+        "$ref": "#/texts/13"
       },
       "children": [
         {
+          "$ref": "#/texts/14"
+        },
+        {
+          "$ref": "#/texts/15"
+        },
+        {
           "$ref": "#/texts/16"
+        },
+        {
+          "$ref": "#/texts/17"
         }
       ],
       "content_layer": "body",
@@ -199,17 +202,11 @@
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/texts/18"
+        "$ref": "#/texts/17"
       },
       "children": [
         {
-          "$ref": "#/texts/19"
-        },
-        {
-          "$ref": "#/texts/20"
-        },
-        {
-          "$ref": "#/texts/22"
+          "$ref": "#/texts/18"
         }
       ],
       "content_layer": "body",
@@ -224,6 +221,12 @@
       "children": [
         {
           "$ref": "#/texts/21"
+        },
+        {
+          "$ref": "#/texts/22"
+        },
+        {
+          "$ref": "#/texts/24"
         }
       ],
       "content_layer": "body",
@@ -238,12 +241,6 @@
       "children": [
         {
           "$ref": "#/texts/23"
-        },
-        {
-          "$ref": "#/texts/24"
-        },
-        {
-          "$ref": "#/texts/25"
         }
       ],
       "content_layer": "body",
@@ -253,14 +250,17 @@
     {
       "self_ref": "#/groups/10",
       "parent": {
-        "$ref": "#/texts/26"
+        "$ref": "#/texts/24"
       },
       "children": [
         {
-          "$ref": "#/texts/28"
+          "$ref": "#/texts/25"
         },
         {
-          "$ref": "#/texts/30"
+          "$ref": "#/texts/26"
+        },
+        {
+          "$ref": "#/texts/27"
         }
       ],
       "content_layer": "body",
@@ -274,7 +274,10 @@
       },
       "children": [
         {
-          "$ref": "#/texts/29"
+          "$ref": "#/texts/30"
+        },
+        {
+          "$ref": "#/texts/32"
         }
       ],
       "content_layer": "body",
@@ -298,23 +301,11 @@
     {
       "self_ref": "#/groups/13",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/texts/32"
       },
       "children": [
         {
-          "$ref": "#/texts/34"
-        },
-        {
-          "$ref": "#/texts/36"
-        },
-        {
-          "$ref": "#/texts/39"
-        },
-        {
-          "$ref": "#/texts/40"
-        },
-        {
-          "$ref": "#/texts/41"
+          "$ref": "#/texts/33"
         }
       ],
       "content_layer": "body",
@@ -324,11 +315,37 @@
     {
       "self_ref": "#/groups/14",
       "parent": {
-        "$ref": "#/texts/41"
+        "$ref": "#/texts/35"
       },
       "children": [
         {
+          "$ref": "#/texts/36"
+        },
+        {
+          "$ref": "#/texts/38"
+        },
+        {
+          "$ref": "#/texts/41"
+        },
+        {
           "$ref": "#/texts/42"
+        },
+        {
+          "$ref": "#/texts/43"
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    },
+    {
+      "self_ref": "#/groups/15",
+      "parent": {
+        "$ref": "#/texts/43"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/44"
         }
       ],
       "content_layer": "body",
@@ -504,63 +521,27 @@
       "parent": {
         "$ref": "#/groups/4"
       },
-      "children": [
-        {
-          "$ref": "#/groups/5"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
-      "label": "list_item",
+      "label": "text",
       "prov": [],
-      "orig": "사회적 변화 예상",
-      "text": "사회적 변화 예상",
-      "enumerated": false,
-      "marker": ""
+      "orig": "기술발전에 따른 예상되는 사회적 변화와 문제점",
+      "text": "기술발전에 따른 예상되는 사회적 변화와 문제점"
     },
     {
       "self_ref": "#/texts/12",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
-      "label": "list_item",
+      "label": "footnote",
       "prov": [],
-      "orig": "시제품 제작 시간과 비용 절감 및 이를 통한 제품 혁신의 가속화",
-      "text": "시제품 제작 시간과 비용 절감 및 이를 통한 제품 혁신의 가속화",
-      "enumerated": false,
-      "marker": ""
+      "orig": "표안의 각주",
+      "text": "표안의 각주"
     },
     {
       "self_ref": "#/texts/13",
-      "parent": {
-        "$ref": "#/groups/5"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "제품 생산에 있어 짧은 Setup 시간, 공구 작동의 오차 감소에 따른 생산성 향상",
-      "text": "제품 생산에 있어 짧은 Setup 시간, 공구 작동의 오차 감소에 따른 생산성 향상",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/14",
-      "parent": {
-        "$ref": "#/groups/5"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "금형의 냉각회로, 항공기 부품 등 제품 수명 주기가 길고 재료비가 비싸며, 제품 형상이 복잡한 분야에서 그 잠재력을 최대한 활용",
-      "text": "금형의 냉각회로, 항공기 부품 등 제품 수명 주기가 길고 재료비가 비싸며, 제품 형상이 복잡한 분야에서 그 잠재력을 최대한 활용",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/15",
       "parent": {
         "$ref": "#/groups/5"
       },
@@ -572,8 +553,36 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "상용화 단계에 있는 3D 바이오프린터 기술의 완성도가 높아져 개인 맞춤형 조직, 장기 생산 가능으로 수명 연장",
-      "text": "상용화 단계에 있는 3D 바이오프린터 기술의 완성도가 높아져 개인 맞춤형 조직, 장기 생산 가능으로 수명 연장",
+      "orig": "사회적 변화 예상",
+      "text": "사회적 변화 예상",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/14",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "시제품 제작 시간과 비용 절감 및 이를 통한 제품 혁신의 가속화",
+      "text": "시제품 제작 시간과 비용 절감 및 이를 통한 제품 혁신의 가속화",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/15",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "제품 생산에 있어 짧은 Setup 시간, 공구 작동의 오차 감소에 따른 생산성 향상",
+      "text": "제품 생산에 있어 짧은 Setup 시간, 공구 작동의 오차 감소에 따른 생산성 향상",
       "enumerated": false,
       "marker": ""
     },
@@ -586,13 +595,45 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
+      "orig": "금형의 냉각회로, 항공기 부품 등 제품 수명 주기가 길고 재료비가 비싸며, 제품 형상이 복잡한 분야에서 그 잠재력을 최대한 활용",
+      "text": "금형의 냉각회로, 항공기 부품 등 제품 수명 주기가 길고 재료비가 비싸며, 제품 형상이 복잡한 분야에서 그 잠재력을 최대한 활용",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/17",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/7"
+        }
+      ],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "상용화 단계에 있는 3D 바이오프린터 기술의 완성도가 높아져 개인 맞춤형 조직, 장기 생산 가능으로 수명 연장",
+      "text": "상용화 단계에 있는 3D 바이오프린터 기술의 완성도가 높아져 개인 맞춤형 조직, 장기 생산 가능으로 수명 연장",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/18",
+      "parent": {
+        "$ref": "#/groups/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
       "orig": "이미 보청기 개발, 샴쌍둥이 분리 수술, 인공 뼈 이식, 의족 등에서 3D 프린터 활용 사례가 확인",
       "text": "이미 보청기 개발, 샴쌍둥이 분리 수술, 인공 뼈 이식, 의족 등에서 3D 프린터 활용 사례가 확인",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/17",
+      "self_ref": "#/texts/19",
       "parent": {
         "$ref": "#/body"
       },
@@ -604,41 +645,9 @@
       "text": "썀쌍둥이란 샴이란"
     },
     {
-      "self_ref": "#/texts/18",
-      "parent": {
-        "$ref": "#/groups/4"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/7"
-        }
-      ],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "문제점 분석",
-      "text": "문제점 분석",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/19",
-      "parent": {
-        "$ref": "#/groups/7"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "(일반 접근성) 3D 프린팅에 대한 높은 관심에 비해 일반 국민이 이를 체험‧활용할 수 있는 장비 등의 인프라 부족",
-      "text": "(일반 접근성) 3D 프린팅에 대한 높은 관심에 비해 일반 국민이 이를 체험‧활용할 수 있는 장비 등의 인프라 부족",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
       "self_ref": "#/texts/20",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/5"
       },
       "children": [
         {
@@ -648,8 +657,8 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "(인력부족) 3D 프린팅의 도입‧보급이 확대되고 있으나, 이를 활용할 수 있는 인력이 부족하고, 관련 교육, 인재양성 체계 등 미흡",
-      "text": "(인력부족) 3D 프린팅의 도입‧보급이 확대되고 있으나, 이를 활용할 수 있는 인력이 부족하고, 관련 교육, 인재양성 체계 등 미흡",
+      "orig": "문제점 분석",
+      "text": "문제점 분석",
       "enumerated": false,
       "marker": ""
     },
@@ -662,15 +671,15 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "모델링, 데이터 검증, 유지보수 등 3D 프린팅 각 분야별 전문 인력이 필수적이고 교육프로그램 및 강사형 인재 부족으로 인력수급 불균형 우려",
-      "text": "모델링, 데이터 검증, 유지보수 등 3D 프린팅 각 분야별 전문 인력이 필수적이고 교육프로그램 및 강사형 인재 부족으로 인력수급 불균형 우려",
+      "orig": "(일반 접근성) 3D 프린팅에 대한 높은 관심에 비해 일반 국민이 이를 체험‧활용할 수 있는 장비 등의 인프라 부족",
+      "text": "(일반 접근성) 3D 프린팅에 대한 높은 관심에 비해 일반 국민이 이를 체험‧활용할 수 있는 장비 등의 인프라 부족",
       "enumerated": false,
       "marker": ""
     },
     {
       "self_ref": "#/texts/22",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/8"
       },
       "children": [
         {
@@ -680,8 +689,8 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "(범죄에 이용되는 사례) 집에서도 설계도만 있으면 손쉽게 총기류를 만들 수 있다는 점에서 위험성이 제기",
-      "text": "(범죄에 이용되는 사례) 집에서도 설계도만 있으면 손쉽게 총기류를 만들 수 있다는 점에서 위험성이 제기",
+      "orig": "(인력부족) 3D 프린팅의 도입‧보급이 확대되고 있으나, 이를 활용할 수 있는 인력이 부족하고, 관련 교육, 인재양성 체계 등 미흡",
+      "text": "(인력부족) 3D 프린팅의 도입‧보급이 확대되고 있으나, 이를 활용할 수 있는 인력이 부족하고, 관련 교육, 인재양성 체계 등 미흡",
       "enumerated": false,
       "marker": ""
     },
@@ -694,15 +703,47 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "일본에서 3D 프린터로 권총을 만든 남자가 체포, 해외 사이트에서 총 설계도의 데이터를 다운로드하고 자체제작으로 조립",
-      "text": "일본에서 3D 프린터로 권총을 만든 남자가 체포, 해외 사이트에서 총 설계도의 데이터를 다운로드하고 자체제작으로 조립",
+      "orig": "모델링, 데이터 검증, 유지보수 등 3D 프린팅 각 분야별 전문 인력이 필수적이고 교육프로그램 및 강사형 인재 부족으로 인력수급 불균형 우려",
+      "text": "모델링, 데이터 검증, 유지보수 등 3D 프린팅 각 분야별 전문 인력이 필수적이고 교육프로그램 및 강사형 인재 부족으로 인력수급 불균형 우려",
       "enumerated": false,
       "marker": ""
     },
     {
       "self_ref": "#/texts/24",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/8"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/10"
+        }
+      ],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "(범죄에 이용되는 사례) 집에서도 설계도만 있으면 손쉽게 총기류를 만들 수 있다는 점에서 위험성이 제기",
+      "text": "(범죄에 이용되는 사례) 집에서도 설계도만 있으면 손쉽게 총기류를 만들 수 있다는 점에서 위험성이 제기",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/25",
+      "parent": {
+        "$ref": "#/groups/10"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "일본에서 3D 프린터로 권총을 만든 남자가 체포, 해외 사이트에서 총 설계도의 데이터를 다운로드하고 자체제작으로 조립",
+      "text": "일본에서 3D 프린터로 권총을 만든 남자가 체포, 해외 사이트에서 총 설계도의 데이터를 다운로드하고 자체제작으로 조립",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/26",
+      "parent": {
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -714,9 +755,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/25",
+      "self_ref": "#/texts/27",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -728,13 +769,13 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/26",
+      "self_ref": "#/texts/28",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/5"
       },
       "children": [
         {
-          "$ref": "#/groups/10"
+          "$ref": "#/groups/11"
         }
       ],
       "content_layer": "body",
@@ -746,7 +787,7 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/27",
+      "self_ref": "#/texts/29",
       "parent": {
         "$ref": "#/body"
       },
@@ -758,41 +799,9 @@
       "text": "여기서의 기대효과"
     },
     {
-      "self_ref": "#/texts/28",
-      "parent": {
-        "$ref": "#/groups/10"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/11"
-        }
-      ],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "제조업, 의료, IT 분야 등 다방면에서 기술 패러다임을 바꾸며, 산업혁신을 이끌 것으로 기대되고 있음",
-      "text": "제조업, 의료, IT 분야 등 다방면에서 기술 패러다임을 바꾸며, 산업혁신을 이끌 것으로 기대되고 있음",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/29",
-      "parent": {
-        "$ref": "#/groups/11"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "맞춤형 보청기나 의족, 의수 제작, 인공 장기 제작까지 사용될 수도 있을 것으로 기대",
-      "text": "맞춤형 보청기나 의족, 의수 제작, 인공 장기 제작까지 사용될 수도 있을 것으로 기대",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
       "self_ref": "#/texts/30",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/11"
       },
       "children": [
         {
@@ -802,8 +811,8 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
-      "orig": "최근 3D 프린팅 기술에 관심이 집중되는 이유는 3D 프린터 가격이 낮아져 대중화 될 것으로 전망",
-      "text": "최근 3D 프린팅 기술에 관심이 집중되는 이유는 3D 프린터 가격이 낮아져 대중화 될 것으로 전망",
+      "orig": "제조업, 의료, IT 분야 등 다방면에서 기술 패러다임을 바꾸며, 산업혁신을 이끌 것으로 기대되고 있음",
+      "text": "제조업, 의료, IT 분야 등 다방면에서 기술 패러다임을 바꾸며, 산업혁신을 이끌 것으로 기대되고 있음",
       "enumerated": false,
       "marker": ""
     },
@@ -816,13 +825,45 @@
       "content_layer": "body",
       "label": "list_item",
       "prov": [],
+      "orig": "맞춤형 보청기나 의족, 의수 제작, 인공 장기 제작까지 사용될 수도 있을 것으로 기대",
+      "text": "맞춤형 보청기나 의족, 의수 제작, 인공 장기 제작까지 사용될 수도 있을 것으로 기대",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/32",
+      "parent": {
+        "$ref": "#/groups/11"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/13"
+        }
+      ],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "최근 3D 프린팅 기술에 관심이 집중되는 이유는 3D 프린터 가격이 낮아져 대중화 될 것으로 전망",
+      "text": "최근 3D 프린팅 기술에 관심이 집중되는 이유는 3D 프린터 가격이 낮아져 대중화 될 것으로 전망",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/33",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
       "orig": "시제품 제작에만 그쳤던 3D 프린팅 기술이 집에서의 개인화, 맞춤화된 장난감, 액세서리 제작에 사용",
       "text": "시제품 제작에만 그쳤던 3D 프린팅 기술이 집에서의 개인화, 맞춤화된 장난감, 액세서리 제작에 사용",
       "enumerated": false,
       "marker": ""
     },
     {
-      "self_ref": "#/texts/32",
+      "self_ref": "#/texts/34",
       "parent": {
         "$ref": "#/body"
       },
@@ -834,13 +875,13 @@
       "text": "커스터마이징된 장난감"
     },
     {
-      "self_ref": "#/texts/33",
+      "self_ref": "#/texts/35",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/5"
       },
       "children": [
         {
-          "$ref": "#/groups/13"
+          "$ref": "#/groups/14"
         }
       ],
       "content_layer": "body",
@@ -852,9 +893,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/34",
+      "self_ref": "#/texts/36",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -862,32 +903,6 @@
       "prov": [],
       "orig": "기술의 대중화에 있어 가장 큰 과제는 표준화이며, 장기적으로 보면 모든 상품을 쉽게 복제할 수 있는 저작권 보호 제도 마련 시급",
       "text": "기술의 대중화에 있어 가장 큰 과제는 표준화이며, 장기적으로 보면 모든 상품을 쉽게 복제할 수 있는 저작권 보호 제도 마련 시급",
-      "enumerated": false,
-      "marker": ""
-    },
-    {
-      "self_ref": "#/texts/35",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "footnote",
-      "prov": [],
-      "orig": "다양한 업체에서 만들어지는 제품의 재료 표준화",
-      "text": "다양한 업체에서 만들어지는 제품의 재료 표준화"
-    },
-    {
-      "self_ref": "#/texts/36",
-      "parent": {
-        "$ref": "#/groups/13"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "list_item",
-      "prov": [],
-      "orig": "지식재산권법, 제조물책임법, 총포도검법 등 정미 및 바이오메디컬 적용 규정 도입",
-      "text": "지식재산권법, 제조물책임법, 총포도검법 등 정미 및 바이오메디컬 적용 규정 도입",
       "enumerated": false,
       "marker": ""
     },
@@ -900,11 +915,37 @@
       "content_layer": "body",
       "label": "footnote",
       "prov": [],
+      "orig": "다양한 업체에서 만들어지는 제품의 재료 표준화",
+      "text": "다양한 업체에서 만들어지는 제품의 재료 표준화"
+    },
+    {
+      "self_ref": "#/texts/38",
+      "parent": {
+        "$ref": "#/groups/14"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "지식재산권법, 제조물책임법, 총포도검법 등 정미 및 바이오메디컬 적용 규정 도입",
+      "text": "지식재산권법, 제조물책임법, 총포도검법 등 정미 및 바이오메디컬 적용 규정 도입",
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/39",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "footnote",
+      "prov": [],
       "orig": "지식재산법의 재정",
       "text": "지식재산법의 재정"
     },
     {
-      "self_ref": "#/texts/38",
+      "self_ref": "#/texts/40",
       "parent": {
         "$ref": "#/body"
       },
@@ -916,9 +957,9 @@
       "text": "제조되는 물건들에 대한 관련 법들"
     },
     {
-      "self_ref": "#/texts/39",
+      "self_ref": "#/texts/41",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -930,9 +971,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/40",
+      "self_ref": "#/texts/42",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -944,13 +985,13 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/41",
+      "self_ref": "#/texts/43",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [
         {
-          "$ref": "#/groups/14"
+          "$ref": "#/groups/15"
         }
       ],
       "content_layer": "body",
@@ -962,9 +1003,9 @@
       "marker": ""
     },
     {
-      "self_ref": "#/texts/42",
+      "self_ref": "#/texts/44",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
@@ -1137,7 +1178,11 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [],
+      "children": [
+        {
+          "$ref": "#/groups/4"
+        }
+      ],
       "content_layer": "body",
       "label": "table",
       "prov": [],
@@ -1179,11 +1224,14 @@
             "end_row_offset_idx": 1,
             "start_col_offset_idx": 2,
             "end_col_offset_idx": 3,
-            "text": "기술발전에 따른 예상되는 사회적 변화와 문제점 표안의 각주",
+            "text": "기술발전에 따른 예상되는 사회적 변화와 문제점",
             "column_header": false,
             "row_header": false,
             "row_section": false,
-            "fillable": false
+            "fillable": false,
+            "ref": {
+              "$ref": "#/groups/4"
+            }
           }
         ],
         "num_rows": 1,
@@ -1224,7 +1272,7 @@
               "end_row_offset_idx": 1,
               "start_col_offset_idx": 2,
               "end_col_offset_idx": 3,
-              "text": "기술발전에 따른 예상되는 사회적 변화와 문제점 표안의 각주",
+              "text": "기술발전에 따른 예상되는 사회적 변화와 문제점",
               "column_header": false,
               "row_header": false,
               "row_section": false,

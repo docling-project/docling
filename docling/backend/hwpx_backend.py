@@ -3,6 +3,8 @@
 
 import logging
 import zipfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Optional, Union
@@ -11,20 +13,30 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    FloatingItem,
     GroupLabel,
     ImageRef,
     NodeItem,
+    RichTableCell,
     TableCell,
     TableData,
 )
 from lxml import etree
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 from typing_extensions import override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.archive_limits import (
+    ArchiveLimits,
+    check_archive_limits,
+    read_member,
+)
+from docling.backend.utils.table_spans import MAX_COLSPAN, clamp_span
+from docling.datamodel.backend_options import DEFAULT_MAX_IMAGE_PIXELS
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
+from docling.utils.image_utils import check_image_pixels, open_image
 
 _log = logging.getLogger(__name__)
 
@@ -45,10 +57,116 @@ _ORIGIN_MIMETYPE = "application/zip"
 
 # Outline levels are 0-based in OWPML; DoclingDocument heading levels start at 1.
 _MAX_HEADING_LEVEL = 9
+_ARCHIVE_LIMITS = ArchiveLimits(
+    max_file_bytes=128 * 1024 * 1024,
+    max_total_bytes=512 * 1024 * 1024,
+    max_member_count=10_000,
+)
+_SEPARATORS = {"tab": "\t", "lineBreak": "\n", "nbSpace": " ", "fwSpace": " "}
+
+
+@dataclass
+class _Paragraph:
+    role: str
+    level: int
+    text: str
+    objects: list[etree._Element]
+
+
+def _parse_xml(data: bytes) -> etree._Element:
+    parser = etree.XMLParser(
+        resolve_entities=False,
+        load_dtd=False,
+        no_network=True,
+        remove_comments=True,
+        remove_pis=True,
+    )
+    return etree.fromstring(data, parser=parser)
 
 
 def _localname(element: etree._Element) -> str:
-    return etree.QName(element).localname
+    return etree.QName(element).localname if isinstance(element.tag, str) else ""
+
+
+def _auto_number(element: etree._Element) -> str:
+    # Page numbers and footnote markers are separate from the body text.
+    if element.get("numType") not in {None, "TABLE", "PICTURE", "EQUATION"}:
+        return ""
+    number = element.get("num", "")
+    if not number.isdecimal():
+        return ""
+    fmt = element.find(f"{{{_HP}}}autoNumFormat")
+    if fmt is None:
+        return number
+    return f"{fmt.get('prefixChar', '')}{number}{fmt.get('suffixChar', '')}"
+
+
+def _run_parts(container: etree._Element) -> Iterator[str | etree._Element]:
+    """Walk inline content without descending into anchored objects."""
+    in_text = container.tag == f"{{{_HP}}}t"
+    if in_text and container.text:
+        yield container.text
+    for child in container:
+        tag = _localname(child)
+        if tag in ("t", "ctrl", "container"):
+            yield from _run_parts(child)
+        elif tag in _SEPARATORS:
+            yield _SEPARATORS[tag]
+        elif tag in (
+            "tbl",
+            "pic",
+            "equation",
+            "footNote",
+            "endNote",
+            "deleteBegin",
+            "deleteEnd",
+        ):
+            yield child
+        elif tag == "dutmal":
+            # Keep the base characters, without duplicating the ruby annotation.
+            base = child.find(f"{{{_HP}}}mainText")
+            if base is not None:
+                yield "".join(base.itertext())
+        elif tag == "compose":
+            yield child.get("composeText", "")
+        elif tag == "autoNum":
+            yield _auto_number(child)
+        elif in_text and tag:
+            yield "".join(child.itertext())
+        if in_text and child.tail:
+            yield child.tail
+
+
+def _visible_parts(paragraph: etree._Element) -> Iterator[str | etree._Element]:
+    """Suppress only paired deletion ranges within this paragraph.
+
+    Style changes can split a revision across runs. An unmatched marker must
+    never hide the rest of the paragraph or content in the next cell.
+    """
+    parts: list[str | etree._Element] = []
+    starts: dict[str, int] = {}
+    deletions: dict[int, int] = {}
+    for run in paragraph.iterfind(f"{{{_HP}}}run"):
+        for part in _run_parts(run):
+            if isinstance(part, str) or part.tag not in (
+                f"{{{_HP}}}deleteBegin",
+                f"{{{_HP}}}deleteEnd",
+            ):
+                parts.append(part)
+                continue
+            key = part.get("Id")
+            if not key:
+                continue
+            if _localname(part) == "deleteBegin":
+                starts[key] = len(parts)
+            elif key in starts:
+                deletions[starts.pop(key)] = len(parts)
+
+    skip_until = 0
+    for index, part in enumerate(parts):
+        skip_until = max(skip_until, deletions.get(index, 0))
+        if index >= skip_until:
+            yield part
 
 
 class HwpxDocumentBackend(DeclarativeDocumentBackend):
@@ -75,18 +193,17 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         self._entries: dict[str, bytes] = {}
         self._para_roles: dict[str, tuple[str, int]] = {}
         self._bin_items: dict[str, tuple[str, str]] = {}
+        self._images: dict[str, ImageRef | None] = {}
         self._section_names: list[str] = []
         self._valid = False
 
         try:
-            raw = (
-                self.path_or_stream.getvalue()
-                if isinstance(self.path_or_stream, BytesIO)
-                else self.path_or_stream.read_bytes()
-            )
-            with zipfile.ZipFile(BytesIO(raw)) as zf:
-                for name in zf.namelist():
-                    self._entries[name] = zf.read(name)
+            with zipfile.ZipFile(path_or_stream) as zf:
+                check_archive_limits(zf, _ARCHIVE_LIMITS)
+                for member in zf.infolist():
+                    self._entries[member.filename] = read_member(
+                        zf, member, _ARCHIVE_LIMITS.max_file_bytes
+                    )
         except (zipfile.BadZipFile, OSError) as exc:
             raise DocumentLoadError(
                 f"Could not read HWPX document with hash {self.document_hash}: "
@@ -138,14 +255,13 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
 
         for name in self._section_names:
             try:
-                section = etree.fromstring(self._entries[name])
+                section = _parse_xml(self._entries[name])
             except etree.XMLSyntaxError as exc:
                 raise DocumentLoadError(
                     f"Malformed OWPML in '{name}' of HWPX document "
                     f"{self.document_hash}."
                 ) from exc
-            paragraphs = section.findall(f"{{{_HP}}}p")
-            self._add_paragraphs(paragraphs, doc, None)
+            self._add_paragraphs(self._paragraphs(section), doc, None)
 
         return doc
 
@@ -161,7 +277,7 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         """
         header_bytes = self._entries.get("Contents/header.xml")
         if header_bytes is not None:
-            header = etree.fromstring(header_bytes)
+            header = _parse_xml(header_bytes)
             for para_pr in header.iter(f"{{{_HH}}}paraPr"):
                 para_id = para_pr.get("id")
                 heading = para_pr.find(f"{{{_HH}}}heading")
@@ -173,7 +289,7 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
 
         manifest_bytes = self._entries.get("Contents/content.hpf")
         if manifest_bytes is not None:
-            manifest = etree.fromstring(manifest_bytes)
+            manifest = _parse_xml(manifest_bytes)
             for item in manifest.iter():
                 if _localname(item) != "item":
                     continue
@@ -182,15 +298,29 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
                 if item_id is not None and href is not None:
                     self._bin_items[item_id] = (href, item.get("media-type") or "")
 
-    def _role(self, paragraph: etree._Element) -> tuple[str, int]:
-        para_pr = paragraph.get("paraPrIDRef")
-        return self._para_roles.get(para_pr or "", ("NONE", 0))
-
     # -- paragraph flow -------------------------------------------------------
+
+    def _paragraphs(self, container: etree._Element) -> Iterator[_Paragraph]:
+        for paragraph in container.iterfind(f"{{{_HP}}}p"):
+            role, level = self._para_roles.get(
+                paragraph.get("paraPrIDRef", ""), ("NONE", 0)
+            )
+            texts: list[str] = []
+            objects: list[etree._Element] = []
+            for part in _visible_parts(paragraph):
+                if isinstance(part, str):
+                    texts.append(part)
+                else:
+                    objects.append(part)
+            yield _Paragraph(role, level, "".join(texts).strip(), objects)
+
+    def _sublist(self, container: etree._Element) -> Iterator[_Paragraph]:
+        for sublist in container.iterfind(f"{{{_HP}}}subList"):
+            yield from self._paragraphs(sublist)
 
     def _add_paragraphs(
         self,
-        paragraphs: list[etree._Element],
+        paragraphs: Iterable[_Paragraph],
         doc: DoclingDocument,
         parent: Optional[NodeItem],
     ) -> None:
@@ -199,10 +329,7 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         list_stack: list[list] = []
 
         for paragraph in paragraphs:
-            role, level = self._role(paragraph)
-            text, tables, pictures, equations, notes = self._collect_run_content(
-                paragraph
-            )
+            role, level, text = paragraph.role, paragraph.level, paragraph.text
 
             is_list_item = role in ("NUMBER", "BULLET") and bool(text)
             if not is_list_item:
@@ -221,14 +348,16 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
             elif text:
                 doc.add_text(label=DocItemLabel.TEXT, text=text, parent=parent)
 
-            for equation in equations:
-                self._add_formula(equation, doc, parent)
-            for table in tables:
-                self._add_table(table, doc, parent)
-            for picture in pictures:
-                self._add_picture(picture, doc, parent)
-            for note in notes:
-                self._add_note(note, doc, parent)
+            for obj in paragraph.objects:
+                tag = _localname(obj)
+                if tag == "equation":
+                    self._add_formula(obj, doc, parent)
+                elif tag == "tbl":
+                    self._add_table(obj, doc, parent)
+                elif tag == "pic":
+                    self._add_picture(obj, doc, parent)
+                elif tag in ("footNote", "endNote"):
+                    self._add_note(obj, doc, parent)
 
     def _append_list_item(
         self,
@@ -254,49 +383,16 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         )
         list_stack[-1][2] = item
 
-    def _collect_run_content(
-        self, paragraph: etree._Element
-    ) -> tuple[
-        str,
-        list[etree._Element],
-        list[etree._Element],
-        list[etree._Element],
-        list[etree._Element],
-    ]:
-        """Split a paragraph's runs into merged text plus anchored objects.
-
-        Text of every ``<hp:t>`` is concatenated in run order (runs are style
-        boundaries, not word boundaries, so no separator is inserted). Tables,
-        pictures, equations and foot/endnotes are returned as opaque elements;
-        their descendants are never merged into the paragraph text.
-        """
-        text_parts: list[str] = []
-        tables: list[etree._Element] = []
-        pictures: list[etree._Element] = []
-        equations: list[etree._Element] = []
-        notes: list[etree._Element] = []
-
-        def walk(container: etree._Element) -> None:
-            for child in container:
-                tag = _localname(child)
-                if tag == "t":
-                    text_parts.append("".join(child.itertext()))
-                elif tag == "tbl":
-                    tables.append(child)
-                elif tag == "pic":
-                    pictures.append(child)
-                elif tag == "equation":
-                    equations.append(child)
-                elif tag in ("footNote", "endNote"):
-                    notes.append(child)
-                elif tag == "ctrl":
-                    # Foot/endnotes and other inline controls nest one level down.
-                    walk(child)
-
-        for run in paragraph.findall(f"{{{_HP}}}run"):
-            walk(run)
-
-        return "".join(text_parts).strip(), tables, pictures, equations, notes
+    def _add_caption(
+        self, element: etree._Element, doc: DoclingDocument, owner: FloatingItem
+    ) -> None:
+        caption = element.find(f"{{{_HP}}}caption")
+        if caption is None:
+            return
+        text = "\n".join(p.text for p in self._sublist(caption) if p.text)
+        if text:
+            item = doc.add_text(label=DocItemLabel.CAPTION, text=text, parent=owner)
+            owner.captions.append(item.get_ref())
 
     # -- tables ---------------------------------------------------------------
 
@@ -307,45 +403,60 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         if not rows:
             return
 
-        cells: list[TableCell] = []
-        num_rows = int(tbl.get("rowCnt") or len(rows))
+        num_rows = len(rows)
         num_cols = int(tbl.get("colCnt") or 0)
-
+        if num_cols <= 0:
+            num_cols = max(
+                (
+                    int(addr.get("colAddr") or 0) + 1
+                    for addr in tbl.iterfind(
+                        f"{{{_HP}}}tr/{{{_HP}}}tc/{{{_HP}}}cellAddr"
+                    )
+                ),
+                default=1,
+            )
+        num_cols = clamp_span(num_cols, MAX_COLSPAN)
+        table = doc.add_table(
+            data=TableData(num_rows=num_rows, num_cols=num_cols), parent=parent
+        )
+        self._add_caption(tbl, doc, table)
         for tr in rows:
-            for tc in tr.findall(f"{{{_HP}}}tc"):
+            for tc in tr.iterfind(f"{{{_HP}}}tc"):
                 addr = tc.find(f"{{{_HP}}}cellAddr")
-                span = tc.find(f"{{{_HP}}}cellSpan")
                 if addr is None:
                     continue
                 row = int(addr.get("rowAddr") or 0)
                 col = int(addr.get("colAddr") or 0)
-                row_span = int(span.get("rowSpan") or 1) if span is not None else 1
-                col_span = int(span.get("colSpan") or 1) if span is not None else 1
-                cells.append(
-                    TableCell(
-                        text=self._cell_text(tc),
-                        row_span=row_span,
-                        col_span=col_span,
-                        start_row_offset_idx=row,
-                        end_row_offset_idx=row + row_span,
-                        start_col_offset_idx=col,
-                        end_col_offset_idx=col + col_span,
-                        column_header=tc.get("header") == "1",
-                    )
+                if not (0 <= row < num_rows and 0 <= col < num_cols):
+                    continue
+                span = tc.find(f"{{{_HP}}}cellSpan")
+                row_span = col_span = 1
+                if span is not None:
+                    row_span = clamp_span(int(span.get("rowSpan") or 1), num_rows - row)
+                    col_span = clamp_span(int(span.get("colSpan") or 1), num_cols - col)
+
+                # Only direct paragraphs belong to this cell. A nested table or
+                # note has its own subList and must keep its own structure.
+                paragraphs = list(self._sublist(tc))
+                cell = TableCell(
+                    text=" ".join(p.text for p in paragraphs if p.text),
+                    row_span=row_span,
+                    col_span=col_span,
+                    start_row_offset_idx=row,
+                    end_row_offset_idx=row + row_span,
+                    start_col_offset_idx=col,
+                    end_col_offset_idx=col + col_span,
+                    column_header=tc.get("header") == "1",
                 )
-                num_rows = max(num_rows, row + row_span)
-                num_cols = max(num_cols, col + col_span)
-
-        data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=cells)
-        doc.add_table(data=data, parent=parent)
-
-    def _cell_text(self, tc: etree._Element) -> str:
-        texts: list[str] = []
-        for paragraph in tc.findall(f".//{{{_HP}}}p"):
-            merged, *_ = self._collect_run_content(paragraph)
-            if merged:
-                texts.append(merged)
-        return " ".join(texts)
+                if any(p.objects for p in paragraphs):
+                    group = doc.add_group(
+                        label=GroupLabel.UNSPECIFIED,
+                        name=f"rich_cell_group_{row}_{col}",
+                        parent=table,
+                    )
+                    self._add_paragraphs(paragraphs, doc, group)
+                    cell = RichTableCell(**cell.model_dump(), ref=group.get_ref())
+                doc.add_table_cell(table_item=table, cell=cell)
 
     # -- pictures / equations / notes -----------------------------------------
 
@@ -358,23 +469,28 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
             bin_ref = img.get("binaryItemIDRef")
             entry = self._bin_items.get(bin_ref or "")
             if entry is not None:
-                data = self._entries.get(entry[0])
-                if data is not None:
-                    image_ref = self._decode_image(data)
+                href, _ = entry
+                if href in self._entries:
+                    if href not in self._images:
+                        self._images[href] = self._decode_image(self._entries[href])
+                    image_ref = self._images[href]
 
         # Pure vector shapes carry no embedded binary; they still emit a picture
         # placeholder so the anchor is not silently dropped.
-        doc.add_picture(image=image_ref, parent=parent)
+        picture = doc.add_picture(image=image_ref, parent=parent)
+        self._add_caption(pic, doc, picture)
 
     @staticmethod
     def _decode_image(data: bytes) -> Optional[ImageRef]:
         try:
-            with Image.open(BytesIO(data)) as pil_image:
+            with open_image(data) as pil_image:
+                check_image_pixels(pil_image.size, DEFAULT_MAX_IMAGE_PIXELS)
                 pil_image.load()
                 return ImageRef.from_pil(image=pil_image.convert("RGB"), dpi=72)
-        except (UnidentifiedImageError, OSError, ValueError):
+        except (Image.DecompressionBombError, OSError, ValueError) as exc:
             # Hancom also embeds vector formats (EMF/WMF) Pillow cannot decode;
             # fall back to a picture without a raster payload.
+            _log.debug("Skipping an unsupported or oversized HWPX picture: %s", exc)
             return None
 
     def _add_formula(
@@ -390,12 +506,7 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
     def _add_note(
         self, note: etree._Element, doc: DoclingDocument, parent: Optional[NodeItem]
     ) -> None:
-        texts: list[str] = []
-        for paragraph in note.findall(f".//{{{_HP}}}p"):
-            merged, *_ = self._collect_run_content(paragraph)
-            if merged:
-                texts.append(merged)
-        text = " ".join(texts)
+        text = " ".join(p.text for p in self._sublist(note) if p.text)
         if text:
             doc.add_text(label=DocItemLabel.FOOTNOTE, text=text, parent=parent)
 

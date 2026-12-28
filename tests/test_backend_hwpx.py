@@ -8,8 +8,12 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel, DoclingDocument
+from docling_core.types.doc import DocItemLabel, DoclingDocument, RichTableCell
+from lxml import html
+from PIL import Image
 
+from docling.backend import hwpx_backend
+from docling.backend.utils.archive_limits import ArchiveLimits
 from docling.datamodel.base_models import (
     ConversionStatus,
     DocumentStream,
@@ -33,6 +37,37 @@ def get_converter() -> DocumentConverter:
 
 def _convert(name: str) -> DoclingDocument:
     return get_converter().convert(DATA_DIR / name).document
+
+
+def _hwpx(content: str, *, picture: bool = False) -> DocumentStream:
+    """Build a one-paragraph document with the given OWPML run content."""
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        zf.writestr(
+            "Contents/section0.xml",
+            '<section xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" '
+            'xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core">'
+            f"<hp:p><hp:run>{content}</hp:run></hp:p></section>",
+        )
+        if picture:
+            zf.writestr(
+                "Contents/content.hpf",
+                '<manifest><item id="img" href="BinData/img.png"/></manifest>',
+            )
+            data = io.BytesIO()
+            Image.new("RGB", (2, 3), "blue").save(data, "PNG")
+            zf.writestr("BinData/img.png", data.getvalue())
+    stream.seek(0)
+    return DocumentStream(name="sample.hwpx", stream=stream)
+
+
+def _table(content: str, *, caption: str = "") -> str:
+    return (
+        f'<hp:tbl rowCnt="1" colCnt="1">{caption}<hp:tr><hp:tc header="1">'
+        f"<hp:subList><hp:p><hp:run>{content}</hp:run></hp:p></hp:subList>"
+        '<hp:cellAddr rowAddr="0" colAddr="0"/></hp:tc></hp:tr></hp:tbl>'
+    )
 
 
 # --- End-to-end groundtruth regression --------------------------------------
@@ -97,6 +132,103 @@ def test_paragraphs_preserve_run_text():
     assert "乾坤" in body
 
 
+def test_inline_controls_separate_words_without_splitting_runs():
+    content = (
+        "<hp:t>성명<hp:tab/>홍길동<hp:lineBreak/>연</hp:t></hp:run>"
+        "<hp:run><hp:t>락처<hp:nbSpace/>서울<hp:fwSpace/>시청</hp:t>"
+    )
+    doc = get_converter().convert(_hwpx(content)).document
+    assert doc.texts[0].text == "성명\t홍길동\n연락처 서울 시청"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ('<hp:deleteBegin Id="7"/>1,200<hp:deleteEnd Id="7"/>1,450', "1,450"),
+        (
+            '<hp:deleteBegin Id="7"/>1,<hp:tab/></hp:t></hp:run>'
+            '<hp:run><hp:t>200<hp:deleteEnd Id="7"/>1,450',
+            "1,450",
+        ),
+        ('<hp:deleteBegin Id="7"/>1,200<hp:deleteEnd Id="8"/>원', "1,200원"),
+    ],
+)
+def test_only_matched_deletions_are_removed(change: str, expected: str):
+    doc = get_converter().convert(_hwpx(f"<hp:t>예산 {change} 확정</hp:t>")).document
+    assert doc.texts[0].text == f"예산 {expected} 확정"
+
+
+def test_unpaired_deletion_does_not_cross_paragraphs():
+    content = (
+        '<hp:t>공개<hp:deleteBegin Id="3"/> 자료</hp:t></hp:run></hp:p>'
+        '<hp:p><hp:run><hp:t>안내<hp:deleteEnd Id="3"/>문</hp:t>'
+    )
+    doc = get_converter().convert(_hwpx(content)).document
+    assert [t.text for t in doc.texts] == ["공개 자료", "안내문"]
+
+
+def test_ruby_base_and_composed_characters_survive():
+    content = (
+        "<hp:dutmal><hp:mainText>법률</hp:mainText><hp:subText>法律</hp:subText>"
+        '</hp:dutmal><hp:t> 제</hp:t><hp:compose composeText="⑫"/><hp:t>조</hp:t>'
+    )
+    doc = get_converter().convert(_hwpx(content)).document
+    assert doc.texts[0].text == "법률 제⑫조"
+
+
+def test_table_and_picture_own_their_numbered_captions():
+    caption = (
+        "<hp:caption><hp:subList><hp:p><hp:run><hp:t>{label} </hp:t>"
+        '<hp:ctrl><hp:autoNum numType="{kind}" num="{number}">'
+        '<hp:autoNumFormat type="DIGIT" suffixChar="."/></hp:autoNum></hp:ctrl>'
+        "<hp:t> 현황</hp:t></hp:run></hp:p></hp:subList></hp:caption>"
+    )
+    table = _table(
+        "<hp:t>항목</hp:t>", caption=caption.format(label="표", kind="TABLE", number=3)
+    )
+    picture = caption.format(label="그림", kind="PICTURE", number=5)
+    doc = get_converter().convert(_hwpx(table + f"<hp:pic>{picture}</hp:pic>")).document
+    assert doc.tables[0].caption_text(doc) == "표 3. 현황"
+    assert doc.pictures[0].caption_text(doc) == "그림 5. 현황"
+    markdown = doc.export_to_markdown()
+    assert markdown.count("표 3. 현황") == markdown.count("그림 5. 현황") == 1
+
+
+def test_nested_table_and_note_belong_to_the_cell():
+    note = (
+        "<hp:ctrl><hp:footNote><hp:subList><hp:p><hp:run><hp:t>비고</hp:t>"
+        "</hp:run></hp:p></hp:subList></hp:footNote></hp:ctrl>"
+    )
+    inner = _table("<hp:t>개발팀</hp:t>")
+    outer = _table(f"<hp:t>일정</hp:t>{inner}{note}")
+    doc = get_converter().convert(_hwpx(outer)).document
+    assert len(doc.tables) == 2
+    cell = doc.tables[0].data.table_cells[0]
+    assert isinstance(cell, RichTableCell)
+    assert cell.text == "일정"
+    group = cell.ref.resolve(doc)
+    assert group.parent == doc.tables[0].get_ref()
+    assert doc.tables[1].parent == group.get_ref()
+    assert doc.tables[1].data.grid[0][0].text == "개발팀"
+    assert any(t.text == "비고" and t.parent == group.get_ref() for t in doc.texts)
+    assert doc.export_to_markdown().count("개발팀") == 1
+    tree = html.fromstring(doc.export_to_html())
+    assert len(tree.xpath("//table//table")) == 1
+
+
+def test_grouped_pictures_keep_image_and_placeholder():
+    content = (
+        "<hp:t>앞</hp:t><hp:container><hp:container>"
+        '<hp:pic><hc:img binaryItemIDRef="img"/></hp:pic></hp:container>'
+        "<hp:pic/></hp:container><hp:t>뒤</hp:t>"
+    )
+    doc = get_converter().convert(_hwpx(content, picture=True)).document
+    assert doc.texts[0].text == "앞뒤"
+    assert len(doc.pictures) == 2
+    assert doc.pictures[0].image is not None
+    assert doc.pictures[1].image is None
+
+
 def test_outline_paragraphs_map_to_headings_with_levels():
     doc = _convert("headings-synth.hwpx")
     headings = [
@@ -156,6 +288,61 @@ def test_embedded_picture_carries_image_bytes():
 
 
 # --- Failure handling --------------------------------------------------------
+
+
+def test_cell_spans_stay_inside_their_own_table():
+    content = _table("<hp:t>제목</hp:t>").replace(
+        "</hp:tc>", '<hp:cellSpan rowSpan="999999" colSpan="999999"/></hp:tc>'
+    )
+    doc = get_converter().convert(_hwpx(content)).document
+    cell = doc.tables[0].data.grid[0][0]
+    assert (cell.row_span, cell.col_span) == (1, 1)
+    assert cell.column_header
+
+
+def test_archive_limit_applies_across_members(monkeypatch):
+    stream = _hwpx("<hp:t>자료</hp:t>")
+    with zipfile.ZipFile(stream.stream) as zf:
+        largest = max(item.file_size for item in zf.infolist())
+    stream.stream.seek(0)
+    monkeypatch.setattr(
+        hwpx_backend,
+        "_ARCHIVE_LIMITS",
+        ArchiveLimits(
+            max_file_bytes=largest, max_total_bytes=largest, max_member_count=2
+        ),
+    )
+    result = get_converter().convert(stream, raises_on_error=False)
+    assert result.status == ConversionStatus.FAILURE
+
+
+def test_oversized_grouped_picture_keeps_its_anchor(monkeypatch):
+    monkeypatch.setattr(hwpx_backend, "DEFAULT_MAX_IMAGE_PIXELS", 5)
+    content = (
+        '<hp:container><hp:pic><hc:img binaryItemIDRef="img"/></hp:pic></hp:container>'
+    )
+    doc = get_converter().convert(_hwpx(content, picture=True)).document
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].image is None
+
+
+def test_section_does_not_expand_declared_entities():
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        zf.writestr(
+            "Contents/section0.xml",
+            '<!DOCTYPE section [<!ENTITY extra "unexpected">]>'
+            '<section xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
+            "<hp:p><hp:run><hp:t>앞&extra;뒤</hp:t></hp:run></hp:p></section>",
+        )
+    stream.seek(0)
+    doc = (
+        get_converter()
+        .convert(DocumentStream(name="text.hwpx", stream=stream))
+        .document
+    )
+    assert doc.texts[0].text == "앞뒤"
 
 
 def test_generic_zip_with_hwpx_extension_fails_cleanly():

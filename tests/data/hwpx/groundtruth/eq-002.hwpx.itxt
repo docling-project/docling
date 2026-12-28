@@ -14,7 +14,7 @@ item-0 at level 0: unspecified: group _root_
   item-13 at level 1: text: 따라서 이므로
   item-14 at level 1: formula: 3` ^{{1} over {4} f(n)}
   item-15 at level 1: formula: =3 ^{2}
-  item-16 at level 1: text: ,  ㉠
+  item-16 at level 1: text: , 		 ㉠
   item-17 at level 1: formula: {1} over {4} f(n)
   item-18 at level 1: formula: =2
   item-19 at level 1: formula: f(n)

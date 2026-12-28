@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "name": "eq-002",
   "origin": {
     "mimetype": "application/zip",
@@ -276,8 +276,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ",  ㉠",
-      "text": ",  ㉠"
+      "orig": ", \t\t ㉠",
+      "text": ", \t\t ㉠"
     },
     {
       "self_ref": "#/texts/16",
