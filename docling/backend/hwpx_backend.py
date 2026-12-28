@@ -36,7 +36,7 @@ from docling.datamodel.backend_options import DEFAULT_MAX_IMAGE_PIXELS
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
-from docling.utils.image_utils import check_image_pixels, open_image
+from docling.utils.image_utils import check_image_pixels, open_image, to_rgb
 
 _log = logging.getLogger(__name__)
 
@@ -71,17 +71,6 @@ class _Paragraph:
     level: int
     text: str
     objects: list[etree._Element]
-
-
-def _parse_xml(data: bytes) -> etree._Element:
-    parser = etree.XMLParser(
-        resolve_entities=False,
-        load_dtd=False,
-        no_network=True,
-        remove_comments=True,
-        remove_pis=True,
-    )
-    return etree.fromstring(data, parser=parser)
 
 
 def _localname(element: etree._Element) -> str:
@@ -254,16 +243,25 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         doc = DoclingDocument(name=self.file.stem or "file", origin=origin)
 
         for name in self._section_names:
-            try:
-                section = _parse_xml(self._entries[name])
-            except etree.XMLSyntaxError as exc:
-                raise DocumentLoadError(
-                    f"Malformed OWPML in '{name}' of HWPX document "
-                    f"{self.document_hash}."
-                ) from exc
+            section = self._parse_xml_member(name)
             self._add_paragraphs(self._paragraphs(section), doc, None)
 
         return doc
+
+    def _parse_xml_member(self, name: str) -> etree._Element:
+        parser = etree.XMLParser(
+            resolve_entities=False,
+            load_dtd=False,
+            no_network=True,
+            remove_comments=True,
+            remove_pis=True,
+        )
+        try:
+            return etree.fromstring(self._entries[name], parser=parser)
+        except etree.XMLSyntaxError as exc:
+            raise DocumentLoadError(
+                f"Malformed OWPML in '{name}' of HWPX document {self.document_hash}."
+            ) from exc
 
     # -- header / manifest ----------------------------------------------------
 
@@ -275,9 +273,8 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
         embedded pictures resolve through the package manifest in
         ``content.hpf``.
         """
-        header_bytes = self._entries.get("Contents/header.xml")
-        if header_bytes is not None:
-            header = _parse_xml(header_bytes)
+        if "Contents/header.xml" in self._entries:
+            header = self._parse_xml_member("Contents/header.xml")
             for para_pr in header.iter(f"{{{_HH}}}paraPr"):
                 para_id = para_pr.get("id")
                 heading = para_pr.find(f"{{{_HH}}}heading")
@@ -287,9 +284,8 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
                         int(heading.get("level") or 0),
                     )
 
-        manifest_bytes = self._entries.get("Contents/content.hpf")
-        if manifest_bytes is not None:
-            manifest = _parse_xml(manifest_bytes)
+        if "Contents/content.hpf" in self._entries:
+            manifest = self._parse_xml_member("Contents/content.hpf")
             for item in manifest.iter():
                 if _localname(item) != "item":
                     continue
@@ -486,7 +482,7 @@ class HwpxDocumentBackend(DeclarativeDocumentBackend):
             with open_image(data) as pil_image:
                 check_image_pixels(pil_image.size, DEFAULT_MAX_IMAGE_PIXELS)
                 pil_image.load()
-                return ImageRef.from_pil(image=pil_image.convert("RGB"), dpi=72)
+                return ImageRef.from_pil(image=to_rgb(pil_image), dpi=72)
         except (Image.DecompressionBombError, OSError, ValueError) as exc:
             # Hancom also embeds vector formats (EMF/WMF) Pillow cannot decode;
             # fall back to a picture without a raster payload.

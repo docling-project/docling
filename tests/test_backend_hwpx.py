@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from docling_core.types.doc import DocItemLabel, DoclingDocument, RichTableCell
-from lxml import html
+from lxml import etree, html
 from PIL import Image
 
 from docling.backend import hwpx_backend
@@ -19,8 +19,9 @@ from docling.datamodel.base_models import (
     DocumentStream,
     InputFormat,
 )
-from docling.datamodel.document import _DocumentConversionInput
+from docling.datamodel.document import InputDocument, _DocumentConversionInput
 from docling.document_converter import DocumentConverter
+from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -39,7 +40,7 @@ def _convert(name: str) -> DoclingDocument:
     return get_converter().convert(DATA_DIR / name).document
 
 
-def _hwpx(content: str, *, picture: bool = False) -> DocumentStream:
+def _hwpx(content: str, *, picture: Image.Image | None = None) -> DocumentStream:
     """Build a one-paragraph document with the given OWPML run content."""
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as zf:
@@ -50,13 +51,13 @@ def _hwpx(content: str, *, picture: bool = False) -> DocumentStream:
             'xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core">'
             f"<hp:p><hp:run>{content}</hp:run></hp:p></section>",
         )
-        if picture:
+        if picture is not None:
             zf.writestr(
                 "Contents/content.hpf",
                 '<manifest><item id="img" href="BinData/img.png"/></manifest>',
             )
             data = io.BytesIO()
-            Image.new("RGB", (2, 3), "blue").save(data, "PNG")
+            picture.save(data, "PNG")
             zf.writestr("BinData/img.png", data.getvalue())
     stream.seek(0)
     return DocumentStream(name="sample.hwpx", stream=stream)
@@ -222,7 +223,8 @@ def test_grouped_pictures_keep_image_and_placeholder():
         '<hp:pic><hc:img binaryItemIDRef="img"/></hp:pic></hp:container>'
         "<hp:pic/></hp:container><hp:t>뒤</hp:t>"
     )
-    doc = get_converter().convert(_hwpx(content, picture=True)).document
+    picture = Image.new("RGB", (2, 3), "blue")
+    doc = get_converter().convert(_hwpx(content, picture=picture)).document
     assert doc.texts[0].text == "앞뒤"
     assert len(doc.pictures) == 2
     assert doc.pictures[0].image is not None
@@ -287,7 +289,48 @@ def test_embedded_picture_carries_image_bytes():
     assert any(p.image is not None for p in doc.pictures)
 
 
+@pytest.mark.parametrize(
+    ("mode", "color", "expected"),
+    [
+        ("RGBA", (0, 0, 0, 0), (255, 255, 255)),
+        ("RGBA", (255, 0, 0, 128), (255, 127, 127)),
+        ("I;16", 32768, (128, 128, 128)),
+    ],
+)
+def test_embedded_png_converts_alpha_and_16_bit_grayscale_to_rgb(mode, color, expected):
+    content = '<hp:pic><hc:img binaryItemIDRef="img"/></hp:pic>'
+    picture = Image.new(mode, (1, 1), color)
+    doc = get_converter().convert(_hwpx(content, picture=picture)).document
+    image = doc.pictures[0].image
+    assert image is not None
+    assert image.pil_image.getpixel((0, 0)) == expected
+
+
 # --- Failure handling --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "member", ["Contents/header.xml", "Contents/content.hpf", "Contents/section0.xml"]
+)
+def test_malformed_xml_identifies_the_failed_member(member: str):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        if member != "Contents/section0.xml":
+            zf.writestr("Contents/section0.xml", "<section/>")
+        zf.writestr(member, "<broken>")
+    stream.seek(0)
+    source = InputDocument(
+        path_or_stream=stream,
+        filename="broken.hwpx",
+        format=InputFormat.HWPX,
+        backend=hwpx_backend.HwpxDocumentBackend,
+    )
+    assert isinstance(source._backend, hwpx_backend.HwpxDocumentBackend)
+    with pytest.raises(DocumentLoadError) as exc:
+        source._backend.convert()
+    assert member in str(exc.value)
+    assert isinstance(exc.value.__cause__, etree.XMLSyntaxError)
 
 
 def test_cell_spans_stay_inside_their_own_table():
@@ -321,7 +364,8 @@ def test_oversized_grouped_picture_keeps_its_anchor(monkeypatch):
     content = (
         '<hp:container><hp:pic><hc:img binaryItemIDRef="img"/></hp:pic></hp:container>'
     )
-    doc = get_converter().convert(_hwpx(content, picture=True)).document
+    picture = Image.new("RGB", (2, 3), "blue")
+    doc = get_converter().convert(_hwpx(content, picture=picture)).document
     assert len(doc.pictures) == 1
     assert doc.pictures[0].image is None
 
