@@ -412,6 +412,10 @@ Lead {{lang|fr|bonjour}} and {{convert|12|km|mi}}.
         "{{transl|ar|ALA|qalam}}",
         "{{transliteration|ar|DIN|qalam}}",
         "{{Transl|ar|ISO|qalam|italic=no}}",
+        "{{transl|3=qalam|1=ar|2=ALA}}",
+        "{{transl|ar|ALA|qalam|extra}}",
+        "{{transl|ar|ALA|qalam|}}",
+        "{{transl|ar|ALA|3=qalam}}",
     ],
 )
 def test_transliteration_template_keeps_its_text(template: str) -> None:
