@@ -858,6 +858,21 @@ def _match_score(
     return best
 
 
+def _headings_in_reading_order(document: DoclingDocument) -> list[SectionHeaderItem]:
+    """The section headers of the document, in the order of its tree.
+
+    The numbering is read from one heading to the next, and a heading that was promoted from a
+    list item is the last entry of ``document.texts``.
+    """
+    headings = [item for item in document.texts if isinstance(item, SectionHeaderItem)]
+    tree = document.iterate_items(
+        traverse_pictures=True,
+        included_content_layers={heading.content_layer for heading in headings},
+    )
+    place = {item.self_ref: n for n, (item, _) in enumerate(tree)}
+    return sorted(headings, key=lambda item: place.get(item.self_ref, len(place)))
+
+
 def _item_page_and_top(
     item: SectionHeaderItem | ListItem, document: DoclingDocument
 ) -> tuple[int | None, float | None]:
@@ -1051,9 +1066,7 @@ class HeadingHierarchyModel:
                 document, outline, self.options, self._lexicon
             )
 
-        headings = [
-            item for item in document.texts if isinstance(item, SectionHeaderItem)
-        ]
+        headings = _headings_in_reading_order(document)
         if not headings:
             return document
 
