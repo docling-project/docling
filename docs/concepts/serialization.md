@@ -36,9 +36,39 @@ respective serializers.
 
 ## Format-specific behaviors
 
-Each serializer makes format-specific trade-offs when representing document
-features that have no direct equivalent in the target format. The most notable
-case is **table cell spanning** (rowspan / colspan).
+### Saving and restoring a document
+
+Use **Docling JSON** to keep the document's origin, page dimensions, and
+bounding boxes. By default, `save_as_json()` keeps full coordinate precision
+and uses `ImageRefMode.EMBEDDED` for images. This example saves and reloads
+the document from a conversion result named `result`.
+
+```python
+from pathlib import Path
+
+from docling_core.types.doc import DoclingDocument
+
+path = Path("document.json")
+result.document.save_as_json(path)
+restored = DoclingDocument.load_from_json(path)
+```
+
+**DocLang XML** can preserve text and table structure without preserving every
+field of a `DoclingDocument`. For example, a round trip can lose the original
+`origin` metadata and page dimensions.
+
+- `export_to_doclang()` maps bounding boxes to an integer grid. `xsize` and
+  `ysize` set the grid resolution. A finer grid can still round coordinates.
+- To include available table cell locations, pass
+  `DocLangParams(add_table_cell_location=True)` to `DocLangDocSerializer`.
+- `export_to_doclang()` omits picture sources by default. Even if the XML
+  includes image URIs, `DocLangDocDeserializer().deserialize_str(xml)` alone
+  does not load the images.
+
+A **DocLang archive** (`.dclx`) packages the XML with assets such as page and
+picture images. The same limits apply to the document structure. Keep the
+archive if you need its audio or video files. JSON stores references to these
+files without the recordings.
 
 ### Table cell spans
 

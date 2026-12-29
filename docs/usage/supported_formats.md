@@ -174,3 +174,6 @@ citation rendering and does not execute templates or Lua.
 | DocLang archive | Zipped DocLang bundle including page images; CLI output format: `dclx` |
 | Chunks (JSONL) | Chunked document output for RAG pipelines; configurable via `--chunks-type`, `--chunks-max-tokens`, `--chunks-tokenizer` |
 | LaTeX | Standalone `.tex` document; images are emitted as placeholders |
+
+See [Saving and restoring a document](../concepts/serialization.md#saving-and-restoring-a-document)
+to compare what JSON, DocLang XML, and DocLang archives preserve.
