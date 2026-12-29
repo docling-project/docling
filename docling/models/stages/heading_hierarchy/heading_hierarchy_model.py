@@ -55,6 +55,7 @@ from docling.datamodel.pipeline_options import (
 from docling.models.stages.heading_hierarchy.numbering_lexicon import (
     KeywordLexicon,
     is_roman_numeral,
+    roman_value,
 )
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
@@ -131,24 +132,12 @@ def _parse_marker(
     return None
 
 
-_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
-
-
-def _roman_value(token: str) -> int:
-    """Value of a valid Roman numeral token (``iv`` -> 4), case-insensitive."""
-    values = [_ROMAN_VALUES[char] for char in token.lower()]
-    return sum(
-        -value if value < following else value
-        for value, following in zip(values, [*values[1:], 0])
-    )
-
-
 def _ordinal(marker: _Marker) -> int | None:
     """Position of a resolved Roman/alpha marker in its sequence (``C`` -> 3, ``IV`` -> 4)."""
     if marker.token is None:
         return None
     if marker.family in ("roman_u", "roman_l"):
-        return _roman_value(marker.token)
+        return roman_value(marker.token)
     if marker.family in ("alpha_u", "alpha_l") and len(marker.token) == 1:
         return ord(marker.token.lower()) - ord("a") + 1
     return None
@@ -205,21 +194,21 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
             upper = m.token.isupper()
             roman_family = "roman_u" if upper else "roman_l"
             alpha_family = "alpha_u" if upper else "alpha_l"
-            roman_value = _roman_value(m.token)
+            roman_ordinal = roman_value(m.token)
             alpha_value = ord(m.token.lower()) - ord("a") + 1
             following = next_by_case[index][0 if upper else 1]
             following_ordinal = _ordinal(following) if following else None
             followed_by_roman = (
                 following is not None
                 and following.family == roman_family
-                and following_ordinal == roman_value + 1
+                and following_ordinal == roman_ordinal + 1
             )
             followed_by_alpha = (
                 following is not None
                 and following.family == alpha_family
                 and following_ordinal == alpha_value + 1
             )
-            continues_roman = last.get(roman_family) == roman_value - 1
+            continues_roman = last.get(roman_family) == roman_ordinal - 1
             continues_alpha = last.get(alpha_family) == alpha_value - 1
             if followed_by_roman != followed_by_alpha:
                 roman = followed_by_roman
