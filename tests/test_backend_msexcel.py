@@ -1764,6 +1764,10 @@ def test_format_excel_value_matches_excel_display() -> None:
         (time(0, 7), "hh:mm am/pm", "12:07 am"),
         (time(0, 7), "hh:mm AM/PM", "12:07 AM"),
         (time(13, 30), "h:mm", "13:30"),
+        (time(12, 0, 59, 400000), "h:mm:ss", "12:00:59"),
+        (time(12, 0, 59, 600000), "h:mm:ss", "12:01:00"),
+        (time(11, 59, 59, 500000), "h:mm:ss AM/PM", "12:00:00 PM"),
+        (time(23, 59, 59, 999000), "hh:mm:ss", "00:00:00"),
         (datetime(2025, 2, 1), "d-mmm-yy", "1-Feb-25"),
         (datetime(2025, 2, 1), "mmmmm", "F"),
         (datetime(2025, 3, 1), "mmmmm d", "M 1"),
@@ -1925,6 +1929,7 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
     rows = [
         ("Date", datetime(2025, 2, 1), "mm-dd-yy", "2025-02-01"),
         ("Minutes", time(0, 7, 45), "mm:ss", "07:45"),
+        ("Clock", 43259.6 / 86400, "h:mm:ss", "12:01:00"),
         ("Afternoon", time(13, 30), "h:mm AM/PM", "1:30 PM"),
         ("Lowercase afternoon", time(13, 30), "h:mm am/pm", "1:30 pm"),
         ("Month initial", datetime(2025, 2, 1), "mmmmm", "F"),
