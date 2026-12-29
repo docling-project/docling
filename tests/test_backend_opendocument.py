@@ -2004,6 +2004,32 @@ def test_odp_textbox_text_formatting(tmp_path: Path):
     assert formatted_by_text["strike"].strikethrough
 
 
+def test_odp_paragraph_style_formatting(tmp_path: Path):
+    """A paragraph style formats the text of a slide, but not its title."""
+    source = OdfDocument("presentation")
+    source.body.clear()
+    source.insert_style(
+        _text_style("paragraph", "P1", **{"fo:font-weight": "bold"}), automatic=True
+    )
+    page = DrawPage("page1", name="Slide One")
+    for text, presentation_class in (("Slide title", "title"), ("Bold text", None)):
+        frame = Frame.text_frame(
+            Paragraph(text, style="P1"), size=("10cm", "5cm"), position=("1cm", "1cm")
+        )
+        if presentation_class:
+            frame.set_attribute("presentation:class", presentation_class)
+        page.append(frame)
+    source.body.append(page)
+    odp_path = tmp_path / "paragraph_style_formatting.odp"
+    source.save(str(odp_path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(odp_path).document
+    )
+
+    assert document.export_to_markdown() == "# Slide title\n\n**Bold text**"
+
+
 def test_odp_nested_textbox_list(tmp_path: Path):
     path = tmp_path / "nested_list.odp"
     doc = OdfDocument("presentation")

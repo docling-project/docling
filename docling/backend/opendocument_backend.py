@@ -2598,7 +2598,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 previous_list_state = None
                 _add_odf_text_runs(
                     doc,
-                    _odf_text_runs(el, self.odf_obj),
+                    _odf_text_runs(el, self.odf_obj, use_paragraph_style=not is_title),
                     label=DocItemLabel.TITLE if is_title else DocItemLabel.TEXT,
                     parent=parent,
                     content_layer=content_layer,
