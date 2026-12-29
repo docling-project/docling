@@ -51,6 +51,10 @@ them to spaces in plain headings. Headings with formatted inline content follow
 the existing Markdown hard-break serialization. Inline HTML inside Markdown table
 cells follows separate handling.
 
+In DOCX files, code detection includes text in tracked insertions. This applies
+to monospaced code in body paragraphs and to table cells with a code style
+such as `Source Code`.
+
 PowerPoint equations stored as Office Math (OMML) in text shapes are converted to
 LaTeX formula items. Equations mixed with text or list content retain their order.
 Word and PowerPoint equations use LaTeX math notation for symbols such as arrows,

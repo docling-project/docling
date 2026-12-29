@@ -23,6 +23,7 @@ from docling_core.types.doc import (
     ListItem,
     PictureClassificationLabel,
     PictureItem,
+    RichTableCell,
     TableData,
     TableItem,
 )
@@ -2354,7 +2355,7 @@ def test_docx_code_detection(tmp_path):
     assert "End of the worked example." in _plain_texts(doc)
     assert "an indented monospaced remark" in _plain_texts(doc)
 
-    # Semicolons, parenthesised prose, and tracked insertions are not code.
+    # Semicolons and parenthesised prose alone are not code signals.
     d = Document()
     tw = d.styles.add_style("Typewriter", WD_STYLE_TYPE.PARAGRAPH)
     tw.font.name = "Courier New"
@@ -2378,9 +2379,7 @@ def test_docx_code_detection(tmp_path):
     ins.append(ins_run)
     para._p.append(ins)
     doc = _convert_built(d, tmp_path)
-    assert not _code_items(doc), (
-        "Prose shapes and tracked insertions must not be classified as code"
-    )
+    assert not _code_items(doc)
 
     # A code-styled table cell yields a CodeItem; an empty one is safe.
     d = Document()
@@ -2416,6 +2415,56 @@ def test_docx_code_detection(tmp_path):
     assert not _code_items(doc), "A code-styled checkbox must not become a CodeItem"
     design = next(it for it in doc.texts if it.text == "Design")
     assert str(getattr(design.label, "value", design.label)).startswith("checkbox")
+
+
+def test_docx_code_in_tracked_insertions(tmp_path: Path) -> None:
+    document = Document()
+    body_run = document.add_paragraph().add_run("    x = compute(y);")
+    body_run.font.name = "Consolas"
+
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Example"
+    paragraph = table.cell(0, 1).paragraphs[0]
+    paragraph.style = _add_code_style(document)
+    cell_run = paragraph.add_run("    y = compute(z);")
+
+    for index, run in enumerate((body_run, cell_run), start=1):
+        insertion = OxmlElement("w:ins")
+        insertion.set(qn("w:id"), str(index))
+        insertion.set(qn("w:author"), "Reviewer")
+        run._r.addprevious(insertion)
+        insertion.append(run._r)
+
+    path = tmp_path / "insertions.docx"
+    document.save(path)
+    doc = get_converter().convert(path).document
+    codes = _code_items(doc)
+    assert [code.text for code in codes] == [
+        "    x = compute(y);",
+        "    y = compute(z);",
+    ]
+    assert codes[0].parent == doc.body.get_ref()
+    cell = doc.tables[0].data.grid[0][1]
+    assert isinstance(cell, RichTableCell)
+    assert codes[1].parent == cell.ref
+
+
+def test_docx_inserted_monospace_link_keeps_target(tmp_path: Path) -> None:
+    document = Document()
+    paragraph = document.add_paragraph()
+    run = paragraph.add_run("x = compute(y);")
+    run.font.name = "Consolas"
+    insertion = etree.SubElement(paragraph._p, qn("w:ins"))
+    insertion.set(qn("w:id"), "1")
+    insertion.set(qn("w:author"), "Reviewer")
+    link = etree.SubElement(insertion, qn("w:hyperlink"))
+    url = "https://example.com/"
+    link.set(qn("r:id"), document.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    link.append(run._r)
+
+    doc = _convert_built(document, tmp_path)
+    assert doc.texts[0].text == "x = compute(y);"
+    assert str(doc.texts[0].hyperlink) == url
 
 
 def test_docx_code_call_pattern_is_bounded():

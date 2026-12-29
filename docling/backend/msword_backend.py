@@ -2559,7 +2559,14 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if any(kw in lowered_style for kw in ("caption", "figure", "table", "label")):
             return False
 
-        raw_text = paragraph.text
+        # Paragraph.text omits tracked insertions. Keep the original signal for
+        # links so that an insertion cannot turn a link into code and lose its URL.
+        content = self._get_paragraph_content(paragraph)
+        raw_text = (
+            paragraph.text
+            if any(link is not None for _, _, link in content)
+            else self._get_paragraph_text(paragraph)
+        )
         stripped_text = raw_text.strip()
         if not stripped_text or re.match(
             r"^(figure|table|listing)\s+\d", stripped_text, re.IGNORECASE
@@ -4734,9 +4741,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         # Walk a non-empty code-styled cell as rich content so it can emit a
         # CodeItem; the font fallback never fires inside cells.
-        if paragraphs:
+        if paragraphs and self._has_paragraph_text(paragraphs[0]):
             first_para = Paragraph(paragraphs[0], self.docx_obj)
-            if first_para.text.strip() and self._is_code_style(first_para.style):
+            if (
+                self._is_code_style(first_para.style)
+                and self._get_paragraph_text(first_para).strip()
+            ):
                 return True
 
         # All checks passed: plain text only
