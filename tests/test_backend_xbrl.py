@@ -138,6 +138,44 @@ def _fact_rows(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
     ]
 
 
+def test_xbrl_keeps_explicit_period_times(tmp_path: Path) -> None:
+    """An explicit midnight denotes the start of that day, unlike a date-only instant."""
+    report = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <xbrl xmlns="http://www.xbrl.org/2003/instance"
+      xmlns:us-gaap="http://fasb.org/us-gaap/2025"
+      xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+      xmlns:link="http://www.xbrl.org/2003/linkbase"
+      xmlns:xlink="http://www.w3.org/1999/xlink">
+      <link:schemaRef xlink:type="simple" xlink:href="mlac-20251231.xsd"/>
+      <context id="opening">
+        <entity><identifier scheme="https://example.org/entity">demo</identifier></entity>
+        <period><instant>2025-01-01T00:00:00Z</instant></period>
+      </context>
+      <context id="interval">
+        <entity><identifier scheme="https://example.org/entity">demo</identifier></entity>
+        <period>
+          <startDate>2025-02-03T10:00:00+08:00</startDate>
+          <endDate>2025-02-03T16:00:00+08:00</endDate>
+        </period>
+      </context>
+      <unit id="usd"><measure>iso4217:USD</measure></unit>
+      <us-gaap:Assets contextRef="opening" unitRef="usd" decimals="0">301</us-gaap:Assets>
+      <us-gaap:NetIncomeLoss contextRef="interval" unitRef="usd" decimals="0">302</us-gaap:NetIncomeLoss>
+    </xbrl>"""
+    document = _convert_with_taxonomy(
+        DocumentStream(name="times.xml", stream=BytesIO(report)),
+        Path(__file__).parent / "data/xbrl/sources/mlac-taxonomy",
+    )
+    saved = tmp_path / "times.json"
+    document.save_as_json(saved)
+    for doc in (document, DoclingDocument.load_from_json(saved)):
+        periods = {concept: values[1] for _, concept, values in _fact_rows(doc)}
+        assert periods == {
+            "us-gaap:Assets": "period: 2025-01-01T00:00:00Z",
+            "us-gaap:NetIncomeLoss": "period: 2025-02-03T10:00:00+08:00 - 2025-02-03T16:00:00+08:00",
+        }
+
+
 def test_mlac_share_class_dimension_survives_json(tmp_path: Path) -> None:
     """Keep the real filing's share-class member on its complete numeric fact."""
     sources = Path(__file__).parent / "data" / "xbrl" / "sources"
