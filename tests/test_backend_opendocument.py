@@ -1115,6 +1115,88 @@ def test_odt_text_document_title_and_subtitle():
     assert level_1_headings == ["Subtitle", "heading level 1.0"]
 
 
+def _text_style(family: str, name: str, **properties: str) -> Style:
+    style = Style(family, name=name)
+    style.set_properties(area="text", **properties)
+    return style
+
+
+def test_odt_paragraph_style_formatting(tmp_path: Path):
+    """Text formatting set on the style of a paragraph applies to its runs.
+
+    Writer and Word save the formatting there when it covers a whole paragraph.
+    In a heading or a title it is the look of the block, so it is not reported.
+    """
+    source = OdfDocument("text")
+    source.body.clear()
+    bold = {"fo:font-weight": "bold"}
+    for style in (
+        _text_style("paragraph", "P1", **bold),
+        _text_style("paragraph", "P2", **{"fo:font-style": "italic"}),
+        _text_style("text", "T1", **{"fo:font-weight": "normal"}),
+        _text_style("text", "T2", **{"fo:font-style": "italic"}),
+    ):
+        source.insert_style(style, automatic=True)
+    source.insert_style(_text_style("paragraph", "Title", **bold))
+
+    source.body.append(Paragraph("Title text", style="Title"))
+    heading = Header(1, "Heading text")
+    heading.set_attribute("text:style-name", "P1")
+    source.body.append(heading)
+    mixed = Paragraph("Bold", style="P1")
+    mixed.append(Span(" normal", style="T1"))
+    mixed.append(Span(" both", style="T2"))
+    source.body.append(mixed)
+    item = ListItem()
+    item.append(Paragraph("Italic item", style="P2"))
+    odf_list = OdfList()
+    odf_list.append(item)
+    source.body.append(odf_list)
+    odt_path = tmp_path / "paragraph_style_formatting.odt"
+    source.save(str(odt_path))
+
+    document = (
+        DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(odt_path).document
+    )
+
+    assert document.export_to_markdown() == (
+        "# Title text\n\n## Heading text\n\n**Bold** normal ***both***\n\n- *Italic item*"
+    )
+
+
+def test_odt_paragraph_styles_are_read_from_the_index(tmp_path: Path, monkeypatch):
+    """No automatic paragraph style falls back to ``OdfDocument.get_style()``.
+
+    The fallback scans the whole file, once for each style. A file saved by
+    Word can have thousands of them.
+    """
+    source = OdfDocument("text")
+    source.body.clear()
+    names = [f"P{index}" for index in range(1, 21)]
+    for name in names:
+        source.insert_style(
+            _text_style("paragraph", name, **{"fo:font-size": "9pt"}), automatic=True
+        )
+        source.body.append(Paragraph(f"Text {name}", style=name))
+    odt_path = tmp_path / "many_paragraph_styles.odt"
+    source.save(str(odt_path))
+
+    scanned = []
+    get_style = OdfDocument.get_style
+
+    def spy(self, family, name_or_element=None, display_name=None):
+        scanned.append(name_or_element)
+        return get_style(self, family, name_or_element, display_name)
+
+    monkeypatch.setattr(OdfDocument, "get_style", spy)
+    result = DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(odt_path)
+
+    assert [item.text for item in result.document.texts] == [
+        f"Text {name}" for name in names
+    ]
+    assert not set(names) & set(scanned)
+
+
 def test_odt_text_document_text_formatting():
     path = Path("tests/data/odf/sources/text_document_01.odt")
 
