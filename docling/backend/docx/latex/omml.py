@@ -114,11 +114,12 @@ def _unwrap_ensuremath(text: str) -> str:
     return text
 
 
-def escape_latex(strs: str) -> str:
+def escape_latex(strs: str, *, escape_braces: bool = True) -> str:
     """Escape special LaTeX characters in a string.
 
     Args:
         strs: Input string to escape.
+        escape_braces: Set to False when braces group generated LaTeX arguments.
 
     Returns:
         String with LaTeX special characters properly escaped.
@@ -127,7 +128,7 @@ def escape_latex(strs: str) -> str:
     new_chr = []
     strs = strs.replace(r"\\", "\\")
     for c in strs:
-        if (c in CHARS) and (last != BACKSLASH):
+        if c in CHARS and last != BACKSLASH and (escape_braces or c not in "{}"):
             new_chr.append(BACKSLASH + c)
         else:
             new_chr.append(c)
@@ -812,6 +813,8 @@ class oMath2Latex(Tag2Method):
         return bo + BLANK.join(res)
 
     _MATH_CHAR_MAP: dict[str, str] = {
+        "{": r"\{",
+        "}": r"\}",
         "\u2013": "-",  # EN DASH → minus
         "\u2014": "-",  # EM DASH → minus
         "\u2212": "-",  # MINUS SIGN → minus
@@ -863,12 +866,7 @@ class oMath2Latex(Tag2Method):
 
         out_latex_str = self.u.unicode_to_latex(s)
 
-        if (
-            s.startswith("{") is False
-            and out_latex_str.startswith("{")
-            and s.endswith("}") is False
-            and out_latex_str.endswith("}")
-        ):
+        if out_latex_str.startswith("{") and out_latex_str.endswith("}"):
             out_latex_str = f" {out_latex_str[1:-1]} "
 
         if "ensuremath" in out_latex_str:
@@ -889,18 +887,15 @@ class oMath2Latex(Tag2Method):
             LaTeX string with text properly escaped and formatted.
         """
         found_text = elm.findtext(f"./{OMML_NS}t") or ""
-        generated_braces = [brace for brace in "{}" if brace not in found_text]
         parts = []
-        # Explicit math mappings already contain LaTeX syntax. Escape only
-        # the remaining spans so generated superscripts and braces stay active.
+        # Literal braces have explicit mappings. Braces in the other spans
+        # belong to generated commands such as \mathbb{R}.
         for is_mapped, characters in groupby(
             found_text, key=lambda char: char in self._MATH_CHAR_MAP
         ):
             latex = BLANK.join(map(self.process_unicode, characters))
             if not is_mapped:
-                latex = escape_latex(latex)
-                for brace in generated_braces:
-                    latex = latex.replace(f"\\{brace}", brace)
+                latex = escape_latex(latex, escape_braces=False)
             parts.append(latex)
 
         return BLANK.join(parts)

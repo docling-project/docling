@@ -169,6 +169,8 @@ def test_omml_unicode_macros_preserve_balanced_braces(
         pytest.param("a·b÷c", r"a \cdot b \div c", id="operators"),
         pytest.param("5µm", r"5 \mu m", id="micro"),
         pytest.param("x¹+y²+z³", r"x^{1}+y^{2}+z^{3}", id="superscripts"),
+        pytest.param("A={1,2}", r"A=\{1,2\}", id="literal-braces"),
+        pytest.param("{\u211d}", r"\{ \mathbb{R} \}", id="literal-and-macro-braces"),
         pytest.param("¼+½+¾", r"\frac{1}{4}+\frac{1}{2}+\frac{3}{4}", id="fractions"),
         pytest.param("37 ℃", r"37 {}^{\circ}\mathrm{C}", id="celsius"),
         pytest.param("1\u20442", "1/2", id="fraction-slash"),

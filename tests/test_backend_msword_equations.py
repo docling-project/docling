@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Check the DOCX heading tree; core tests cover its exports and chunking."""
+"""Check DOCX equations in paragraphs and headings."""
 
 from pathlib import Path
 
@@ -20,6 +20,25 @@ from docx.oxml.ns import nsdecls
 from docling.backend.msword_backend import MsWordDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
+
+
+def test_inline_equation_with_braces_in_separate_runs(tmp_path: Path) -> None:
+    document = Document()
+    paragraph = document.add_paragraph("取集合 ")
+    runs = "".join(f"<m:r><m:t>{char}</m:t></m:r>" for char in "A={1,2}")
+    paragraph._p.append(parse_xml(f"<m:oMath {nsdecls('m')}>{runs}</m:oMath>"))
+    paragraph.add_run("。")
+    path = tmp_path / "set.docx"
+    document.save(path)
+
+    doc = InputDocument(
+        path_or_stream=path, format=InputFormat.DOCX, backend=MsWordDocumentBackend
+    )._backend.convert()
+
+    assert [item.text for item in doc.texts if isinstance(item, FormulaItem)] == [
+        r"A=\{1,2\}"
+    ]
+    assert r"取集合 $A=\{1,2\}$。" in doc.export_to_markdown()
 
 
 @pytest.mark.parametrize("level", [1, 3])
