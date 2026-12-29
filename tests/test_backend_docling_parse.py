@@ -1117,3 +1117,9 @@ def test_bitmap_rects_do_not_materialize_text_cells():
         assert page_backend.get_bitmap_rects() == rects != []
     finally:
         doc_backend.unload()
+
+
+def test_bitmap_rects_are_empty_for_an_invalid_page() -> None:
+    result = _FakeThreadedResult(page_number=1, success=False)
+
+    assert ThreadedDoclingParsePageBackend(result).get_bitmap_rects() == []

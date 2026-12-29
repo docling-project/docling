@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from docling_core.types.doc import DocItemLabel, Size
@@ -39,10 +40,12 @@ def _postprocess(
     clusters: list[Cluster], bitmaps: list[BoundingBox]
 ) -> dict[int, Cluster]:
     page = Page(page_no=1, size=Size(width=612, height=792))
-    page._backend = SimpleNamespace(get_bitmap_rects=lambda: bitmaps)  # type: ignore[assignment]
+    get_bitmap_rects = Mock(return_value=bitmaps)
+    page._backend = SimpleNamespace(get_bitmap_rects=get_bitmap_rects)  # type: ignore[assignment]
     result = LayoutPostprocessor(
         page, clusters, LayoutPostprocessorOptions(skip_cell_assignment=True)
     ).postprocess()
+    get_bitmap_rects.assert_called_once_with()
     return {cluster.id: cluster for cluster in result}
 
 
@@ -53,6 +56,26 @@ def test_heading_above_bitmap_is_not_a_picture_child() -> None:
     assert result[2].label == DocItemLabel.SECTION_HEADER
     assert [child.id for child in result[1].children] == [3]
     assert result[1].bbox == BoundingBox(l=88.5, t=276, r=375.1, b=423.1)
+
+
+def test_each_picture_is_trimmed_with_a_single_bitmap_lookup() -> None:
+    def shifted(bbox: BoundingBox) -> BoundingBox:
+        return bbox.model_copy(update={"t": bbox.t + 300, "b": bbox.b + 300})
+
+    lower = [
+        _cluster(cluster.id + 10, cluster.label, shifted(cluster.bbox))
+        for cluster in (_picture(), _heading(), _axis_label())
+    ]
+
+    result = _postprocess(
+        [_picture(), _heading(), _axis_label(), *lower], [BITMAP, shifted(BITMAP)]
+    )
+
+    assert set(result) == {1, 2, 11, 12}
+    assert [child.id for child in result[1].children] == [3]
+    assert [child.id for child in result[11].children] == [13]
+    assert result[1].bbox.t == BITMAP.t
+    assert result[11].bbox.t == BITMAP.t + 300
 
 
 @pytest.mark.parametrize(
