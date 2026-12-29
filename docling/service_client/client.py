@@ -1032,6 +1032,31 @@ class _BaseDoclingServiceClient:
             detail=str(exc),
         ) from exc
 
+    @staticmethod
+    def _rewind_upload_files(files: Any) -> None:
+        """Reset seekable streams in ``files`` so retried uploads send the full payload."""
+        if files is None:
+            return
+        if isinstance(files, Mapping):
+            entries: Iterable[Any] = files.values()
+        elif isinstance(files, Sequence) and not isinstance(
+            files, (str, bytes, bytearray)
+        ):
+            entries = (
+                item[1] for item in files if isinstance(item, tuple) and len(item) >= 2
+            )
+        else:
+            return
+        for entry in entries:
+            stream = entry[1] if isinstance(entry, tuple) and len(entry) >= 2 else entry
+            seek = getattr(stream, "seek", None)
+            if not callable(seek):
+                continue
+            seekable = getattr(stream, "seekable", None)
+            if callable(seekable) and not seekable():
+                continue
+            seek(0)
+
     def _retry_after_delay_seconds(self, response: httpx.Response) -> float | None:
         retry_after_header = response.headers.get("Retry-After")
         if retry_after_header is None:
@@ -2152,16 +2177,16 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
                 headers=request_headers,
             )
         else:
-            files = self._source_to_upload_files(source)
             data = self._serialize_convert_options(options)
             data["target_type"] = target.kind
-            response = self._request_with_retry(
-                method="POST",
-                path="/v1/convert/file/async",
-                data=self._form_encode_options(data),
-                files=files,
-                headers=request_headers,
-            )
+            with self._open_upload_files(source) as files:
+                response = self._request_with_retry(
+                    method="POST",
+                    path="/v1/convert/file/async",
+                    data=self._form_encode_options(data),
+                    files=files,
+                    headers=request_headers,
+                )
 
         if response.status_code != 200:
             self._raise_for_generic_http_error(response, "Task submission failed.")
@@ -2205,7 +2230,6 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
                 json=payload,
             )
         else:
-            files = self._source_to_upload_files(source)
             data: dict[str, Any] = {
                 f"convert_{key}": value
                 for key, value in self._serialize_convert_options(options).items()
@@ -2222,12 +2246,13 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             )
             data["include_converted_doc"] = False
             data["target_type"] = "inbody"
-            response = self._request_with_retry(
-                method="POST",
-                path=f"/v1/chunk/{chunker.value}/file/async",
-                data=self._form_encode_options(data),
-                files=files,
-            )
+            with self._open_upload_files(source) as files:
+                response = self._request_with_retry(
+                    method="POST",
+                    path=f"/v1/chunk/{chunker.value}/file/async",
+                    data=self._form_encode_options(data),
+                    files=files,
+                )
 
         if response.status_code != 200:
             self._raise_for_generic_http_error(
@@ -2829,20 +2854,23 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             document=document,
         )
 
-    def _source_to_upload_files(
+    @contextlib.contextmanager
+    def _open_upload_files(
         self,
         source: Path | DocumentStream,
-    ) -> dict[str, tuple[str, IO[bytes], str]]:
-        """Build multipart files dict for a sync upload. Passes file handles — no full read."""
+    ) -> Iterator[dict[str, tuple[str, IO[bytes], str]]]:
+        """Yield multipart files for a sync upload and close any handle opened for a Path."""
         if isinstance(source, Path):
             filename = source.name
-            content: IO[bytes] = source.open("rb")
-        else:
-            filename = source.name
-            source.stream.seek(0)
-            content = source.stream
+            mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            with source.open("rb") as content:
+                yield {"files": (filename, content, mime)}
+            return
+
+        filename = source.name
+        source.stream.seek(0)
         mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-        return {"files": (filename, content, mime)}
+        yield {"files": (filename, source.stream, mime)}
 
     def _iterate_convert_all_sync(
         self,
@@ -3114,6 +3142,8 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         method_name = method.upper()
         max_retries = self._http_retries if retries is None else retries
         for attempt in range(max_retries + 1):
+            if attempt > 0:
+                self._rewind_upload_files(files)
             try:
                 response = self._http_client.request(
                     method=method_name,

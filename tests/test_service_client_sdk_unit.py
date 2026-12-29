@@ -25,6 +25,7 @@ from docling_core.types.doc import (
     PictureItem,
 )
 from docling_core.types.doc.document import BoundingBox, ProvenanceItem, Size
+from docling_core.types.io import DocumentStream
 from PIL import Image as PILImage
 from pydantic import ValidationError
 
@@ -2998,6 +2999,170 @@ async def test_post_transport_error_does_not_retry_async() -> None:
         )
 
     assert call_count == 1
+
+
+def test_sync_path_upload_retry_rewinds_file_and_closes_handle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
+    payload = b"%PDF-1.4\nsync path retry payload\n"
+    sample = tmp_path / "sample.pdf"
+    sample.write_bytes(payload)
+
+    opened_handles: list[io.IOBase] = []
+    real_open = Path.open
+
+    def tracking_open(self: Path, *args: object, **kwargs: object) -> object:
+        handle = real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self == sample:
+            opened_handles.append(handle)  # type: ignore[arg-type]
+        return handle
+
+    monkeypatch.setattr(Path, "open", tracking_open)
+
+    captured_bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(request.read())
+        if len(captured_bodies) == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(
+            200,
+            json={
+                "task_id": "task-path-retry",
+                "task_type": "convert",
+                "task_status": "pending",
+            },
+        )
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        job = client.submit(sample, target=InBodyTarget())
+
+    assert job.task_id == "task-path-retry"
+    assert len(captured_bodies) == 2
+    assert payload in captured_bodies[0]
+    assert payload in captured_bodies[1]
+    assert len(opened_handles) == 1
+    assert opened_handles[0].closed
+
+
+def test_sync_path_upload_closes_handle_on_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = tmp_path / "sample.pdf"
+    sample.write_bytes(b"%PDF-1.4\nerror payload\n")
+
+    opened_handles: list[io.IOBase] = []
+    real_open = Path.open
+
+    def tracking_open(self: Path, *args: object, **kwargs: object) -> object:
+        handle = real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self == sample:
+            opened_handles.append(handle)  # type: ignore[arg-type]
+        return handle
+
+    monkeypatch.setattr(Path, "open", tracking_open)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"detail": "bad request"})
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        with pytest.raises(ServiceError):
+            client.submit(sample, target=InBodyTarget())
+        with pytest.raises(ServiceError):
+            client.submit_chunk(sample, chunker=ChunkerKind.HYBRID)
+
+    assert len(opened_handles) == 2
+    assert all(handle.closed for handle in opened_handles)
+
+
+@pytest.mark.parametrize("endpoint", ["convert", "chunk"])
+def test_sync_document_stream_upload_retry_rewinds_without_closing(
+    endpoint: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
+    payload = b"%PDF-1.4\nsync stream retry payload\n"
+    buf = io.BytesIO(payload)
+    stream = DocumentStream(name="stream.pdf", stream=buf)
+    captured_bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(request.read())
+        if len(captured_bodies) == 1:
+            return httpx.Response(502, json={"detail": "bad gateway"})
+        return httpx.Response(
+            200,
+            json={
+                "task_id": "task-stream-retry",
+                "task_type": endpoint,
+                "task_status": "pending",
+            },
+        )
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        if endpoint == "convert":
+            job = client.submit(stream, target=InBodyTarget())
+        else:
+            job = client.submit_chunk(stream, chunker=ChunkerKind.HYBRID)
+
+    assert job.task_id == "task-stream-retry"
+    assert len(captured_bodies) == 2
+    assert payload in captured_bodies[0]
+    assert payload in captured_bodies[1]
+    assert not buf.closed
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("endpoint", ["convert", "chunk"])
+async def test_async_document_stream_upload_retry_rewinds_stream(
+    endpoint: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_sleep(_s: float) -> None:
+        return None
+
+    monkeypatch.setattr(async_module.asyncio, "sleep", fake_sleep)
+    payload = b"%PDF-1.4\nasync stream retry payload\n"
+    buf = io.BytesIO(payload)
+    stream = DocumentStream(name="async.pdf", stream=buf)
+    captured_bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(request.read())
+        if len(captured_bodies) == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(
+            200,
+            json={
+                "task_id": "task-async-retry",
+                "task_type": endpoint,
+                "task_status": "pending",
+            },
+        )
+
+    async with _ASYNC_CLIENT(url=TEST_BASE_URL) as client:
+        assert client._async_client is not None
+        await client._async_client.aclose()
+        client._async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        if endpoint == "convert":
+            job = await client.submit(stream, target=InBodyTarget())
+        else:
+            job = await client.submit_chunk(stream, chunker=ChunkerKind.HYBRID)
+
+    assert job.task_id == "task-async-retry"
+    assert len(captured_bodies) == 2
+    assert payload in captured_bodies[0]
+    assert payload in captured_bodies[1]
+    assert not buf.closed
 
 
 # --- Path-prefix URL tests ---
