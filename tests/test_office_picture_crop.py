@@ -114,6 +114,8 @@ def _blip_fill(crop: dict[str, str]) -> etree._Element:
 @pytest.mark.parametrize(
     ("crop", "expected_size"),
     [
+        # PowerPoint writes an empty srcRect for pictures that are not cropped.
+        ({}, (400, 200)),
         # Strict OOXML writes the offsets as percentages.
         ({"l": "50%", "b": "50%"}, (200, 100)),
         # A negative offset places the picture inside a larger frame: the
@@ -131,3 +133,13 @@ def test_crop_to_src_rect_edge_cases(
     image = Image.open(BytesIO(_quadrant_png()))
 
     assert crop_to_src_rect(image, _blip_fill(crop)).size == expected_size
+
+
+def test_crop_to_src_rect_without_crop() -> None:
+    """Pictures without a blipFill or without a srcRect are returned as they are."""
+    image = Image.open(BytesIO(_quadrant_png()))
+    blip_fill = etree.Element(qn("a:blipFill"))
+    etree.SubElement(blip_fill, qn("a:blip"))
+
+    assert crop_to_src_rect(image, None) is image
+    assert crop_to_src_rect(image, blip_fill) is image
