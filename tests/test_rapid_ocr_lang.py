@@ -219,6 +219,7 @@ def test_rapidocr_default_torch_uses_ppocrv6(monkeypatch, tmp_path: Path) -> Non
     # torch rec ships a dict_url, so the keys file is resolved alongside the model.
     assert params["Rec.rec_keys_path"] is not None
     assert Path(params["Rec.rec_keys_path"]).exists()
+    assert "Global.model_root_dir" not in params
     assert downloaded == []
 
 
@@ -288,12 +289,56 @@ def test_rapidocr_no_artifacts_uses_library_params(monkeypatch, tmp_path: Path) 
     # Without artifacts_path docling downloads nothing; RapidOCR serves the
     # checkpoints bundled in its package (and its own cache).
     assert downloaded == []
+    assert "Global.model_root_dir" not in params
     assert not (tmp_path / "models" / "RapidOcr").exists()
     # Model paths stay unset; the resolved version/language is forwarded instead.
     assert params["Det.model_path"] is None
     assert params["Rec.model_path"] is None
     assert params["Rec.ocr_version"] == OCRVersion.PPOCRV6
     assert params["Rec.lang_type"] == "en"
+
+
+def test_rapidocr_torch_uses_docling_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings, "cache_dir", tmp_path / "user cache")
+    params, downloaded = _build(monkeypatch, RapidOcrOptions(backend="torch"), None)
+    assert downloaded == []
+    assert params["Det.model_path"] is None
+    assert params["Rec.model_path"] is None
+
+    # Automatic downloads and prefetching must use the same writable directory.
+    prefetched = RapidOcrModel.download_models(backend="torch")
+    assert prefetched.is_relative_to(settings.cache_dir)
+    assert Path(params["Global.model_root_dir"]) == prefetched
+
+
+def test_rapidocr_torch_respects_model_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    custom = tmp_path / "custom"
+    options = RapidOcrOptions(
+        backend="torch", rapidocr_params={"Global.model_root_dir": str(custom)}
+    )
+    params, _ = _build(monkeypatch, options, None)
+    assert params["Global.model_root_dir"] == str(custom)
+
+
+def test_rapidocr_pinned_torch_paths_need_no_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("det.pth", "cls.pth", "rec.pth", "keys.txt"):
+        (tmp_path / name).touch()
+    options = RapidOcrOptions(
+        backend="torch",
+        det_model_path=str(tmp_path / "det.pth"),
+        cls_model_path=str(tmp_path / "cls.pth"),
+        rec_model_path=str(tmp_path / "rec.pth"),
+        rec_keys_path=str(tmp_path / "keys.txt"),
+    )
+    params, downloaded = _build(monkeypatch, options, None)
+    assert "Global.model_root_dir" not in params
+    assert downloaded == []
 
 
 def test_rapidocr_pinned_paths_skip_download(monkeypatch, tmp_path: Path) -> None:

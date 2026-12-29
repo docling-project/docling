@@ -625,7 +625,17 @@ class RapidOcrModel(BaseOcrModel):
                     if rec_keys_path is None and artifacts["rec"].dict_path is not None:
                         rec_keys_path = str(artifacts["rec"].dict_path)
             else:
-                # Let RapidOCR resolve and cache the checkpoints itself
+                # RapidOCR bundles ONNX models, but downloads Torch weights
+                # into its package directory unless we set a writable cache.
+                if self.options.backend == "torch" and None in (
+                    det_model_path,
+                    cls_model_path,
+                    rec_model_path,
+                    rec_keys_path,
+                ):
+                    lang_params["Global.model_root_dir"] = (
+                        settings.cache_dir / "models" / self._model_repo_folder
+                    )
                 size = ModelType(
                     self.options.model_size
                     if ppocr_version == OCRVersion.PPOCRV6

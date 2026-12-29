@@ -20,6 +20,12 @@ Downloading rapidocr onnxruntime ch models...
 Models downloaded into $HOME/.cache/docling/models.
 ```
 
+Without an `artifacts_path`, the RapidOCR Torch backend downloads missing
+weights to `models/RapidOcr` under the Docling cache directory. If the home
+directory is read-only, set `DOCLING_CACHE_DIR` to a writable directory.
+An explicit `Global.model_root_dir` in `RapidOcrOptions.rapidocr_params`
+takes precedence.
+
 To prefetch EasyOCR recognition models for specific languages, repeat
 `--easyocr-lang` with the same values used by `EasyOcrOptions.lang` -- EasyOCR's own codes, or
 BCP-47 tags behind the `iso:` prefix:
