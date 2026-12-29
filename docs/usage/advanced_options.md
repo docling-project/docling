@@ -28,6 +28,11 @@ BCP-47 tags behind the `iso:` prefix:
 $ docling-tools models download easyocr --easyocr-lang iso:zh-Hans --easyocr-lang ja
 ```
 
+When you load prefetched models with `artifacts_path`, the standard EasyOCR
+recognizer can run with a read-only home directory. It needs a writable
+temporary directory during initialization. Custom networks and explicit
+`EASYOCR_MODULE_PATH` or `MODULE_PATH` settings keep EasyOCR's directory rules.
+
 To prefetch an OpenAI-format Whisper checkpoint for native ASR, select its model
 name. The file is stored directly in the output directory, so the directory can
 be copied to an artifact store and used with `--artifacts-path`:

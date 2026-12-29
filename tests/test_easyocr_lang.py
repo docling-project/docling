@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import sys
 import zipfile
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 
@@ -127,6 +129,57 @@ def test_empty_lang_reaches_the_reader_as_english(
     )
 
     assert captured == [expected]
+
+
+def test_prefetched_easyocr_needs_no_writable_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import easyocr
+
+    # A file blocks directory creation even when the test runs as root.
+    blocked = tmp_path / "blocked"
+    blocked.touch()
+    monkeypatch.delenv("EASYOCR_MODULE_PATH", raising=False)
+    monkeypatch.delenv("MODULE_PATH", raising=False)
+    monkeypatch.setattr("easyocr.easyocr.MODULE_PATH", str(blocked))
+    models = tmp_path / "EasyOcr"
+    models.mkdir()
+    original_path = sys.path.copy()
+
+    # Run the real directory setup without loading weights.
+    monkeypatch.setattr(
+        easyocr, "Reader", partial(easyocr.Reader, detector=False, recognizer=False)
+    )
+    model = EasyOcrModel(
+        enabled=True,
+        artifacts_path=tmp_path,
+        options=EasyOcrOptions(lang=["en"]),
+        accelerator_options=AcceleratorOptions(device="cpu"),
+    )
+    assert Path(model.reader.model_storage_directory) == models
+    assert not model.reader.download_enabled
+    assert not Path(model.reader.user_network_directory).exists()
+    assert not list(models.iterdir())
+    assert sys.path == original_path
+
+
+def test_prefetched_easyocr_cleans_up_on_missing_weights(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("EASYOCR_MODULE_PATH", raising=False)
+    monkeypatch.delenv("MODULE_PATH", raising=False)
+    monkeypatch.setattr("easyocr.easyocr.MODULE_PATH", str(tmp_path / "home"))
+    original_path = sys.path.copy()
+    monkeypatch.setattr(sys, "path", original_path.copy())
+    with pytest.raises(FileNotFoundError, match="downloads disabled"):
+        EasyOcrModel(
+            enabled=True,
+            artifacts_path=tmp_path,
+            options=EasyOcrOptions(lang=["en"]),
+            accelerator_options=AcceleratorOptions(device="cpu"),
+        )
+    assert sys.path == original_path
+    assert not (tmp_path / "home").exists()
 
 
 def test_easyocr_downloader_supports_gen1_and_gen2_models(
