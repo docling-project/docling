@@ -63,13 +63,17 @@ class TableHelperMixin:
 
     @staticmethod
     def _table_sections(node: LatexEnvironmentNode) -> list[list[Any]]:
-        """Return the head, body and foot of a table, as printed on one page.
+        """Group table nodes into the head, body and foot printed on one page.
 
         A ``longtable`` starts with the rows to repeat at its page breaks. Each
         group of rows ends with a marker: ``\\endfirsthead`` and ``\\endlastfoot``
         for the first and the last page, ``\\endhead`` and ``\\endfoot`` for the
         other pages, or for all pages without the first two. On one page, only
         one head and one foot remain, and the foot is after the body.
+
+        Returns:
+            The selected table sections in head, body and foot order. Non-longtable
+            environments return one section containing all table nodes.
         """
         nodes = list(node.nodelist or [])
         if node.envname != "longtable":
