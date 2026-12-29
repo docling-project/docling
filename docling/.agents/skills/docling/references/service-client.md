@@ -118,6 +118,120 @@ response = client.chunk(source="report.pdf", chunker=ChunkerKind.HYBRID)
 Batch sources and targets (S3, presigned URLs, plugin sources) are exposed as
 `BatchSourceRequestInput` / `BatchTargetRequestInput`, `S3Target`,
 `PresignedUrlTarget`, etc. from `docling.service_client`.
+The single-source convert endpoint rejects `.zip` URLs; batch convert accepts
+them. Extraction rejects `.zip` URLs and file names.
+
+## Source extraction
+
+Extraction requires the matching Jobkit/Serve implementation.
+The high-level `extract` / `extract_all` mirror `convert` / `convert_all` and the
+local `DocumentExtractor`: pass a source and `spec=` (an `ExtractionSpec`, the
+contract — what to extract), get the local `DocumentExtractionResult` back. Like
+`ConversionResult` from `convert`, its `input` is a lightweight `InputDocument`
+(filename and guessed format only).
+
+```python
+from docling.datamodel.extraction import ExtractionSpec
+from docling.service_client import DoclingServiceClient, ExtractDocumentsOptions
+
+spec = ExtractionSpec(
+    json_schema={
+        "type": "object",
+        "properties": {"invoice": {"type": "string"}, "total": {"type": "number"}},
+        "required": ["invoice"],
+    }
+)
+with DoclingServiceClient(url="https://docling.example.com") as client:
+    # Single source -> one document result.
+    document = client.extract("https://example.com/invoice.pdf", spec=spec)
+    for item in document.items:
+        print(document.input.file.name, item.scope, item.extracted_data, item.errors)
+
+    # Many sources (and connector fan-out) -> one job per source, bounded
+    # concurrency, documents yielded as each job completes.
+    for document in client.extract_all(["a.pdf", "b.pdf"], spec=spec):
+        print(document.input.file.name, document.status)
+```
+
+`spec` is the contract: `json_schema` validates the answer, and an optional
+`native_template` (NuExtract presets only) overrides the model input. See
+[extraction.md](extraction.md). `options` (`ExtractDocumentsOptions`) is purely
+operational — model preset, `extraction_output_mode`,
+`extraction_input_channels`, `page_range`, `extraction_raw_text` — and defaults
+to server defaults, e.g.
+`client.extract(src, spec=spec, options=ExtractDocumentsOptions(extraction_preset="granite_vision_4_1"))`.
+The top-level `page_range=` argument overrides `options.page_range`, as in
+`convert`. `max_file_size=` (bytes) makes an oversized local file come back
+`SKIPPED` before it is read or uploaded. `max_num_pages` is not supported; the
+server applies its own limits. `extraction_output_mode="schema_constrained"`
+requires `spec.json_schema` and is rejected before submission otherwise. A 422
+from the server (for example a `native_template` with a generic chat preset, or
+an input that the operator policy blocks) raises `ServiceError` with the server
+message in `detail`.
+
+`extract` takes one file, URL, stream, `FileSourceRequest` or
+`AnyHttpSourceRequest`; iterables and connector sources raise `TypeError` before
+anything is submitted (use `extract_all`). It raises `ExtractionError` if the
+job returns more than one document or if the document fails and
+`raises_on_error=True`.
+
+`extract_all` runs one job per input source, at most `max_concurrency` at a time
+(defaults to the client's `max_concurrency`), so it stays under serve's
+`max_sources_per_request`. Results come in completion order, like `convert_all`;
+match them by `input.file.name` (a connector source yields all its documents). A
+source whose job fails yields one `FAILURE` result with the error and does not
+stop the iterator.
+`AsyncDoclingServiceClient` exposes the same `extract` / `extract_all`.
+
+`extract` / `extract_all` select the result target as `convert` does. The client
+first sends `PresignedUrlTarget()` and downloads the `<stem>.extraction.json`
+file of each document. When the server rejects the presigned target (no artifact
+storage, or the target is not permitted), the client sends `InBodyTarget()`. A
+deployment that permits only one of the two targets thus works without a
+`target` argument. A result file that cannot be downloaded or parsed gives a
+`FAILURE` document with the cause in `errors`. The download uses the client
+settings `artifact_download_timeout`, `max_artifact_download_bytes`, and
+`artifact_url_allowlist`; the async client has the same settings.
+
+For storage destinations, callbacks, or a job handle, use `submit_extract`. It
+mirrors the wire request (`ExtractSourcesRequest`): the contract is `spec=` and
+`target=` is the destination, as in `submit`. It returns
+a `ConversionJob` whose in-body result is the wire `ExtractDocumentResponse`
+(`ExtractionDocumentResult`s with `source_index`, `source_uri`, `filename`). The
+client sends `Accept-Docling-Extraction-Version` with its own extraction result
+version, so a newer server returns a result that this client can parse. With
+callbacks, each `document_completed` event of an extract task has a
+`model_usage` list: one entry for each model step, with `step`, `model`,
+`num_predictions`, `num_failed_predictions`, `input_tokens`, and
+`output_tokens`. Like `submit_batch`, it also accepts dict sources
+(`ExtractSourceRequestInput`, e.g. `{"kind": "s3", ...}` or a plugin connector
+kind):
+
+```python
+from docling.service_client import PresignedUrlTarget
+
+job = client.submit_extract(
+    ["https://example.com/a.pdf"], spec, target=PresignedUrlTarget()
+)
+result = job.result()  # PresignedUrlConvertResponse
+```
+
+`target=None` selects the target automatically, as in `submit`: presigned
+first, then in-body. `job.result()` then has the type of the target that the
+server accepted, and `submit_extract` does not download the files. Pass
+`target=InBodyTarget()` or `target=PresignedUrlTarget()` when the code needs one
+result type.
+
+When the server rejects a request (422), `ServiceError.detail` has the server
+message. For a request validation error it has one `field: message` entry for
+each error, for example `body.target.kind: Input should be 'presigned_url'`.
+
+`job.result()` is typed like `submit`: in-body gives `ExtractDocumentResponse`,
+`PresignedUrlTarget` gives `PresignedUrlConvertResponse` (artifact URLs), and
+S3/Azure/GCS/Google Drive targets give `PresignedUrlConvertDocumentResponse`
+(counts only). See
+[extraction.md](extraction.md) for templates, validation, model/channel limits,
+and the separate live-verification status.
 
 ## CLI equivalent
 

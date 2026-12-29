@@ -577,10 +577,10 @@ In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide
 becomes a chapter group holding what is on it, and the presenter notes and
 comments of that slide go into `notes` under it. In a Numbers spreadsheet, each
-sheet becomes a page and a sheet group, and the sticky notes on it go into
-`notes`. Either way those layers stay out of the reading order by default; to
-include them in an export, pass the extra layers explicitly (this applies to any
-`DoclingDocument`, not just these):
+sheet becomes a page and a sheet group, and the sticky notes on it and the
+comments on its cells go into `notes`. Either way those layers stay out of the
+reading order by default; to include them in an export, pass the extra layers
+explicitly (this applies to any `DoclingDocument`, not just these):
 
 ```python
 from docling_core.types.doc import ContentLayer
@@ -604,7 +604,7 @@ print(deck.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
 ))
 
-# Numbers: the sticky notes on each sheet are notes.
+# Numbers: the sticky notes and the cell comments of each sheet are notes.
 budget = converter.convert("budget.numbers").document
 print(budget.export_to_markdown(
     included_content_layers={ContentLayer.BODY, ContentLayer.NOTES}
@@ -759,6 +759,18 @@ Relative image paths are resolved against the current working directory. The
 in JSON input; save the document with `ImageRefMode.EMBEDDED` if it has to go
 through the CLI again with its images.
 
+### JATS figure alternative text
+
+JATS figure alternative text is stored in `picture.meta.description.text`, not
+in the caption. A nonblank direct `<fig><alt-text>` takes precedence. If it is
+absent or blank, Docling uses the direct `<graphic><alt-text>` only when the
+figure has one graphic rendition. Multiple alternative texts or graphic
+renditions are not combined or selected arbitrarily. Text inside `<alternatives>`
+and `<long-desc>` is not used for this description.
+
+Descriptions are retained even when image fetching is disabled. Default Markdown
+export includes them; use `blocked_meta_names={"description"}` to exclude them.
+
 ### Load local JATS figure images
 
 JATS figure images require both `fetch_images=True` and
@@ -858,6 +870,18 @@ them with the XBRL backend. The document contains the full HTML text of the
 report and, as key-value items, its numeric facts. When the facts cannot be
 read (no `xbrl` extra, no fetch option set, or a taxonomy that does not load),
 Docling logs a warning and converts the report as HTML only.
+
+Each numeric fact keeps its reported dimensions in its key-value graph. A
+`TO_VALUE` link connects the fact's key to each dimension value cell, whose
+`orig` is `dimension` and whose text is `dimension: <axis> = <member>`.
+Axes and explicit members use expanded names in Clark notation
+(`{namespace URI}localName`), so a rebound prefix cannot merge different
+namespaces and different prefixes for the same name give the same value.
+Typed members use XML with namespace
+declarations, which keeps child elements and attributes instead of flattening
+them into text. Dimensions from both `segment` and `scenario` are included;
+absent default dimensions are not inferred. These values also remain in the
+saved document JSON.
 
 Reports from SEC EDGAR reference their company-specific extension taxonomy with
 a relative path. When you convert from a URL with `enable_remote_fetch=True`,

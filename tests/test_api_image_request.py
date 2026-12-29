@@ -7,6 +7,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from PIL import Image
 from requests.adapters import HTTPAdapter
 
@@ -14,6 +15,7 @@ from docling.datamodel.base_models import VlmStopReason
 from docling.models.utils.generation_utils import GenerationStopper
 from docling.utils.api_image_request import (
     _make_retry_session,
+    _post_openai_chat_completion,
     api_image_request,
     api_image_request_streaming,
 )
@@ -121,70 +123,111 @@ class TestApiImageRequest:
         assert response.text == "Normal completion"
         assert response.stop_reason == VlmStopReason.END_OF_SEQUENCE
 
+    @pytest.mark.parametrize("content", [None, "", " ", "Content answer"])
     @patch("docling.utils.api_image_request._make_retry_session")
     def test_tool_calls_response(
-        self, mock_session_factory, sample_image, mock_response_factory
+        self, mock_session_factory, sample_image, mock_response_factory, content
     ):
-        """Test that tool calling responses are converted into generated text."""
-        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
-            mock_response_factory(
-                message={
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "function": {
-                                "name": "markdown_no_bbox",
-                                "arguments": json.dumps(
-                                    [
-                                        {"text": "Extracted text"},
-                                        {"text": "Second block"},
-                                    ]
-                                ),
-                            }
-                        }
-                    ],
-                }
-            )
-        )
-
-        response = api_image_request(
-            image=sample_image,
-            prompt="Test prompt",
-            url="http://test.api/v1/chat/completions",
-        )
-
-        assert response.text == "Extracted text\nSecond block"
-        assert response.num_tokens == 100
-        assert response.stop_reason == VlmStopReason.END_OF_SEQUENCE
-
-    @pytest.mark.parametrize(
-        ("content", "reasoning_content", "expected_text"),
-        [
-            (
-                "",
-                "<div data-label='Text'>hello</div>",
-                "<div data-label='Text'>hello</div>",
-            ),
-            ("answer", "thinking...", "answer"),
-        ],
-    )
-    @patch("docling.utils.api_image_request._make_retry_session")
-    def test_content_or_reasoning_content(
-        self,
-        mock_session_factory,
-        sample_image,
-        mock_response_factory,
-        content,
-        reasoning_content,
-        expected_text,
-    ):
-        """Content wins, unless it is empty and reasoning_content holds the answer."""
+        """Keep raw tool arguments when content is empty; do not scan for text."""
+        arguments = '[{"text": "Extracted text", "type": "Title"}]'
         mock_session_factory.return_value.__enter__.return_value.post.return_value = (
             mock_response_factory(
                 message={
                     "role": "assistant",
                     "content": content,
-                    "reasoning_content": reasoning_content,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "markdown_no_bbox",
+                                "arguments": arguments,
+                            },
+                        }
+                    ],
+                }
+            )
+        )
+        response = api_image_request(
+            image=sample_image,
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+        )
+        assert response.text == (
+            content.strip() if content and content.strip() else arguments
+        )
+        assert response.stop_reason == VlmStopReason.END_OF_SEQUENCE
+        assert response.error is None
+        assert response.tool_calls[0].function.name == "markdown_no_bbox"
+        assert response.tool_calls[0].function.arguments == arguments
+
+    @pytest.mark.parametrize("wire_name", ["reasoning", "reasoning_content"])
+    @pytest.mark.parametrize("content", ["answer", ""])
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_content_or_reasoning(
+        self,
+        mock_session_factory,
+        sample_image,
+        mock_response_factory,
+        wire_name,
+        content,
+    ):
+        """Ignore non-answer fields, including text that looks like page output."""
+        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+            mock_response_factory(
+                message={
+                    "role": "assistant",
+                    "content": content,
+                    wire_name: "<div>hello</div>",
+                }
+            )
+        )
+        response = api_image_request(
+            image=sample_image,
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+        )
+        assert response.text == content
+        assert response.stop_reason == VlmStopReason.END_OF_SEQUENCE
+        assert response.error is None
+
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_thinking_cut_at_the_token_limit_is_not_page_text(
+        self, mock_session_factory, sample_image, mock_response_factory
+    ):
+        """A thinking model that hits max_tokens before it answers gives an
+        incomplete page, not its chain-of-thought."""
+        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+            mock_response_factory(
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning": "The user wants OCR. Let me look at the page...",
+                },
+                finish_reason="length",
+            )
+        )
+
+        response = api_image_request(
+            image=sample_image,
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+        )
+
+        assert response.text == ""
+        assert response.stop_reason == VlmStopReason.LENGTH
+        assert response.error is None
+
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_refusal_is_reported_as_an_error(
+        self, mock_session_factory, sample_image, mock_response_factory
+    ):
+        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+            mock_response_factory(
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "refusal": "I cannot help with that.",
                 }
             )
         )
@@ -195,7 +238,9 @@ class TestApiImageRequest:
             url="http://test.api/v1/chat/completions",
         )
 
-        assert response.text == expected_text
+        assert response.text == ""
+        assert response.stop_reason == VlmStopReason.INFERENCE_ERROR
+        assert response.error == "The model refused: I cannot help with that."
 
     @patch("docling.utils.api_image_request._make_retry_session")
     def test_exposes_full_usage_payload(
@@ -396,7 +441,7 @@ class TestApiImageRequest:
     ):
         """A rejected request is a failure the caller can see, not an empty page:
         stop_reason is INFERENCE_ERROR and ``error`` keeps the provider's status and
-        message (docling#4009)."""
+        safe context (docling#4009); raw provider detail requires debug opt-in."""
         mock_resp = MagicMock()
         mock_resp.ok = False
         mock_resp.status_code = 400
@@ -415,8 +460,8 @@ class TestApiImageRequest:
         assert response.text == ""
         assert response.stop_reason == VlmStopReason.INFERENCE_ERROR
         assert response.error is not None
-        assert response.error.startswith("HTTP 400: ")
-        assert "Unsupported parameter: temperature" in response.error
+        assert response.error == "API request failed with status 400"
+        assert "Unsupported parameter: temperature" not in response.error
 
     def test_retry_session_retries_transient_api_errors(self):
         """Test that remote API calls retry common transient failures."""
@@ -527,3 +572,153 @@ class TestApiImageRequest:
         assert response.text == "done"
         assert response.num_tokens == 3
         assert response.usage == {"total_tokens": 3}
+
+
+class TestApiImageRequestStreamingErrors:
+    """An error the server sends inside the SSE stream is reported, not read as an empty answer."""
+
+    @staticmethod
+    def _run(mock_session_factory, lines):
+        class _StreamingResponse:
+            ok = True
+            text = ""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                yield from lines
+
+        mock_session_factory.return_value.__enter__.return_value.post.return_value = (
+            _StreamingResponse()
+        )
+        return api_image_request_streaming(
+            image=Image.new("RGB", (10, 10), color="red"),
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+        )
+
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_error_chunk_without_choices_is_reported_as_a_failure(
+        self, mock_session_factory
+    ):
+        response = self._run(
+            mock_session_factory,
+            [
+                'data: {"choices": [{"delta": {"content": "partial"}}]}',
+                'data: {"error": {"message": "context length exceeded", "type": "bad"}}',
+            ],
+        )
+
+        assert response.stop_reason == VlmStopReason.INFERENCE_ERROR
+        assert response.error is not None
+        assert "context length exceeded" in response.error
+
+
+@pytest.mark.parametrize("debug_enabled", [False, True])
+@patch("docling.utils.api_image_request._make_retry_session")
+def test_http_error_body_follows_debug_setting(
+    mock_session_factory, monkeypatch, debug_enabled
+):
+    from docling.datamodel.settings import settings
+
+    monkeypatch.setattr(settings.debug, "error_details", debug_enabled)
+    response = (
+        mock_session_factory.return_value.__enter__.return_value.post.return_value
+    )
+    response.ok = False
+    response.status_code = 500
+    response.text = "upstream private-backend.internal:8080 failed"
+    with pytest.raises(RuntimeError, match="status 500") as exc_info:
+        _post_openai_chat_completion(
+            payload={},
+            url="https://model.example/v1/chat/completions",
+            timeout=1,
+            headers=None,
+            usage_response_key=None,
+            token_extract_key=None,
+        )
+    assert (response.text in str(exc_info.value)) is debug_enabled
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (requests.ReadTimeout, TimeoutError),
+        (requests.ConnectionError, ConnectionError),
+    ],
+)
+@patch("docling.utils.api_image_request._make_retry_session")
+def test_transport_errors_do_not_leak_backend_host(
+    mock_session_factory, raised, expected
+):
+    host = "vlm-inference-predictor.vlm-inference.svc.cluster.local"
+    mock_session_factory.return_value.__enter__.return_value.post.side_effect = raised(
+        f"HTTPConnectionPool(host='{host}', port=8080): Max retries exceeded"
+    )
+
+    with pytest.raises(expected) as exc_info:
+        _post_openai_chat_completion(
+            payload={},
+            url=f"http://{host}:8080/v1/chat/completions",
+            timeout=1,
+            headers=None,
+            usage_response_key=None,
+            token_extract_key=None,
+        )
+
+    assert host not in str(exc_info.value)
+    assert isinstance(exc_info.value.__cause__, raised)
+
+
+@patch("docling.utils.api_image_request._make_retry_session")
+def test_debug_error_details_appends_raw_transport_error(
+    mock_session_factory, monkeypatch
+):
+    from docling.datamodel.settings import settings
+
+    monkeypatch.setattr(settings.debug, "error_details", True)
+    host = "vlm-inference-predictor.vlm-inference.svc.cluster.local"
+    mock_session_factory.return_value.__enter__.return_value.post.side_effect = (
+        requests.ReadTimeout(f"HTTPConnectionPool(host='{host}', port=8080)")
+    )
+
+    with pytest.raises(TimeoutError, match=host):
+        _post_openai_chat_completion(
+            payload={},
+            url=f"http://{host}:8080/v1/chat/completions",
+            timeout=1,
+            headers=None,
+            usage_response_key=None,
+            token_extract_key=None,
+        )
+
+
+def test_grpc_errors_do_not_leak_backend_address():
+    pytest.importorskip("tritonclient.grpc")
+    import socket
+
+    from docling.models.inference_engines.common.kserve_v2_grpc import (
+        KserveV2GrpcClient,
+    )
+
+    with socket.socket() as sock:  # grab a free port, then leave it closed
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    client = KserveV2GrpcClient(
+        base_url=f"127.0.0.1:{port}",
+        model_name="m",
+        model_version=None,
+        timeout=2,
+        metadata={},
+        use_tls=False,
+        max_message_bytes=1024,
+    )
+
+    with pytest.raises(RuntimeError, match="UNAVAILABLE") as exc_info:
+        client.get_model_metadata()
+
+    assert str(port) not in str(exc_info.value)

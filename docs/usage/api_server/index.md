@@ -30,6 +30,8 @@ curl -X POST "http://localhost:5001/v1/convert/source/async" \
 
 See [Deployment](deployment.md) to run and configure it, and [REST API](rest_api.md) for the full API.
 
+The server can also extract selected fields from documents as JSON. See [Extraction endpoint](extraction.md).
+
 ## How it works
 
 A request hits the docling-serve API, which runs the conversion through Docling and returns the result (synchronously, or as an async task you poll). Background jobs run on a pluggable [compute engine](deployment.md#compute-engines) — in-process by default, or a Redis-backed queue for scaling. For the full API see [REST API](rest_api.md).
