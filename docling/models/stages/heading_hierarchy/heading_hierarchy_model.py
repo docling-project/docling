@@ -745,14 +745,16 @@ def _align_style_to_numbering(
     the top level, or a level above it when its style starts new parts (see
     :func:`_part_styles`). Headings less prominent than every level get levels below the
     deepest one. A top level of small labels does not count for a heading in the style of the
-    larger sections under them (see :func:`_small_label_levels`).
+    larger sections under them (see :func:`_small_label_levels`). The numbered headings keep
+    their order.
 
     ``links`` keeps the numbering intact: an unnumbered heading that falls inside a numbered
     run ("3.1", it, "3.2") or between a number and its parent ("3", it, "3.1") is placed no
     higher than the level of that run. Part headings are the exception, because the numbering
     of the sections can continue from one part to the next. With ``tree_levels``, the final
     level of each heading is its depth in the merged heading tree, so a level of its own only
-    moves the headings below it, not the rest of the document.
+    moves the headings below it, not the rest of the document. This includes the numbered
+    headings: "2.1.1" directly after "2." is one level below it, not two.
     """
     ranks_by_level: dict[int, list[int]] = {}
     for i, level in numbering_levels.items():

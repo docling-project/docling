@@ -2330,8 +2330,8 @@ class HeadingHierarchyOptions(BaseModel):
                 "Use the visual style of the heading (font size, and with `use_font_style` also "
                 "weight, slant and letter case) as a fallback for headings without recognizable "
                 "numbering. Such a heading is placed relative to the numbered headings: it takes "
-                "the level of the numbered headings that have its style, or the upper of two "
-                "numbering levels when its style falls between theirs."
+                "the level of the numbered headings that have its style. When its style falls "
+                "between two numbering levels, it takes a level between them or the upper one."
             )
         ),
     ] = True

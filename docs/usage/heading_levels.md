@@ -107,6 +107,12 @@ between `A.` and `B.`, so the letters rank above the sections, although `article
 `alpha_u` in the default order. A run counts only when it continues (`A.` then `B.`, `Section 1`
 then `Section 2`), so a document that shows no nesting keeps the configured order.
 
+The visual style corrects the order in one case: a small list of chapters before the sections. When
+`Chapter 2`, `Chapter 3` and `Chapter 4` follow each other in the text size, and the larger
+`1. Introduction` starts after them, they are the entries of a list and rank below the sections.
+Chapters that hold the sections keep their rank: the sections come between them, or continue their
+number (`Chapter 2`, then `2.1`).
+
 If you pinned a custom `numbering_schemes` from before `division`/`subdivision` existed, add the two families to your list, or those headings fall to the lowest rank.
 
 Dotted decimals share the `arabic` rank and sort by their depth, so `1.1` lands one level below
@@ -213,11 +219,15 @@ unnumbered heading with the typical style of the numbered headings at each level
 | more prominently than every numbered heading | the top level, or a level above it when its style marks parts |
 | less prominently than every numbered heading | a level below the deepest numbered level |
 
-Style never changes how the numbered headings rank against each other. For example, a title set
-between `II. General Terms` and the `1.`, `2.`, `3.` sections that follow it gets a level between
-them: it nests below `II.`, and the sections nest below it. A heading more prominent than every
-numbered heading, such as a cover title, stays a peer of the top level. A style marks parts, and
-its headings get a level above the top level, in one of two cases:
+Apart from a [small list of chapters](#numbering), style never changes how the numbered headings
+rank against each other. For example, a title set between `II. General Terms` and the `1.`, `2.`,
+`3.` sections that follow it gets a level between them: it nests below `II.`, and the sections nest
+below it. `PART I` and `PART II` can also be small labels above larger sections. A heading that
+looks like those sections then gets their level, although it is more prominent than the labels.
+
+A heading more prominent than every numbered heading, such as a cover title, stays a peer of the
+top level. A style marks parts, and its headings get a level above the top level, in one of two
+cases:
 
 - the top numbering restarts under one of its headings: `A.`, `B.`, then `A.` again under the
   next heading in that style;
@@ -230,7 +240,8 @@ it does not take the numbered sections after it as its children. Part headings a
 because the numbering of the sections can continue from one part to the next.
 
 Without bookmarks, the final level of each heading is its depth in the resulting heading tree, so a
-level of its own moves only the headings below it, not the rest of the document. With bookmarks,
+level of its own moves only the headings below it, not the rest of the document. This includes the
+numbered headings: `2.1.1` directly after `2.` gets one level below it, not two. With bookmarks,
 the other headings stay on the numbering levels, so that they match the levels from the outline.
 
 This placement needs at least two numbered headings with a known style. A single numbered
