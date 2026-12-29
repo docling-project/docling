@@ -370,6 +370,16 @@ def _get_sym_text(sym: BaseOxmlElement) -> str:
     return char
 
 
+def _iter_inline_children(node: etree._Element) -> Iterator[etree._Element]:
+    """Yield inline children in order, expanding wrappers that keep their content."""
+    for child in node:
+        tag_name = etree.QName(child).localname
+        if tag_name in {"smartTag", "customXml", "ins", "fldSimple"}:
+            yield from _iter_inline_children(child)
+        else:
+            yield child
+
+
 def _get_run_text(run: Run) -> str:
     """Return the text of a run, including its ``w:sym`` characters.
 
@@ -2906,15 +2916,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 run, paragraph, self._get_style_chain(paragraph.style)
             )
 
-        def _get_children_recursive(node):
-            for child in node:
-                tag_name = etree.QName(child).localname
-                if tag_name in {"smartTag", "customXml", "ins", "fldSimple"}:
-                    yield from _get_children_recursive(child)
-                else:
-                    yield child
-
-        for child in _get_children_recursive(paragraph._p):
+        for child in _iter_inline_children(paragraph._p):
             tag_name = etree.QName(child).localname
 
             if tag_name == "sdt":
@@ -2947,7 +2949,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 # as above (e.g. a tracked insertion inside the link).
                 all_runs = [
                     Run(r_el, paragraph)
-                    for r_el in _get_children_recursive(child)
+                    for r_el in _iter_inline_children(child)
                     if r_el.tag == f"{_W_NS_CLARK}r"
                 ]
                 runs = [run for run in all_runs if _is_shown(run)]
@@ -4724,8 +4726,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         # paragraph must contain runs with no run-properties
         for para in paragraphs:
-            runs = list(para.iterchildren(f"{_W_NS_CLARK}r"))
-            for rn in runs:
+            for rn in _iter_inline_children(para):
+                if rn.tag != f"{_W_NS_CLARK}r":
+                    continue
                 item: Run = Run(rn, self.docx_obj)
                 if item is not None:
                     fm = MsWordDocumentBackend._get_format_from_run(item)

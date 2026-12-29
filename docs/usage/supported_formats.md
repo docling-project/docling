@@ -57,6 +57,10 @@ Word and PowerPoint equations use LaTeX math notation for symbols such as arrows
 superscript digits, and fractions. For example, Markdown exports an inline
 equation containing x→0 as `$x \rightarrow 0$`.
 
+In DOCX tables, text inside tracked insertions, smart tags, custom XML, and
+simple fields keeps its run formatting. For example, a bold tracked insertion
+of Paris in a table cell exports to Markdown as `**Paris**`.
+
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
 file inside the package, or the link of a linked file. Set `keep_media=True` in the
