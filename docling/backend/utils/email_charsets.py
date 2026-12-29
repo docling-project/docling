@@ -20,6 +20,16 @@ _EXTENDED_CODECS = {
     "gbk": "gb18030",
 }
 
+# The headers that the email backend reads: subject, addresses and file names.
+_HEADERS = (
+    "subject",
+    "from",
+    "to",
+    "cc",
+    "content-type",
+    "content-disposition",
+)
+
 
 def _can_decode(data: bytes, codec: str) -> bool:
     try:
@@ -70,25 +80,27 @@ def relabel_extended_charsets(message: Message) -> bool:
     """
     changed = False
     for part in message.walk():
-        for name, value in part.items():
+        for name in _HEADERS:
+            values = part.get_all(name, [])
+            if len(values) != 1:  # replace_header changes only the first
+                continue
+            value = values[0]
             # A header with raw 8-bit text is a Header object, not a str.
             if not isinstance(value, str) or "=?" not in value:
-                continue
-            if len(part.get_all(name, [])) > 1:  # replace_header changes the first
                 continue
             try:
                 chunks = decode_header(value)
             except HeaderParseError:
                 continue
-            relabeled = value
+            labels = {}
             for data, charset in chunks:
                 if charset and (codec := _find_extended_codec(data, charset)):
-                    relabeled = re.sub(
-                        rf"=\?{re.escape(charset)}(?=[?*])",
-                        f"=?{codec}",
-                        relabeled,
-                        flags=re.IGNORECASE,
-                    )
+                    labels[charset] = codec
+            relabeled = re.sub(
+                r"(?<==\?)[^?*]+(?=[?*])",
+                lambda label: labels.get(label[0].lower(), label[0]),
+                value,
+            )
             if relabeled != value:
                 part.replace_header(name, relabeled)
                 changed = True

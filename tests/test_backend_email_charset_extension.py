@@ -89,6 +89,18 @@ def test_headers_with_extension_characters(charset: str, codec: str, text: str):
     assert texts[-1].startswith(text)
 
 
+def test_header_with_several_charsets():
+    words = [
+        _encoded_word("됬", "EUC-KR", "cp949"),
+        _encoded_word("①", "shift_jis", "cp932"),
+        _encoded_word("é", "iso-8859-1", "latin-1"),
+    ]
+    raw_email = b"Subject: " + b" x ".join(words) + b"\r\n" + _HEADERS
+    raw_email += _part(b"Hello", "us-ascii")
+
+    assert _texts(raw_email)[0] == "됬 x ① x é"
+
+
 def test_each_part_keeps_its_own_charset():
     raw_email = (
         _HEADERS
