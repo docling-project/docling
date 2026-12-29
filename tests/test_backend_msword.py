@@ -3852,8 +3852,12 @@ def test_png_encoded_once_per_picture(monkeypatch, docx_paths):
     Before, _handle_pictures test-encoded every image to PNG and reopened it
     just to prove Pillow could handle it; ImageRef.from_pil encoded the same
     data again when saving. The fix decodes once instead, so the only PNG
-    encode left is the real one in from_pil.
+    encode left is the real one in from_pil, whichever encoder is installed:
+    Pillow when OpenCV is absent, OpenCV when it is present.
     """
+    import sys
+
+    from docling_core.types.doc import ImageRef
     from PIL import PngImagePlugin
 
     docx_path = next(p for p in docx_paths if p.name == "docx_grouped_images.docx")
@@ -3867,6 +3871,21 @@ def test_png_encoded_once_per_picture(monkeypatch, docx_paths):
         return real_save(im, fp, filename)
 
     monkeypatch.setitem(Image.SAVE, "PNG", counting_save)
+
+    # ImageRef.from_pil routes the encode through OpenCV when it is installed,
+    # so count that path too or CI environments with cv2 see zero encodes.
+    image_ref_module = sys.modules[ImageRef.__module__]
+    if getattr(image_ref_module, "CV2_INSTALLED", False):
+        real_imencode = image_ref_module.cv2.imencode
+
+        def counting_imencode(*args, **kwargs):
+            nonlocal encode_calls
+            ok, buffered = real_imencode(*args, **kwargs)
+            if ok:
+                encode_calls += 1
+            return ok, buffered
+
+        monkeypatch.setattr(image_ref_module.cv2, "imencode", counting_imencode)
 
     document = get_converter().convert(docx_path).document
 
