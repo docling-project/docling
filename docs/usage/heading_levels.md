@@ -106,10 +106,12 @@ Dotted decimals share the `arabic` rank and sort by their depth, so `1.1` lands 
 `1.` and `1.1.1` one below that. If your documents follow a different convention, reorder the
 scheme names with `numbering_schemes` (highest level first).
 
-A lone `I.` is genuinely ambiguous — Roman one, or the ninth letter? Docling resolves it from the
-rest of the document: if unambiguous Roman markers (`II.`, `III.`) appear elsewhere it reads as
-Roman, if unambiguous letters (`B.`, `F.`) appear it reads as alpha, and with no evidence either
-way `I`/`i` default to Roman, which is the common legal case.
+A lone `I.` is genuinely ambiguous — Roman one, or the ninth letter? The markers around it decide
+first: `V.` after `IV.` is Roman five, and `I.` between `H.` and `J.` is the ninth letter, also in a
+document that has both Roman sections and lettered subsections. When they do not decide, Docling
+looks at the rest of the document: if unambiguous Roman markers (`II.`, `III.`) appear elsewhere it
+reads as Roman, if unambiguous letters (`B.`, `F.`) appear it reads as alpha, and with no evidence
+either way `I`/`i` default to Roman, which is the common legal case.
 
 #### Keywords in other languages
 

@@ -152,7 +152,9 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     J.`` stays alphabetic. Otherwise the previous marker decides: a ``V.`` right after
     ``IV.`` continues the Roman numbering, and a ``C.`` right after ``B.`` continues the
     alphabet, even when the document mixes Roman sections with lettered subsections
-    (``I. -> A. -> B. -> II.``). When the letter continues neither or both sequences
+    (``I. -> A. -> B. -> II.``). An ``I.`` after ``H.`` is not the ninth letter when it
+    opens a new list: ``A.`` comes right after it, or a numeral that does not continue the
+    Roman list before it. When the letter continues neither or both sequences
     on either side, document-wide evidence
     decides: a lone ``I.`` is Roman when the document also contains unambiguous Roman
     markers (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers
@@ -210,6 +212,16 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
             )
             continues_roman = last.get(roman_family) == roman_ordinal - 1
             continues_alpha = last.get(alpha_family) == alpha_value - 1
+            if m.token in ("I", "i") and following is not None and following_ordinal:
+                opens_letters = (
+                    following_ordinal == 1 and following is markers[index + 1]
+                )
+                opens_numerals = (
+                    following.family == roman_family
+                    and following_ordinal <= last.get(roman_family, following_ordinal)
+                )
+                if opens_letters or opens_numerals:
+                    continues_alpha = False
             if followed_by_roman != followed_by_alpha:
                 roman = followed_by_roman
             elif continues_roman != continues_alpha:

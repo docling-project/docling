@@ -234,6 +234,24 @@ def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
     assert levels == {0: 1, **dict.fromkeys(range(1, 11), 2), 11: 1}
 
 
+def test_roman_sections_restarting_after_eight_letters_stay_roman():
+    # "A." right after "I. Duties" shows that "I." opens the sections of "PART 2".
+    letters = [f"{c}. Item" for c in "ABCDEFGH"]
+    texts = ["PART 1", "I. Scope", "II. Terms", *letters]
+    texts += ["PART 2", "I. Duties", "A. Item", "B. Item", "II. Fees"]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(11, 16)] == [1, 2, 3, 3, 2]
+
+
+def test_next_numeral_shows_whether_i_after_h_opens_a_roman_list():
+    # "(iii)" continues no earlier list, so "(i)" opens one, although "(ii)" is missing.
+    texts = [*(f"({c}) Item" for c in "abcdefgh"), "(i) One", "(iii) Three"]
+    assert _levels(texts) == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2}
+    # "III." continues "II.", so the "I." before it is the ninth letter.
+    texts = ["I. Scope", "II. Terms", *(f"{c}. Item" for c in "ABCDEFGHI"), "III. Fees"]
+    assert _levels(texts) == {0: 1, 1: 1, **dict.fromkeys(range(2, 11), 2), 11: 1}
+
+
 def test_keyword_part_and_article():
     assert _parse_marker("PART I").family == "part"
     assert _parse_marker("Article 1 - Scope").family == "article"
