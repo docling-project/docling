@@ -62,6 +62,7 @@ from docling.datamodel.pipeline_options import (
 from docling.models.stages.heading_hierarchy.numbering_lexicon import (
     KeywordLexicon,
     is_roman_numeral,
+    roman_value,
 )
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
@@ -88,7 +89,6 @@ _LETTER_DOTTED = re.compile(r"^\(?\s*[A-Za-z]+\s*\.(\d+(?:\.\d+)*)")
 _LEADING_DIGITS = re.compile(r"\d+")
 # A longer digit run is not a section number, and int() refuses very long ones.
 _MAX_NUMBER_DIGITS = 9
-_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 
 @dataclass
@@ -232,14 +232,6 @@ def _int_tuple(parts: list[str]) -> tuple[int, ...] | None:
     return tuple(int(part) for part in parts)
 
 
-def _roman_value(token: str) -> int:
-    values = [_ROMAN_VALUES[char] for char in token.lower()]
-    return sum(
-        -value if value < following else value
-        for value, following in zip(values, [*values[1:], 0])
-    )
-
-
 def _enumerator_value(token: str) -> int | None:
     """Value of the enumerator after a keyword ("Part II" -> 2, "Annex B" -> 2)."""
     digits = _LEADING_DIGITS.match(token)
@@ -247,9 +239,9 @@ def _enumerator_value(token: str) -> int | None:
         number = _int_tuple([digits.group()])
         return None if number is None else number[0]
     if len(token) == 1 and token.isalpha():
-        return _roman_value(token) if token in "IVXivx" else ord(token.lower()) - 96
+        return roman_value(token) if token in "IVXivx" else ord(token.lower()) - 96
     if is_roman_numeral(token):
-        return _roman_value(token)
+        return roman_value(token)
     return None  # a number word
 
 
@@ -271,7 +263,7 @@ def _marker_number(
         # One letter, or a valid Roman numeral (see _classify_letter).
         token = letter.group(1)
         if marker.family.startswith("roman"):
-            head = _roman_value(token)
+            head = roman_value(token)
         else:
             head = ord(token[0].lower()) - 96
         tail = _LETTER_DOTTED.match(s)
