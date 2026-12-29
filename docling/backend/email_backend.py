@@ -32,6 +32,7 @@ from docling.backend.calendar.parser import Component, parse_components, unfold_
 from docling.backend.calendar.render import add_calendar_components
 from docling.backend.calendar_backend import holds_calendar, read_calendar_text
 from docling.backend.html_backend import HTMLDocumentBackend
+from docling.backend.utils.smime import read_smime_message
 from docling.datamodel.backend_options import EmailBackendOptions, HTMLBackendOptions
 from docling.datamodel.base_models import FormatToExtensions, InputFormat
 from docling.datamodel.document import InputDocument
@@ -362,6 +363,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         self.valid = False
         self.is_msg = False
         self.mail: mailparser.MailParser | None = None
+        self._unreadable_reason = ""
         # Sender display name for a .msg whose sender has no SMTP address
         # (see _msg_sender_header); "" for .eml input and SMTP senders.
         self._msg_sender_fallback = ""
@@ -372,6 +374,10 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            smime = read_smime_message(self.mail.message)
+            if smime.message is not self.mail.message:
+                self.mail = mailparser.MailParser(smime.message)
+            self._unreadable_reason = smime.unreadable_reason
 
             self.valid = self.mail is not None
         except ImportError:
@@ -909,7 +915,15 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             else []
         )
         shown_parts, calendars = _merge_calendar_parts(calendar_parts)
-        body_paragraphs = self._get_body_paragraphs(shown_parts)
+        body_paragraphs: list[_BodyParagraph] = []
+        if self._unreadable_reason:
+            _log.warning(
+                "Converted only the headers of %s: the message %s.",
+                self.file.name,
+                self._unreadable_reason,
+            )
+        else:
+            body_paragraphs = self._get_body_paragraphs(shown_parts)
 
         if subject:
             doc.add_title(text=subject)
