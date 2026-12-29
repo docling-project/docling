@@ -1305,6 +1305,24 @@ def test_with_bookmarks_the_other_headings_stay_on_the_numbering_scale():
     assert _numbered_and_styled_levels(rows, outline=outline)[3] == 3
 
 
+def test_numbered_heading_after_a_skipped_level_goes_one_level_below_its_parent():
+    # "2.1.1" follows "2." directly, so it is two levels deeper on the numbering scale. The
+    # depth in the merged heading tree skips no level. It is not used without style data, or
+    # when bookmarks set the scale.
+    rows = [
+        ("1. Introduction", 24),
+        ("1.1 Purpose", 18),
+        ("1.1.1 Readers", 14),
+        ("2. Method", 24),
+        ("2.1.1 Sampling", 14),
+    ]
+    outline = [_PdfOutlineItem(title="Introduction", level=0, page_no=1)]
+
+    assert _numbered_and_styled_levels(rows) == [1, 2, 3, 1, 2]
+    assert _numbered_and_styled_levels(rows, use_style=False) == [1, 2, 3, 1, 3]
+    assert _numbered_and_styled_levels(rows, outline=outline) == [1, 2, 3, 1, 3]
+
+
 def test_very_long_numbers_are_not_read_as_section_numbers():
     levels = _levels(["1. Introduction", "1.1" + "9" * 5000 + " Overflow", "2. End"])
 
