@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 from docling_core.types.doc import BoundingBox
@@ -26,6 +28,25 @@ ROWS = [
 ]
 COLUMNS = (("l", 100), ("r", 660), ("r", 860), ("r", 1090))
 ROW_PITCH = 30
+
+
+def _wide_dense_page(fall: float) -> Image.Image:
+    """A wide ruled table with 12 pt between the rows, at 144 dpi."""
+    page = Image.new("RGB", (2380, 700), "white")
+    draw = ImageDraw.Draw(page)
+    draw.text((100, 100), "Demo Vendor LLC", "black", anchor="ls", font_size=32)
+    draw.text((2280, 100), "INVOICE", "black", anchor="rs", font_size=32)
+    for x in (92, 1100, 1560, 1920, 2288):
+        draw.line((x, 243, x, 243 + 24 * (len(ROWS) + 1)), "black", 1)
+    for i, row in enumerate([("Item", "Qty", "Price", "Amount"), *ROWS]):
+        draw.line((92, 243 + i * 24, 2288, 243 + i * 24), "black", 1)
+        for text, (side, x) in zip(
+            row, (("l", 100), ("r", 1342), ("r", 1779), ("r", 2280))
+        ):
+            draw.text((x, 260 + i * 24), text, "black", anchor=f"{side}s", font_size=16)
+    bottom = 243 + 24 * (len(ROWS) + 1)
+    draw.line((92, bottom, 2288, bottom), "black", 1)
+    return page.rotate(-fall, resample=Image.Resampling.BICUBIC, fillcolor="white")
 
 
 def _table_page(fall: float) -> Image.Image:
@@ -56,7 +77,18 @@ def test_estimate_tilt_of_an_empty_image_is_zero() -> None:
 
 def test_straight_table_gets_no_correction() -> None:
     page = np.asarray(_table_page(0.0))
-    assert find_tilt_correction(page, [80, 230, 1110, 520]) is None
+    assert find_tilt_correction(page, [80, 230, 1110, 520], text_height=20) is None
+
+
+def test_a_wide_table_needs_the_correction_at_a_smaller_angle() -> None:
+    """At 0.4 degrees a row of 1030 px falls 7 px, and a row of 2220 px falls 15 px."""
+    narrow = np.asarray(_table_page(0.4))
+    wide = np.asarray(_wide_dense_page(0.4))
+
+    assert find_tilt_correction(narrow, [80, 230, 1110, 520], text_height=22) is None
+    tilt = find_tilt_correction(wide, [80, 230, 2300, 480], text_height=22)
+    assert tilt is not None
+    assert tilt.angle == pytest.approx(0.4, abs=0.15)
 
 
 def test_correction_makes_a_row_level_and_can_be_reversed() -> None:
@@ -70,10 +102,20 @@ def test_correction_makes_a_row_level_and_can_be_reversed() -> None:
     assert tilt.restore(straight).as_tuple() == pytest.approx(amount.as_tuple())
 
 
-@pytest.mark.parametrize("fall", [-2.0, 2.0])
-def test_tilted_scan_keeps_each_amount_in_its_row(tmp_path, fall: float) -> None:
+@pytest.mark.parametrize(
+    ("make_page", "fall"),
+    [
+        (_table_page, -2.0),
+        (_table_page, 2.0),
+        (_wide_dense_page, -0.4),
+        (_wide_dense_page, 0.4),
+    ],
+)
+def test_tilted_scan_keeps_each_amount_in_its_row(
+    tmp_path, make_page: Callable[[float], Image.Image], fall: float
+) -> None:
     source = tmp_path / "tilted.pdf"
-    _table_page(fall).save(source, resolution=144)
+    make_page(fall).save(source, resolution=144)
 
     doc = DocumentConverter(allowed_formats=[InputFormat.PDF]).convert(source).document
 

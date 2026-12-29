@@ -305,7 +305,12 @@ class TableStructureModel(BaseTableStructureModel):
                     page_image = page_input["image"]
                     tilt = None
                     if tcells and all(c.from_ocr for c in tcells):
-                        tilt = find_tilt_correction(page_image, tbl_box)
+                        text_height = self.scale * float(
+                            numpy.median(
+                                [c.rect.to_bounding_box().height for c in tcells]
+                            )
+                        )
+                        tilt = find_tilt_correction(page_image, tbl_box, text_height)
                     table_input: dict[str, Any] = dict(page_input)
                     if tilt is not None:
                         table_input["image"] = numpy.asarray(

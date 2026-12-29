@@ -16,8 +16,10 @@ import numpy as np
 from docling_core.types.doc import BoundingBox
 from PIL import Image
 
-# The table structure is reliable below this angle, so the page stays as it is.
-MIN_TILT_DEGREES = 0.5
+# How far a row falls from one side of the table to the other, in text heights.
+# The table structure is reliable below this limit, so the page stays as it is.
+# An angle alone is not a limit: the same angle moves a wide row further.
+MIN_ROW_FALL = 0.4
 # A larger angle is not a scan tilt. The orientation step handles sideways pages.
 MAX_TILT_DEGREES = 5.0
 _STEP_DEGREES = 0.1
@@ -112,13 +114,14 @@ class TiltCorrection:
 
 
 def find_tilt_correction(
-    page_image: np.ndarray, table_box: list[float]
+    page_image: np.ndarray, table_box: list[float], text_height: float
 ) -> TiltCorrection | None:
-    """Return the correction for a table, or None when the table is straight.
+    """Return the correction for a table, or None when the rows are level enough.
 
     Args:
         page_image: The page as an array of rows, columns and channels.
         table_box: Left, top, right and bottom of the table in image pixels.
+        text_height: The usual height of a text box of the table in image pixels.
     """
     left, top, right, bottom = table_box
     crop = page_image[
@@ -126,6 +129,7 @@ def find_tilt_correction(
         max(0, round(left)) : max(0, round(right)),
     ]
     angle = estimate_tilt(crop)
-    if abs(angle) < MIN_TILT_DEGREES:
+    row_fall = (right - left) * math.tan(math.radians(abs(angle)))
+    if angle == 0 or row_fall < MIN_ROW_FALL * text_height:
         return None
     return TiltCorrection(angle, (left + right) / 2, (top + bottom) / 2)
