@@ -6,6 +6,7 @@
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from docling_core.types.doc import DoclingDocument, TextItem
 
 from docling.backend.email_backend import EmailDocumentBackend
@@ -92,6 +93,31 @@ def test_msg_loads_when_transport_headers_fail_to_decode():
     headers = PropertyMock(
         side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
     )
+    with patch.object(OxMsgMessage, "message_headers", headers):
+        rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(MSG_SIMPLE.read_bytes())
+
+    markdown = _convert(rfc822, filename="simple.msg").export_to_markdown()
+
+    assert "Reply-To:" not in markdown
+    assert "Hello Bob" in markdown
+
+
+@pytest.mark.parametrize(
+    "reply_to",
+    [
+        'help@example.com, "',
+        ":;[(",
+        "=?utf-8?Q?Support=0D=0A?= <help@example.com>",
+    ],
+    ids=["open-quote", "broken-group", "encoded-line-break"],
+)
+def test_msg_loads_when_reply_to_is_malformed(reply_to: str):
+    """A Reply-To the header parser rejects is dropped, not the whole message."""
+    from unittest.mock import PropertyMock, patch
+
+    from oxmsg import Message as OxMsgMessage
+
+    headers = PropertyMock(return_value={"Reply-To": reply_to})
     with patch.object(OxMsgMessage, "message_headers", headers):
         rfc822, _ = EmailDocumentBackend._msg_to_rfc822_bytes(MSG_SIMPLE.read_bytes())
 

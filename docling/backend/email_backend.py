@@ -623,7 +623,12 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             reply_to = ""
             _log.warning("Could not decode .msg transport headers")
         if reply_to:
-            email_message["Reply-To"] = EmailDocumentBackend._header_safe(reply_to)
+            try:
+                email_message["Reply-To"] = EmailDocumentBackend._header_safe(reply_to)
+            except (AttributeError, IndexError, ValueError):
+                # EmailMessage parses the value, and the standard library parser
+                # raises these on some malformed addresses.
+                _log.warning("Could not parse .msg Reply-To header")
 
         if isinstance(message.sent_date, datetime):
             email_message["Date"] = format_datetime(message.sent_date)
