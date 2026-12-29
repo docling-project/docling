@@ -329,7 +329,11 @@ class _OdfBaseBackend(DeclarativeDocumentBackend):
         layer, the same layer headers/footers use in the Word/iWork backends -
         available to callers, out of the reading order by default.
         """
-        for note in self.odf_obj.body.get_elements("descendant::text:note"):
+        # Writer keeps deleted paragraphs, including their notes, in the
+        # change history even though they no longer have a live citation.
+        for note in self.odf_obj.body.get_elements(
+            "descendant::text:note[not(ancestor::text:tracked-changes)]"
+        ):
             bodies = note.get_elements("text:note-body")
             if not bodies:
                 continue
