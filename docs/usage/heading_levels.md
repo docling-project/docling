@@ -69,8 +69,9 @@ finds the heading "1.1 Definitions", and a truncated bookmark still finds its fu
 Two things are worth knowing about this pass:
 
 - Layout models sometimes classify a heading as a list item. When such an item matches a bookmark
-  confidently, it is **promoted** to a section header in place, keeping its text and position.
-  This is the only structural change the stage ever makes.
+  confidently, it is **promoted** to a section header, keeping its number, text and position. It
+  leaves its list, which is split at that place. This is the only structural change the stage ever
+  makes.
 - Bookmarks that match nothing are simply dropped. A stale or partial outline can only add
   correct levels, never take away the ones numbering and style would have found.
 
@@ -257,9 +258,9 @@ placed on the numbering levels, as [Visual style](#visual-style) describes. Leve
 ## What the stage changes
 
 It rewrites `SectionHeaderItem.level`, and — only through a confident bookmark match — promotes a
-mis-classified list item to a section header. It never adds, removes or reorders anything else,
-and a heading for which no signal applies keeps the level it already had. Enable the stage on a
-document where nothing is recognizable and the output is exactly what you had before.
+mis-classified list item to a section header outside the list. It never adds, removes or reorders
+anything else, and a heading for which no signal applies keeps the level it already had. Enable the
+stage on a document where nothing is recognizable and the output is exactly what you had before.
 
 ## Options
 

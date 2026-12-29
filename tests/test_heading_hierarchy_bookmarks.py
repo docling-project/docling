@@ -13,6 +13,7 @@ from docling_core.types.doc import (
     CoordOrigin,
     DocItemLabel,
     DoclingDocument,
+    GroupLabel,
     ProvenanceItem,
     Size,
 )
@@ -243,6 +244,28 @@ def test_promoted_list_item_at_the_edges_leaves_no_empty_list(items, titles, exp
     for item in doc.texts:
         if isinstance(item, SectionHeaderItem):
             assert item.parent == doc.body.get_ref()
+    _assert_tree_is_consistent(doc)
+
+
+def test_promoted_list_items_stay_in_their_container():
+    # As in PDF output: the list sits in a form area, and the number is in the marker.
+    doc = DoclingDocument(name="t")
+    area = doc.add_group(label=GroupLabel.FORM_AREA)
+    group = doc.add_list_group(name="list", parent=area)
+    for n, text in enumerate(["Scope", "Duties", "Term"], start=1):
+        doc.add_list_item(text, enumerated=True, marker=f"{n}.", parent=group)
+    loose = ListItem(self_ref="#", text="Notices", orig="Notices")
+    doc.append_child_item(child=loose, parent=area)  # not in a list group
+    _model().assign_heading_levels(doc, outline=_outline_for("Duties", "Notices"))
+
+    before, duties, after, notices = (ref.resolve(doc) for ref in area.children)
+    assert isinstance(duties, SectionHeaderItem)
+    assert duties.text == "2. Duties"
+    assert isinstance(notices, SectionHeaderItem)
+    assert notices.text == "Notices"
+    assert before.name == after.name == "list"
+    kept = [part.children[0].resolve(doc) for part in (before, after)]
+    assert [(i.marker, i.text) for i in kept] == [("1.", "Scope"), ("3.", "Term")]
     _assert_tree_is_consistent(doc)
 
 

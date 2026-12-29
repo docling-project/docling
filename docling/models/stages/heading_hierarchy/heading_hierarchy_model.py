@@ -493,7 +493,8 @@ def _promote_list_item(
 ) -> SectionHeaderItem:
     """Replace a mis-classified list-item by a section header and return the header.
 
-    The header keeps the content and position of the list-item. When the list-item sits in a
+    The header keeps the content and position of the list-item, and the number that PDF output
+    has in the marker ("2.") goes back into the text. When the list-item sits in a
     list group, the header must not stay in it: a heading is not a child of a list. The list ends
     before the header, the header takes the parent of the group, and the list-items that followed
     it move to a new list group behind the header. A list group left without items is removed.
@@ -504,7 +505,7 @@ def _promote_list_item(
         content_layer=item.content_layer,
         prov=item.prov,
         orig=item.orig,
-        text=item.text,
+        text=f"{item.marker} {item.text}".strip() if item.enumerated else item.text,
         formatting=item.formatting,
         hyperlink=item.hyperlink,
         level=level,
