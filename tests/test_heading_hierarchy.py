@@ -1050,6 +1050,93 @@ def test_keyword_headings_that_are_not_a_list_keep_their_rank(rows, expected):
     assert _numbered_and_styled_levels(rows) == expected
 
 
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        pytest.param(
+            [
+                ("Master Agreement", 30),
+                ("PART I", 18),
+                ("1. Definitions", 24),
+                ("1.1 Terms", 12),
+                ("PART II", 18),
+                ("2. Fees", 24),
+                ("Late payment", 21),
+                ("Closing remarks", 24),
+            ],
+            [1, 1, 2, 3, 1, 2, 3, 2],
+            id="part labels",
+        ),
+        pytest.param(
+            [
+                ("Chapter 1", 10),
+                ("1.1 Purpose", 18),
+                ("Chapter 2", 10),
+                ("2.1 Parts", 18),
+                ("Notes", 18),
+            ],
+            [1, 2, 1, 2, 2],
+            id="chapter labels",
+        ),
+        pytest.param(
+            [
+                ("PART I", 10),
+                ("Chapter 1", 10),
+                ("1. Purpose", 18),
+                ("Chapter 2", 10),
+                ("2. Parts", 18),
+                ("PART II", 10),
+                ("Chapter 3", 10),
+                ("3. Modes", 18),
+                ("Notes", 18),
+            ],
+            [1, 2, 3, 2, 3, 1, 2, 3, 3],
+            id="part and chapter labels",
+        ),
+    ],
+)
+def test_heading_in_the_style_of_the_sections_under_small_labels_joins_them(
+    rows, expected
+):
+    # The labels are printed smaller than the sections that they hold. A heading that is more
+    # prominent than the labels is not above them when it looks like the sections.
+    assert _numbered_and_styled_levels(rows) == expected
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        pytest.param(
+            [
+                ("1. Scope", 20),
+                ("1.1 Terms", 16),
+                ("2. Fees", 20),
+                ("Appendix A", 12),
+                ("Appendix B", 12),
+                ("Acknowledgements", 20),
+            ],
+            [1, 2, 1, 1, 1, 1],
+            id="no sections between the labels",
+        ),
+        pytest.param(
+            [
+                ("PART I", 10),
+                ("1. Scope", 20),
+                ("1.1 Terms", 16),
+                ("2. Fees", 20),
+                ("Acknowledgements", 20),
+            ],
+            [1, 2, 3, 2, 1],
+            id="a single label",
+        ),
+    ],
+)
+def test_heading_stays_at_the_top_without_sections_between_two_small_labels(
+    rows, expected
+):
+    assert _numbered_and_styled_levels(rows) == expected
+
+
 _ISSUE_6182_ROWS = [
     ("Customer Information", 32),
     ("A. General Information", 24),

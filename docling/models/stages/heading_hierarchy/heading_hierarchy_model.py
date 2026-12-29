@@ -698,6 +698,36 @@ def _continuity_bounds(
     return bounds
 
 
+def _small_label_levels(
+    numbering_levels: dict[int, int], anchors: list[tuple[int, int]]
+) -> dict[int, int]:
+    """Numbering levels whose headings are labels, printed smaller than the sections they hold.
+
+    Maps each such level ("PART I" above a larger "1. Definitions") to the style rank of the
+    most prominent level inside it. An unnumbered heading with the style of those sections
+    belongs beside them and not beside the labels.
+    """
+    rank_of = dict(anchors)
+    levels = [numbering_levels[i] for i in sorted(numbering_levels)]
+    spans: dict[int, tuple[int, int]] = {}
+    for k, level in enumerate(levels):
+        spans[level] = (spans.get(level, (k, k))[0], k)
+    labels: dict[int, int] = {}
+    for level, rank in anchors:
+        first, last = spans[level]
+        inside = min(
+            (
+                rank_of[deeper]
+                for deeper in levels[first + 1 : last]
+                if deeper > level and deeper in rank_of
+            ),
+            default=rank,
+        )
+        if inside < rank:
+            labels[level] = inside
+    return labels
+
+
 def _align_style_to_numbering(
     numbering_levels: dict[int, int],
     style_ranks: dict[int, int],
@@ -714,7 +744,8 @@ def _align_style_to_numbering(
     and the upper level otherwise. A heading more prominent than every numbered heading takes
     the top level, or a level above it when its style starts new parts (see
     :func:`_part_styles`). Headings less prominent than every level get levels below the
-    deepest one. Style never changes how the numbered headings rank against each other.
+    deepest one. A top level of small labels does not count for a heading in the style of the
+    larger sections under them (see :func:`_small_label_levels`).
 
     ``links`` keeps the numbering intact: an unnumbered heading that falls inside a numbered
     run ("3.1", it, "3.2") or between a number and its parent ("3", it, "3.1") is placed no
@@ -739,6 +770,7 @@ def _align_style_to_numbering(
     unnumbered = [i for i in style_ranks if i not in numbering_levels]
     parts = _part_styles(numbering_levels, style_ranks, anchors, links.firsts)
     bounds = _continuity_bounds(links.ties, numbering_levels, unnumbered)
+    labels = _small_label_levels(numbering_levels, anchors)
     deepest = max(numbering_levels.values())
 
     keys: dict[int, tuple[int, int, int]] = {}
@@ -758,6 +790,8 @@ def _align_style_to_numbering(
                     key = (level, 0, 0)
                     break
                 if anchor > rank:
+                    if upper is None and labels.get(level, anchor) <= rank:
+                        continue
                     if upper is None:
                         key = (level, -1, rank) if rank in parts else (level, 0, 0)
                     else:
