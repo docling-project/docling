@@ -255,111 +255,115 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
         if isinstance(self.path_or_stream, BytesIO):
             self.path_or_stream.seek(0)
         self._tar: tarfile.TarFile = open_tar_gz(self.path_or_stream)
-        self.root_mets: etree._Element | None = None
-        self.page_map: dict[int, _PageFiles] = {}
-        self._total_bytes_extracted = 0
-        # Members are read lazily, one header at a time, so that the member count
-        # limit is enforced while iterating instead of after reading all members.
-        self._members: dict[str, tarfile.TarInfo] = {}
-        self._member_count = 0
+        try:
+            self.root_mets: etree._Element | None = None
+            self.page_map: dict[int, _PageFiles] = {}
+            self._total_bytes_extracted = 0
+            # Members are read lazily, one header at a time, so that the member count
+            # limit is enforced while iterating instead of after reading all members.
+            self._members: dict[str, tarfile.TarInfo] = {}
+            self._member_count = 0
 
-        while self.root_mets is None:
-            member = self._next_member()
-            if member is None:
-                break
+            while self.root_mets is None:
+                member = self._next_member()
+                if member is None:
+                    break
 
-            if member.name.endswith(".xml"):
-                file = self._tar.extractfile(member)
-                if file is not None:
-                    content = file.read(self.options.max_file_bytes + 1)
-                    if len(content) > self.options.max_file_bytes:
-                        raise ValueError(
-                            f"XML file {member.name} exceeds size limit of {self.options.max_file_bytes} bytes"
-                        )
+                if member.name.endswith(".xml"):
+                    file = self._tar.extractfile(member)
+                    if file is not None:
+                        content = file.read(self.options.max_file_bytes + 1)
+                        if len(content) > self.options.max_file_bytes:
+                            raise ValueError(
+                                f"XML file {member.name} exceeds size limit of {self.options.max_file_bytes} bytes"
+                            )
 
-                    self._total_bytes_extracted += len(content)
-                    if self._total_bytes_extracted > self.options.max_total_bytes:
-                        raise ValueError(
-                            f"Archive exceeds maximum total extraction size of {self.options.max_total_bytes} bytes"
-                        )
+                        self._total_bytes_extracted += len(content)
+                        if self._total_bytes_extracted > self.options.max_total_bytes:
+                            raise ValueError(
+                                f"Archive exceeds maximum total extraction size of {self.options.max_total_bytes} bytes"
+                            )
 
-                    self.root_mets = self._validate_mets_xml(content)
+                        self.root_mets = self._validate_mets_xml(content)
 
-        if self.root_mets is None:
-            raise DocumentLoadError(
-                f"METS GBS backend could not load document {self.document_hash}."
-            )
-
-        ns = {
-            "mets": "http://www.loc.gov/METS/",
-            "xlink": "http://www.w3.org/1999/xlink",
-            "xsi": "http://www.w3.org/2001/XMLSchema-instance",
-            "gbs": "http://books.google.com/gbs",
-            "premis": "info:lc/xmlns/premis-v2",
-            "marc": "http://www.loc.gov/MARC21/slim",
-        }
-
-        file_info_by_id: dict[str, _FileInfo] = {}
-
-        for filegrp in self.root_mets.xpath(".//mets:fileGrp", namespaces=ns):
-            use_raw = filegrp.get("USE")
-            try:
-                use = _UseType(use_raw)
-            except ValueError:
-                continue  # Ignore unknown USE types
-
-            for file_elem in filegrp.xpath("./mets:file", namespaces=ns):
-                file_id = file_elem.get("ID")
-                mimetype = file_elem.get("MIMETYPE")
-                flocat_elem = file_elem.find("mets:FLocat", namespaces=ns)
-                href = (
-                    flocat_elem.get("{http://www.w3.org/1999/xlink}href")
-                    if flocat_elem is not None
-                    else None
+            if self.root_mets is None:
+                raise DocumentLoadError(
+                    f"METS GBS backend could not load document {self.document_hash}."
                 )
-                if href is None:
+
+            ns = {
+                "mets": "http://www.loc.gov/METS/",
+                "xlink": "http://www.w3.org/1999/xlink",
+                "xsi": "http://www.w3.org/2001/XMLSchema-instance",
+                "gbs": "http://books.google.com/gbs",
+                "premis": "info:lc/xmlns/premis-v2",
+                "marc": "http://www.loc.gov/MARC21/slim",
+            }
+
+            file_info_by_id: dict[str, _FileInfo] = {}
+
+            for filegrp in self.root_mets.xpath(".//mets:fileGrp", namespaces=ns):
+                use_raw = filegrp.get("USE")
+                try:
+                    use = _UseType(use_raw)
+                except ValueError:
+                    continue  # Ignore unknown USE types
+
+                for file_elem in filegrp.xpath("./mets:file", namespaces=ns):
+                    file_id = file_elem.get("ID")
+                    mimetype = file_elem.get("MIMETYPE")
+                    flocat_elem = file_elem.find("mets:FLocat", namespaces=ns)
+                    href = (
+                        flocat_elem.get("{http://www.w3.org/1999/xlink}href")
+                        if flocat_elem is not None
+                        else None
+                    )
+                    if href is None:
+                        continue
+
+                    file_info_by_id[file_id] = _FileInfo(
+                        file_id=file_id, mimetype=mimetype, path=href, use=use
+                    )
+
+            USE_TO_ATTR = {
+                _UseType.IMAGE: "image",
+                _UseType.OCR: "ocr",
+                _UseType.COORD_OCR: "coordOCR",
+            }
+
+            for div in self.root_mets.xpath('.//mets:div[@TYPE="page"]', namespaces=ns):
+                order_str = div.get("ORDER")
+                if not order_str:
+                    continue
+                try:
+                    page_no = int(order_str) - 1  # make 0-index pages
+                except ValueError:
                     continue
 
-                file_info_by_id[file_id] = _FileInfo(
-                    file_id=file_id, mimetype=mimetype, path=href, use=use
-                )
+                page_files = _PageFiles()
 
-        USE_TO_ATTR = {
-            _UseType.IMAGE: "image",
-            _UseType.OCR: "ocr",
-            _UseType.COORD_OCR: "coordOCR",
-        }
+                for fptr in div.xpath("./mets:fptr", namespaces=ns):
+                    file_id = fptr.get("FILEID")
+                    file_info = file_info_by_id.get(file_id)
 
-        for div in self.root_mets.xpath('.//mets:div[@TYPE="page"]', namespaces=ns):
-            order_str = div.get("ORDER")
-            if not order_str:
-                continue
-            try:
-                page_no = int(order_str) - 1  # make 0-index pages
-            except ValueError:
-                continue
+                    if file_info:
+                        attr = USE_TO_ATTR.get(file_info.use)
+                        if attr:
+                            setattr(page_files, attr, file_info)
 
-            page_files = _PageFiles()
+                self.page_map[page_no] = page_files
 
-            for fptr in div.xpath("./mets:fptr", namespaces=ns):
-                file_id = fptr.get("FILEID")
-                file_info = file_info_by_id.get(file_id)
-
-                if file_info:
-                    attr = USE_TO_ATTR.get(file_info.use)
-                    if attr:
-                        setattr(page_files, attr, file_info)
-
-            self.page_map[page_no] = page_files
-
-        # A div without a usable ORDER is skipped above, so the ORDER sequence
-        # can have gaps, while load_page() addresses pages by position
-        # 0..page_count()-1. Re-index the pages contiguously in scan order so
-        # every parsed page stays reachable.
-        self.page_map = {
-            index: files
-            for index, (_, files) in enumerate(sorted(self.page_map.items()))
-        }
+            # A div without a usable ORDER is skipped above, so the ORDER sequence
+            # can have gaps, while load_page() addresses pages by position
+            # 0..page_count()-1. Re-index the pages contiguously in scan order so
+            # every parsed page stays reachable.
+            self.page_map = {
+                index: files
+                for index, (_, files) in enumerate(sorted(self.page_map.items()))
+            }
+        except Exception:
+            self._tar.close()
+            raise
 
     def _validate_mets_xml(self, xml_string: bytes) -> etree._Element | None:
         # Security: disable entity resolution

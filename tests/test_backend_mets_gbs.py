@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from docling.backend import mets_gbs_backend
 from docling.backend.mets_gbs_backend import MetsGbsDocumentBackend, MetsGbsPageBackend
 from docling.backend.utils import tar_limits
 from docling.backend.utils.archive_limits import ArchiveLimitError
@@ -17,9 +18,11 @@ from docling.datamodel.base_models import BoundingBox, DocumentStream, InputForm
 from docling.datamodel.document import (
     InputDocument,
     _DocumentConversionInput,
+    _DummyBackend,
     get_input_rejection_cause,
 )
 from docling.document_converter import DocumentConverter
+from docling.exceptions import DocumentLoadError
 
 
 @pytest.fixture
@@ -562,3 +565,78 @@ def test_long_member_name_within_header_limit_loads(test_doc_path, tmp_path):
     assert page_backend.is_valid()
     page_backend.unload()
     doc_backend.unload()
+
+
+def _capture_opened_tars(monkeypatch) -> list[tarfile.TarFile]:
+    opened_tars: list[tarfile.TarFile] = []
+    original_open_tar_gz = mets_gbs_backend.open_tar_gz
+
+    def tracking_open_tar_gz(*args, **kwargs):
+        tar = original_open_tar_gz(*args, **kwargs)
+        opened_tars.append(tar)
+        return tar
+
+    monkeypatch.setattr(mets_gbs_backend, "open_tar_gz", tracking_open_tar_gz)
+    return opened_tars
+
+
+def test_init_error_no_valid_mets_closes_tar(tmp_path, monkeypatch):
+    """A path archive without valid METS XML closes its TarFile on init failure."""
+    archive = tmp_path / "no_mets.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar_out:
+        payload = b"<root/>"
+        info = tarfile.TarInfo(name="not_mets.xml")
+        info.size = len(payload)
+        tar_out.addfile(info, BytesIO(payload))
+
+    in_doc = InputDocument(
+        path_or_stream=archive,
+        format=InputFormat.METS_GBS,
+        backend=_DummyBackend,
+    )
+    opened_tars = _capture_opened_tars(monkeypatch)
+
+    with pytest.raises(DocumentLoadError):
+        MetsGbsDocumentBackend(in_doc=in_doc, path_or_stream=archive)
+
+    assert len(opened_tars) == 1
+    assert opened_tars[0].closed is True
+
+
+def test_init_error_exceeding_max_file_bytes_closes_tar(test_doc_path, monkeypatch):
+    """A TarFile opened during init is closed when max_file_bytes is exceeded."""
+    opened_tars = _capture_opened_tars(monkeypatch)
+    options = MetsGbsBackendOptions(max_file_bytes=100)
+
+    with pytest.raises(ValueError, match=r"exceeds.*size limit"):
+        InputDocument(
+            path_or_stream=test_doc_path,
+            format=InputFormat.METS_GBS,
+            backend=MetsGbsDocumentBackend,
+            backend_options=options,
+        )
+
+    assert len(opened_tars) == 1
+    assert opened_tars[0].closed is True
+
+
+def test_init_error_bytesio_closes_tar_but_keeps_caller_stream_open(
+    test_doc_path, monkeypatch
+):
+    """Failed init on a BytesIO closes the TarFile without closing caller's stream."""
+    stream = BytesIO(test_doc_path.read_bytes())
+    opened_tars = _capture_opened_tars(monkeypatch)
+    options = MetsGbsBackendOptions(max_file_bytes=100)
+
+    with pytest.raises(ValueError, match=r"exceeds.*size limit"):
+        InputDocument(
+            path_or_stream=stream,
+            format=InputFormat.METS_GBS,
+            backend=MetsGbsDocumentBackend,
+            backend_options=options,
+            filename=test_doc_path.name,
+        )
+
+    assert len(opened_tars) == 1
+    assert opened_tars[0].closed is True
+    assert stream.closed is False
