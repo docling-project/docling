@@ -1008,9 +1008,13 @@ class VlmPipeline(PaginatedPipeline):
                     .bbox.scaled(scale=scale)
                     .to_top_left_origin(page_height=page.size.height * scale)
                 )
-                element.image = ImageRef.from_pil(
-                    image.crop(crop_bbox.as_tuple()), dpi=int(72 * scale)
-                )
+                cropped = image.crop(crop_bbox.as_tuple())
+                # Text responses (e.g. Markdown) have no positions, so their
+                # pictures carry a zero-size box. Keep the picture without
+                # an image instead of failing on the empty crop.
+                if cropped.width == 0 or cropped.height == 0:
+                    continue
+                element.image = ImageRef.from_pil(cropped, dpi=int(72 * scale))
 
         for page_item in document.pages.values():
             page_item.image = (
