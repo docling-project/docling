@@ -688,6 +688,38 @@ doc_converter = DocumentConverter(
 )
 ```
 
+### Set the encoding of a CSV file
+
+If a CSV conversion preserves the numbers but garbles the column names,
+check the encoding used by the exporting application. Pass that encoding to
+`CsvBackendOptions` and verify a known header or product name.
+
+This example reads a Korean order sheet encoded in Windows code page 949.
+The total alone would still be correct if the Korean text were misread.
+
+```python
+from io import BytesIO
+
+from docling.datamodel.backend_options import CsvBackendOptions
+from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.document_converter import CsvFormatOption, DocumentConverter
+
+data = "품목,단가,수량\r\n연필,1200,3\r\n공책,3500,2\r\n".encode("cp949")
+source = DocumentStream(name="orders.csv", stream=BytesIO(data))
+converter = DocumentConverter(
+    format_options={
+        InputFormat.CSV: CsvFormatOption(
+            backend_options=CsvBackendOptions(encoding="cp949")
+        )
+    }
+)
+table = converter.convert(source).document.tables[0]
+rows = [[cell.text for cell in row] for row in table.data.grid]
+assert rows[0] == ["품목", "단가", "수량"]
+assert [row[0] for row in rows[1:]] == ["연필", "공책"]
+assert sum(int(price) * int(qty) for _, price, qty in rows[1:]) == 10600
+```
+
 ### AsciiDoc comments
 
 AsciiDoc comments carry editorial notes, review remarks and blocks that were
