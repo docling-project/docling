@@ -115,6 +115,9 @@ def relabel_extended_charsets(message: Message) -> bool:
         if not charset or not isinstance(payload, bytes):
             continue
         if codec := _find_extended_codec(payload, charset):
-            part.set_param("charset", codec)
+            try:
+                part.set_param("charset", codec)
+            except (LookupError, ValueError):  # another parameter is ill-formed
+                continue
             changed = True
     return changed

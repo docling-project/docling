@@ -101,6 +101,37 @@ def test_header_with_several_charsets():
     assert _texts(raw_email)[0] == "됬 x ① x é"
 
 
+def test_corrected_email_has_each_item_once():
+    raw_email = (
+        _HEADERS
+        + b"Content-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\n"
+        + _part("네일샾".encode("cp949"), "euc-kr")
+        + b"\r\n--B\r\nContent-Type: application/pdf\r\n"
+        b"Content-Disposition: attachment; filename=a.pdf\r\n\r\n%PDF\r\n--B--\r\n"
+    )
+
+    texts = _texts(raw_email)
+
+    assert texts.count("네일샾") == 1
+    assert sum("a.pdf" in text for text in texts) == 1
+
+
+def test_attachment_with_an_ill_formed_file_name():
+    attachment = _part("네일샾".encode("cp949"), "euc-kr")
+    # The file name declares euc-kr, but its bytes are not euc-kr.
+    attachment = attachment.replace(b"\r\n", b"; name*=euc-kr''%8C%63.txt\r\n", 1)
+    raw_email = (
+        _HEADERS
+        + b"Content-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\n"
+        + _part(b"Hello", "us-ascii")
+        + b"\r\n--B\r\n"
+        + attachment
+        + b"\r\n--B--\r\n"
+    )
+
+    assert "Hello" in _texts(raw_email)
+
+
 def test_each_part_keeps_its_own_charset():
     raw_email = (
         _HEADERS
