@@ -1510,6 +1510,41 @@ def test_omitted_end_tags(html: str, expected: str):
 
 
 @pytest.mark.parametrize(
+    "html,expected",
+    [
+        ("<ul><li hidden>old<li>new</ul>", ["new"]),
+        ("<ul><li hidden>old<ul><li hidden>x<li>y</ul><li>new</ul>", ["new"]),
+        ("<dl><dt hidden>a<dd>b<dt>c<dd>d</dl>", ["b", "c", "d"]),
+        ("<dl><dt>a<dd hidden>b<dt>c<dd>d</dl>", ["a", "c", "d"]),
+        ("<p hidden>old<p>new<h2>H</h2>", ["new", "H"]),
+        ("<p hidden>old<h2>H</h2>after", ["H", "after"]),
+    ],
+)
+def test_hidden_element_with_omitted_end_tag(html: str, expected: list[str]) -> None:
+    doc = _convert_html(html.encode())
+    assert [item.text for item in doc.texts] == expected
+
+
+@pytest.mark.parametrize(
+    "html,expected",
+    [
+        ("<table><tr><td>a<tr hidden><td>x<tr><td>c</table>", [["a"], ["c"]]),
+        ("<table><tr><th hidden>x<th>H<tr><td>1</table>", [["H"], ["1"]]),
+        (
+            "<table><tr><td>a<td hidden>x<td>c<tr><td>1<td>2<td>3</table>",
+            [["a", "c", ""], ["1", "2", "3"]],
+        ),
+    ],
+)
+def test_hidden_table_element_with_omitted_end_tag(
+    html: str, expected: list[list[str]]
+) -> None:
+    doc = _convert_html(html.encode())
+    (table,) = doc.tables
+    assert [[cell.text for cell in row] for row in table.data.grid] == expected
+
+
+@pytest.mark.parametrize(
     ("sections", "expected"),
     [
         (("thead", "tbody"), [["Heading"], ["Body"]]),

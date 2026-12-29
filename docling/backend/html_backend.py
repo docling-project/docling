@@ -1148,12 +1148,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             }:
                 continue
             tag.decompose()
-        # remove any hidden tag
-        for tag in self.soup(hidden=True):
-            tag.decompose()
+        # Close open elements before removing hidden tags. Otherwise html.parser
+        # can leave visible siblings inside a hidden element.
         HTMLDocumentBackend._close_implied_end_tags(self.soup)
-        # fix flow content that is not permitted inside <p>
         HTMLDocumentBackend._fix_invalid_paragraph_structure(self.soup)
+        for tag in self.soup(hidden=True):
+            if not tag.decomposed:
+                tag.decompose()
 
         content = self.soup.body or self.soup
 
@@ -2067,6 +2068,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             nonlocal current_p
             if current_p is None:
                 current_p = soup.new_tag("p")
+                # Only content before the first breaker belongs to the original <p>.
+                if not new_nodes and p.has_attr("hidden"):
+                    current_p["hidden"] = p["hidden"]
                 if p.get(_DATA_DOCLING_ID_ATTR):
                     current_p[_DATA_DOCLING_ID_ATTR] = p.get(_DATA_DOCLING_ID_ATTR)
                 new_nodes.append(current_p)
