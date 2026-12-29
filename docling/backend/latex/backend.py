@@ -102,6 +102,8 @@ class LatexDocumentBackend(
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
+        # The notes of the table cell being read; None outside of a table cell.
+        self._cell_footnotes: list[str] | None = None
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
         # Nesting level of the enumerate being read, and the number of the last

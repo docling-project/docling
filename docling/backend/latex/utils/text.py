@@ -27,6 +27,7 @@ from docling.backend.latex.constants import (
     MACROS_PARAGRAPH_BREAK,
     MACROS_SPACING,
     MACROS_STRUCTURAL,
+    MACROS_TABLE_FOOTNOTE,
     MACROS_TEXT_FORMATTING,
     MACROS_TEXT_STYLE,
     MACROS_TEXT_SYMBOLS,
@@ -101,6 +102,7 @@ class TextHelperMixin:
         _declared_units: dict[str, str]
         _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
+        _cell_footnotes: list[str] | None
 
         def _process_nodes(
             self,
@@ -640,6 +642,16 @@ class TextHelperMixin:
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
             return (char_text, consumed)
+        if (
+            self._cell_footnotes is not None
+            and node.macroname in MACROS_TABLE_FOOTNOTE
+            and node.macroname not in self._custom_macros
+        ):
+            # In the text of the cell, the note would read as part of the value.
+            note = self._extract_macro_arg(node)
+            if note:
+                self._cell_footnotes.append(note)
+            return ("", consumed)
         if node.macroname in (MACROS_TEXT_FORMATTING | MACROS_TEXT_STYLE):
             text = self._extract_macro_arg(node)
             return (text or "", consumed)

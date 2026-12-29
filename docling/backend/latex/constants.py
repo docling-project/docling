@@ -309,6 +309,9 @@ MACROS_LEGACY_FORMATTING = frozenset(
     ]
 )
 
+# Notes in a table cell. \tablefootnote is from the package of the same name.
+MACROS_TABLE_FOOTNOTE = frozenset(["footnote", "tablefootnote"])
+
 MACROS_ESCAPED = frozenset(["&", "%", "$", "#", "_", "{", "}"])
 
 ENV_MATH_DISPLAY_PREFIXES = (

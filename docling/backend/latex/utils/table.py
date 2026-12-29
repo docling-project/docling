@@ -53,10 +53,12 @@ _SPAN_MACRO_SPECS: dict[str, tuple[bool, int, int, int]] = {
 class ParsedTable:
     data: TableData
     rich_cells: list[tuple[int, list[Any]]]
+    footnotes: list[str]
 
 
 class TableHelperMixin:
     if TYPE_CHECKING:
+        _cell_footnotes: list[str] | None
 
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _contains_math(self, nodes: list) -> bool: ...
@@ -220,6 +222,7 @@ class TableHelperMixin:
         pending_col_span = 1
         pending_row_span = 1
         has_span_macro = False
+        footnotes: list[str] = []
 
         def set_span(col_span: int, row_span: int) -> None:
             nonlocal pending_col_span, pending_row_span, has_span_macro
@@ -236,11 +239,13 @@ class TableHelperMixin:
                 if self._contains_math(current_cell_nodes)
                 else None
             )
-            text = (
-                ""
-                if rich_nodes is not None
-                else self._nodes_to_text(current_cell_nodes).strip()
-            )
+            text = ""
+            if rich_nodes is None:
+                self._cell_footnotes = footnotes
+                try:
+                    text = self._nodes_to_text(current_cell_nodes).strip()
+                finally:
+                    self._cell_footnotes = None
             cell = TableCell(
                 text=text,
                 start_row_offset_idx=0,
@@ -396,6 +401,7 @@ class TableHelperMixin:
                 num_rows=num_rows, num_cols=num_cols, table_cells=flat_cells
             ),
             rich_cells=rich_cells,
+            footnotes=footnotes,
         )
 
     def _add_rich_table_cells(

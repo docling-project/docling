@@ -184,6 +184,11 @@ class EnvironmentHandlerMixin:
             if parsed_table:
                 table = doc.add_table(parent=parent, data=parsed_table.data)
                 self._add_rich_table_cells(parsed_table, doc, table)
+                for note in parsed_table.footnotes:
+                    footnote = doc.add_text(
+                        parent=table, label=DocItemLabel.FOOTNOTE, text=note
+                    )
+                    table.footnotes.append(footnote.get_ref())
                 if node.envname == "longtable":
                     caption_start = len(doc.texts)
                     for child in node.nodelist or []:
