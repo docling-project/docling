@@ -607,6 +607,24 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
                     ", ".join(grouped[header])
                 )
 
+        # A .msg has no Reply-To recipient rows. Received messages keep the
+        # original RFC 822 headers (PidTagTransportMessageHeaders), which
+        # carry Reply-To with its addresses; drafts have none.
+        try:
+            reply_to = next(
+                (
+                    value
+                    for name, value in message.message_headers.items()
+                    if name.lower() == "reply-to"
+                ),
+                "",
+            ).rstrip("\x00")
+        except (UnicodeDecodeError, LookupError):
+            reply_to = ""
+            _log.warning("Could not decode .msg transport headers")
+        if reply_to:
+            email_message["Reply-To"] = EmailDocumentBackend._header_safe(reply_to)
+
         if isinstance(message.sent_date, datetime):
             email_message["Date"] = format_datetime(message.sent_date)
 
@@ -878,6 +896,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         )
         to_text = self._format_addresses(self.mail.to, fallback="")
         cc_text = self._format_addresses(self.mail.cc, fallback="")
+        reply_to_text = self._format_addresses(self.mail.reply_to, fallback="")
         date_text = self._get_date_text()
         calendar_parts = (
             self._get_calendar_parts()
@@ -895,6 +914,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             doc.add_text(label=DocItemLabel.TEXT, text=f"To: {to_text}")
         if cc_text:
             doc.add_text(label=DocItemLabel.TEXT, text=f"Cc: {cc_text}")
+        if reply_to_text:
+            doc.add_text(label=DocItemLabel.TEXT, text=f"Reply-To: {reply_to_text}")
         if date_text:
             doc.add_text(label=DocItemLabel.TEXT, text=f"Date: {date_text}")
         for body_paragraph in body_paragraphs:
