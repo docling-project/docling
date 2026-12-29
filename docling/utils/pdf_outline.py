@@ -85,23 +85,25 @@ def _dest_top_pdf(dest: pdfium.PdfDest) -> tuple[int | None, float | None]:
 
     Either element may be ``None`` when the destination does not encode it.
     """
-    # lazy import (see module docstring)
-    import pypdfium2.raw as pdfium_c
-
     page_index = dest.get_index()
     mode, pos = dest.get_view()
     idx = _view_top_index().get(mode)
     if idx is None or idx >= len(pos):
         return page_index, None
-    if mode == pdfium_c.PDFDEST_VIEW_XYZ and not _xyz_has_top(dest):
-        # ``[page /XYZ left null zoom]`` keeps the current top. ``get_view`` reports
-        # the null as 0, which would place the target at the bottom of the page.
+    if pos[idx] == 0 and not _xyz_has_top(dest):
+        # ``[page /XYZ left null zoom]`` and ``[page /FitH null]`` keep the current top.
+        # ``get_view`` reports the null as 0, which would place the target at the bottom
+        # of the page.
         return page_index, None
     return page_index, pos[idx]
 
 
 def _xyz_has_top(dest: pdfium.PdfDest) -> bool:
-    """Whether an ``XYZ`` destination states its top rather than leaving it ``null``."""
+    """Whether an ``XYZ`` destination states its top rather than leaving it ``null``.
+
+    PDFium answers this only for a complete ``[page /XYZ left top zoom]``. For other views,
+    and when the zoom is left out, the result is ``False``.
+    """
     # lazy import (see module docstring)
     import pypdfium2.raw as pdfium_c
 

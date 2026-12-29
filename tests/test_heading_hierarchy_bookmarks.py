@@ -402,3 +402,28 @@ def test_outline_xyz_destination_with_null_top_has_no_position(tmp_path, backend
         ("Explicit top", 1, pytest.approx(100.0)),
         ("Null top", 2, None),
     ]
+
+
+@pytest.mark.parametrize(
+    "backend", [PyPdfiumDocumentBackend, ThreadedDoclingParseDocumentBackend]
+)
+@pytest.mark.parametrize(
+    ("view", "y_top"),
+    [
+        ("/XYZ 72 700", pytest.approx(100.0)),  # the zoom is left out
+        ("/XYZ 0 0 0", pytest.approx(800.0)),  # an explicit 0 is a position
+        ("/XYZ 0 null 0", None),
+        ("/FitH null", None),
+        ("/FitBH null", None),
+    ],
+)
+def test_outline_destination_top(tmp_path, backend, view, y_top):
+    path = tmp_path / "destination.pdf"
+    _pdf_with_outline_dests(path, [("Target", 4, view)])
+    in_doc = InputDocument(path_or_stream=path, format=InputFormat.PDF, backend=backend)
+    try:
+        [item] = in_doc._backend.get_document_outline()
+    finally:
+        in_doc._backend.unload()
+
+    assert (item.page_no, item.y_top) == (1, y_top)
