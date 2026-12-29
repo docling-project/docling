@@ -15,20 +15,14 @@
 # python docs/examples/picture_description_api_usage.py path/to/input.pdf
 # ```
 #
-# Or use the companion shell wrapper:
-#
-# ```sh
-# docs/examples/run_picture_description_api_usage.sh path/to/input.pdf
-# ```
-#
 # Optional environment variables:
 #
 # - `AZURE_API_KEY`: Azure OpenAI API key. Used as the `api-key` header when
 #   `AZURE_API_BASE` is configured. Do not commit this value.
 # - `AZURE_API_BASE`: Azure OpenAI resource base URL, for example
 #   `https://my-resource.openai.azure.com`.
-# - `AZURE_OPENAI_DEPLOYMENT`: Azure deployment name. Defaults to `gpt-4.1` in
-#   the shell wrapper.
+# - `AZURE_OPENAI_DEPLOYMENT`: Azure deployment name. Defaults to
+#   `PICTURE_DESCRIPTION_MODEL` when that is set, otherwise `gpt-4.1`.
 # - `AZURE_OPENAI_API_VERSION`: Azure OpenAI API version used in the request URL.
 # - `PICTURE_DESCRIPTION_API_URL`: Chat-completions endpoint. If set, this
 #   overrides Azure URL construction.
