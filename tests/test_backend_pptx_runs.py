@@ -4,7 +4,7 @@
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel
+from docling_core.types.doc import DocItemLabel, Script
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
@@ -80,6 +80,42 @@ def test_pptx_preserves_run_level_formatting_and_hyperlinks(tmp_path: Path):
         (" plain ", False, None),
         ("link", False, "https://example.com/docs"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("attributes", "strikethrough", "script"),
+    [
+        ({"strike": "sngStrike"}, True, Script.BASELINE),
+        ({"strike": "dblStrike"}, True, Script.BASELINE),
+        ({"baseline": "30000"}, False, Script.SUPER),
+        ({"baseline": "-25000"}, False, Script.SUB),
+        ({"baseline": "30%"}, False, Script.SUPER),
+        ({"strike": "sngStrike", "baseline": "30000"}, True, Script.SUPER),
+        ({"strike": "noStrike", "baseline": "0"}, False, Script.BASELINE),
+        ({"baseline": "invalid"}, False, Script.BASELINE),
+    ],
+)
+def test_pptx_run_strikethrough_and_script(
+    tmp_path: Path, attributes: dict[str, str], strikethrough: bool, script: Script
+):
+    """A run keeps the strikethrough and the script position that it sets itself."""
+
+    prs = Presentation()
+    _, frame = _text_frame(prs)
+    # The bold run stays separate from the plain one in every case.
+    _add_runs(frame.paragraphs[0], [("plain ", False, None), ("styled", True, None)])
+    r_pr = frame.paragraphs[0].runs[1]._r.get_or_add_rPr()
+    for name, value in attributes.items():
+        r_pr.set(name, value)
+
+    doc = _convert(prs, tmp_path / "strike_and_script.pptx")
+
+    formats = {item.text: item.formatting for item in doc.texts if item.text}
+    assert list(formats) == ["plain ", "styled"]
+    assert not formats["plain "].strikethrough
+    assert formats["plain "].script == Script.BASELINE
+    assert formats["styled"].strikethrough == strikethrough
+    assert formats["styled"].script == script
 
 
 @pytest.mark.parametrize("listed", [False, True])
