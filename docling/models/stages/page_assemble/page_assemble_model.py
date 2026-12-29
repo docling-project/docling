@@ -3,7 +3,6 @@
 
 import logging
 import re
-import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Dict, List, Optional, Union
@@ -37,29 +36,11 @@ from docling.models.base_model import BasePageModel
 from docling.utils.profiling import TimeRecorder
 from docling.utils.text_normalization import (
     cell_text_lines,
+    line_separator,
     normalize_extracted_text,
 )
 
 _log = logging.getLogger(__name__)
-
-
-def _is_wide_text(char: str) -> bool:
-    """Keep fullwidth punctuation, but preserve word spaces for Latin and Hangul."""
-    width = unicodedata.east_asian_width(char)
-    if width == "F":
-        return unicodedata.category(char).startswith("P")
-    return (
-        width == "W"
-        and unicodedata.category(char)[0] in {"L", "N", "P"}
-        and not unicodedata.name(char, "").startswith("HANGUL")
-    )
-
-
-def _same_row(first: TextCell, second: TextCell) -> bool:
-    """Allow small baseline differences between cells on the same row."""
-    left = first.rect.to_bounding_box()
-    right = second.rect.to_bounding_box()
-    return left.overlaps_vertically_with_iou(right, iou=0.5)
 
 
 class PageAssembleOptions(BaseModel):
@@ -122,8 +103,8 @@ class PageAssembleModel(BasePageModel):
     ) -> str:
         """Join the text lines of a cluster into a single normalized string.
 
-        Wrapped Chinese and Japanese text joins without a space when both
-        boundary characters are wide text. When matching cells are available,
+        Wrapped Chinese and Japanese text joins without a space at a
+        CJK line boundary. When matching cells are available,
         keep the space between separate cells on the same row.
 
         Other lines are joined with a space, except across a hyphen that
@@ -181,16 +162,8 @@ class PageAssembleModel(BasePageModel):
                     lines[ix] = prev_line[:-1]
                 elif not hyphen_attached_to_word:
                     lines[ix] += " "
-            elif (
-                prev_line
-                and line
-                and _is_wide_text(prev_line[-1])
-                and _is_wide_text(line[0])
-                and (cells is None or not _same_row(cells[ix], cells[ix + 1]))
-            ):
-                continue
             else:
-                lines[ix] += " "
+                lines[ix] += line_separator(prev_line, line, cells=cells, index=ix)
 
         sanitized_text = "".join(lines)
 

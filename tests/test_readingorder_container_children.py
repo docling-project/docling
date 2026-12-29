@@ -63,6 +63,31 @@ def _conversion_result(elements: list[PageElement]) -> ConversionResult:
     )
 
 
+def test_nested_text_joins_wrapped_cells_but_keeps_same_row_spaces() -> None:
+    child = _cluster(2, DocItemLabel.TEXT, (10, 10, 150, 60))
+    for i, (text, x, y) in enumerate(
+        [("山田", 10, 10), (" ", 35, 10), ("太郎", 50, 10), ("です", 10, 30)]
+    ):
+        box = BoundingBox(l=x, t=y, r=x + 20, b=y + 10)
+        child.cells.append(
+            TextCell(
+                index=i,
+                text=text,
+                orig=text,
+                from_ocr=False,
+                rect=BoundingRectangle.from_bounding_box(box),
+            )
+        )
+    cluster = _cluster(1, DocItemLabel.PICTURE, (0, 0, 400, 400))
+    cluster.children = [child]
+    picture = FigureElement(
+        label=DocItemLabel.PICTURE, id=1, page_no=1, cluster=cluster
+    )
+    doc = ReadingOrderModel(ReadingOrderOptions())(_conversion_result([picture]))
+    assert doc.texts[0].text == "山田 太郎です"
+    assert doc.texts[0].prov[0].charspan == (0, len(doc.texts[0].text))
+
+
 def test_container_orders_mixed_children_uniformly() -> None:
     table_cluster = _cluster(2, DocItemLabel.TABLE, (10, 10, 150, 100))
     picture_cluster = _cluster(3, DocItemLabel.PICTURE, (200, 200, 300, 300))

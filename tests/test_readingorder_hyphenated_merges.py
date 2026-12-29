@@ -64,6 +64,9 @@ def _element(cluster_id: int, text: str) -> TextElement:
         ("the DNA-", "binding domain", "the DNA-binding domain"),
         ("EØS-", "rettslige", "EØS-rettslige"),
         ("INFOR-", "MATION", "INFOR- MATION"),
+        ("第3", "章", "第3章"),
+        ("文", "字", "文字"),
+        ("two", "words", "two words"),
     ],
 )
 def test_merge_elements_dehyphenates_lowercase_continuations(
@@ -81,3 +84,6 @@ def test_merge_elements_dehyphenates_lowercase_continuations(
 
     assert item.text == expected
     assert item.orig == expected
+    start, end = item.prov[-1].charspan
+    assert end == len(expected)
+    assert item.text[start:end] == continuation.lstrip()
