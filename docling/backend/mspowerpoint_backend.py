@@ -52,7 +52,7 @@ from docling_core.types.doc import (
     TabularChartMetaField,
     TextItem,
 )
-from docling_core.types.doc.document import ContentLayer, Formatting
+from docling_core.types.doc.document import ContentLayer, Formatting, Script
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
 from pydantic import AnyUrl
@@ -103,6 +103,20 @@ from docling.utils.image_utils import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+def _parse_run_script(baseline_attr: str | None) -> Script:
+    if not baseline_attr:
+        return Script.BASELINE
+    text = baseline_attr.strip()
+    try:
+        value = float(text[:-1]) if text.endswith("%") else float(text)
+    except ValueError:
+        return Script.BASELINE
+    if not math.isfinite(value) or value == 0:
+        return Script.BASELINE
+    return Script.SUPER if value > 0 else Script.SUB
+
 
 _PPTX_AVAILABLE: bool = False
 _PPTX_IMPORT_ERROR: ImportError | None = None
@@ -1357,21 +1371,30 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         `font.bold`, `font.italic` and `font.underline` are `None` when the run does
         not set them, because PowerPoint can inherit the value from the paragraph,
         the placeholder, the layout or the theme. Such a value is reported as
-        `False`, so a run that inherits bold is not reported as bold. Strikethrough
-        and script are not read: the public `Font` API of python-pptx does not
-        expose them, so they keep the `Formatting` defaults.
+        `False`, so a run that inherits bold is not reported as bold. The same rule
+        applies to OOXML `<a:rPr>` `strike` and `baseline` attributes read from the
+        run itself.
 
         Args:
             run: The run to read.
 
         Returns:
-            The bold, italic and underline state as set on the run.
+            The bold, italic, underline, strikethrough and script state as set on
+            the run.
         """
         font = run.font
+        r_pr = run._r.rPr
+        strikethrough = False
+        script = Script.BASELINE
+        if r_pr is not None:
+            strikethrough = r_pr.get("strike") in {"sngStrike", "dblStrike"}
+            script = _parse_run_script(r_pr.get("baseline"))
         return Formatting(
             bold=bool(font.bold),
             italic=bool(font.italic),
             underline=bool(font.underline),
+            strikethrough=strikethrough,
+            script=script,
         )
 
     def _get_run_hyperlink_target(self, run: _Run) -> Optional[Union[AnyUrl, Path]]:

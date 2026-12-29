@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 from docling_core.types.doc import DocItemLabel
+from docling_core.types.doc.document import Formatting, Script
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
-from pptx.oxml.ns import qn
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Inches
 
 from docling.datamodel.document import DoclingDocument
@@ -262,3 +264,126 @@ def test_pptx_run_slide_jump_action_is_not_a_hyperlink(tmp_path: Path):
     markdown = doc.export_to_markdown()
     assert "slide2.xml" not in markdown
     assert "[the docs](https://example.com/docs)" in markdown
+
+
+def _format_runs(doc: DoclingDocument) -> list[tuple[str, Formatting | None]]:
+    return [
+        (item.text, item.formatting)
+        for item in doc.texts
+        if item.label != DocItemLabel.PAGE_HEADER
+    ]
+
+
+@pytest.mark.parametrize(
+    ("strike", "expected_strike"),
+    [
+        (None, False),
+        ("noStrike", False),
+        ("sngStrike", True),
+        ("dblStrike", True),
+    ],
+)
+def test_pptx_run_strikethrough(
+    tmp_path: Path, strike: str | None, expected_strike: bool
+):
+    """Run-level OOXML ``strike`` values map to ``Formatting.strikethrough``."""
+
+    prs = Presentation()
+    _slide, frame = _text_frame(prs)
+    paragraph = frame.paragraphs[0]
+    lead = paragraph.add_run()
+    lead.text = "keep "
+    target = paragraph.add_run()
+    target.text = "struck"
+    if strike is not None:
+        target._r.get_or_add_rPr().set("strike", strike)
+
+    doc = _convert(prs, tmp_path / f"strike_{strike or 'none'}.pptx")
+
+    expected_fmt = Formatting(strikethrough=expected_strike)
+    if expected_strike:
+        assert _format_runs(doc) == [
+            ("keep ", Formatting()),
+            ("struck", expected_fmt),
+        ]
+        assert "~~struck~~" in doc.export_to_markdown()
+        assert "<del>struck</del>" in doc.export_to_html()
+    else:
+        assert _format_runs(doc) == [("keep struck", Formatting())]
+
+
+@pytest.mark.parametrize(
+    ("baseline", "expected_script"),
+    [
+        (None, Script.BASELINE),
+        ("0", Script.BASELINE),
+        ("0%", Script.BASELINE),
+        ("not-a-number", Script.BASELINE),
+        ("NaN", Script.BASELINE),
+        ("30000", Script.SUPER),
+        ("30%", Script.SUPER),
+        ("-25000", Script.SUB),
+        ("-25%", Script.SUB),
+    ],
+)
+def test_pptx_run_superscript_and_subscript(
+    tmp_path: Path, baseline: str | None, expected_script: Script
+):
+    """Run-level OOXML ``baseline`` values map to ``Formatting.script``."""
+
+    prs = Presentation()
+    _slide, frame = _text_frame(prs)
+    paragraph = frame.paragraphs[0]
+    h_run = paragraph.add_run()
+    h_run.text = "H"
+    mid_run = paragraph.add_run()
+    mid_run.text = "2"
+    if baseline is not None:
+        mid_run._r.get_or_add_rPr().set("baseline", baseline)
+    o_run = paragraph.add_run()
+    o_run.text = "O"
+
+    safe_name = (baseline or "none").replace("%", "pct")
+    doc = _convert(prs, tmp_path / f"baseline_{safe_name}.pptx")
+
+    if expected_script is Script.BASELINE:
+        assert _format_runs(doc) == [("H2O", Formatting())]
+    else:
+        assert _format_runs(doc) == [
+            ("H", Formatting()),
+            ("2", Formatting(script=expected_script)),
+            ("O", Formatting()),
+        ]
+        html = doc.export_to_html()
+        tag = "sup" if expected_script is Script.SUPER else "sub"
+        assert f"<{tag}>2</{tag}>" in html
+
+
+def test_pptx_run_does_not_inherit_paragraph_or_layout_defaults(tmp_path: Path):
+    """Runs keep explicit formatting defaults instead of inheriting paragraph or layout defaults."""
+
+    prs = Presentation()
+    slide, frame = _text_frame(prs)
+    layout_lst_style = slide.slide_layout.placeholders[1]._element.txBody.find(
+        qn("a:lstStyle")
+    )
+    if layout_lst_style is not None:
+        layout_lst_style.append(
+            parse_xml(
+                f"<a:lvl1pPr {nsdecls('a')}>"
+                '<a:defRPr strike="sngStrike" baseline="30000"/>'
+                "</a:lvl1pPr>"
+            )
+        )
+
+    paragraph = frame.paragraphs[0]
+    p_def_rpr = paragraph._p.get_or_add_pPr().get_or_add_defRPr()
+    p_def_rpr.set("strike", "dblStrike")
+    p_def_rpr.set("baseline", "-25000")
+
+    run = paragraph.add_run()
+    run.text = "plain"
+
+    doc = _convert(prs, tmp_path / "defaults_not_inherited.pptx")
+
+    assert _format_runs(doc) == [("plain", Formatting())]
