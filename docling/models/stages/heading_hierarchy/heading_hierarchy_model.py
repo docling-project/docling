@@ -19,7 +19,8 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    The primary signal for headings without a bookmark match: on legal/regulatory documents
    numbering is far more reliable than styling, which is often uniform. The configured scheme
    order is the default; the document's own nesting corrects it (``Section 1`` and
-   ``Section 2`` between ``A.`` and ``B.`` put the letters above the sections).
+   ``Section 2`` between ``A.`` and ``B.`` put the letters above the sections), and a list of
+   chapters in smaller print before the sections ranks below them.
 3. **style** -- the heading's visual style, read from the parsed PDF cells, used only for
    headings that have neither a bookmark match nor recognizable numbering. Headings are ranked
    by font size first -- with near-equal sizes merged, since the size is measured from the cells
@@ -399,10 +400,66 @@ def _family_order(evidence: Counter[tuple[str, str]], order: list[str]) -> list[
     return order
 
 
+def _rank_lists_below_sections(
+    order: list[str],
+    markers: dict[int, _Marker],
+    numbers: dict[int, tuple[int, ...] | None],
+    style_ranks: dict[int, int],
+) -> list[str]:
+    """Move a scheme that only lists the sections to just below them.
+
+    "Chapter 2", "Chapter 3" and "Chapter 4" in small print before a large "1. Introduction"
+    are the entries of a list, not the chapters that hold the sections. A scheme is such a list
+    when no numbered or more prominent heading comes between its headings, the sections start
+    after the last one without continuing its number ("Chapter 2", then "2.1"), and the top
+    sections are more prominent than each of its headings.
+    """
+    members: dict[str, list[int]] = {}
+    for i, marker in markers.items():
+        members.setdefault(_scheme(marker.family), []).append(i)
+
+    def lists(entries: list[int], entry_rank: int, sections: list[int]) -> bool:
+        entry, start = numbers[entries[-1]], numbers[sections[0]]
+        if sections[0] < entries[-1] or start is None:
+            return False
+        if len(start) > 1 and (entry is None or entry[-1] == start[0]):
+            return False
+        top = min(markers[i].depth for i in sections)
+        ranks = [
+            style_ranks[i]
+            for i in sections
+            if markers[i].depth == top and i in style_ranks
+        ]
+        return bool(ranks) and median_low(ranks) < entry_rank
+
+    order = list(order)
+    for scheme in [s for s in order if len(members.get(s, ())) > 1]:
+        entries = members[scheme]
+        # Rank 0 for an entry without a known style: no section is more prominent than that.
+        entry_rank = min(style_ranks.get(i, 0) for i in entries)
+        between = set(range(entries[0], entries[-1])).difference(entries)
+        if any(
+            i in markers or style_ranks.get(i, entry_rank) < entry_rank for i in between
+        ):
+            continue
+        listed = None
+        for other in order[order.index(scheme) + 1 :]:
+            if other not in members:
+                continue
+            if not lists(entries, entry_rank, members[other]):
+                break
+            listed = other
+        if listed is not None:
+            order.remove(scheme)
+            order.insert(order.index(listed) + 1, scheme)
+    return order
+
+
 def _read_numbering(
     headings: list[SectionHeaderItem],
     options: HeadingHierarchyOptions,
     lexicon: KeywordLexicon,
+    style_ranks: dict[int, int] | None = None,
 ) -> _Numbering:
     """Levels of the numbered headings, and the links that their numbers make."""
     markers = [_parse_marker(h.text, lexicon) for h in headings]
@@ -422,6 +479,8 @@ def _read_numbering(
         _containment(numbered, schemes, continued),
         list(options.numbering_schemes or _DEFAULT_FAMILY_ORDER),
     )
+    if style_ranks:
+        order = _rank_lists_below_sections(order, found, numbers, style_ranks)
     keys = {i: (_family_rank(m.family, order), m.depth) for i, m in found.items()}
     # Compress the distinct (rank, depth) keys actually present into contiguous levels, so a
     # document that starts at "1." is not forced to start at depth 2.
@@ -968,12 +1027,14 @@ class HeadingHierarchyModel:
             level = bookmark_levels.get(id(heading))
             if level is not None:
                 levels[i] = level
-        numbering = _Numbering()
-        if self.options.use_numbering:
-            numbering = _read_numbering(headings, self.options, self._lexicon)
         style_ranks: dict[int, int] = {}
         if self.options.use_style and parsed_pages:
             style_ranks = _infer_from_style(headings, parsed_pages, self.options)
+        numbering = _Numbering()
+        if self.options.use_numbering:
+            numbering = _read_numbering(
+                headings, self.options, self._lexicon, style_ranks
+            )
         # Bookmark levels follow the outline, not the merged tree, so depths would not match them.
         for i, level in _align_style_to_numbering(
             numbering.levels,

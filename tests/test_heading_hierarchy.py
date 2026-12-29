@@ -934,6 +934,122 @@ def test_chapters_that_contain_parts_rank_above_them():
     assert levels == {0: 1, 1: 2, 2: 2, 3: 1, 4: 2}
 
 
+_CHAPTER_LIST = [
+    ("Chapter 2: System Architecture", 8),
+    ("Chapter 3: Functional Specifications", 8),
+    ("Chapter 4: Additional Information", 8),
+]
+
+
+def test_small_list_of_chapters_ranks_below_the_sections():
+    # The example of #5918. The chapters are the entries of a list in the text size. When they
+    # rank above the sections, every unnumbered heading is more prominent than the top level,
+    # so they all collapse onto it.
+    levels = _numbered_and_styled_levels(
+        [
+            *_CHAPTER_LIST,
+            ("1. Introduction", 24),
+            ("1.1 Purpose", 18),
+            ("1.2 Scope", 18),
+            ("2. Architecture", 24),
+            ("General overview", 24),
+            ("Design goals", 21),
+            ("Conventions", 18),
+            ("Remarks", 12),
+            ("Advanced usage", 8),
+        ]
+    )
+
+    assert levels == [1, 1, 1, 1, 2, 2, 1, 1, 1, 2, 2, 3]
+
+
+@pytest.mark.parametrize("deepest", [18, 8, 6])
+def test_small_list_of_chapters_ranks_below_sections_of_any_depth(deepest):
+    # Only the top sections have to be larger than the list. "1.1.1" can be as small as the
+    # list, or smaller.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Document structure", 24),
+            *_CHAPTER_LIST,
+            ("1. Introduction", 24),
+            ("1.1 Purpose", 18),
+            ("1.1.1 Readers", deepest),
+            ("2. System Architecture", 24),
+            ("2.1 Parts", 18),
+            ("4. Additional Information", 24),
+            ("4.1 Contacts", 18),
+            ("General overview", 24),
+            ("Details", 18),
+        ]
+    )
+
+    assert levels == [1, 2, 2, 2, 1, 2, 3, 1, 2, 1, 2, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        pytest.param(
+            [
+                ("Chapter 1", 28),
+                ("Chapter 2", 28),
+                ("1. Definitions", 24),
+                ("1.1 Terms", 18),
+                ("2. Fees", 24),
+            ],
+            [1, 1, 2, 3, 2],
+            id="larger than the sections",
+        ),
+        pytest.param(
+            [
+                ("Chapter 1", 10),
+                ("Chapter 2", 10),
+                ("2.1 Parts", 18),
+                ("2.2 Modes", 18),
+            ],
+            [1, 1, 2, 2],
+            id="the sections continue its number",
+        ),
+        pytest.param(
+            [
+                ("Chapter One", 10),
+                ("Chapter Two", 10),
+                ("2.1 Parts", 18),
+                ("2.2 Modes", 18),
+            ],
+            [1, 1, 2, 2],
+            id="the sections may continue its number word",
+        ),
+        pytest.param(
+            [
+                ("SECTION A", 10),
+                ("Solicitation", 16),
+                ("SECTION B", 10),
+                ("Supplies", 16),
+                ("1. Scope", 14),
+                ("1.1 Items", 12),
+                ("2. Price", 14),
+            ],
+            [1, 1, 1, 1, 2, 3, 2],
+            id="a larger title after each label",
+        ),
+        pytest.param(
+            [
+                ("1. Scope", 20),
+                ("1.1 Terms", 16),
+                ("2. Fees", 20),
+                ("Appendix A", 12),
+                ("Appendix B", 12),
+            ],
+            [1, 2, 1, 1, 1],
+            id="after the sections",
+        ),
+    ],
+)
+def test_keyword_headings_that_are_not_a_list_keep_their_rank(rows, expected):
+    assert _numbered_and_styled_levels(rows) == expected
+
+
 _ISSUE_6182_ROWS = [
     ("Customer Information", 32),
     ("A. General Information", 24),
