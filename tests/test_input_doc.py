@@ -1163,3 +1163,20 @@ def test_tiff_two_pages():
     assert page1_rect.l == page2_rect.l == 0
     assert page1_rect.r == page2_rect.r == 612.0
     assert page1_rect.b == page2_rect.b == 792.0
+
+def test_detect_email_needs_a_real_header_field():
+    """A block of colon-separated lines is not a mail header unless it names one of the
+    fields a message actually carries, and the first line has to start with a letter."""
+    detect = _DocumentConversionInput._detect_email
+
+    # Header-shaped, but none of the fields a message carries.
+    assert detect(b"X-Thing: 1\nY: 2\n\nbody") is None
+    # A colon line whose first character is not a letter.
+    assert detect(b"1234: x\n\nbody") is None
+    # A real header block still passes, so the guard is not too strict.
+    assert detect(b"From: a@b.c\nSubject: hi\n\nbody") == "message/rfc822"
+
+    # The earlier guards: nothing to read, no blank line ending the header, no lines at all.
+    assert detect(b"") is None
+    assert detect(b"From: a@b.c\nSubject: hi\n") is None
+    assert detect(b"\n\nbody") is None
