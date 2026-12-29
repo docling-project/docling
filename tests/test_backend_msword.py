@@ -2231,6 +2231,40 @@ def test_docx_code_blocks():
     )
 
 
+def test_docx_box_drawing_code_block(tmp_path: Path) -> None:
+    d = Document()
+    lines = ("┌────────────┐", "│ Main  menu │", "└────────────┘", "    F1  Help")
+    for line in lines:
+        _add_mono(d, line, font="Courier New")
+    d.add_paragraph(lines[0]).runs[0].font.name = "Arial"
+
+    doc = _convert_built(d, tmp_path)
+    expected = "\n".join(lines)
+    assert [c.text for c in _code_items(doc)] == [expected]
+    assert f"```\n{expected}\n```" in doc.export_to_markdown()
+    assert lines[0] in _plain_texts(doc)
+
+
+@pytest.mark.parametrize(("prefix", "suffix"), [("│ ", " │"), ("    F1 ", "")])
+def test_docx_box_drawing_keeps_hyperlink(
+    tmp_path: Path, prefix: str, suffix: str
+) -> None:
+    d = Document()
+    _add_mono(d, "┌──────┐")
+    paragraph = d.add_paragraph()
+    paragraph.add_run(prefix).font.name = "Consolas"
+    url = "https://example.org/help"
+    link = etree.SubElement(paragraph._p, qn("w:hyperlink"))
+    link.set(qn("r:id"), d.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    run = paragraph.add_run("Help")
+    run.font.name = "Consolas"
+    link.append(run._r)
+    paragraph.add_run(suffix).font.name = "Consolas"
+
+    doc = _convert_built(d, tmp_path)
+    assert f"[Help]({url})" in doc.export_to_markdown()
+
+
 def test_docx_code_block_merging(tmp_path):
     """Merging, boundary, and list-interaction rules for code blocks."""
     # Interior blank paragraphs are preserved; trailing blanks are dropped.

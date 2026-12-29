@@ -2579,8 +2579,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             or detect_code_language(stripped_text) is not CodeLanguageLabel.UNKNOWN
         )
         is_code_continuation = self._prev_sibling_is_code and raw_text[:1].isspace()
-        if not has_code_char and not is_code_continuation:
-            return False
+        is_box_drawing = (
+            len(stripped_text) >= 2
+            and "\u2500" <= stripped_text[0] <= "\u257f"
+            and "\u2500" <= stripped_text[-1] <= "\u257f"
+        )
+        if not has_code_char:
+            if not (is_box_drawing or is_code_continuation):
+                return False
+            if any(
+                url is not None for _, _, url in self._get_paragraph_content(paragraph)
+            ):
+                return False
 
         # Never reclassify a list item; an explicit code style still wins.
         numid, ilevel = self._get_numId_and_ilvl(paragraph)
