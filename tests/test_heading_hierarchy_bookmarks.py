@@ -17,7 +17,7 @@ from docling_core.types.doc import (
     ProvenanceItem,
     Size,
 )
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
+from docling_core.types.doc.document import ListItem, SectionHeaderItem, TextItem
 
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
@@ -147,7 +147,8 @@ def _shape(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
         while parent is not None:
             chain.append(parent.label.value)
             parent = parent.parent.resolve(doc) if parent.parent else None
-        shape.append((item.label.value, getattr(item, "text", ""), chain))
+        text = item.text if isinstance(item, TextItem) else ""
+        shape.append((item.label.value, text, chain))
     return shape
 
 

@@ -529,9 +529,8 @@ def _promote_list_item(
         for ref in trailing:
             ref.resolve(document).parent = tail.get_ref()
         group.children = group.children[: position + 1]
-    document.delete_items(node_items=[item])
-    if not group.children:
-        document.delete_items(node_items=[group])
+    # One call: each one walks the whole document. A first item leaves the group empty.
+    document.delete_items(node_items=[item, group] if position == 0 else [item])
     return heading
 
 
