@@ -1792,7 +1792,9 @@ def test_handle_text_elements_heading_defaults_to_non_numbered_when_style_missin
     )
     monkeypatch.setattr(backend, "_get_numId_and_ilvl", lambda paragraph: (None, None))
 
-    def fake_add_heading(doc, level, text, is_numbered_style, numid=None, ilevel=None):
+    def fake_add_heading(
+        doc, level, text, is_numbered_style, numid=None, ilevel=None, equations=None
+    ):
         captured["heading"] = (level, text, is_numbered_style)
         return []
 
@@ -2737,6 +2739,40 @@ def test_list_returning_to_starting_level_zero_still_works(documents):
     assert group_of_d.get_ref() == group_of_b.get_ref()
 
 
+def test_nested_list_items_separated_by_empty_paragraphs_keep_hierarchy(documents):
+    """Sub-items separated by empty paragraphs must remain nested under their parent.
+
+    Regression for #4947: intervening empty spacer paragraphs used to reset or flatten
+    subsequent sub-items into root list siblings.
+    """
+    doc = next(item[1] for item in documents if item[0].name == "docx_lists.docx")
+
+    list_items = _list_items_in_section(
+        doc, "Test 13: Nested list items separated by empty paragraphs"
+    )
+    assert [item.text for item in list_items] == [
+        "Prepare the site",
+        "Clear debris",
+        "Level the ground",
+        "Install the inverter",
+        "Mount the bracket",
+    ]
+
+    # Sub-items 1.1 and 1.2 nest under "Prepare the site"
+    sub_group_1 = list_items[1].parent.resolve(doc)
+    assert list_items[2].parent == sub_group_1.get_ref()
+    assert sub_group_1.parent == list_items[0].get_ref()
+
+    # Sub-item 2.1 nests under "Install the inverter"
+    sub_group_2 = list_items[4].parent.resolve(doc)
+    assert sub_group_2.parent == list_items[3].get_ref()
+
+    # Root items share the top-level list group
+    assert list_items[0].parent == list_items[3].parent
+    assert sub_group_1.get_ref() != list_items[0].parent
+    assert sub_group_2.get_ref() != list_items[3].parent
+
+
 def _docx_with_fragment_only_rel():
     """Build a minimal DOCX whose ``word/_rels/document.xml.rels`` contains a
     fragment-only ``Target`` (``#bookmark``).
@@ -3368,6 +3404,25 @@ def test_equation_next_to_symbol_font_text_is_kept(tmp_path):
     assert cell_texts == ["\N{GREEK SMALL LETTER ALPHA}$x=1$", "b"]
 
 
+def test_inline_unicode_equation_uses_math_mode(tmp_path: Path) -> None:
+    omath = (
+        '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:r><m:t>x→0</m:t></m:r></m:oMath>"
+    )
+    docx_path = tmp_path / "inline_unicode_equation.docx"
+    document = Document()
+    paragraph = document.add_paragraph("As ")
+    paragraph._p.append(parse_xml(omath))
+    paragraph.add_run(", the limit exists.")
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert formulas == [r"x \rightarrow 0"]
+    assert r"As $x \rightarrow 0$, the limit exists." in doc.export_to_markdown()
+
+
 @pytest.mark.parametrize(
     ("filename", "image_path"),
     [
@@ -3749,6 +3804,101 @@ def test_equation_delimiter_and_fraction_edge_cases(tmp_path, inner_xml, expecte
     assert [(item.label, item.text) for item in doc.texts] == [
         (DocItemLabel.FORMULA, expected)
     ]
+
+
+@pytest.mark.parametrize(
+    ("border_box_xml", "expected"),
+    [
+        pytest.param(
+            "<m:borderBox><m:e><m:r><m:t>E=mc^2</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{E=mc^2}",
+            id="default-box",
+        ),
+        pytest.param(
+            '<m:borderBox><m:borderBoxPr><m:hideTop m:val="0"/></m:borderBoxPr>'
+            "<m:e><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>"
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e></m:borderBox>",
+            r"\boxed{\frac{a}{b}}",
+            id="nested-fraction",
+        ),
+        pytest.param(
+            '<m:borderBox><m:borderBoxPr><m:hideTop m:val="1"/></m:borderBoxPr>'
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{x+1}",
+            id="partial-hidden-sides",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            '<m:hideTop m:val="1"/><m:hideBot m:val="1"/>'
+            '<m:hideLeft m:val="1"/><m:hideRight m:val="1"/>'
+            '<m:strikeBLTR m:val="1"/></m:borderBoxPr>'
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="all-sides-hidden-explicit",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            "<m:hideTop/><m:hideBot/><m:hideLeft/><m:hideRight/>"
+            "</m:borderBoxPr>"
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="all-sides-hidden-implicit-on",
+        ),
+        pytest.param(
+            "<m:r><m:t>a+</m:t></m:r><m:borderBox><m:e/></m:borderBox>",
+            "a+",
+            id="empty-border-box",
+        ),
+    ],
+)
+def test_equation_border_box_preserves_formula(
+    tmp_path, border_box_xml: str, expected: str
+):
+    """A boxed formula keeps its expression as \\boxed{...} unless all sides are hidden."""
+    omath_para = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<m:oMath>{border_box_xml}</m:oMath>"
+        "</m:oMathPara>"
+    )
+    docx_path = tmp_path / "equation_border_box.docx"
+    document = Document()
+    document.add_paragraph()._p.append(parse_xml(omath_para))
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
+
+
+def test_inline_border_box_equation_keeps_order_and_export(tmp_path):
+    """An inline boxed equation stays in paragraph order instead of vanishing."""
+    document = Document()
+    paragraph = document.add_paragraph("Result: ")
+    paragraph._p.append(
+        parse_xml(
+            '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<m:borderBox><m:e><m:r><m:t>x=42</m:t></m:r></m:e></m:borderBox>"
+            "</m:oMath>"
+        )
+    )
+    paragraph.add_run(" holds.")
+
+    doc = _convert_built(document, tmp_path)
+
+    assert [(item.label, item.text.strip()) for item in doc.texts] == [
+        (DocItemLabel.TEXT, "Result:"),
+        (DocItemLabel.FORMULA, r"\boxed{x=42}"),
+        (DocItemLabel.TEXT, "holds."),
+    ]
+    markdown = doc.export_to_markdown()
+    assert (
+        markdown.index("Result:")
+        < markdown.index(r"\boxed{x=42}")
+        < markdown.index("holds.")
+    )
 
 
 def test_symbol_font_case_and_whitespace_resilience(tmp_path):

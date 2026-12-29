@@ -1,22 +1,23 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Regression tests for JATS table footnotes (table-wrap-foot/fn), issue #4796.
+"""Regression tests for JATS table footnotes (direct or grouped), issue #4796.
 
 Contract:
 
-* Each nonempty fn directly under table-wrap/table-wrap-foot becomes exactly
-  one FOOTNOTE TextItem whose parent is the table, and the table references it
-  from TableItem.footnotes in source order.
+* Each nonempty fn under table-wrap/table-wrap-foot, directly or in an immediate
+  fn-group, becomes exactly one FOOTNOTE TextItem whose parent is the table,
+  and the table references it from TableItem.footnotes in source order.
 * Each note is an empty FOOTNOTE item whose children are inline FOOTNOTE/FORMULA
   runs, also for a single plain, styled, or linked run. The runs keep the source
   whitespace between them, so their texts concatenate to the note text.
-* A bare p under table-wrap-foot and existing fn-group handling stay unchanged.
+* A bare p under table-wrap-foot and article-level fn-group handling stay unchanged.
 
 All XML below is original synthetic content.
 """
 
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from docling_core.transforms.chunker import HierarchicalChunker
@@ -139,6 +140,118 @@ def test_simple_table_footnote_is_one_wrapper_owned_by_table():
     assert [t.text for t in _all_footnote_texts(doc) if t.text] == [
         "Values are means of three runs."
     ]
+
+
+def test_grouped_table_notes_preserve_rich_content_and_exports(tmp_path: Path) -> None:
+    foot = (
+        '<fn-group><fn id="g1"><label>QUALIFIER:</label>'
+        "<p>counts exclude <italic>withdrawn</italic> observations.</p></fn>"
+        '<fn id="g2"><label>SOURCE:</label><p>see '
+        '<ext-link xlink:href="https://example.org/synthetic-method">'
+        "synthetic method</ext-link>.</p></fn></fn-group>"
+    )
+    doc = _convert(
+        _table_wrap("t1", "Table 1", "Grouped notes.", "Alpha", foot)
+        + "<p>AFTER: not a table note.</p>"
+    )
+    assert len(doc.tables) == 1
+    assert len(doc.tables[0].footnotes) == 2
+
+    json_path = tmp_path / "grouped-notes.json"
+    doc.save_as_json(json_path)
+    restored = DoclingDocument.load_from_json(json_path)
+    assert restored.tables[0].footnotes == doc.tables[0].footnotes
+    for converted in (doc, restored):
+        table = converted.tables[0]
+        notes = _footnotes(converted, table)
+        assert len(notes) == 2
+        assert [_note_text(converted, n) for n in notes] == [
+            "QUALIFIER: counts exclude withdrawn observations.",
+            "SOURCE: see synthetic method.",
+        ]
+        for note in notes:
+            _assert_wrapper(table, note)
+        runs = _runs(converted, notes[0])
+        emphasis = next(r for r in runs if r.text == "withdrawn")
+        assert emphasis.formatting is not None and emphasis.formatting.italic
+        link = next(r for r in _runs(converted, notes[1]) if r.hyperlink)
+        assert str(link.hyperlink) == "https://example.org/synthetic-method"
+        assert len([t for t in _all_footnote_texts(converted) if t.text == ""]) == 2
+        assert not any(g.name == "footnotes" for g in converted.groups)
+        assert not any(t.label == DocItemLabel.SECTION_HEADER for t in converted.texts)
+        after = next(t for t in converted.texts if t.text == "AFTER: not a table note.")
+        assert after.parent is not None and after.parent.cref != table.self_ref
+
+        # Core currently emits extra Markdown blank lines and empty HTML footnote
+        # containers. Check visible content and order, not those serializer details.
+        md = converted.export_to_markdown()
+        _assert_ordered(md, "| Alpha", "QUALIFIER:", "*withdrawn*", "SOURCE:", "AFTER:")
+        html = converted.export_to_html()
+        _assert_ordered(
+            html, "</table>", "QUALIFIER:", "<em>withdrawn</em>", "SOURCE:", "AFTER:"
+        )
+        for output in (md, html):
+            for marker in ("QUALIFIER:", "withdrawn", "SOURCE:", "synthetic method"):
+                assert output.count(marker) == 1
+            assert output.count("https://example.org/synthetic-method") == 1
+
+
+def test_mixed_direct_and_grouped_notes_keep_order_and_table_ownership() -> None:
+    foot = (
+        "<fn><p>Note A.</p></fn>"
+        "<fn-group><fn><p>Note B.</p></fn><fn><p>Note C.</p></fn></fn-group>"
+        "<fn><p>Note D.</p></fn>"
+        "<fn-group><fn/><fn><p> </p><p><!-- empty --></p></fn>"
+        "<fn><p>Note E.</p></fn></fn-group>"
+    )
+    doc = _convert(
+        _table_wrap("t1", "Table 1", "Mixed notes.", "Alpha", foot)
+        + "<p>Between tables.</p>"
+        + _table_wrap(
+            "t2",
+            "Table 2",
+            "Other notes.",
+            "Beta",
+            "<fn-group><fn><p>Note F.</p></fn></fn-group>",
+        )
+        + _table_wrap(
+            "t3",
+            "Table 3",
+            "Empty group.",
+            "Gamma",
+            "<fn-group/><fn-group><fn/><fn><p> </p></fn></fn-group>",
+        )
+        + "<p>After tables.</p>"
+    )
+    assert len(doc.tables) == 3
+    first, second, empty = doc.tables
+    first_notes = _footnotes(doc, first)
+    second_notes = _footnotes(doc, second)
+    expected = [f"Note {letter}." for letter in "ABCDE"]
+    assert [_note_text(doc, n) for n in first_notes] == expected
+    assert [_note_text(doc, n) for n in second_notes] == ["Note F."]
+    assert empty.footnotes == []
+    for table, notes in ((first, first_notes), (second, second_notes)):
+        for note in notes:
+            _assert_wrapper(table, note)
+    assert [t.text for t in _all_footnote_texts(doc) if t.text] == [
+        *expected,
+        "Note F.",
+    ]
+
+    for output in (doc.export_to_markdown(), doc.export_to_html()):
+        _assert_ordered(
+            output,
+            "Alpha",
+            *expected,
+            "Between tables.",
+            "Beta",
+            "Note F.",
+            "Gamma",
+            "After tables.",
+        )
+        for text in [*expected, "Note F."]:
+            assert output.count(text) == 1
 
 
 def test_literal_xref_note_stays_one_plain_wrapper():

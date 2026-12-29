@@ -395,6 +395,23 @@ pipeline_options.asr_options = asr_model_specs.GRANITE_SPEECH_5_0_2B_MLX_AUDIO
 
 The rest of the setup — the `DocumentConverter` from [Basic usage](#basic-usage) — is unchanged.
 
+### Selecting a preset by name
+
+Each model has a preset with an ID, such as `whisper_turbo` or `parakeet_ctc_1_1b`, which is also its name in the CLI `--asr-model` option. A preset selects its backend as described in [Automatic backend selection](#automatic-backend-selection). Use `InlineAsrOptions.list_preset_ids()` to list the IDs, `InlineAsrOptions.get_preset()` to get a preset's name and description, and `InlineAsrOptions.from_preset()` to get a new copy of the options of a preset. Pass `device` to select the backend for a specific accelerator. `whisper_tiny` gives the default options of `AsrPipelineOptions`. For a specific backend, use the SDK constants below; the CLI accepts their lower-case names.
+
+```python
+from docling.datamodel.accelerator_options import AcceleratorDevice
+from docling.datamodel.pipeline_options_asr_model import InlineAsrOptions
+
+print(InlineAsrOptions.list_preset_ids())  # ['granite_speech_5_0_2b', ..., 'whisper_turbo']
+print(InlineAsrOptions.get_preset("parakeet_ctc_1_1b").name)  # Parakeet CTC 1.1B
+
+pipeline_options.asr_options = InlineAsrOptions.from_preset("whisper_turbo")
+pipeline_options.asr_options = InlineAsrOptions.from_preset(
+    "parakeet_ctc_1_1b", device=AcceleratorDevice.CPU
+)
+```
+
 ### Speech models
 
 These presets run on Transformers or, when the model has an export, on `mlx-audio`. The SDK constants are in `docling.datamodel.asr_model_specs`; the CLI names are their lower-case names. [Automatic backend selection](#automatic-backend-selection) explains how a preset selects its backend, and the [Installation](#installation) table shows the extras.

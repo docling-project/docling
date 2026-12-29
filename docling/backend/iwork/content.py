@@ -426,6 +426,28 @@ def label_for_style(style_name: str | None) -> tuple[DocItemLabel, int | None]:
     return DocItemLabel.TEXT, None
 
 
+def titled(block: Block, label: DocItemLabel) -> Block:
+    """Relabel a paragraph by the drawable it sits in, not by its style name.
+
+    A Keynote theme or a Numbers template names its paragraph styles in the
+    language it was written in, so a style called "Title" is not something a
+    reader can rely on seeing. Numbers' own templates also set whole sentences of
+    explanation in a style called "Heading". The drawable is reliable, and it is
+    what decides here; a list item is left alone, since it is already labelled by
+    the marker it carries.
+
+    Args:
+        block: One block read out of a placeholder or a drawable.
+        label: The label to give it, if it is a paragraph.
+
+    Returns:
+        The block, relabelled where that means anything.
+    """
+    if not isinstance(block, Paragraph) or block.list_label is not None:
+        return block
+    return block._replace(label=label, level=None)
+
+
 def authored(author: str | None, text: str) -> str:
     """Prefix a comment with its author, the way the Word backend renders one."""
     return f"[author: {author}]: {text}" if author else text

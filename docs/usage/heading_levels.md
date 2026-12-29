@@ -33,7 +33,7 @@ On a paper with numbered sections, that turns a flat run of headings into (abrid
 
 ```text
 L1  TableFormer: Table Structure Understanding with Transformers.
-  L2  Abstract
+L1  Abstract
 L1  1. Introduction
 L1  4. The TableFormer model
   L2  4.1. Model architecture.
@@ -194,6 +194,24 @@ page. They are ranked by font size first and then — when `use_font_style` is o
 and letter case, so headings that share a size are still separated: bold above regular, upright
 above italic, all caps above mixed case.
 
+When the document also has numbered headings, the style rank of an unnumbered heading is not used
+as its level directly. Style and numbering each count their levels from 1, so style level 3 and
+numbering level 3 are not necessarily the same depth. Docling therefore compares the style of each
+unnumbered heading with the typical style of the numbered headings at each level:
+
+| The unnumbered heading is styled… | It gets… |
+| --------------------------------- | -------- |
+| like the numbered headings of one level | that level |
+| between the styles of two levels | the upper of the two, so the numbered headings after it nest below it |
+| more prominently than every numbered heading | the top level |
+| less prominently than every numbered heading | a level below the deepest numbered level |
+
+The numbered headings keep their levels. For example, a title set between `II. General Terms` and
+the `1.`, `2.`, `3.` sections that follow it gets the level of `II.`, so the sections nest below it
+and not beside it. This placement needs at least two numbered headings with a known style. A
+single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
+scale for the others.
+
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than
 the declared point size. "Securing and protecting" therefore measures a couple of points taller
@@ -232,7 +250,9 @@ The third row is also where the ambiguity rule shows up: it is the `(ii)` that m
 Drop it and the lone `(i)` reads as the letter *i*, landing at the same level as `(a)`.
 
 The same compression applies to style: if every heading in a document is bold, weight adds no
-levels at all. Levels deeper than `max_level` (6 by default) are clamped.
+levels at all. In a document that mixes numbered and unnumbered headings, the unnumbered ones are
+placed on the numbering levels, as [Visual style](#visual-style) describes. Levels deeper than
+`max_level` (6 by default) are clamped.
 
 ## What the stage changes
 

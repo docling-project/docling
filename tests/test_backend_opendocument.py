@@ -12,6 +12,7 @@ This module includes two types of tests:
 
 from __future__ import annotations
 
+import base64
 import logging
 import sys
 import zipfile
@@ -41,9 +42,11 @@ from docling.backend.opendocument_backend import (
     OdsDocumentBackend,
     OdtDocumentBackend,
 )
+from docling.datamodel.backend_options import OdsBackendOptions
 from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
-from docling.document_converter import DocumentConverter
+from docling.document_converter import DocumentConverter, OdsFormatOption
+from tests.fakes.image_server import PNG_1X1, SERVER_IP, local_server, use_test_network
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -729,6 +732,81 @@ def test_ods_table_cell_image_creates_rich_cell_picture(tmp_path: Path):
     assert pictures[0].image is not None
 
 
+def _build_ods_with_cell_image_frame(path: Path, frame: Frame) -> Path:
+    doc = OdfDocument("spreadsheet")
+    body = doc.body
+    body.clear()
+    table = Table("ImageCell", width=1, height=1)
+    row = Row()
+    cell = Cell()
+    cell.append(frame)
+    row.append_cell(cell)
+    table.append_row(row)
+    body.append(table)
+    doc.save(str(path))
+    return path
+
+
+def _rich_cell_pictures(result_doc: DoclingDocument) -> list[PictureItem]:
+    table = result_doc.tables[0]
+    cell = table.data.table_cells[0]
+    assert isinstance(cell, RichTableCell)
+    group = cell.ref.resolve(result_doc)
+    child_items = [child.resolve(result_doc) for child in group.children]
+    return [item for item in child_items if isinstance(item, PictureItem)]
+
+
+def test_ods_table_cell_data_uri_image_creates_rich_cell_picture(tmp_path: Path):
+    data_uri = "data:image/png;base64," + base64.b64encode(PNG_1X1).decode("ascii")
+    frame = Frame.image_frame(data_uri, size=("1cm", "1cm"))
+    img_el = frame.get_element("draw:image")
+    assert img_el is not None
+    img_el.set_attribute("draw:mime-type", "image/png")
+
+    path = _build_ods_with_cell_image_frame(tmp_path / "data_uri_cell.ods", frame)
+
+    res = DocumentConverter(allowed_formats=[InputFormat.ODS]).convert(path)
+    pictures = _rich_cell_pictures(res.document)
+    assert len(pictures) == 1
+    assert pictures[0].image is not None
+
+
+def test_ods_table_cell_remote_image_respects_enable_remote_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    use_test_network(monkeypatch, {"images.test": [SERVER_IP]})
+    with local_server() as server:
+        server.files = {"/cell.png": PNG_1X1}
+        frame = Frame.image_frame(
+            server.url("images.test", "/cell.png"), size=("1cm", "1cm")
+        )
+        path = _build_ods_with_cell_image_frame(tmp_path / "remote_cell.ods", frame)
+
+        blocked = DocumentConverter(
+            allowed_formats=[InputFormat.ODS],
+            format_options={
+                InputFormat.ODS: OdsFormatOption(
+                    backend_options=OdsBackendOptions(enable_remote_fetch=False)
+                )
+            },
+        ).convert(path)
+        assert server.paths() == []
+        assert _rich_cell_pictures(blocked.document) == []
+
+        allowed = DocumentConverter(
+            allowed_formats=[InputFormat.ODS],
+            format_options={
+                InputFormat.ODS: OdsFormatOption(
+                    backend_options=OdsBackendOptions(enable_remote_fetch=True)
+                )
+            },
+        ).convert(path)
+        assert server.paths() == ["/cell.png"]
+        pictures = _rich_cell_pictures(allowed.document)
+        assert len(pictures) == 1
+        assert pictures[0].image is not None
+
+
 @pytest.mark.parametrize("kind", ["odt", "odp", "ods"])
 def test_cmyk_picture_is_kept(tmp_path: Path, kind: str):
     # PNG can't store CMYK, so the picture must be converted rather than dropped.
@@ -803,6 +881,130 @@ def test_odt_ordered_nested_list(tmp_path: Path):
     ]
     nested_group = list_items[1].parent.resolve(res.document)
     assert nested_group.parent == list_items[0].get_ref()
+
+
+@pytest.mark.parametrize(
+    ("attributes", "item_count", "expected_markers"),
+    [
+        pytest.param(
+            {"style:num-format": "a", "style:num-suffix": "."},
+            4,
+            ["a.", "b.", "c.", "d."],
+            id="lower_letter",
+        ),
+        pytest.param(
+            {"style:num-format": "a"},
+            4,
+            ["a.", "b.", "c.", "d."],
+            id="letter_default_suffix",
+        ),
+        pytest.param(
+            {"style:num-format": "a", "style:num-prefix": "("},
+            4,
+            ["(a", "(b", "(c", "(d"],
+            id="prefix_without_suffix",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "A",
+                "style:num-prefix": "(",
+                "style:num-suffix": ")",
+            },
+            4,
+            ["(A)", "(B)", "(C)", "(D)"],
+            id="upper_letter_prefix",
+        ),
+        pytest.param(
+            {"style:num-format": "i", "style:num-suffix": "."},
+            4,
+            ["i.", "ii.", "iii.", "iv."],
+            id="lower_roman",
+        ),
+        pytest.param(
+            {"style:num-format": "I", "style:num-suffix": "."},
+            4,
+            ["I.", "II.", "III.", "IV."],
+            id="upper_roman",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "i",
+                "style:num-suffix": ".",
+                "text:start-value": "4",
+            },
+            4,
+            ["iv.", "v.", "vi.", "vii."],
+            id="roman_start_value",
+        ),
+        pytest.param(
+            {"style:num-format": "a", "style:num-suffix": "."},
+            28,
+            [f"{chr(ord('a') + index)}." for index in range(26)] + ["aa.", "ab."],
+            id="letters_past_z",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "a",
+                "style:num-suffix": ".",
+                "style:num-letter-sync": "true",
+            },
+            28,
+            [f"{chr(ord('a') + index)}." for index in range(26)] + ["aa.", "bb."],
+            id="letters_past_z_letter_sync",
+        ),
+        pytest.param(
+            {"fo:num-format": "A", "style:num-suffix": "."},
+            4,
+            ["1.", "2.", "3.", "4."],
+            id="fo_num_format_ignored",
+        ),
+        pytest.param(
+            {
+                "style:num-format": "i",
+                "style:num-suffix": ".",
+                "text:start-value": "9" * 30,
+            },
+            2,
+            [f"{'9' * 30}.", f"{int('9' * 30) + 1}."],
+            id="roman_hostile_start_value",
+        ),
+    ],
+)
+def test_odt_list_marker_follows_num_format(
+    tmp_path: Path,
+    attributes: dict[str, str],
+    item_count: int,
+    expected_markers: list[str],
+):
+    path = tmp_path / "list_marker.odt"
+    doc = OdfDocument("text")
+    doc.body.clear()
+    style = Style("list", name="Numbered")
+    style.set_level_style(1, num_format="1", suffix=".")
+    level_style = style.get_level_style(1)
+    level_style.del_attribute("fo:num-format")
+    level_style.del_attribute("style:num-suffix")
+    for name, value in attributes.items():
+        level_style.set_attribute(name, value)
+    doc.insert_style(style)
+
+    odf_list = OdfList(style="Numbered")
+    for index in range(1, item_count + 1):
+        odf_list.append(ListItem(f"item {index}"))
+    doc.body.append(odf_list)
+    doc.save(str(path))
+
+    result = DocumentConverter(allowed_formats=[InputFormat.ODT]).convert(path)
+    list_items = [
+        item
+        for item, _level in result.document.iterate_items()
+        if isinstance(item, TextItem) and item.label == "list_item"
+    ]
+
+    assert [(item.text, item.enumerated, item.marker) for item in list_items] == [
+        (f"item {index}", True, marker)
+        for index, marker in enumerate(expected_markers, start=1)
+    ]
 
 
 def test_odt_text_document_nested_lists():
