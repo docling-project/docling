@@ -118,6 +118,8 @@ class KeywordLexicon:
             r"§+\s*[0-9.]+"
             r"|\(?\d+(?:\.\d+)+(?=[\s.)\]]|[:\-\u2013\u2014](?=\s|$)|$)"
             r"|\(?\d+(?:\s*(?:\.(?!\d)|[)\]]|[:\-\u2013\u2014](?=\s|$)))"
+            # A bare number can be a section number ("1 API"), but four digits are a year.
+            r"|\d{1,3}(?=\s)"
             r")[\s.:)\-\u2013\u2014]*"
         )
         self._leading_letter = re.compile(
