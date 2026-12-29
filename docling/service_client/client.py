@@ -135,10 +135,12 @@ from docling.service_client.exceptions import (
 )
 from docling.service_client.job import ConversionJob, _JobHandlers
 from docling.service_client.watchers import (
+    WS_DEFAULT_POLL_INTERVAL,
     PollingWatcher,
     StatusWatcher,
     WebSocketWatcher,
     _poll_sleep_duration,
+    _validate_ws_poll_interval,
     is_terminal_task_status,
 )
 from docling.utils.image_utils import open_image
@@ -367,6 +369,7 @@ class _BaseDoclingServiceClient:
         ws_fallback_to_poll: bool = True,
         poll_server_wait: float = 5.0,
         poll_client_interval: float | None = None,
+        ws_poll_interval: float = WS_DEFAULT_POLL_INTERVAL,
         job_timeout: float = 300.0,
         max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
         http_retries: int = 3,
@@ -392,6 +395,7 @@ class _BaseDoclingServiceClient:
         self._poll_client_interval = (
             poll_server_wait if poll_client_interval is None else poll_client_interval
         )
+        self._ws_poll_interval = _validate_ws_poll_interval(ws_poll_interval)
         self._job_timeout = job_timeout
         self._max_concurrency = self._validate_concurrency(
             max_concurrency, name="max_concurrency"
@@ -1530,6 +1534,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         ws_fallback_to_poll: bool = True,
         poll_server_wait: float = 5.0,
         poll_client_interval: float | None = None,
+        ws_poll_interval: float = WS_DEFAULT_POLL_INTERVAL,
         job_timeout: float = 300.0,
         max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
         http_retries: int = 3,
@@ -1549,6 +1554,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             ws_fallback_to_poll=ws_fallback_to_poll,
             poll_server_wait=poll_server_wait,
             poll_client_interval=poll_client_interval,
+            ws_poll_interval=ws_poll_interval,
             job_timeout=job_timeout,
             max_concurrency=max_concurrency,
             http_retries=http_retries,
@@ -1591,6 +1597,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             connect_timeout=self._http_connect_timeout,
             default_timeout=self._job_timeout,
             additional_headers=ws_headers,
+            ws_poll_interval=self._ws_poll_interval,
         )
 
     def __enter__(self) -> DoclingServiceClient:
@@ -2981,6 +2988,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             ws_fallback_to_poll=self._ws_fallback_to_poll,
             poll_server_wait=self._poll_server_wait,
             poll_client_interval=self._poll_client_interval,
+            ws_poll_interval=self._ws_poll_interval,
             job_timeout=self._job_timeout,
             max_concurrency=self._max_concurrency,
             http_retries=self._http_retries,

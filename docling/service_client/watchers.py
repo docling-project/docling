@@ -31,6 +31,7 @@ _logger = logging.getLogger(__name__)
 TERMINAL_TASK_STATUSES: set[str] = {"success", "failure"}
 WS_MAX_RECONNECT_ATTEMPTS = 3
 WS_RECONNECT_BACKOFF_BASE_SECONDS = 1.0
+WS_DEFAULT_POLL_INTERVAL = 0.5
 
 
 def is_terminal_task_status(status: TaskStatusResponse) -> bool:
@@ -45,6 +46,27 @@ def _poll_sleep_duration(
     if remaining <= 0:
         return 0.0
     return max(0.0, min(poll_interval, remaining) - elapsed)
+
+
+def _validate_ws_poll_interval(ws_poll_interval: float) -> float:
+    if ws_poll_interval < 0:
+        raise ValueError(
+            f"ws_poll_interval must be non-negative, got {ws_poll_interval}."
+        )
+    return ws_poll_interval
+
+
+def _ws_next_delay(
+    next_sent_at: float | None, ws_poll_interval: float, deadline: float
+) -> float:
+    if ws_poll_interval <= 0:
+        return 0.0
+    reference = time.monotonic() if next_sent_at is None else next_sent_at
+    return _poll_sleep_duration(
+        poll_started=reference,
+        poll_interval=ws_poll_interval,
+        deadline=deadline,
+    )
 
 
 def _process_ws_envelope(
@@ -173,6 +195,7 @@ class WebSocketWatcher:
         connect_timeout: float,
         default_timeout: float,
         additional_headers: dict[str, str] | None = None,
+        ws_poll_interval: float = WS_DEFAULT_POLL_INTERVAL,
     ) -> None:
         self._ws_url_for_task = ws_url_for_task
         self._poll_fallback = poll_fallback
@@ -180,6 +203,7 @@ class WebSocketWatcher:
         self._connect_timeout = connect_timeout
         self._default_timeout = default_timeout
         self._additional_headers = additional_headers or {}
+        self._ws_poll_interval = _validate_ws_poll_interval(ws_poll_interval)
 
     def iter_updates(
         self, task_id: str, timeout: float | None = None
@@ -254,12 +278,11 @@ class WebSocketWatcher:
             close_timeout=self._connect_timeout,
             additional_headers=self._additional_headers,
         ) as websocket:
+            next_sent_at: float | None = None
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise TaskTimeoutError(
-                        f"Timed out waiting for task {task_id} after {timeout:.2f}s."
-                    )
+                    raise _task_timeout_error(task_id, timeout)
 
                 raw_message = websocket.recv(timeout=remaining)
                 envelope = WebsocketMessage.model_validate_json(raw_message)
@@ -278,7 +301,17 @@ class WebSocketWatcher:
                 # the server later consumes as a request for a post-terminal
                 # UPDATE, causing a send-after-close RuntimeError.
                 if envelope.message == MessageKind.UPDATE:
+                    sleep_for = _ws_next_delay(
+                        next_sent_at=next_sent_at,
+                        ws_poll_interval=self._ws_poll_interval,
+                        deadline=deadline,
+                    )
+                    if sleep_for > 0:
+                        time.sleep(sleep_for)
+                        if deadline - time.monotonic() <= 0:
+                            raise _task_timeout_error(task_id, timeout)
                     try:
+                        next_sent_at = time.monotonic()
                         websocket.send("next")
                     except ConnectionClosedOK:
                         # The current server contract mixes request/response
@@ -363,6 +396,7 @@ class AsyncWebSocketWatcher:
         connect_timeout: float,
         default_timeout: float,
         additional_headers: dict[str, str] | None = None,
+        ws_poll_interval: float = WS_DEFAULT_POLL_INTERVAL,
     ) -> None:
         self._ws_url_for_task = ws_url_for_task
         self._poll_fallback = poll_fallback
@@ -370,6 +404,7 @@ class AsyncWebSocketWatcher:
         self._connect_timeout = connect_timeout
         self._default_timeout = default_timeout
         self._additional_headers = additional_headers or {}
+        self._ws_poll_interval = _validate_ws_poll_interval(ws_poll_interval)
 
     async def iter_updates(
         self, task_id: str, timeout: float | None = None
@@ -451,21 +486,18 @@ class AsyncWebSocketWatcher:
             close_timeout=self._connect_timeout,
             additional_headers=self._additional_headers,
         ) as websocket:
+            next_sent_at: float | None = None
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise TaskTimeoutError(
-                        f"Timed out waiting for task {task_id} after {timeout:.2f}s."
-                    )
+                    raise _task_timeout_error(task_id, timeout)
 
                 try:
                     raw_message = await asyncio.wait_for(
                         websocket.recv(), timeout=remaining
                     )
                 except asyncio.TimeoutError:
-                    raise TaskTimeoutError(
-                        f"Timed out waiting for task {task_id} after {timeout:.2f}s."
-                    )
+                    raise _task_timeout_error(task_id, timeout)
 
                 envelope = WebsocketMessage.model_validate_json(raw_message)
                 status = _process_ws_envelope(envelope, task_id)
@@ -478,7 +510,17 @@ class AsyncWebSocketWatcher:
                     return
 
                 if envelope.message == MessageKind.UPDATE:
+                    sleep_for = _ws_next_delay(
+                        next_sent_at=next_sent_at,
+                        ws_poll_interval=self._ws_poll_interval,
+                        deadline=deadline,
+                    )
+                    if sleep_for > 0:
+                        await asyncio.sleep(sleep_for)
+                        if deadline - time.monotonic() <= 0:
+                            raise _task_timeout_error(task_id, timeout)
                     try:
+                        next_sent_at = time.monotonic()
                         await websocket.send("next")
                     except ConnectionClosedOK:
                         return

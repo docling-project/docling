@@ -4277,6 +4277,241 @@ async def test_async_websocket_watcher_poll_fallback_gets_only_the_remaining_tim
     assert [u.task_status for u in updates] == ["success"]
 
 
+def test_websocket_watcher_throttles_next_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _RecordingClock(_FakeClock):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sleeps: list[float] = []
+
+        def sleep(self, seconds: float) -> None:
+            self.sleeps.append(seconds)
+            super().sleep(seconds)
+
+    clock = _RecordingClock()
+    monkeypatch.setattr(watchers_module, "time", clock)
+
+    # First two UPDATEs arrive immediately; third UPDATE arrives after a 0.8s
+    # server wait so no extra client sleep should happen before its "next".
+    messages = iter(
+        [
+            (0.0, MessageKind.CONNECTION, "pending"),
+            (0.0, MessageKind.UPDATE, "started"),
+            (0.0, MessageKind.UPDATE, "started"),
+            (0.8, MessageKind.UPDATE, "started"),
+            (0.0, MessageKind.UPDATE, "success"),
+        ]
+    )
+    sent_at: list[float] = []
+
+    class FakeWebSocket:
+        def __enter__(self) -> "FakeWebSocket":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        def recv(self, timeout: float | None = None) -> str:
+            wait, kind, status = next(messages)
+            clock.now += wait
+            return WebsocketMessage(
+                message=kind,
+                task=_status_response("task-1", status),
+            ).model_dump_json()
+
+        def send(self, message: str) -> None:
+            assert message == "next"
+            sent_at.append(clock.now)
+
+    monkeypatch.setattr(watchers_module, "connect", lambda *a, **kw: FakeWebSocket())
+
+    watcher = watchers_module.WebSocketWatcher(
+        ws_url_for_task=lambda tid: f"ws://fake/{tid}",
+        poll_fallback=None,
+        fallback_to_poll=False,
+        connect_timeout=0.1,
+        default_timeout=10.0,
+        ws_poll_interval=0.5,
+    )
+    updates = list(watcher.iter_updates("task-1"))
+
+    assert [u.task_status for u in updates] == [
+        "pending",
+        "started",
+        "started",
+        "started",
+        "success",
+    ]
+    assert clock.sleeps == [pytest.approx(0.5), pytest.approx(0.5)]
+    assert sent_at == [pytest.approx(0.5), pytest.approx(1.0), pytest.approx(1.8)]
+
+    # Explicit ws_poll_interval=0 disables throttling; negative values fail fast.
+    clock.now = 0.0
+    clock.sleeps.clear()
+    sent_at.clear()
+    messages = iter(
+        [
+            (0.0, MessageKind.UPDATE, "started"),
+            (0.0, MessageKind.UPDATE, "success"),
+        ]
+    )
+    unthrottled = watchers_module.WebSocketWatcher(
+        ws_url_for_task=lambda tid: f"ws://fake/{tid}",
+        poll_fallback=None,
+        fallback_to_poll=False,
+        connect_timeout=0.1,
+        default_timeout=10.0,
+        ws_poll_interval=0.0,
+    )
+    assert [u.task_status for u in unthrottled.iter_updates("task-1")] == [
+        "started",
+        "success",
+    ]
+    assert clock.sleeps == []
+    assert sent_at == [0.0]
+
+    with pytest.raises(ValueError, match="ws_poll_interval must be non-negative"):
+        watchers_module.WebSocketWatcher(
+            ws_url_for_task=lambda tid: f"ws://fake/{tid}",
+            poll_fallback=None,
+            fallback_to_poll=False,
+            connect_timeout=0.1,
+            default_timeout=10.0,
+            ws_poll_interval=-0.1,
+        )
+
+
+def test_websocket_watcher_throttle_respects_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    monkeypatch.setattr(watchers_module, "time", clock)
+    sent: list[str] = []
+
+    class FakeWebSocket:
+        def __enter__(self) -> "FakeWebSocket":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        def recv(self, timeout: float | None = None) -> str:
+            return WebsocketMessage(
+                message=MessageKind.UPDATE,
+                task=_status_response("task-1", "started"),
+            ).model_dump_json()
+
+        def send(self, message: str) -> None:
+            sent.append(message)
+
+    monkeypatch.setattr(watchers_module, "connect", lambda *a, **kw: FakeWebSocket())
+
+    watcher = watchers_module.WebSocketWatcher(
+        ws_url_for_task=lambda tid: f"ws://fake/{tid}",
+        poll_fallback=None,
+        fallback_to_poll=False,
+        connect_timeout=0.1,
+        default_timeout=0.3,
+        ws_poll_interval=1.0,
+    )
+    with pytest.raises(TaskTimeoutError, match=r"after 0\.30s"):
+        list(watcher.iter_updates("task-1"))
+
+    assert clock.now == pytest.approx(0.3)
+    assert sent == []
+
+
+@pytest.mark.anyio
+async def test_async_websocket_watcher_throttles_next_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _RecordingClock(_FakeClock):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sleeps: list[float] = []
+
+        def sleep(self, seconds: float) -> None:
+            self.sleeps.append(seconds)
+            super().sleep(seconds)
+
+    clock = _RecordingClock()
+
+    async def _clock_sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+
+    monkeypatch.setattr(watchers_module, "time", clock)
+    monkeypatch.setattr(watchers_module.asyncio, "sleep", _clock_sleep)
+
+    messages = iter(
+        [
+            (0.0, MessageKind.CONNECTION, "pending"),
+            (0.0, MessageKind.UPDATE, "started"),
+            (0.0, MessageKind.UPDATE, "started"),
+            (0.8, MessageKind.UPDATE, "started"),
+            (0.0, MessageKind.UPDATE, "success"),
+        ]
+    )
+    sent_at: list[float] = []
+
+    class FakeAsyncWebSocket:
+        async def __aenter__(self) -> "FakeAsyncWebSocket":
+            return self
+
+        async def __aexit__(self, *a) -> None:
+            return None
+
+        async def recv(self) -> str:
+            wait, kind, status = next(messages)
+            clock.now += wait
+            return WebsocketMessage(
+                message=kind,
+                task=_status_response("task-1", status),
+            ).model_dump_json()
+
+        async def send(self, message: str) -> None:
+            assert message == "next"
+            sent_at.append(clock.now)
+
+    monkeypatch.setattr(
+        watchers_module, "async_ws_connect", lambda *a, **kw: FakeAsyncWebSocket()
+    )
+
+    watcher = watchers_module.AsyncWebSocketWatcher(
+        ws_url_for_task=lambda tid: f"ws://fake/{tid}",
+        poll_fallback=None,
+        fallback_to_poll=False,
+        connect_timeout=0.1,
+        default_timeout=10.0,
+        ws_poll_interval=0.5,
+    )
+    updates = [u async for u in watcher.iter_updates("task-1")]
+
+    assert [u.task_status for u in updates] == [
+        "pending",
+        "started",
+        "started",
+        "started",
+        "success",
+    ]
+    assert clock.sleeps == [pytest.approx(0.5), pytest.approx(0.5)]
+    assert sent_at == [pytest.approx(0.5), pytest.approx(1.0), pytest.approx(1.8)]
+
+
+@pytest.mark.anyio
+async def test_service_clients_forward_ws_poll_interval() -> None:
+    with DoclingServiceClient(url=TEST_BASE_URL, ws_poll_interval=1.25) as client:
+        assert client._ws_watcher._ws_poll_interval == pytest.approx(1.25)
+        async_mirror = client._build_async_service_client()
+        async with async_mirror:
+            assert async_mirror._ws_watcher is not None
+            assert async_mirror._ws_watcher._ws_poll_interval == pytest.approx(1.25)
+
+    async with _ASYNC_CLIENT(url=TEST_BASE_URL, ws_poll_interval=0.75) as async_client:
+        assert async_client._ws_watcher is not None
+        assert async_client._ws_watcher._ws_poll_interval == pytest.approx(0.75)
+
+
 class _raise_os_error_ctx:
     """Async context manager that raises OSError on enter, simulating a broken WS."""
 
