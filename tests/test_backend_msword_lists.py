@@ -707,6 +707,139 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
     ]
 
 
+# Markers rendered by Microsoft Word 16.0 (Windows). Word swaps the two letter
+# formats: hindiVowels shows consonants and hindiConsonants shows vowels. The
+# largest counters check that a declared start value cannot make a long marker.
+_HINDI_MARKERS: list[tuple[str, int, str]] = [
+    ("hindiVowels", 0, ""),
+    ("hindiVowels", 1, "क"),
+    ("hindiVowels", 2, "ख"),
+    ("hindiVowels", 10, "ञ"),
+    ("hindiVowels", 37, "ह"),
+    ("hindiVowels", 38, "कक"),
+    ("hindiVowels", 60, "फफ"),
+    ("hindiVowels", 75, "ककक"),
+    ("hindiVowels", 304, "ज" * 9),
+    ("hindiVowels", 305, "क"),
+    ("hindiVowels", 2147483647, "र" * 8),
+    ("hindiConsonants", 0, ""),
+    ("hindiConsonants", 1, "अ"),
+    ("hindiConsonants", 2, "आ"),
+    ("hindiConsonants", 10, "ऎ"),
+    ("hindiConsonants", 16, "औ"),
+    ("hindiConsonants", 17, "अं"),
+    ("hindiConsonants", 18, "अः"),
+    ("hindiConsonants", 19, "अअ"),
+    ("hindiConsonants", 36, "अःअः"),
+    ("hindiConsonants", 60, "ऊऊऊऊ"),
+    ("hindiConsonants", 304, "औ" * 17),
+    ("hindiConsonants", 305, "अ"),
+    ("hindiConsonants", 2147483647, "अं" * 16),
+    ("hindiCounting", 0, "शून्य"),
+    ("hindiCounting", 1, "एक"),
+    ("hindiCounting", 2, "दो"),
+    ("hindiCounting", 10, "दस"),
+    ("hindiCounting", 21, "इक्कीस"),
+    ("hindiCounting", 36, "छतीस"),
+    ("hindiCounting", 60, "साठ"),
+    ("hindiCounting", 99, "निन्यानवे"),
+    ("hindiCounting", 100, "एक सौ"),
+    ("hindiCounting", 101, "एक सौ एक"),
+    ("hindiCounting", 120, "एक सौ बीस"),
+    ("hindiCounting", 999, "नौ सौ निन्यानवे"),
+    ("hindiCounting", 1000, "एक हजार"),
+    ("hindiCounting", 1101, "एक हजार एक सौ एक"),
+    ("hindiCounting", 2026, "दो हजार छब्बीस"),
+    ("hindiCounting", 9999, "नौ हजार नौ सौ निन्यानवे"),
+    ("hindiCounting", 10000, "एक"),
+    ("hindiCounting", 2147483647, "आठ हजार चार सौ सोलह"),
+]
+
+
+@pytest.mark.parametrize(
+    ("num_fmt", "counter", "expected"),
+    [
+        pytest.param(num_fmt, counter, expected, id=f"{num_fmt}-{counter}")
+        for num_fmt, counter, expected in _HINDI_MARKERS
+    ],
+)
+def test_format_enum_counter_hindi_num_fmt(num_fmt, counter, expected):
+    assert _format_enum_counter(counter, num_fmt) == expected
+
+
+def test_list_markers_follow_hindi_num_fmt_end_to_end():
+    """Hindi letter and counting levels must keep their markers through convert().
+
+    These formats used to be treated as non-numbered, so the list items came out
+    as bullets with an empty marker.
+    """
+
+    doc = Document()
+    numbering = doc.part.numbering_part.element
+
+    # The letter lists start on the last letter so they cross into repetition.
+    for num_id, num_fmt, start_val in (
+        ("901", "hindiVowels", 37),
+        ("902", "hindiConsonants", 18),
+        ("903", "hindiCounting", 99),
+    ):
+        abstract_num = OxmlElement("w:abstractNum")
+        abstract_num.set(qn("w:abstractNumId"), num_id)
+        lvl = OxmlElement("w:lvl")
+        lvl.set(qn("w:ilvl"), "0")
+        for tag, value in (
+            ("w:start", str(start_val)),
+            ("w:numFmt", num_fmt),
+            ("w:lvlText", "%1."),
+        ):
+            child = OxmlElement(tag)
+            child.set(qn("w:val"), value)
+            lvl.append(child)
+        abstract_num.append(lvl)
+        numbering.insert(0, abstract_num)
+        num = OxmlElement("w:num")
+        num.set(qn("w:numId"), num_id)
+        ref = OxmlElement("w:abstractNumId")
+        ref.set(qn("w:val"), num_id)
+        num.append(ref)
+        numbering.append(num)
+
+        for text in (f"{num_fmt} first", f"{num_fmt} second"):
+            paragraph = doc.add_paragraph(text, style="List Paragraph")
+            num_pr = OxmlElement("w:numPr")
+            for tag, value in (("w:ilvl", "0"), ("w:numId", num_id)):
+                child = OxmlElement(tag)
+                child.set(qn("w:val"), value)
+                num_pr.append(child)
+            paragraph._element.get_or_add_pPr().append(num_pr)
+
+    stream = BytesIO()
+    doc.save(stream)
+    stream.seek(0)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.DOCX,
+        backend=MsWordDocumentBackend,
+        filename="hindi_num_fmt_markers.docx",
+    )
+    converted = MsWordDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    items = [
+        (item.text, item.marker, item.enumerated)
+        for item, _ in converted.iterate_items()
+        if isinstance(item, ListItem)
+    ]
+
+    assert items == [
+        ("hindiVowels first", "ह.", True),
+        ("hindiVowels second", "कक.", True),
+        ("hindiConsonants first", "अः.", True),
+        ("hindiConsonants second", "अअ.", True),
+        ("hindiCounting first", "निन्यानवे.", True),
+        ("hindiCounting second", "एक सौ.", True),
+    ]
+
+
 def _make_empty_docx():
     """Return an in-memory .docx with no content."""
 

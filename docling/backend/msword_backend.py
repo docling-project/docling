@@ -241,6 +241,9 @@ _VISIBLE_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset(
         "japaneseCounting",
         "decimalFullWidth",
         "decimalEnclosedCircle",
+        "hindiVowels",
+        "hindiConsonants",
+        "hindiCounting",
     }
 )
 """OOXML numFmt values that produce visible list/heading markers."""
@@ -618,11 +621,89 @@ _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
 """East Asian ``w:numFmt`` values mapped to their counter renderers."""
 
 
+# Hindi numFmt rendering. ECMA-376 names these formats but does not list their
+# characters, so they follow the markers rendered by Microsoft Word 16.0
+# (Windows). Word swaps the two letter formats: hindiVowels shows consonants and
+# hindiConsonants shows vowels.
+_HINDI_CONSONANTS: Final[tuple[str, ...]] = tuple(
+    chr(code_point) for code_point in range(0x0915, 0x093A)
+)
+_HINDI_VOWELS: Final[tuple[str, ...]] = (
+    *(chr(code_point) for code_point in range(0x0905, 0x0915)),
+    "\u0905\u0902",
+    "\u0905\u0903",
+)
+_HINDI_LETTER_PERIOD: Final[int] = 304
+"""Word restarts the Hindi letter formats at the first letter after this value."""
+_HINDI_COUNTING_PERIOD: Final[int] = 9999
+"""Word restarts hindiCounting at one after this value."""
+
+# The words for 0-99. Hindi has a separate word for each of these numbers.
+_HINDI_COUNTING_WORDS: Final[tuple[str, ...]] = tuple(
+    """
+शून्य एक दो तीन चार पाँच छः सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह
+सत्रह अठ्ठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस
+अठ्ठाईस उन्तीस तीस इक्तीस बत्तीस तैंतीस चौंतीस पैंतीस छतीस सैंतीस अड़तीस
+उन्तालीस चालीस इक्तालीस बयालीस तैतालीस चवालीस पैंतालीस छियालीस सत्तालीस
+अड़तालीस उन्चास पचास इकावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अठ्ठावन उनसठ
+साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर एकहत्तर
+बहत्तर तिहत्तर चौहत्तर पछत्तर छिहत्तर सतहत्तर अठहत्तर उन्नासी अस्सी इक्यासी
+बयासी तिरासी चौरासी पचासी छियासी सत्तासी अठ्ठासी नवासी नब्बे इक्यानवे बानवे
+तिरानवे चौरानवे पछानवे छ्यानवे सत्तानवे अठ्ठानवे निन्यानवे
+""".split()
+)
+
+
+def _int_to_hindi_letter_marker(value: int, letters: tuple[str, ...]) -> str:
+    """Map a 1-based counter to Hindi letters, repeated after the last one.
+
+    The restart after ``_HINDI_LETTER_PERIOD`` also limits the marker length for
+    a large start value that the document declares. Word shows a blank for 0.
+    """
+    if value < 0:
+        return str(value)
+    if value == 0:
+        return ""
+    repeats, index = divmod((value - 1) % _HINDI_LETTER_PERIOD, len(letters))
+    return letters[index] * (repeats + 1)
+
+
+def _int_to_hindi_counting_marker(value: int) -> str:
+    """Render hindiCounting as Hindi number words, such as इक्कीस for 21."""
+    if value < 0:
+        return str(value)
+    if value == 0:
+        return _HINDI_COUNTING_WORDS[0]
+    thousands, rest = divmod((value - 1) % _HINDI_COUNTING_PERIOD + 1, 1000)
+    hundreds, rest = divmod(rest, 100)
+    parts: list[str] = []
+    if thousands > 0:
+        parts += [_HINDI_COUNTING_WORDS[thousands], "हजार"]
+    if hundreds > 0:
+        parts += [_HINDI_COUNTING_WORDS[hundreds], "सौ"]
+    if rest > 0:
+        parts.append(_HINDI_COUNTING_WORDS[rest])
+    return " ".join(parts)
+
+
+_HINDI_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
+    "hindiVowels": lambda value: _int_to_hindi_letter_marker(value, _HINDI_CONSONANTS),
+    "hindiConsonants": lambda value: _int_to_hindi_letter_marker(value, _HINDI_VOWELS),
+    "hindiCounting": _int_to_hindi_counting_marker,
+}
+"""Hindi ``w:numFmt`` values mapped to their counter renderers."""
+
+
 def _format_enum_counter(counter: int, num_fmt: str | None) -> str:
     """Render a list counter using an OOXML ``w:numFmt`` value."""
     cjk_formatter = _CJK_ENUM_FORMATTERS.get(num_fmt) if num_fmt is not None else None
     if cjk_formatter is not None and counter >= 0:
         return cjk_formatter(counter)
+    hindi_formatter = (
+        _HINDI_ENUM_FORMATTERS.get(num_fmt) if num_fmt is not None else None
+    )
+    if hindi_formatter is not None:
+        return hindi_formatter(counter)
     if num_fmt == "lowerLetter":
         return _int_to_letter_marker(counter)
     if num_fmt == "upperLetter":
