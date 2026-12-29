@@ -1,20 +1,24 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Tests for S/MIME messages.
+"""Tests for S/MIME messages, in MIME (.eml) and Outlook (.msg) files.
 
 The signed and the encrypted messages below come from OpenSSL (``openssl cms -sign
 -nodetach`` and ``openssl cms -encrypt``), with a key that was thrown away.
 """
 
+import struct
 import sys
 from base64 import b64decode, encodebytes
 from email import message_from_bytes
 from email.message import Message
 from io import BytesIO
 
+import mailparser
 import pytest
 from docling_core.types.doc import DoclingDocument
+from oxmsg import Message as OxMsgMessage
+from oxmsg.storage import Storage, Stream
 
 from docling.backend.utils.smime import read_smime_message
 from docling.datamodel.backend_options import EmailBackendOptions
@@ -368,6 +372,24 @@ def test_signed_text_does_not_get_the_headers_of_the_object_around_it():
     assert _texts(doc) == [*_HEADER_TEXTS, "Only text"]
 
 
+def test_calendar_with_an_unusable_charset_does_not_stop_the_conversion():
+    """Python has a text encoding "undefined" that raises an error for any text."""
+    entity = _ENTITY.replace(b"text/calendar;", b"text/calendar; charset=undefined;")
+
+    signed = _convert(_mail(_part(_sign(entity))))
+    unsigned = _convert(_mail(entity))
+
+    assert _texts(signed) == [
+        *_HEADER_TEXTS,
+        _TEXT,
+        "Attachments",
+        "invite.ics (text/calendar)",
+        "contract.pdf (application/pdf)",
+    ]
+    signed.origin = unsigned.origin
+    assert signed == unsigned
+
+
 @pytest.mark.parametrize(
     ("layers", "reason"), [(1, ""), (5, ""), (6, _TOO_MANY), (300, _TOO_MANY)]
 )
@@ -515,3 +537,288 @@ def test_signed_message_gets_the_class_of_the_input_message():
     parts = list(read_smime_message(message).message.walk())
 
     assert [type(part) for part in parts] == [MailParserMessage] * 4
+
+
+def _storage(
+    path: str,
+    header_size: int,
+    properties: dict[int, str | bytes | None],
+    children: tuple[Storage, ...] = (),
+) -> Storage:
+    """Build the storage of an Outlook object. None is a value whose stream is lost."""
+    table = bytearray(header_size)
+    streams = []
+    for prop_id, value in properties.items():
+        prop_type = 0x001F if isinstance(value, str) else 0x0102
+        data = value.encode("utf-16-le") if isinstance(value, str) else value
+        table += struct.pack("<HHIII", prop_type, prop_id, 0, len(data or b""), 0)
+        if data is not None:
+            name = f"{path}/__substg1.0_{prop_id:04X}{prop_type:04X}"
+            streams.append(Stream(name, data))
+    streams.append(Stream(f"{path}/__properties_version1.0", bytes(table)))
+    return Storage(path, tuple(streams), children)
+
+
+@pytest.fixture
+def convert_msg(monkeypatch: pytest.MonkeyPatch):
+    """Convert an Outlook message from its class, its attachments and its body."""
+
+    def convert(
+        message_class: str,
+        attachments: list[dict[int, str | bytes | None]],
+        body: str | None = None,
+    ) -> DoclingDocument:
+        properties: dict[int, str | bytes | None] = {
+            0x001A: message_class,
+            0x0037: "Contract Müller",
+            0x0C1A: "Alice",
+            0x5D01: "alice@example.com",
+        }
+        if body is not None:
+            properties[0x1000] = body
+        storages = tuple(
+            _storage(f"__attach_version1.0_#{index:08X}", 8, attachment)
+            for index, attachment in enumerate(attachments)
+        )
+        message = OxMsgMessage(_storage("", 32, properties, storages))
+        monkeypatch.setattr(OxMsgMessage, "load", lambda _: message)
+        return _convert(bytes.fromhex("d0cf11e0a1b11ae1"), name="mail.msg")
+
+    return convert
+
+
+def _attachment(
+    data: bytes | None, mime_type: str | None, name: str = "smime.p7m"
+) -> dict[int, str | bytes | None]:
+    attachment: dict[int, str | bytes | None] = {0x3701: data, 0x3707: name}
+    if mime_type is not None:
+        attachment[0x370E] = mime_type
+    return attachment
+
+
+def _clear_sign(entity: bytes) -> bytes:
+    return (
+        b"Content-Type: multipart/signed; boundary=S;\r\n"
+        b' protocol="application/pkcs7-signature"; micalg=sha-256\r\n\r\n--S\r\n'
+        + entity
+        + b"\r\n--S\r\nContent-Type: application/pkcs7-signature; name=smime.p7s\r\n"
+        b"Content-Transfer-Encoding: base64\r\n\r\nMIAG\r\n--S--\r\n"
+    )
+
+
+_CLEAR_SIGNED = _clear_sign(_ENTITY)
+_FIRST_PART = _CLEAR_SIGNED.index(_ENTITY)
+_MSG_HEADER_TEXTS = ["Contract Müller", "From: Alice <alice@example.com>"]
+
+
+@pytest.mark.parametrize(
+    ("message_class", "mime_type"),
+    [
+        ("IPM.Note.SMIME", "application/x-pkcs7-mime"),
+        ("IPM.Note.SMIME", "application/octet-stream"),
+        ("ipm.note.smime\x00", None),
+    ],
+)
+def test_msg_with_wrapped_signature_reads_the_signed_message(
+    convert_msg, message_class: str, mime_type: str | None
+):
+    """Outlook stores no body for such a message, only one attachment."""
+    texts = _texts(convert_msg(message_class, [_attachment(_SIGNED, mime_type)]))
+
+    assert texts[:3] == [*_MSG_HEADER_TEXTS, _TEXT]
+    assert "Handover" in texts
+    assert texts[-1] == "contract.pdf (application/pdf)"
+
+
+@pytest.mark.parametrize(
+    "message_class", ["IPM.Note.SMIME.MultipartSigned", "IPM.Note.SMIME"]
+)
+@pytest.mark.parametrize(
+    "repeated", [b"", b"MIME-Version: 1.0\r\nSubject: Contract Mueller\r\n"]
+)
+def test_msg_with_clear_signature_lists_the_real_attachments(
+    convert_msg, message_class: str, repeated: bytes
+):
+    """The attachment is the signed MIME entity, which can repeat message headers."""
+    attachment = _attachment(repeated + _CLEAR_SIGNED, "multipart/signed")
+
+    texts = _texts(convert_msg(message_class, [attachment], body="Copy of the text"))
+
+    subject = "Contract Mueller" if repeated else "Contract Müller"
+    assert texts[:3] == [subject, _MSG_HEADER_TEXTS[1], _TEXT]
+    assert "Handover" in texts
+    assert texts[-2:] == [
+        "contract.pdf (application/pdf)",
+        "smime.p7s (application/pkcs7-signature)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("data", "mime_type", "name", "reason"),
+    [
+        (_ENVELOPED, "application/pkcs7-mime", "smime.p7m", "is encrypted"),
+        (_CLEAR_SIGNED[:60], "multipart/signed", "smime.p7m", _DAMAGED),
+        (b"%PDF-1.4", "application/pdf", "report.pdf", _DAMAGED),
+    ],
+    ids=["encrypted", "cut-off", "other-file"],
+)
+def test_msg_with_unreadable_content_keeps_its_attachment_and_warns_once(
+    convert_msg,
+    caplog: pytest.LogCaptureFixture,
+    data: bytes,
+    mime_type: str,
+    name: str,
+    reason: str,
+):
+    doc = convert_msg("IPM.Note.SMIME", [_attachment(data, mime_type, name)])
+
+    assert _texts(doc) == [
+        *_MSG_HEADER_TEXTS,
+        "Attachments",
+        f"{name} ({mime_type})",
+    ]
+    assert _warnings(caplog) == [
+        f"Could not read the S/MIME content of a .msg message: the message {reason}"
+    ]
+
+
+@pytest.mark.parametrize("subtype", ["plain", "html"])
+def test_msg_with_its_own_body_shows_the_signed_text(convert_msg, subtype: str):
+    entity = f"Content-Type: text/{subtype}\r\n\r\nSigned text\r\n".encode()
+    attachment = _attachment(_sign(entity), None)
+
+    texts = _texts(convert_msg("IPM.Note.SMIME", [attachment], body="Own body"))
+
+    assert texts == [*_MSG_HEADER_TEXTS, "Signed text"]
+
+
+def test_msg_without_a_text_lists_the_signed_file(convert_msg):
+    entity = _part(b"%PDF-1.4", "application/pdf; name=contract.pdf")
+    attachment = _attachment(_sign(entity), None)
+
+    texts = _texts(convert_msg("IPM.Note.SMIME", [attachment]))
+
+    assert texts == [
+        *_MSG_HEADER_TEXTS,
+        "Attachments",
+        "contract.pdf (application/pdf)",
+    ]
+
+
+@pytest.mark.usefixtures("default_recursion_limit")
+@pytest.mark.parametrize(
+    "data",
+    [
+        _ENVELOPED,
+        _SIGNED_PDF,
+        b"no S/MIME content",
+        _ENTITY,
+        _clear_sign(_part(_ENVELOPED)),
+        _clear_sign(b"Content-Type: text/plain\r\n\r\n \r\n"),
+        _clear_sign(_NESTED_DEEPLY),
+        _CLEAR_SIGNED.replace(b"boundary=S", b"boundary*=a\0b''S"),
+        _CLEAR_SIGNED.replace(b"boundary=S", b"boundary*=utf-8''S; boundary*0=X"),
+        _CLEAR_SIGNED[:60],
+        _CLEAR_SIGNED[:_FIRST_PART],
+        b"",
+        None,
+    ],
+    ids=[
+        "encrypted",
+        "signed-file",
+        "damaged",
+        "not-signed",
+        "clear-signed-around-encrypted",
+        "blank-text",
+        "nested-deeply",
+        "nul-character-in-boundary",
+        "two-forms-of-boundary",
+        "cut-off-in-header",
+        "cut-off-before-the-text",
+        "empty",
+        "lost-stream",
+    ],
+)
+def test_msg_keeps_its_own_body_if_the_signed_content_has_no_text(
+    convert_msg, data: bytes | None
+):
+    attachment = _attachment(data, "multipart/signed")
+
+    texts = _texts(convert_msg("IPM.Note.SMIME", [attachment], body="Own body"))
+
+    assert texts == [
+        *_MSG_HEADER_TEXTS,
+        "Own body",
+        "Attachments",
+        "smime.p7m (multipart/signed)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"name=contract.pdf", b"name*=a\0b''contract.pdf"),
+        (b"text/calendar;", b"text/calendar; charset*=a\0b''utf-8;"),
+        (b"text/plain;", b"text/plain; format*=a\0b''flowed;"),
+        (b"text/plain;", b"text/plain; format=flowed; delsp*=a\0b''yes;"),
+    ],
+    ids=["file-name", "charset", "format", "delsp"],
+)
+def test_msg_keeps_its_own_body_if_a_header_in_the_signed_content_is_damaged(
+    convert_msg, caplog: pytest.LogCaptureFixture, old: bytes, new: bytes
+):
+    attachment = _attachment(_clear_sign(_ENTITY.replace(old, new)), "multipart/signed")
+
+    texts = _texts(convert_msg("IPM.Note.SMIME", [attachment], body="Own body"))
+
+    assert texts == [
+        *_MSG_HEADER_TEXTS,
+        "Own body",
+        "Attachments",
+        "smime.p7m (multipart/signed)",
+    ]
+    assert [warning.partition(": ")[0] for warning in _warnings(caplog)] == [
+        "Could not read the S/MIME content of a .msg message"
+    ]
+
+
+def test_msg_keeps_its_own_body_if_mailparser_cannot_read_the_signed_content(
+    convert_msg, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    def raise_error(_: Message):
+        raise ValueError("damaged part")
+
+    monkeypatch.setattr(mailparser, "MailParser", raise_error)
+    attachment = _attachment(_SIGNED, "application/pkcs7-mime")
+
+    texts = _texts(convert_msg("IPM.Note.SMIME", [attachment], body="Own body"))
+
+    assert texts == [
+        *_MSG_HEADER_TEXTS,
+        "Own body",
+        "Attachments",
+        "smime.p7m (application/pkcs7-mime)",
+    ]
+    assert _warnings(caplog) == [
+        "Could not read the S/MIME content of a .msg message: damaged part"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("message_class", "names"),
+    [("IPM.Note", ["offer.p7m"]), ("IPM.Note.SMIME", ["offer.p7m", "plan.p7m"])],
+    ids=["ordinary-class", "two-attachments"],
+)
+def test_msg_with_signed_files_is_read_as_an_ordinary_message(
+    convert_msg, message_class: str, names: list[str]
+):
+    attachments = [_attachment(_SIGNED, "application/pkcs7-mime", n) for n in names]
+
+    texts = _texts(convert_msg(message_class, attachments, body="See the files."))
+
+    assert texts == [
+        *_MSG_HEADER_TEXTS,
+        "See the files.",
+        "Attachments",
+        *(f"{name} (application/pkcs7-mime)" for name in names),
+    ]

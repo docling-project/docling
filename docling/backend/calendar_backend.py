@@ -57,6 +57,10 @@ def read_calendar_text(raw: bytes, encoding: str | None) -> str:
             ascii_compatible = _FOLD_SAMPLE.encode(encoding) == _FOLD_SAMPLE.encode()
         except LookupError:
             pass  # decode_text reports the unknown codec
+        except ValueError as error:
+            raise DocumentLoadError(
+                f"Could not use the encoding {encoding!r}: {error}"
+            ) from error
     if ascii_compatible:
         return decode_text(BytesIO(unfold_bytes(raw)), encoding)
     return unfold_text(decode_text(BytesIO(raw), encoding))
