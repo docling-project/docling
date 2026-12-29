@@ -654,6 +654,11 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
     def get_embedded_image(
         self, bbox: BoundingBox, *, overlap_threshold: float = 0.8
     ) -> Image.Image | None:
+        # pypdfium2 < 5 lacks PdfObject.get_bounds() and PdfImage.get_bitmap(..., scale_to_original=True)
+        # needed for safe native-resolution rendered extraction; fall back to rendered page cropping.
+        if _PYPDFIUM2_MAJOR_VERSION < 5:
+            return None
+
         page_size = self.get_size()
         probe = bbox.to_top_left_origin(page_height=page_size.height)
 

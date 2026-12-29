@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin
 
+from docling.backend import pypdfium2_backend
 from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
 from docling.backend.pypdfium2_backend import (
     PyPdfiumDocumentBackend,
@@ -309,6 +310,20 @@ def test_reject_embedded_image_with_overlapping_page_content():
     try:
         page_backend: PyPdfiumPageBackend = doc_backend.load_page(0)
         bitmap_bbox = next(iter(page_backend.get_bitmap_rects()))
+
+        assert page_backend.get_embedded_image(bitmap_bbox) is None
+    finally:
+        doc_backend.unload()
+
+
+def test_get_embedded_image_returns_none_on_pypdfium2_v4(monkeypatch):
+    doc_backend = _get_backend(
+        Path("tests/data/pdf/sources/picture_classification.pdf")
+    )
+    try:
+        page_backend: PyPdfiumPageBackend = doc_backend.load_page(0)
+        bitmap_bbox = next(iter(page_backend.get_bitmap_rects()))
+        monkeypatch.setattr(pypdfium2_backend, "_PYPDFIUM2_MAJOR_VERSION", 4)
 
         assert page_backend.get_embedded_image(bitmap_bbox) is None
     finally:
