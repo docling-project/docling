@@ -1724,6 +1724,53 @@ def test_list_non_li_children_stay_in_table_cell():
     assert texts["After."].parent.resolve(doc) == doc.body
 
 
+def test_heading_in_nested_details():
+    """An <h1> in nested <details> resets the hierarchy level.
+
+    Each <details> stepped the level down from there, so the content after them
+    raised `KeyError: -1` and the conversion failed.
+    """
+    doc = _convert_html(
+        b"<html><body><details><summary>Outer.</summary><details>"
+        b"<summary>Inner.</summary><h1>Title.</h1></details></details>"
+        b"<p>After.</p></body></html>"
+    )
+    assert [item.text for item in doc.texts] == ["Outer.", "Inner.", "Title.", "After."]
+
+
+@pytest.mark.parametrize("tag", ["details", "footer"])
+def test_content_after_container_with_heading(tag: str):
+    """Content after a container must not become part of the container."""
+    doc = _convert_html(
+        f"<html><body><h1>Title.</h1><h2>Section.</h2><{tag}><h4>Sub.</h4>"
+        f"<p>Inside.</p></{tag}><p>After.</p></body></html>".encode()
+    )
+    texts = {item.text: item for item in doc.texts}
+    assert texts["Inside."].parent.cref == texts["Sub."].self_ref
+    assert texts["After."].parent.cref == texts["Section."].self_ref
+
+
+def test_content_after_heading_that_closes_container():
+    """A heading of the same level as the open section closes the container.
+
+    The content after the container stays below that heading, in reading order.
+    """
+    doc = _convert_html(
+        b"<html><body><h1>Title.</h1><h2>First.</h2><details><summary>Sum.</summary>"
+        b"<h2>Second.</h2><p>Inside.</p></details><p>After.</p></body></html>"
+    )
+    texts = {item.text: item for item in doc.texts}
+    assert texts["After."].parent.cref == texts["Second."].self_ref
+    assert [item.text for item, _ in doc.iterate_items()] == [
+        "Title.",
+        "First.",
+        "Sum.",
+        "Second.",
+        "Inside.",
+        "After.",
+    ]
+
+
 def test_list_item_without_text():
     """Regression for #4462: a <li> without text keeps its table or image.
 
