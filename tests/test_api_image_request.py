@@ -524,6 +524,48 @@ class TestApiImageRequest:
         assert response.num_tokens == 8
         assert response.usage == {"total_tokens": 8}
 
+    @pytest.mark.parametrize(
+        ("custom_usage", "expected_total"),
+        [
+            ({"input_tokens": 10, "output_tokens": 20}, 30),
+            ({"total_tokens": 42}, 42),
+            ({"total_tokens": 0}, 0),
+        ],
+    )
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_streaming_token_total_with_custom_usage_path(
+        self, mock_session_factory, sample_image, custom_usage, expected_total
+    ) -> None:
+        """Use the standard total only when the custom usage has no total."""
+        streamed_response = MagicMock()
+        streamed_response.ok = True
+        streamed_response.iter_lines.return_value = iter(
+            [
+                "data: "
+                + json.dumps(
+                    {
+                        "choices": [{"delta": {"content": "Page text"}}],
+                        "meta": {"usage": custom_usage},
+                    }
+                ),
+                'data: {"choices": [], "usage": {"total_tokens": 30}}',
+                "data: [DONE]",
+            ]
+        )
+        session = mock_session_factory.return_value.__enter__.return_value
+        session.post.return_value.__enter__.return_value = streamed_response
+
+        response = api_image_request_streaming(
+            image=sample_image,
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+            usage_response_key="meta.usage",
+        )
+
+        assert response.text == "Page text"
+        assert response.usage == custom_usage
+        assert response.num_tokens == expected_total
+
     @patch("docling.utils.api_image_request._make_retry_session")
     def test_streaming_response_returns_usage_when_stopper_triggers(
         self, mock_session_factory, sample_image
