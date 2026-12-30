@@ -184,6 +184,40 @@ class TestApiAsrConversion:
             (3.5, 9.0),
         ]
 
+    def test_segment_speakers_become_track_voices(self, server):
+        server.body = {
+            "segments": [
+                {"start": 0, "end": 1, "text": "Hello", "speaker": "SPK0"},
+                {"start": 1, "end": 2, "text": "Hi", "speaker": 0},
+                {"start": 2, "end": 3, "text": "Welcome"},
+            ]
+        }
+        options = ApiAsrOptions(
+            url=server.url, model="sensevoice", params={"spk": True}
+        )
+
+        result = _converter(options).convert(SAMPLE_AUDIO)
+
+        assert result.status == ConversionStatus.SUCCESS
+        assert server.requests[0]["fields"]["spk"] == ["true"]
+        tracks = [item.source[0] for item in result.document.texts]
+        assert [track.voice for track in tracks] == ["SPK0", "0", None]
+        assert [track.start_time for track in tracks] == [0, 1, 2]
+        vtt = result.document.export_to_vtt()
+        assert "<v SPK0>Hello" in vtt
+        assert "<v 0>Hi" in vtt
+
+    @pytest.mark.parametrize("speaker", [None, "  ", True, {"id": 1}])
+    def test_invalid_speaker_does_not_drop_text(self, speaker):
+        answer = {
+            "segments": [{"text": "Hello", "start": 0, "end": 1, "speaker": speaker}]
+        }
+
+        (item,) = _ApiAsrModel._to_conversation(answer)
+
+        assert item.speaker is None
+        assert item.text == "Hello"
+
     def test_request_carries_the_audio_and_the_options(self, server):
         options = ApiAsrOptions(
             url=server.url,

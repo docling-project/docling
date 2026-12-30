@@ -543,6 +543,23 @@ def test_process_video_runs_diarization_when_enabled(
     assert conv_res.document.texts[0].source[0].voice == "SPEAKER_00"
 
 
+def test_merge_into_sentences_respects_speaker_changes() -> None:
+    items = [
+        _ConversationItem(text="How", start_time=0, end_time=1, speaker="SPK0"),
+        _ConversationItem(text="are you", start_time=1, end_time=2, speaker="SPK0"),
+        _ConversationItem(text="Fine", start_time=2, end_time=3, speaker="SPK1"),
+        _ConversationItem(text="Next", start_time=3, end_time=4),
+    ]
+
+    merged = _merge_into_sentences(items)
+
+    assert [(m.text, m.speaker, m.start_time, m.end_time) for m in merged] == [
+        ("How are you", "SPK0", 0, 2),
+        ("Fine", "SPK1", 2, 3),
+        ("Next", None, 3, 4),
+    ]
+
+
 def test_merge_into_sentences_splits_on_full_width_punctuation() -> None:
     items = [
         _ConversationItem(text="こんにちは。", start_time=0.0, end_time=1.0),
