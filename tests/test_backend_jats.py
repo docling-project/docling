@@ -547,6 +547,40 @@ def test_jats_author_footnote_preserves_formatting_link_formula_and_paragraphs()
     assert "$x+1$. Further details." in markdown
 
 
+def test_jats_author_correspondence_and_paragraphs_are_furniture():
+    doc = convert_jats_article_meta(
+        """
+        <title-group><article-title>Author Notes Test</article-title></title-group>
+        <author-notes>
+          <title>Author notes</title>
+          <corresp id="cor1"><label>*</label>Correspondence:
+            <email>author@example.org</email>, <ext-link
+            xlink:href="https://example.org/lab">lab page</ext-link>.</corresp>
+          <fn><p>Author footnote.</p></fn>
+          <p>These authors contributed <italic>equally</italic>.</p>
+        </author-notes>
+        """,
+        "<p>Body text.</p>",
+    )
+
+    assert _furniture_statements(doc) == [
+        [
+            ("*Correspondence: author@example.org, ", None),
+            ("lab page", "https://example.org/lab"),
+            (".", None),
+        ],
+        [("Author footnote.", None)],
+        [
+            ("These authors contributed ", None),
+            ("equally", None),
+            (".", None),
+        ],
+    ]
+    notes = [t for t in doc.texts if t.content_layer == ContentLayer.FURNITURE]
+    assert all(t.label == DocItemLabel.FOOTNOTE for t in notes)
+    assert doc.export_to_markdown() == "# Author Notes Test\n\nBody text."
+
+
 def test_jats_author_footnotes_share_furniture_with_article_statements():
     doc = convert_jats_article_meta(
         """
