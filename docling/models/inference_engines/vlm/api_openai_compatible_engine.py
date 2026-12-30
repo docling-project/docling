@@ -81,6 +81,18 @@ class ApiVlmEngine(BaseVlmEngine):
         # not mixed in (prevents conflicts for vendor-specific keys like model_id).
         self.user_params: dict = self.options.params.copy()
 
+        # The model spec may set a timeout and a concurrency; the values the user
+        # sets on the options win.
+        extra_config = model_config.extra_config if model_config else {}
+        self.timeout: float = self.options.timeout
+        if "timeout" not in self.options.model_fields_set:
+            self.timeout = extra_config.get("api_timeout", self.options.timeout)
+        self.concurrency: int = self.options.concurrency
+        if "concurrency" not in self.options.model_fields_set:
+            self.concurrency = extra_config.get(
+                "api_concurrency", self.options.concurrency
+            )
+
     def initialize(self) -> None:
         """Initialize the API engine.
 
@@ -140,6 +152,9 @@ class ApiVlmEngine(BaseVlmEngine):
             if input_data.max_new_tokens:
                 api_params["max_tokens"] = input_data.max_new_tokens
 
+            # Per-request API settings can differ between multi-pass stages.
+            api_params.update(input_data.extra_generation_config.get("api_params", {}))
+
             # 3. User params override everything
             api_params.update(self.user_params)
 
@@ -156,6 +171,7 @@ class ApiVlmEngine(BaseVlmEngine):
             )
             request_start_time = time.time()
             stop_reason = "unspecified"
+            error = None
 
             if custom_stoppers:
                 # Streaming path with early abort support
@@ -165,17 +181,14 @@ class ApiVlmEngine(BaseVlmEngine):
                     prompt=input_data.prompt,
                     headers=self.options.headers,
                     generation_stoppers=custom_stoppers,
-                    timeout=self.options.timeout,
+                    timeout=self.timeout,
+                    response_prefix=input_data.response_prefix,
                     **api_params,
                 )
                 generated_text = api_response.text
                 num_tokens = api_response.num_tokens
-
-                # Check if stopped by custom criteria
-                for stopper in custom_stoppers:
-                    if stopper.should_stop(generated_text):
-                        stop_reason = "custom_criteria"
-                        break
+                stop_reason = api_response.stop_reason
+                error = api_response.error
             else:
                 # Non-streaming path
                 api_response = api_image_request(
@@ -183,14 +196,23 @@ class ApiVlmEngine(BaseVlmEngine):
                     image=image,
                     prompt=input_data.prompt,
                     headers=self.options.headers,
-                    timeout=self.options.timeout,
+                    timeout=self.timeout,
+                    response_prefix=input_data.response_prefix,
                     **api_params,
                 )
                 generated_text = api_response.text
                 num_tokens = api_response.num_tokens
                 stop_reason = api_response.stop_reason
+                error = api_response.error
 
             generation_time = time.time() - request_start_time
+
+            # The server returns only the continuation of a prefilled reply. A
+            # failed request has no stop reason and stays empty, so callers can
+            # tell it from a reply the model ended right after the prefix.
+            request_completed = bool(generated_text) or stop_reason != "unspecified"
+            if input_data.response_prefix and request_completed:
+                generated_text = input_data.response_prefix + generated_text
 
             return VlmEngineOutput(
                 text=generated_text,
@@ -200,11 +222,12 @@ class ApiVlmEngine(BaseVlmEngine):
                     "num_tokens": num_tokens,
                     "usage": api_response.usage,
                     "logprobs": api_response.logprobs,
+                    "error": error,
                 },
             )
 
         # Use ThreadPoolExecutor for concurrent API requests
-        max_workers = min(self.options.concurrency, len(input_batch))
+        max_workers = min(self.concurrency, len(input_batch))
 
         _log.info(
             f"Processing batch of {len(input_batch)} images with "

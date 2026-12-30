@@ -1,19 +1,28 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Tests for Word heading detection via the ``w:outlineLvl`` style property.
+"""Tests for Word heading detection via ``w:outlineLvl``.
+
+The level can be carried by the paragraph's style or set directly on the
+paragraph itself; both are covered here.
 
 Kept separate from ``test_backend_msword.py`` so that file stays under the
 repository's per-file line limit.
 """
 
+from pathlib import Path
+
+import pytest
+from docling_core.types.doc import ListItem, SectionHeaderItem
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
+from docling.chunking import HierarchicalChunker
+from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import InputFormat
-from docling.document_converter import DocumentConverter
+from docling.document_converter import DocumentConverter, WordFormatOption
 
 
 def _set_outline_level(style, outline_lvl: int):
@@ -22,6 +31,51 @@ def _set_outline_level(style, outline_lvl: int):
     lvl.set(qn("w:val"), str(outline_lvl))
     style.element.get_or_add_pPr().append(lvl)
     return style
+
+
+def _set_paragraph_outline_level(paragraph, outline_lvl: int):
+    """Pin an explicit ``w:outlineLvl`` directly onto an existing paragraph."""
+    lvl = OxmlElement("w:outlineLvl")
+    lvl.set(qn("w:val"), str(outline_lvl))
+    paragraph._p.get_or_add_pPr().append(lvl)
+    return paragraph
+
+
+def _add_decimal_numbering(doc, num_id: int):
+    """Add a one-level decimal numbering definition and return its numId."""
+    numbering = doc.part.numbering_part.element
+
+    abstract = OxmlElement("w:abstractNum")
+    abstract.set(qn("w:abstractNumId"), str(num_id))
+    lvl = OxmlElement("w:lvl")
+    lvl.set(qn("w:ilvl"), "0")
+    for tag, val in (("w:start", "1"), ("w:numFmt", "decimal"), ("w:lvlText", "%1")):
+        el = OxmlElement(tag)
+        el.set(qn("w:val"), val)
+        lvl.append(el)
+    abstract.append(lvl)
+    numbering.insert(0, abstract)
+
+    num = OxmlElement("w:num")
+    num.set(qn("w:numId"), str(num_id))
+    ref = OxmlElement("w:abstractNumId")
+    ref.set(qn("w:val"), str(num_id))
+    num.append(ref)
+    numbering.append(num)
+    return num_id
+
+
+def _set_paragraph_numbering(paragraph, num_id: int, ilvl: int = 0):
+    """Pin ``w:numPr`` directly onto a paragraph."""
+    pPr = paragraph._p.get_or_add_pPr()
+    numPr = OxmlElement("w:numPr")
+    ilvl_el = OxmlElement("w:ilvl")
+    ilvl_el.set(qn("w:val"), str(ilvl))
+    numPr.append(ilvl_el)
+    num_el = OxmlElement("w:numId")
+    num_el.set(qn("w:val"), str(num_id))
+    numPr.append(num_el)
+    pPr.append(numPr)
 
 
 def _add_style_with_outline_level(doc, style_id: str, name: str, outline_lvl: int):
@@ -133,3 +187,201 @@ def test_heading_style_with_the_body_text_sentinel_falls_back_to_its_name(tmp_pa
     pinned = build(pinned=True)
     assert pinned == build(pinned=False)
     assert pinned.strip().startswith("#")
+
+
+@pytest.fixture()
+def mixed_heading_docx(tmp_path):
+    """A document mixing name-based and outline-level-only heading styles.
+
+    Contains:
+    - A paragraph using the built-in ``Heading 1`` style (name-based detection).
+    - Two paragraphs using a custom ``Level3`` style that carries ``w:outlineLvl``
+      but has no 'heading' substring in its name (outline-level-only detection):
+      a short clause label and a long clause body.
+    - A plain body paragraph with no special style.
+    """
+    doc = Document()
+
+    doc.add_paragraph("Chapter One").style = doc.styles["Heading 1"]
+
+    level3 = doc.styles.add_style("Level3", WD_STYLE_TYPE.PARAGRAPH)
+    _set_outline_level(level3, 2)
+    doc.add_paragraph("1.1 Definitions", style="Level3")
+    doc.add_paragraph(
+        '"Work" means any result of the Supplier\'s activity created in the performance of the '
+        "Modifications under this Agreement which meets the criteria of a work protected by the "
+        "Copyright Act, including all documentation and source code relating to it.",
+        style="Level3",
+    )
+
+    doc.add_paragraph("Plain body paragraph.")
+
+    docx_path = tmp_path / "mixed_headings.docx"
+    doc.save(str(docx_path))
+    return docx_path
+
+
+def _convert_with_option(docx_path, *, use_outline_level: bool) -> str:
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.DOCX],
+        format_options={
+            InputFormat.DOCX: WordFormatOption(
+                backend_options=MsWordBackendOptions(
+                    use_outline_level_for_headings=use_outline_level
+                )
+            )
+        },
+    )
+    return converter.convert(docx_path).document.export_to_markdown()
+
+
+def test_use_outline_level_for_headings_enabled_promotes_outline_paragraphs(
+    mixed_heading_docx,
+):
+    """`use_outline_level_for_headings=True` promotes outline-only styles to headings.
+
+    With the default setting, paragraphs whose style carries `w:outlineLvl` but
+    no 'heading' name signal are also classified as headings. This is the
+    documented known limitation for documents that use the outline level only
+    for TOC participation.
+    """
+    md = _convert_with_option(mixed_heading_docx, use_outline_level=True)
+
+    # Name-based heading still detected.
+    assert "## Chapter One" in md
+    # Outline-level-only paragraphs are promoted to headings.
+    assert "### 1.1 Definitions" in md
+    assert '### "Work" means' in md
+
+
+def test_use_outline_level_for_headings_disabled_suppresses_localized_headings(
+    tmp_path,
+):
+    """`use_outline_level_for_headings=False` turns localized headings into plain text.
+
+    Localized heading styles (e.g. Czech `Nadpis1` from LibreOffice) have no
+    'heading' substring in their name and rely entirely on `w:outlineLvl` for
+    detection. Disabling the option suppresses that promotion, so the paragraphs
+    are emitted as plain text rather than headings.
+    """
+    doc = Document()
+    nadpis1 = _add_style_with_outline_level(doc, "Nadpis1", "Nadpis [1]", 0)
+    doc.add_paragraph("Uvod do problematiky").style = nadpis1
+    doc.add_paragraph("Body text under the heading.")
+
+    docx_path = tmp_path / "localized_off.docx"
+    doc.save(str(docx_path))
+
+    md = _convert_with_option(docx_path, use_outline_level=False)
+
+    assert "#" not in md
+    assert "Uvod do problematiky" in md
+    assert "Body text under the heading." in md
+
+
+def test_use_outline_level_for_headings_disabled_keeps_body_prose_as_text(
+    mixed_heading_docx,
+):
+    """`use_outline_level_for_headings=False` keeps outline-only paragraphs as text.
+
+    Disabling the fallback suppresses heading promotion for styles that carry
+    `w:outlineLvl` without a name-based signal, while name-based heading
+    detection (e.g. the built-in ``Heading 1``) continues to work normally.
+    """
+    md = _convert_with_option(mixed_heading_docx, use_outline_level=False)
+
+    # Name-based heading is unaffected by disabling the fallback.
+    assert "## Chapter One" in md
+    # Outline-level-only paragraphs remain as plain text.
+    assert "### 1.1 Definitions" not in md
+    assert "1.1 Definitions" in md
+    assert '### "Work" means' not in md
+    assert '"Work" means' in md
+    assert "Plain body paragraph." in md
+
+
+def test_outline_level_on_the_paragraph_is_detected_without_a_heading_style(tmp_path):
+    doc = Document()
+    para = doc.add_paragraph("Larger channel bandwidth")
+    _set_paragraph_outline_level(para, 1)
+    doc.add_paragraph("Body text.")
+
+    markdown = _markdown(doc, tmp_path, "paragraph_level")
+
+    lines = [line for line in markdown.splitlines() if line.strip()]
+    assert lines == ["### Larger channel bandwidth", "Body text."]
+
+
+def test_numbered_paragraph_with_outline_level_is_a_heading_not_a_list_item(tmp_path):
+    """The #3312 shape: ``w:numPr`` and ``w:outlineLvl`` on a paragraph with no style.
+
+    Without the paragraph-level outline level the label is not ``Heading``, so
+    the numbering sends the paragraph to the list branch.
+    """
+    doc = Document()
+    num_id = _add_decimal_numbering(doc, 90)
+    for text in ("Introduction", "Discussion"):
+        para = doc.add_paragraph(text)
+        _set_paragraph_numbering(para, num_id)
+        _set_paragraph_outline_level(para, 0)
+        doc.add_paragraph("Body text.")
+
+    markdown = _markdown(doc, tmp_path, "numbered_paragraph_level")
+
+    lines = [line for line in markdown.splitlines() if line.strip()]
+    assert lines == [
+        "## 1 Introduction",
+        "Body text.",
+        "## 2 Discussion",
+        "Body text.",
+    ]
+
+
+def test_empty_headings_preserve_parent_chunk_headings_and_list(tmp_path: Path):
+    """Empty headings emit no header and keep parent, chunk headings, and list."""
+    doc = Document()
+    doc.add_heading("Introduction", level=1)
+    doc.add_heading("", level=2)
+    doc.add_heading("   ", level=2)
+    doc.add_paragraph("Body text.")
+    doc.add_paragraph("Item 1", style="List Bullet")
+    doc.add_heading("", level=2)
+    doc.add_paragraph("Item 2", style="List Bullet")
+
+    docx_path = tmp_path / "empty_headings.docx"
+    doc.save(str(docx_path))
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.DOCX])
+    converted = converter.convert(docx_path).document
+    headers = [item for item in converted.texts if isinstance(item, SectionHeaderItem)]
+    assert [h.text for h in headers] == ["Introduction"]
+
+    body = next(item for item in converted.texts if item.text == "Body text.")
+    assert body.parent is not None
+    assert body.parent.resolve(converted).text == "Introduction"
+
+    chunks = list(HierarchicalChunker().chunk(converted))
+    assert chunks
+    assert all(c.meta.headings == ["Introduction"] for c in chunks)
+
+    list_items = [item for item in converted.texts if isinstance(item, ListItem)]
+    assert [li.text for li in list_items] == ["Item 1", "Item 2"]
+    assert list_items[0].parent is not None
+    assert list_items[0].parent == list_items[1].parent
+
+
+def test_empty_numbered_headings_do_not_advance_numbering(tmp_path: Path):
+    """Empty numbered headings do not advance heading counters."""
+    doc = Document()
+    num_id = _add_decimal_numbering(doc, 90)
+    for text in ("First", "", "   ", "Second"):
+        p = doc.add_heading(text, level=1)
+        _set_paragraph_numbering(p, num_id)
+
+    docx_path = tmp_path / "empty_numbered_headings.docx"
+    doc.save(str(docx_path))
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.DOCX])
+    converted = converter.convert(docx_path).document
+    headers = [item for item in converted.texts if isinstance(item, SectionHeaderItem)]
+    assert [h.text for h in headers] == ["1 First", "2 Second"]

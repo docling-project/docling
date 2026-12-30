@@ -25,8 +25,11 @@ from docling.datamodel.pipeline_options_vlm_model import (
 from docling.datamodel.vlm_engine_options import BaseVlmEngineOptions
 from docling.datamodel.vlm_prompts import (
     CHANDRA_OCR_LAYOUT_PROMPT,
+    DOCLANG_PAGE_PROMPT,
     DOCLING_BASE_PAGE_PROMPT,
     DOTS_LAYOUT_PROMPT,
+    SURYA_OCR_PROMPT,
+    UNLIMITED_OCR2_PROMPT,
     UNLIMITED_OCR_GROUNDING_PROMPT,
 )
 from docling.models.inference_engines.image_classification.base import (
@@ -118,6 +121,22 @@ class ApiModelConfig(BaseModel):
         description="API parameters (model name, max_tokens, etc.)",
     )
 
+    timeout: float | None = Field(
+        default=None,
+        description=(
+            "Request timeout in seconds for this model. Applies when the user "
+            "does not set ApiVlmEngineOptions.timeout."
+        ),
+    )
+
+    concurrency: int | None = Field(
+        default=None,
+        description=(
+            "Number of concurrent requests for this model. Applies when the user "
+            "does not set ApiVlmEngineOptions.concurrency."
+        ),
+    )
+
     def merge_with(self, base_params: Dict[str, Any]) -> ApiModelConfig:
         """Merge with base parameters.
 
@@ -128,7 +147,9 @@ class ApiModelConfig(BaseModel):
             Merged configuration with overrides applied
         """
         merged_params = {**base_params, **self.params}
-        return ApiModelConfig(params=merged_params)
+        return ApiModelConfig(
+            params=merged_params, timeout=self.timeout, concurrency=self.concurrency
+        )
 
 
 # =============================================================================
@@ -241,6 +262,18 @@ class VlmModelSpec(BaseModel):
             return override.merge_with(base_params).params
 
         return base_params
+
+    def get_api_config(self, engine_type: VlmEngineType) -> ApiModelConfig:
+        """Get the API configuration (params, timeout, concurrency) for an engine.
+
+        Args:
+            engine_type: The engine type
+
+        Returns:
+            API configuration with the params of get_api_params
+        """
+        override = self.api_overrides.get(engine_type, ApiModelConfig())
+        return override.merge_with({"model": self.default_repo_id})
 
     def is_engine_supported(self, engine_type: VlmEngineType) -> bool:
         """Check if an engine is supported by this model.
@@ -689,19 +722,22 @@ class StagePresetMixin:
             else:
                 engine_options = AutoInlineVlmEngineOptions()
 
-        # Create instance with preset values
-        # Type ignore because cls is the concrete options class, not the mixin
-        instance = cls(  # type: ignore[call-arg]
-            model_spec=preset.model_spec,
+        # Build a merged dict of preset values + caller overrides, then construct
+        # a single validated instance so that model_validators (e.g. "at least one
+        # output") run against the final merged state rather than the pre-override
+        # state.
+        preset_data: dict = dict(
+            # A copy: changes to the options must not reach the registered preset.
+            model_spec=preset.model_spec.model_copy(deep=True),
             engine_options=engine_options,
             scale=preset.scale,
             max_size=preset.max_size,
             **preset.stage_options,
         )
+        preset_data.update(overrides)
 
-        # Apply overrides
-        for key, value in overrides.items():
-            setattr(instance, key, value)
+        # Type ignore because cls is the concrete options class, not the mixin
+        instance = cls(**preset_data)  # type: ignore[call-arg]
 
         return instance
 
@@ -805,7 +841,8 @@ class ObjectDetectionStagePresetMixin:
                 )
 
         instance = cls(  # type: ignore[call-arg]
-            model_spec=preset.model_spec,
+            # A copy: changes to the options must not reach the registered preset.
+            model_spec=preset.model_spec.model_copy(deep=True),
             engine_options=engine_options,
             **preset.stage_options,
         )
@@ -920,7 +957,8 @@ class ImageClassificationStagePresetMixin:
                 )
 
         instance = cls(  # type: ignore[call-arg]
-            model_spec=preset.model_spec,
+            # A copy: changes to the options must not reach the registered preset.
+            model_spec=preset.model_spec.model_copy(deep=True),
             engine_options=engine_options,
             **preset.stage_options,
         )
@@ -963,6 +1001,115 @@ GRANITE_DOCLING_MODEL_SPEC_BASE = {
         ),
     },
 }
+
+
+# Shared Granite Docling v2 specs (doclang-native architecture).
+# Transformers ships the architecture natively as ``granite_docling``
+# (GraniteDoclingForConditionalGeneration) from 5.23.0, so no remote code
+# runs on load.
+# Hub IDs match the Transformers model card.
+# mlx-vlm supports the architecture from 0.8.1 and loads the Transformers
+# checkpoint directly, so MLX uses the same repository. The MLX override makes
+# auto-inline select MLX on Apple Silicon. With an older mlx-vlm, auto-inline
+# uses Transformers. On MLX, the multi-token prediction (MTP) heads of the
+# checkpoint draft tokens for speculative decoding. The model verifies them, so
+# greedy output changes only where two tokens are almost equally likely. An
+# mlx-vlm without the Granite Docling MTP drafter decodes without it.
+# The presets use the coarse connector path. fine_route=True selects the
+# 4x-token fine connector path (the 500M model; the 2B model has no fine path):
+# as extra_processor_kwargs for Transformers, MLX and in-process vLLM, and as
+# mm_processor_kwargs in the request params of an API server. With
+# fine_route="auto", the Transformers and MLX engines let the model's density
+# router choose the path of each page.
+# vLLM runs GraniteDoclingForConditionalGeneration through its Transformers
+# modeling backend, so the vLLM environment also needs transformers>=5.23.0.
+# That backend supports DeepStack only in vLLM versions later than 0.34.0. The
+# override has no min_engine_version, because a build from the vLLM main branch
+# that has the support reports a version such as 0.34.0rc1.dev1171.
+# vLLM and OpenAI-compatible servers drop a matched stop string from the reply
+# by default; include_stop_str_in_output keeps the closing </doclang> that the
+# DocLang parser needs. For the API engines these settings go with each request
+# (extra_generation_config["api_params"]), not with the model-spec API params:
+# the engine drops the latter as soon as the user sets their own params.
+def _granite_docling_v2_model_spec_base(
+    *, name: str, repo_id: str, max_new_tokens: int, api_timeout: float
+) -> dict[str, Any]:
+    api_request_config = EngineModelConfig(
+        extra_config={
+            "extra_generation_config": {
+                "api_params": {
+                    "skip_special_tokens": False,
+                    "include_stop_str_in_output": True,
+                }
+            }
+        }
+    )
+    return {
+        "name": name,
+        "default_repo_id": repo_id,
+        "stop_strings": ["</doclang>", "<|end_of_text|>"],
+        "max_new_tokens": max_new_tokens,
+        "extra_generation_config": {"skip_special_tokens": False},
+        "supported_engines": {
+            VlmEngineType.MLX,
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.VLLM,
+            VlmEngineType.AUTO_INLINE,
+            VlmEngineType.API,
+        },
+        "engine_overrides": {
+            VlmEngineType.MLX: EngineModelConfig(
+                min_engine_version="0.8.1",
+                extra_config={"mlx_mtp_drafter": True},
+            ),
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="5.23.0",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                    "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                    "torch_dtype": "bfloat16",
+                    "extra_generation_config": {"skip_special_tokens": False},
+                },
+            ),
+            # 32768 tokens hold the largest page (a 55-tile spread is about
+            # 14.2k prompt tokens on the 2B model) plus the reply.
+            VlmEngineType.VLLM: EngineModelConfig(
+                extra_config={
+                    "dtype": "bfloat16",
+                    "max_model_len": 32768,
+                    "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                    "extra_generation_config": {
+                        "skip_special_tokens": False,
+                        "include_stop_str_in_output": True,
+                    },
+                }
+            ),
+            VlmEngineType.API: api_request_config,
+        },
+        # A long page takes longer than the default 60 s timeout, and one
+        # request at a time leaves the server's batching unused.
+        "api_overrides": {
+            VlmEngineType.API: ApiModelConfig(timeout=api_timeout, concurrency=4),
+        },
+    }
+
+
+GRANITE_DOCLING_V2_500M_MODEL_SPEC_BASE = _granite_docling_v2_model_spec_base(
+    name="Granite-Docling-v2-500M",
+    repo_id="ibm-granite/granite-docling-v2-500m",
+    max_new_tokens=8192,
+    api_timeout=90.0,
+)
+
+# The 2B model is trained to continue long pages (newspapers, exams), so it gets
+# a larger reply budget, as its model card suggests.
+GRANITE_DOCLING_V2_2B_MODEL_SPEC_BASE = _granite_docling_v2_model_spec_base(
+    name="Granite-Docling-v2-2B",
+    repo_id="ibm-granite/granite-docling-v2-2b",
+    max_new_tokens=16384,
+    api_timeout=180.0,
+)
 
 # Shared Pixtral model spec used across VLM_CONVERT and PICTURE_DESCRIPTION stages
 PIXTRAL_MODEL_SPEC_BASE = {
@@ -1134,6 +1281,38 @@ VLM_CONVERT_GRANITE_DOCLING = StageModelPreset(
     default_engine_type=VlmEngineType.AUTO_INLINE,
 )
 
+VLM_CONVERT_GRANITE_DOCLING_V2_500M = StageModelPreset(
+    preset_id="granite_docling_v2_500m",
+    name="Granite-Docling-v2-500M",
+    description=(
+        "IBM Granite Docling v2 500M doclang model for document conversion "
+        "(494M parameters)"
+    ),
+    model_spec=VlmModelSpec(
+        **GRANITE_DOCLING_V2_500M_MODEL_SPEC_BASE,
+        prompt=DOCLANG_PAGE_PROMPT,
+        response_format=ResponseFormat.DOCLANG,
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
+VLM_CONVERT_GRANITE_DOCLING_V2_2B = StageModelPreset(
+    preset_id="granite_docling_v2_2b",
+    name="Granite-Docling-v2-2B",
+    description=(
+        "IBM Granite Docling v2 2B doclang model for document conversion "
+        "(2.2B parameters)"
+    ),
+    model_spec=VlmModelSpec(
+        **GRANITE_DOCLING_V2_2B_MODEL_SPEC_BASE,
+        prompt=DOCLANG_PAGE_PROMPT,
+        response_format=ResponseFormat.DOCLANG,
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
 VLM_CONVERT_DEEPSEEK_OCR = StageModelPreset(
     preset_id="deepseek_ocr",
     name="DeepSeek-OCR",
@@ -1208,6 +1387,10 @@ VLM_CONVERT_GOT_OCR = StageModelPreset(
     default_engine_type=VlmEngineType.TRANSFORMERS,
 )
 
+# All presets in this module that set trust_remote_code=True execute Python
+# code from their Hugging Face repo on model load, so each one is pinned to a
+# commit SHA, including engine overrides that point at a different repo. A pin
+# is bumped only after reviewing the remote code at the new commit.
 VLM_CONVERT_PHI4 = StageModelPreset(
     preset_id="phi4",
     name="Phi-4",
@@ -1215,6 +1398,7 @@ VLM_CONVERT_PHI4 = StageModelPreset(
     model_spec=VlmModelSpec(
         name="Phi-4-Multimodal-Instruct",
         default_repo_id="microsoft/Phi-4-multimodal-instruct",
+        revision="93f923e1a7727d1c4f446756212d9d3e8fcc5d81",
         prompt="Convert this page to MarkDown. Do not miss any text and only output the bare markdown",
         response_format=ResponseFormat.MARKDOWN,
         trust_remote_code=True,
@@ -1301,6 +1485,216 @@ VLM_CONVERT_NANONETS_OCR2 = StageModelPreset(
             ),
             VlmEngineType.API_OPENAI: ApiModelConfig(
                 params={"model": "nanonets-ocr2-3b", "max_tokens": 15000}
+            ),
+        },
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
+VLM_CONVERT_NEMOTRON_PARSE_V2 = StageModelPreset(
+    preset_id="nemotron_parse_v2",
+    name="Nemotron Parse 2.0",
+    description=(
+        "NVIDIA Nemotron Parse 2.0 model for multilingual document parsing "
+        "with semantic classes and bounding boxes (0.9B parameters)"
+    ),
+    model_spec=VlmModelSpec(
+        name="NVIDIA-Nemotron-Parse-2.0",
+        default_repo_id="nvidia/NVIDIA-Nemotron-Parse-2.0",
+        revision="b6742064f4a8cf22a10383ece5e7fbead355ac04",
+        prompt=(
+            "</s><s><predict_bbox><predict_classes><output_markdown>"
+            "<predict_no_text_in_pic>"
+        ),
+        response_format=ResponseFormat.NEMOTRON_PARSE_V2,
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.MLX,
+            VlmEngineType.VLLM,
+        },
+        trust_remote_code=True,
+        max_new_tokens=9000,
+        engine_overrides={
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="5.6.1",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL,
+                    "transformers_prompt_style": TransformersPromptStyle.RAW,
+                    "extra_processor_kwargs": {"add_special_tokens": False},
+                    "extra_generation_config": {
+                        "repetition_penalty": 1.1,
+                        "skip_special_tokens": True,
+                    },
+                },
+            ),
+            VlmEngineType.MLX: EngineModelConfig(
+                repo_id="mlx-community/Nemotron-Parse-2.0-8bit",
+                revision="e7e89479657fb3631028ac12b6bc0d5a59ceafe4",
+                min_engine_version="0.6.17",
+            ),
+            VlmEngineType.VLLM: EngineModelConfig(
+                min_engine_version="0.20.0",
+                extra_config={
+                    "dtype": "bfloat16",
+                    "transformers_prompt_style": TransformersPromptStyle.RAW,
+                    "extra_generation_config": {
+                        "repetition_penalty": 1.1,
+                        "top_k": 1,
+                        "skip_special_tokens": False,
+                    },
+                },
+            ),
+        },
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
+# The model needs its own repository code; pin the commit the user reviews and trusts.
+_NEMOTRON_PARSE_V3_5_REVISION = "e7ea79242a87ea0ad3919b672bfedb429a683206"
+_NEMOTRON_PARSE_V3_5_MLX_REVISION = "d6a6b5386601e04706e36268e0c003fca9671ade"
+_NEMOTRON_PARSE_V3_5_MAX_TOKENS = 8744
+
+VLM_CONVERT_NEMOTRON_PARSE_V3_5 = StageModelPreset(
+    preset_id="nemotron_parse_v3_5",
+    name="Nemotron 3.5 Parse",
+    description=(
+        "NVIDIA Nemotron 3.5 Parse model for document parsing with semantic "
+        "classes, bounding boxes, tables and charts (0.6B parameters). "
+        "Transformers requires trust_remote_code=True; MLX uses a native port."
+    ),
+    model_spec=VlmModelSpec(
+        name="Nemotron-3.5-Parse",
+        default_repo_id="nvidia/Nemotron-3.5-Parse",
+        revision=_NEMOTRON_PARSE_V3_5_REVISION,
+        prompt=(
+            "</s><s><predict_bbox><predict_classes><output_markdown>"
+            "<predict_text_in_pic>"
+        ),
+        response_format=ResponseFormat.NEMOTRON_PARSE_V3_5,
+        # In-process vLLM needs NVIDIA's out-of-tree plugin; use its server via API.
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.MLX,
+            VlmEngineType.API,
+        },
+        # Never trusted implicitly: the user opts in on the engine options.
+        trust_remote_code=False,
+        max_new_tokens=_NEMOTRON_PARSE_V3_5_MAX_TOKENS,
+        engine_overrides={
+            VlmEngineType.MLX: EngineModelConfig(
+                repo_id="geoHeil/Nemotron-3.5-Parse-MLX-bf16",
+                revision=_NEMOTRON_PARSE_V3_5_MLX_REVISION,
+                min_engine_version="0.7.11",
+                extra_config={
+                    "extra_generation_config": {
+                        "repetition_penalty": 1.1,
+                        # mlx-vlm uses tokens[-context_size:]; 0 includes all tokens.
+                        "repetition_context_size": 0,
+                    },
+                },
+            ),
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="5.14.1",
+                extra_config={
+                    "requires_trust_remote_code": True,
+                    "transformers_model_type": TransformersModelType.AUTOMODEL,
+                    "transformers_prompt_style": TransformersPromptStyle.RAW,
+                    "extra_processor_kwargs": {"add_special_tokens": False},
+                    "extra_generation_config": {
+                        "repetition_penalty": 1.1,
+                        "skip_special_tokens": True,
+                    },
+                },
+            ),
+        },
+        api_overrides={
+            # Matches NVIDIA's `vllm serve --served-model-name nemotron-parse`.
+            VlmEngineType.API: ApiModelConfig(
+                params={
+                    "model": "nemotron-parse",
+                    "max_tokens": _NEMOTRON_PARSE_V3_5_MAX_TOKENS,
+                    "top_k": 1,
+                    "repetition_penalty": 1.1,
+                    "skip_special_tokens": False,
+                }
+            ),
+        },
+    ),
+    scale=2.0,
+    max_size=2048,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
+VLM_CONVERT_MINERU2_PRO = StageModelPreset(
+    preset_id="mineru2_pro",
+    name="MinerU2.5-Pro",
+    description=(
+        "OpenDataLab MinerU2.5-Pro model for two-step document layout and "
+        "content recognition (1.2B parameters)"
+    ),
+    model_spec=VlmModelSpec(
+        name="MinerU2.5-Pro-2604-1.2B",
+        default_repo_id="opendatalab/MinerU2.5-Pro-2604-1.2B",
+        prompt="\nLayout Detection:",
+        response_format=ResponseFormat.MINERU2,
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.MLX,
+            VlmEngineType.API,
+            VlmEngineType.API_OPENAI,
+            VlmEngineType.API_LMSTUDIO,
+        },
+        max_new_tokens=4096,
+        stop_strings=["<|im_end|>", "<|endoftext|>"],
+        extra_generation_config={
+            "top_k": 1,
+            "top_p": 0.01,
+            "repetition_penalty": 1.0,
+            "no_repeat_ngram_size": 20,
+            "skip_special_tokens": False,
+        },
+        engine_overrides={
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="4.56.0",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                    "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                    # Layout markers are special tokens, so they must survive decoding;
+                    # strip the end-of-turn tokens explicitly instead.
+                    "transformers_strip_stop_strings": True,
+                },
+            ),
+            VlmEngineType.MLX: EngineModelConfig(
+                repo_id="carlesonielfa/MinerU2.5-Pro-2604-1.2B-mlx-bf16",
+                extra_config={"mlx_tied_word_embeddings": True},
+            ),
+        },
+        api_overrides={
+            VlmEngineType.API: ApiModelConfig(
+                params={
+                    "model": "opendatalab/MinerU2.5-Pro-2604-1.2B",
+                    "max_tokens": 4096,
+                    "skip_special_tokens": False,
+                }
+            ),
+            VlmEngineType.API_OPENAI: ApiModelConfig(
+                params={
+                    "model": "opendatalab/MinerU2.5-Pro-2604-1.2B",
+                    "max_tokens": 4096,
+                    "skip_special_tokens": False,
+                }
+            ),
+            VlmEngineType.API_LMSTUDIO: ApiModelConfig(
+                params={
+                    "model": "mineru2.5-pro-2604-1.2b",
+                    "max_tokens": 4096,
+                    "skip_special_tokens": False,
+                }
             ),
         },
     ),
@@ -1419,6 +1813,58 @@ VLM_CONVERT_GLMOCR = StageModelPreset(
     default_engine_type=VlmEngineType.AUTO_INLINE,
 )
 
+VLM_CONVERT_MINICPM_OCR = StageModelPreset(
+    preset_id="minicpm_ocr",
+    name="MiniCPM-OCR",
+    description="OpenBMB MiniCPM-OCR 1.0 model for document conversion (1.3B parameters)",
+    model_spec=VlmModelSpec(
+        name="MiniCPM-OCR-1.0",
+        default_repo_id="openbmb/MiniCPM-OCR-1.0",
+        revision="c5833cddb363aa62f1cb60ddde48c832e8f1a92c",
+        prompt="Convert this page to markdown.",
+        response_format=ResponseFormat.MARKDOWN,
+        max_new_tokens=4096,
+        stop_strings=["<|im_end|>", "<|endoftext|>"],
+        extra_generation_config={"skip_special_tokens": True},
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.API,
+            VlmEngineType.API_OPENAI,
+            VlmEngineType.API_OLLAMA,
+            VlmEngineType.API_LMSTUDIO,
+        },
+        engine_overrides={
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="5.21.0",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                    "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                    "transformers_strip_stop_strings": True,
+                    "extra_processor_kwargs": {"downsample_mode": "4x"},
+                    "extra_generation_config": {"no_repeat_ngram_size": 100},
+                },
+            ),
+        },
+        api_overrides={
+            VlmEngineType.API: ApiModelConfig(
+                params={"model": "minicpm-ocr", "max_tokens": 4096}
+            ),
+            VlmEngineType.API_OPENAI: ApiModelConfig(
+                params={"model": "minicpm-ocr", "max_tokens": 4096}
+            ),
+            VlmEngineType.API_OLLAMA: ApiModelConfig(
+                params={"model": "minicpm-ocr", "max_tokens": 4096}
+            ),
+            VlmEngineType.API_LMSTUDIO: ApiModelConfig(
+                params={"model": "minicpm-ocr", "max_tokens": 4096}
+            ),
+        },
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
 VLM_CONVERT_FALCON_OCR = StageModelPreset(
     preset_id="falcon_ocr",
     name="Falcon-OCR",
@@ -1426,6 +1872,7 @@ VLM_CONVERT_FALCON_OCR = StageModelPreset(
     model_spec=VlmModelSpec(
         name="Falcon-OCR",
         default_repo_id="tiiuae/Falcon-OCR",
+        revision="42ec56b72a23984ac059e7c8a6d397a8529423fe",
         prompt="",
         response_format=ResponseFormat.MARKDOWN,
         trust_remote_code=True,
@@ -1433,7 +1880,8 @@ VLM_CONVERT_FALCON_OCR = StageModelPreset(
             # Native Falcon-OCR support was added to mlx-vlm in v0.4.3.
             # A dedicated mlx-community checkpoint is now available for MLX.
             VlmEngineType.MLX: EngineModelConfig(
-                repo_id="mlx-community/Falcon-OCR-bf16"
+                repo_id="mlx-community/Falcon-OCR-bf16",
+                revision="28ccccd3f7cf68a266547ae035b3e0af544cf153",
             ),
             VlmEngineType.TRANSFORMERS: EngineModelConfig(
                 torch_dtype="bfloat16",
@@ -1493,6 +1941,66 @@ VLM_CONVERT_LIGHTONOCR = StageModelPreset(
     scale=2.0,
     max_size=1540,
     default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
+
+def _lightonocr3_preset(size: str, preset_id: str, revision: str) -> StageModelPreset:
+    name = f"LightOnOCR-3-{size}"
+    repo_id = f"lightonai/{name}"
+    max_new_tokens = 12288
+    return StageModelPreset(
+        preset_id=preset_id,
+        name=name,
+        description=f"LightOnOCR-3 OCR with block grounding ({size} parameters)",
+        model_spec=VlmModelSpec(
+            name=name,
+            default_repo_id=repo_id,
+            revision=revision,
+            prompt="grounding",
+            response_format=ResponseFormat.LIGHTONOCR_MARKDOWN,
+            # Upstream advises against greedy decoding for these models.
+            temperature=0.1,
+            max_new_tokens=max_new_tokens,
+            engine_overrides={
+                VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                    min_engine_version="5.5.4",
+                    torch_dtype="bfloat16",
+                    extra_config={
+                        "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                        "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                        # Transformers otherwise applies its own top_k default.
+                        "extra_generation_config": {
+                            "skip_special_tokens": True,
+                            "top_k": 0,
+                        },
+                    },
+                ),
+                # Upstream tests vLLM 0.30.0 and reports loops on 0.27.1.
+                VlmEngineType.VLLM: EngineModelConfig(
+                    min_engine_version="0.30.0",
+                    extra_config={"max_model_len": 18000},
+                ),
+            },
+            api_overrides={
+                VlmEngineType.API: ApiModelConfig(
+                    params={"model": repo_id, "max_tokens": max_new_tokens}
+                ),
+                VlmEngineType.API_OPENAI: ApiModelConfig(
+                    params={"model": repo_id, "max_tokens": max_new_tokens}
+                ),
+            },
+        ),
+        scale=2.0,
+        max_size=2048,
+        default_engine_type=VlmEngineType.AUTO_INLINE,
+    )
+
+
+VLM_CONVERT_LIGHTONOCR_3_08B = _lightonocr3_preset(
+    "0.8B", "lightonocr3_08b", "36d8636925327c671bd8e479c517a004f7566bd9"
+)
+VLM_CONVERT_LIGHTONOCR_3_4B = _lightonocr3_preset(
+    "4B", "lightonocr3_4b", "b71010f095dc3735de7ee6b9969bff8f8f50b39a"
 )
 
 # -----------------------------------------------------------------------------
@@ -1636,6 +2144,17 @@ CODE_FORMULA_GRANITE_DOCLING = StageModelPreset(
 # CHANDRA / DOTS VLM_CONVERT PRESETS
 # -----------------------------------------------------------------------------
 
+# The model has no chat template, and its grounding markers are special tokens:
+# without skip_special_tokens=False the layout annotations are stripped from the
+# completion and the page comes back as flat text.
+_UNLIMITED_OCR_API = ApiModelConfig(
+    params={
+        "model": "unlimited-ocr",
+        "max_tokens": 8192,
+        "skip_special_tokens": False,
+    }
+)
+
 VLM_CONVERT_UNLIMITED_OCR = StageModelPreset(
     preset_id="unlimited_ocr",
     name="Unlimited-OCR",
@@ -1647,20 +2166,74 @@ VLM_CONVERT_UNLIMITED_OCR = StageModelPreset(
         response_format=ResponseFormat.UNLIMITED_OCR_MARKDOWN,
         max_new_tokens=8192,
         api_overrides={
-            # The model has no chat template, and its grounding markers are special
-            # tokens: without skip_special_tokens=False the layout annotations are
-            # stripped from the completion and the page comes back as flat text.
-            VlmEngineType.API_OPENAI: ApiModelConfig(
-                params={
-                    "model": "unlimited-ocr",
-                    "max_tokens": 8192,
-                    "skip_special_tokens": False,
-                }
+            VlmEngineType.API: _UNLIMITED_OCR_API,
+            VlmEngineType.API_OPENAI: _UNLIMITED_OCR_API,
+        },
+    ),
+    scale=2.0,
+    # A self-hosted OpenAI-compatible server: the generic API engine defaults to
+    # a local address, as for the other self-hosted presets.
+    default_engine_type=VlmEngineType.API,
+)
+
+_UNLIMITED_OCR2_API = ApiModelConfig(
+    params={
+        # Matches `--served-model-name Unlimited-OCR-2` on the vendor server.
+        "model": "Unlimited-OCR-2",
+        "max_tokens": 8000,
+        # `<td>` and `<tr>` are special tokens, so tables need them kept.
+        "skip_special_tokens": False,
+    }
+)
+
+VLM_CONVERT_UNLIMITED_OCR2 = StageModelPreset(
+    preset_id="unlimited_ocr2",
+    name="Unlimited-OCR 2",
+    description="Unlimited-OCR 2 model for document layout parsing with bounding boxes, one page per request (3.34B MoE)",
+    model_spec=VlmModelSpec(
+        name="Unlimited-OCR-2",
+        default_repo_id="baidu/Unlimited-OCR-2",
+        revision="c14071b549f4fcab10909f3c4acc6a2edb366947",
+        prompt=UNLIMITED_OCR2_PROMPT,
+        response_format=ResponseFormat.UNLIMITED_OCR2,
+        supported_engines={VlmEngineType.API, VlmEngineType.API_OPENAI},
+        max_new_tokens=8000,
+        api_overrides={
+            VlmEngineType.API: _UNLIMITED_OCR2_API,
+            VlmEngineType.API_OPENAI: _UNLIMITED_OCR2_API,
+        },
+    ),
+    scale=2.0,
+    # A self-hosted OpenAI-compatible server: the generic API engine defaults to
+    # a local address, as for the other self-hosted presets.
+    default_engine_type=VlmEngineType.API,
+)
+
+# The MLX chat template adds the image token, so the prompt keeps only the instruction.
+# The model writes the page marker itself. This is a separate preset because
+# `EngineModelConfig` has no prompt field. mlx-vlm 0.7.11 added the model.
+VLM_CONVERT_UNLIMITED_OCR2_MLX = StageModelPreset(
+    preset_id="unlimited_ocr2_mlx",
+    name="Unlimited-OCR 2 (MLX)",
+    description="Unlimited-OCR 2 on Apple Silicon, with bounding boxes, one page per request (3.34B MoE)",
+    model_spec=VlmModelSpec(
+        name="Unlimited-OCR-2",
+        default_repo_id="mlx-community/Unlimited-OCR-2-bf16",
+        revision="850d1e483f5a82a0597f0a45aac31b07ba840df2",
+        prompt="Multi page parsing.",
+        response_format=ResponseFormat.UNLIMITED_OCR2,
+        supported_engines={VlmEngineType.MLX},
+        max_new_tokens=8000,
+        engine_overrides={
+            VlmEngineType.MLX: EngineModelConfig(
+                repo_id="mlx-community/Unlimited-OCR-2-bf16",
+                revision="850d1e483f5a82a0597f0a45aac31b07ba840df2",
+                min_engine_version="0.7.11",
             ),
         },
     ),
     scale=2.0,
-    default_engine_type=VlmEngineType.API_OPENAI,
+    default_engine_type=VlmEngineType.MLX,
 )
 
 VLM_CONVERT_CHANDRA_OCR2 = StageModelPreset(
@@ -1670,6 +2243,7 @@ VLM_CONVERT_CHANDRA_OCR2 = StageModelPreset(
     model_spec=VlmModelSpec(
         name="Chandra-OCR-2-5.3B",
         default_repo_id="datalab-to/chandra-ocr-2",
+        revision="af93b47dba1b47b6640c86ccf487ed2260ab9a09",
         prompt=CHANDRA_OCR_LAYOUT_PROMPT,
         response_format=ResponseFormat.CHANDRA_HTML,
         max_new_tokens=12384,
@@ -1683,6 +2257,7 @@ VLM_CONVERT_CHANDRA_OCR2 = StageModelPreset(
             # not. No bf16 MLX export is published; this is the 8-bit conversion.
             VlmEngineType.MLX: EngineModelConfig(
                 repo_id="mlx-community/chandra-ocr-2-oQ8",
+                revision="eafcb4c79468ff6cf8b76ecc3aedbffe0dd82282",
                 min_engine_version="0.6.17",
             ),
             VlmEngineType.TRANSFORMERS: EngineModelConfig(
@@ -1715,6 +2290,53 @@ VLM_CONVERT_CHANDRA_OCR2 = StageModelPreset(
     default_engine_type=VlmEngineType.AUTO_INLINE,
 )
 
+# Surya 2.5 writes compact block headers, which the SURYA_HTML parser decodes.
+# The header tokens are not special tokens, so engines keep them with the default
+# skip_special_tokens=True. Upstream reads pages at 192 DPI with greedy decoding
+# and a 12288-token cap. mlx-vlm loads the safetensors of the Hugging Face repo
+# directly. A stock `mlx_vlm convert` rewrites the character-level tokenizer and
+# breaks it, so no converted MLX checkpoint is used.
+VLM_CONVERT_SURYA_OCR2_5 = StageModelPreset(
+    preset_id="surya_ocr2_5",
+    name="Surya-OCR-2.5",
+    description="Surya OCR 2.5 model for document layout parsing with bounding boxes (689M parameters)",
+    model_spec=VlmModelSpec(
+        name="Surya-OCR-2.5-689M",
+        default_repo_id="datalab-to/surya-ocr-2.5",
+        revision="00c843e9cae45611dca0a6dc2c9bbbf2dadaaed3",
+        prompt=SURYA_OCR_PROMPT,
+        response_format=ResponseFormat.SURYA_HTML,
+        max_new_tokens=12288,
+        stop_strings=["<|im_end|>", "<|endoftext|>"],
+        engine_overrides={
+            # 0.7.6 is the oldest mlx-vlm release tested with this checkpoint.
+            VlmEngineType.MLX: EngineModelConfig(min_engine_version="0.7.6"),
+            # The Qwen3.5 architecture needs the transformers floor of surya-ocr.
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                min_engine_version="5.12.1",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                    "transformers_prompt_style": TransformersPromptStyle.CHAT,
+                    "transformers_strip_stop_strings": True,
+                },
+            ),
+            # 0.25.1 is the vLLM release that upstream tests.
+            VlmEngineType.VLLM: EngineModelConfig(
+                min_engine_version="0.25.1",
+                extra_config={
+                    # Upstream default: the largest page image, the prompt and the
+                    # full-page token cap. The config allows 262144 positions.
+                    "max_model_len": 24576,
+                },
+            ),
+        },
+    ),
+    scale=192 / 72,
+    max_size=3072,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
 # NOTE: dots.ocr/mocr require transformers<=4.57.x for the transformers engine.
 # Under transformers 5.x, generation produces incorrect coordinates (single fullpage
 # bbox). The vllm engine path is unaffected.
@@ -1725,6 +2347,7 @@ VLM_CONVERT_DOTS_OCR = StageModelPreset(
     model_spec=VlmModelSpec(
         name="dots.ocr-3B",
         default_repo_id="rednote-hilab/dots.ocr",
+        revision="c0111ce6bc07803dbc267932ffef0ae3a51dc951",
         prompt=DOTS_LAYOUT_PROMPT,
         response_format=ResponseFormat.DOTS_JSON,
         max_new_tokens=24000,
@@ -1766,6 +2389,7 @@ VLM_CONVERT_DOTS_MOCR = StageModelPreset(
     model_spec=VlmModelSpec(
         name="dots.mocr-3B",
         default_repo_id="rednote-hilab/dots.mocr",
+        revision="e539fbb52280393adc081b289ec597430a0f9031",
         prompt=DOTS_LAYOUT_PROMPT,
         response_format=ResponseFormat.DOTS_JSON,
         max_new_tokens=24000,
@@ -1798,4 +2422,91 @@ VLM_CONVERT_DOTS_MOCR = StageModelPreset(
     ),
     scale=2.0,
     default_engine_type=VlmEngineType.VLLM,
+)
+
+# -----------------------------------------------------------------------------
+# CHART_EXTRACTION PRESETS
+# -----------------------------------------------------------------------------
+
+CHART_EXTRACTION_GRANITE_VISION = StageModelPreset(
+    preset_id="granite_vision_v3_3",
+    name="Granite-Vision-3.3-2B-Chart2CSV",
+    description="IBM Granite Vision chart extraction model (3.3-2B preview, CSV output only)",
+    model_spec=VlmModelSpec(
+        name="Granite-Vision-3.3-2B-chart2csv-preview",
+        default_repo_id="ibm-granite/granite-vision-3.3-2b-chart2csv-preview",
+        revision="6e1fbaae4604ecc85f4f371416d82154ca49ad67",
+        prompt="Convert the information in this chart into a data table in CSV format.",
+        response_format=ResponseFormat.PLAINTEXT,
+        trust_remote_code=True,
+        supported_engines={VlmEngineType.TRANSFORMERS},
+        engine_overrides={
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                }
+            ),
+        },
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.TRANSFORMERS,
+    stage_options={"output_format": "granite_vision_chart2csv"},
+)
+
+CHART_EXTRACTION_GRANITE_VISION_V4 = StageModelPreset(
+    preset_id="granite_vision_v4",
+    name="Granite-Vision-4.1-4B",
+    description="IBM Granite Vision 4.1-4B chart extraction model (CSV, code, and summary output)",
+    model_spec=VlmModelSpec(
+        name="Granite-Vision-4.1-4B",
+        default_repo_id="ibm-granite/granite-vision-4.1-4b",
+        revision="dd48e97503de471803850df70843cf9eb5da8712",
+        # The active prompt tokens (<chart2csv>, <chart2summary>, <chart2code>) are
+        # assembled at call time from ChartExtractionVlmEngineOptions; this is the
+        # default used when no options override is present.
+        prompt="<chart2csv>",
+        response_format=ResponseFormat.PLAINTEXT,
+        trust_remote_code=True,
+        supported_engines={
+            VlmEngineType.TRANSFORMERS,
+            VlmEngineType.MLX,
+            VlmEngineType.API_LMSTUDIO,
+            VlmEngineType.API_OLLAMA,
+            VlmEngineType.API_OPENAI,
+        },
+        engine_overrides={
+            VlmEngineType.TRANSFORMERS: EngineModelConfig(
+                torch_dtype="bfloat16",
+                extra_config={
+                    "transformers_model_type": TransformersModelType.AUTOMODEL_IMAGETEXTTOTEXT,
+                },
+            ),
+            VlmEngineType.MLX: EngineModelConfig(min_engine_version="0.7.0"),
+        },
+        api_overrides={
+            VlmEngineType.API_LMSTUDIO: ApiModelConfig(
+                params={"model": "granite-vision-4.1-4b"}
+            ),
+            VlmEngineType.API_OLLAMA: ApiModelConfig(
+                params={"model": "granite-vision-4.1-4b"}
+            ),
+            VlmEngineType.API_OPENAI: ApiModelConfig(
+                params={"model": "granite-vision-4.1-4b"}
+            ),
+        },
+    ),
+    # Small chart text needs about 288 dpi; at 144 dpi the model invents values.
+    scale=4.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+    stage_options={"output_format": "granite_vision_charts"},
+)
+
+CHART_EXTRACTION_GRANITE_VISION_V4_MLX = StageModelPreset(
+    preset_id="granite_vision_v4_mlx",
+    name="Granite-Vision-4.1-4B (MLX)",
+    description="IBM Granite Vision 4.1-4B chart extraction on Apple Silicon",
+    model_spec=CHART_EXTRACTION_GRANITE_VISION_V4.model_spec,
+    scale=CHART_EXTRACTION_GRANITE_VISION_V4.scale,
+    default_engine_type=VlmEngineType.MLX,
+    stage_options=CHART_EXTRACTION_GRANITE_VISION_V4.stage_options,
 )

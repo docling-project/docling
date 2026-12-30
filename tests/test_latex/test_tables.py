@@ -5,9 +5,12 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel, GroupLabel
+from docling_core.transforms.serializer.doclang import DocLangParams
+from docling_core.transforms.serializer.latex import LaTeXDocSerializer, LaTeXParams
+from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel, RichTableCell
 
 from docling.backend.latex_backend import LatexDocumentBackend
+from docling.backend.utils.table_spans import MAX_COLSPAN
 from docling.datamodel.backend_options import LatexBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
@@ -15,6 +18,11 @@ from docling.document_converter import DocumentConverter
 
 from ..test_data_gen_flag import GEN_TEST_DATA
 from ..verify_utils import verify_document, verify_export
+from .latex_serializer import (
+    SourceDocLangSerializer,
+    SourceLaTeXDocSerializer,
+    SourceLaTeXInlineSerializer,
+)
 
 GENERATE = GEN_TEST_DATA
 LATEX_DATA_DIR = Path("./tests/data/latex/sources/")
@@ -53,6 +61,189 @@ def test_latex_table_parsing():
     assert "%Escaped" in cells  # Should be unescaped or at least cleanly parsed
 
 
+def test_latex_table_cell_drops_source_linebreaks():
+    latex_content = (
+        b"\\documentclass{article}\\begin{document}"
+        b"\\begin{tabular}{l}first\n\tsecond \\\\"
+        b"\\end{tabular}\\end{document}"
+    )
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="table.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert len(doc.tables) == 1
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == ["first second"]
+
+
+def _convert_latex(latex_content: bytes) -> DoclingDocument:
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="table.tex",
+    )
+    return LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        rb"\cline{1-2}",
+        rb"\cmidrule(lr){1-2}",
+        rb"\cmidrule[0.5pt](lr){1-2}",
+        rb"\hline\rule{0pt}{2ex}",
+        rb"\specialrule{1pt}{2pt}{2pt}",
+        rb"\midrule[0.5pt]",
+    ],
+)
+def test_table_rule_arguments_are_not_cell_text(rule: bytes):
+    doc = _convert_latex(
+        b"\\documentclass{article}\\usepackage{booktabs}\\begin{document}"
+        b"\\begin{tabular}{cc}A & B \\\\ "
+        + rule
+        + b" C & D\\end{tabular}\\end{document}"
+    )
+
+    assert len(doc.tables) == 1
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert "C" in cells
+    assert "D" in cells
+    joined = " ".join(cells)
+    for leftover in ("1-2", "0pt", "2ex", "1pt", "(lr)", "[0.5pt]"):
+        assert leftover not in joined
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        rb"Ours & \cellcolor{green!25}79.3",
+        rb"Ours & \cellcolor[HTML]{EFEFEF}\textbf{79.3}",
+        rb"\rowcolor{gray!20} Ours & 79.3",
+        rb"\rowcolor[gray]{0.9}[2pt][2pt] Ours & 79.3",
+        rb"\arrayrulecolor{gray}\midrule\arrayrulecolor[gray]{0} Ours & 79.3",
+        rb"\doublerulesepcolor{gray} Ours & 79.3",
+        rb"Ours & \best{79.3}",
+    ],
+)
+def test_table_color_arguments_are_not_cell_text(row: bytes):
+    doc = _convert_latex(
+        b"\\documentclass{article}\\usepackage[table]{xcolor}"
+        b"\\newcommand{\\best}[1]{\\cellcolor{green!25}#1}\\begin{document}"
+        b"\\begin{tabular}{lc}Model & Top-1 \\\\ "
+        + row
+        + b"\\end{tabular}\\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1", "Ours", "79.3"]
+
+
+def test_table_cell_keeps_brackets_after_cellcolor():
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{lc}Ours & \cellcolor{green!25}[12.3, 15.1]\end{tabular}"
+        rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Ours", "[12.3, 15.1]"]
+
+
+@pytest.mark.parametrize("star", [b"", b"*"])
+def test_rowcolors_arguments_are_not_body_text(star: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}Before \rowcolors"
+        + star
+        + rb"[\hline]{2}{gray!10}{white} after.\end{document}"
+    )
+
+    assert " ".join(doc.texts[-1].text.split()) == "Before after."
+
+
+def test_rule_arguments_are_not_body_text():
+    doc = _convert_latex(
+        b"\\documentclass{article}\\begin{document}"
+        b"Before \\cmidrule(lr){2-3} after\\end{document}"
+    )
+
+    markdown = doc.export_to_markdown()
+    assert "Before" in markdown
+    assert "after" in markdown
+    assert "(lr)" not in markdown
+    assert "2-3" not in markdown
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        rb"\begin{tabular}[t]{lc}Model & Top-1\end{tabular}",
+        rb"\begin{tabular*}{\textwidth}[t]{lc}Model & Top-1\end{tabular*}",
+        rb"\begin{tabular}{lc}\begin{tabular}[c]{@{}c@{}}Model\end{tabular} & Top-1"
+        rb"\end{tabular}",
+    ],
+)
+def test_table_position_is_not_cell_text(table: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}" + table + rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1"]
+
+
+def test_latex_table_cells_keep_inline_formulas():
+    latex_content = rb"""\documentclass{article}
+\newcommand{\mytree}{\ensuremath{\ell{\mathsf T}k}\,}
+\begin{document}
+\begin{tabular}{ll}
+Term & Meaning \\
+Sparse graph $G$ & Every subgraph on $n'$ vertices has $\le kn'-\ell$ edges \\
+\mytree & A tree \\
+\end{tabular}
+\end{document}"""
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="rich-table.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert len(doc.tables) == 1
+    grid = doc.tables[0].data.grid
+    assert not isinstance(grid[0][0], RichTableCell)
+    assert isinstance(grid[1][0], RichTableCell)
+    assert isinstance(grid[1][1], RichTableCell)
+    assert isinstance(grid[2][0], RichTableCell)
+    doc = DoclingDocument.model_validate(doc.model_dump())
+
+    dclg = doc.export_to_doclang()
+    assert "<formula>G</formula>" in dclg
+    assert r"<formula><![CDATA[\le kn'-\ell]]></formula>" in dclg
+    assert r"<formula>\ell{\mathsf T}k</formula>" in dclg
+
+    parsed_latex = (
+        LaTeXDocSerializer(
+            doc=doc,
+            params=LaTeXParams(include_annotations=False, enable_chart_tables=False),
+            inline_serializer=SourceLaTeXInlineSerializer(),
+        )
+        .serialize()
+        .text
+    )
+    assert "Sparse graph $G$" in parsed_latex
+    assert r"$\le kn'-\ell$ edges" in parsed_latex
+    assert r"$\ell{\mathsf T}k$" in parsed_latex
+    assert r"\$G\$" not in parsed_latex
+
+
 def test_latex_table_environment():
     """Test table environment (wrapper around tabular)"""
     latex_content = b"""
@@ -76,7 +267,73 @@ def test_latex_table_environment():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    assert len(doc.tables) >= 1
+    assert len(doc.tables) == 1
+    assert [ref.resolve(doc).text for ref in doc.tables[0].captions] == ["Sample table"]
+
+
+@pytest.mark.parametrize(
+    "environment,caption_first",
+    [("table", False), ("table", True), ("longtable", True)],
+)
+def test_latex_table_caption_keeps_inline_formula(
+    environment: str, caption_first: bool
+):
+    caption = r"\caption{Values of $x$}"
+    tabular = r"\begin{tabular}{c}A\end{tabular}"
+    if environment == "longtable":
+        content = rf"\begin{{longtable}}{{c}}{caption}\\ A\\\end{{longtable}}"
+    else:
+        content = f"{caption}\n{tabular}" if caption_first else f"{tabular}\n{caption}"
+        content = rf"\begin{{table}}{content}\end{{table}}"
+    source = (
+        f"\\documentclass{{article}}\\begin{{document}}{content}\\end{{document}}"
+    ).encode()
+    stream = BytesIO(source)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="table-caption.tex",
+    )
+    doc = LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+    assert len(doc.tables) == 1
+    assert len(doc.tables[0].captions) == 1
+    cap = doc.tables[0].captions[0].resolve(doc)
+    assert cap.label == DocItemLabel.CAPTION
+    assert [
+        item.text
+        for item, _ in doc.iterate_items(root=cap)
+        if item.label == DocItemLabel.FORMULA
+    ] == ["x"]
+
+    dclg = (
+        SourceDocLangSerializer(
+            doc=doc,
+            params=DocLangParams(
+                layers={
+                    ContentLayer.BODY,
+                    ContentLayer.FURNITURE,
+                    ContentLayer.BACKGROUND,
+                }
+            ),
+        )
+        .serialize()
+        .text
+    )
+    assert "<caption>" in dclg
+    assert "<formula>x</formula>" in dclg
+
+    parsed = (
+        SourceLaTeXDocSerializer(
+            doc=doc,
+            params=LaTeXParams(include_annotations=False, enable_chart_tables=False),
+            inline_serializer=SourceLaTeXInlineSerializer(),
+        )
+        .serialize()
+        .text
+    )
+    assert r"\caption{Values of $x$}" in parsed
 
 
 def test_latex_empty_table():
@@ -127,15 +384,24 @@ def test_latex_starred_table_and_figure():
     assert len(doc.pictures) >= 1
 
 
-def test_latex_multicolumn_table():
-    """Test \\multicolumn in a tabular environment produces correct column span."""
+def test_latex_table_wrappers_are_tables():
+    """tabular*, tabularx and longtable are parsed as tables, columns intact."""
     latex_content = rb"""
     \documentclass{article}
     \begin{document}
-    \begin{tabular}{ccc}
-    \multicolumn{2}{c}{Merged Header} & Right \\
-    A & B & C \\
-    \end{tabular}
+    \begin{tabular*}{\textwidth}{lr}
+    Key & Value \\
+    Left & Right \\
+    \end{tabular*}
+    \begin{tabularx}{\textwidth}{lX}
+    Name & Description \\
+    Alpha & First row \\
+    \end{tabularx}
+    \begin{longtable}[c]{cc}
+    Item & Qty \\
+    \endhead
+    Widgets & 3 \\
+    \end{longtable}
     \end{document}
     """
     in_doc = InputDocument(
@@ -147,14 +413,49 @@ def test_latex_multicolumn_table():
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
     doc = backend.convert()
 
-    assert len(doc.tables) >= 1
-    table = doc.tables[0]
+    assert len(doc.tables) == 3
+    # The table parser still appends an empty row for the whitespace after the
+    # final row separator, for every environment; only the rows with content
+    # are compared here.
+    rows = [
+        [
+            [cell.text.strip() for cell in row]
+            for row in table.data.grid
+            if any(cell.text.strip() for cell in row)
+        ]
+        for table in doc.tables
+    ]
+    assert rows == [
+        [["Key", "Value"], ["Left", "Right"]],
+        [["Name", "Description"], ["Alpha", "First row"]],
+        [["Item", "Qty"], ["Widgets", "3"]],
+    ]
 
-    # The table should have 2 rows and 3 columns ( hopefullyyy )
-    assert table.data.num_rows >= 1
-    assert table.data.num_cols >= 2
-    cells = [c.text.strip() for c in table.data.table_cells]
-    assert any("Merged Header" in c for c in cells)
+
+def test_latex_multicolumn_table():
+    """Test \\multicolumn in a tabular environment produces correct column span."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \begin{tabular}{ccc}
+    \multicolumn{2}{c}{Merged Header} & Right \\
+    A & B & C \\
+    \end{tabular}
+    \end{document}
+    """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Merged Header", "Merged Header", "Right"],
+        ["A", "B", "C"],
+    ]
+    merged = next(c for c in table.table_cells if c.text == "Merged Header")
+    assert merged.col_span == 2
+    assert merged.row_span == 1
 
 
 def test_latex_multirow_table():
@@ -168,6 +469,22 @@ def test_latex_multirow_table():
     \end{tabular}
     \end{document}
     """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert table.num_cols == 2
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Tall Cell", "Top"],
+        ["Tall Cell", "Bottom"],
+    ]
+    tall = next(c for c in table.table_cells if c.text == "Tall Cell")
+    assert tall.row_span == 2
+    assert tall.col_span == 1
+
+
+def _convert_latex_table(latex_content: bytes) -> DoclingDocument:
     in_doc = InputDocument(
         path_or_stream=BytesIO(latex_content),
         format=InputFormat.LATEX,
@@ -175,11 +492,107 @@ def test_latex_multirow_table():
         filename="test.tex",
     )
     backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
+    return backend.convert()
 
-    assert len(doc.tables) >= 1
-    cells = [c.text.strip() for c in doc.tables[0].data.table_cells]
-    assert any("Tall Cell" in c for c in cells)
+
+@pytest.mark.parametrize(
+    "rows_end",
+    [rb"\\", rb"\\ \hline", rb"\\ \bottomrule"],
+    ids=["linebreak", "hline", "bottomrule"],
+)
+def test_latex_table_without_empty_last_row(rows_end: bytes):
+    """A table whose last row ends with \\ has no empty row after it."""
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\usepackage{booktabs}\begin{document}"
+        rb"\begin{tabular}{cc}" + b"\n"
+        rb"Model & Score \\" + b"\n"
+        rb"Base & 1.0 " + rows_end + b"\n"
+        rb"\end{tabular}\end{document}"
+    )
+
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["Model", "Score"],
+        ["Base", "1.0"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "row_end",
+    [rb"\tabularnewline", rb"\tabularnewline[2pt]", rb"\tabularnewline*"],
+    ids=["tabularnewline", "with-length", "starred"],
+)
+def test_latex_table_tabularnewline_row_end(row_end: bytes) -> None:
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{cc}"
+        rb"Model & Score "
+        + row_end
+        + rb" Base & 1.0 "
+        + row_end
+        + rb"\end{tabular}\end{document}"
+    )
+
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["Model", "Score"],
+        ["Base", "1.0"],
+    ]
+
+
+def test_latex_table_escaped_ampersand_stays_in_cell() -> None:
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{cc}"
+        rb"Johnson \& Johnson & Pharma \\"
+        rb"Acme&R\&D \\"
+        rb"\end{tabular}\end{document}"
+    )
+
+    table = doc.tables[0].data
+    assert [[cell.text for cell in row] for row in table.grid] == [
+        ["Johnson & Johnson", "Pharma"],
+        ["Acme", "R&D"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "latex_content",
+    [
+        rb"\begin{tabular}{c}\multicolumn{1000000}{c}{x}\end{tabular}",
+        rb"\begin{tabular}{c}\multicolumn{" + b"9" * 5000 + rb"}{c}{x}\end{tabular}",
+        rb"\begin{tabular}{cc}\multicolumn{1000000}{c}{x} & y \\ a & b"
+        rb"\end{tabular}",
+    ],
+    ids=["large", "too-many-digits", "before-a-cell"],
+)
+def test_latex_multicolumn_span_is_clamped(latex_content: bytes):
+    doc = _convert_latex_table(latex_content)
+
+    table = doc.tables[0].data
+    assert table.num_cols < 2 * MAX_COLSPAN
+    assert all(c.end_col_offset_idx <= table.num_cols for c in table.table_cells)
+
+
+@pytest.mark.parametrize(
+    "latex_content",
+    [
+        b"\\begin{tabular}{cc}\nA & B \\\\\n1 & 2 \\\\\n\\end{tabular}",
+        b"\\begin{tabular}{cc}\n\\hline\nA & B \\\\ \\hline\n1 & 2 \\\\\n\\hline\n"
+        b"\\end{tabular}",
+        b"\\begin{tabular}{cc}\n\\toprule\nA & B \\\\\n\\midrule\n1 & 2 \\\\ % last row\n"
+        b"\\bottomrule\n\\end{tabular}",
+    ],
+    ids=["trailing-row-break", "hline", "booktabs-and-comment"],
+)
+def test_latex_trailing_row_break_adds_no_empty_row(latex_content: bytes):
+    doc = _convert_latex_table(latex_content)
+
+    table = doc.tables[0].data
+    assert table.num_rows == 2
+    assert [c.text for c in table.table_cells] == ["A", "B", "1", "2"]
 
 
 def test_latex_table_formatting_in_cells():
@@ -199,24 +612,108 @@ def test_latex_table_formatting_in_cells():
     \end{tabular}
     \end{document}
     """
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(latex_content),
-        format=InputFormat.LATEX,
-        backend=LatexDocumentBackend,
-        filename="test.tex",
-    )
-    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
-    doc = backend.convert()
+    doc = _convert_latex_table(latex_content)
 
-    assert len(doc.tables) >= 1
-    cells = [c.text.strip() for c in doc.tables[0].data.table_cells]
-
-    # Formatting macros should be stripped, leaving only text content
-    assert any("Bold Header" in c for c in cells), f"cells: {cells}"
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 6
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Bold Header", "Bold Header", "Plain"],
+        ["Italic Header", "Italic Header", "Other"],
+        ["Small Text", "Small Text", "More"],
+        ["Both", "Both", "End"],
+        ["Bold Cell", "A", "B"],
+        ["Bold Cell", "C", "D"],
+    ]
+    cells = [c.text.strip() for c in table.table_cells]
     assert not any("\\textbf" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Italic Header" in c for c in cells), f"cells: {cells}"
     assert not any("\\textit" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Small Text" in c for c in cells), f"cells: {cells}"
     assert not any("\\tiny" in c for c in cells), f"raw LaTeX in cells: {cells}"
-    assert any("Both" in c for c in cells), f"cells: {cells}"
-    assert any("Bold Cell" in c for c in cells), f"cells: {cells}"
+
+
+def test_latex_multicolumn_and_multirow_with_preceding_text():
+    """Regression test for issue #5588: preceding text must not break spans."""
+    latex_content = rb"""
+    \documentclass{article}
+    \usepackage{multirow}
+    \begin{document}
+    \section{Results}
+    This introductory paragraph precedes the table and shifts AST node offsets
+    well past zero, which previously broke source-relative brace slicing.
+
+    \begin{tabular}{llc}
+    \multicolumn{2}{c}{Grouped} & Score \\
+    Model & Variant & BLEU \\
+    \multirow{2}{*}{BERT} & Base & 28.4 \\
+     & Large & 30.1 \\
+    \end{tabular}
+    \end{document}
+    """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 4
+    assert table.num_cols == 3
+    assert [[c.text for c in row] for row in table.grid] == [
+        ["Grouped", "Grouped", "Score"],
+        ["Model", "Variant", "BLEU"],
+        ["BERT", "Base", "28.4"],
+        ["BERT", "Large", "30.1"],
+    ]
+    grouped = next(c for c in table.table_cells if c.text == "Grouped")
+    assert grouped.col_span == 2
+    assert grouped.row_span == 1
+    bert = next(c for c in table.table_cells if c.text == "BERT")
+    assert bert.row_span == 2
+    assert bert.col_span == 1
+
+
+def test_latex_span_macros_optional_args_shorthand_nesting_and_math():
+    """Test \\multirow optional args, shorthand syntax, nested spans, and math."""
+    latex_content = rb"""
+    \documentclass{article}
+    \usepackage{multirow}
+    \begin{document}
+    Some text before the table.
+    \begin{tabular}{ccc}
+    \multicolumn{2}{c}{\multirow[t]{2}[1]{*}[1mm]{Big}} & Top \\
+    \multicolumn{2}{c}{} & Mid \\
+    \multicolumn2c{Compact} & \multirow{2}{*}{$x^2$} \\
+    A & B & \\
+    \end{tabular}
+    \end{document}
+    """
+    doc = _convert_latex_table(latex_content)
+
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table.num_rows == 4
+    assert table.num_cols == 3
+
+    big = next(c for c in table.table_cells if c.text == "Big")
+    assert (big.col_span, big.row_span) == (2, 2)
+
+    compact = next(c for c in table.table_cells if c.text == "Compact")
+    assert (compact.col_span, compact.row_span) == (2, 1)
+
+    math_cell = table.grid[2][2]
+    assert math_cell.row_span >= 1
+    # Underlying cell spans rows 2..4 and col 2..3 (stored as RichTableCell).
+    span_math_cells = [
+        c
+        for c in table.table_cells
+        if c.start_row_offset_idx == 2 and c.start_col_offset_idx == 2
+    ]
+    assert len(span_math_cells) == 1
+    assert span_math_cells[0].row_span == 2
+    assert span_math_cells[0].col_span == 1
+    assert table.grid[0][0].text == "Big"
+    assert table.grid[1][0].text == "Big"
+    assert table.grid[1][1].text == "Big"
+    assert table.grid[1][2].text == "Mid"
+    assert table.grid[2][0].text == "Compact"
+    assert table.grid[3][0].text == "A"
+    assert table.grid[3][1].text == "B"
+    assert "x^2" in doc.export_to_markdown()

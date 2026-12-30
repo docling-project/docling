@@ -4,12 +4,20 @@
 import pytest
 from pydantic import ValidationError
 
-from docling.datamodel.base_models import ConversionStatus
+from docling.datamodel.base_models import (
+    ConfidenceReport,
+    ConversionStatus,
+    PageConfidenceScores,
+    QualityGrade,
+)
+from docling.datamodel.service.options import ExtractDocumentsOptions
 from docling.datamodel.service.requests import (
     AnyHttpSourceRequest,
     AzureBlobSourceRequest,
     BatchConvertSourcesRequest,
     ConvertSourcesRequest,
+    ExtractSourcesRequest,
+    FileSourceRequest,
     GenericSourceRequest,
     GenericTargetRequest,
     GoogleCloudStorageSourceRequest,
@@ -19,6 +27,7 @@ from docling.datamodel.service.requests import (
 )
 from docling.datamodel.service.responses import (
     ArtifactRef,
+    ConfidenceScores,
     DoclingTaskResult,
     DocumentArtifactItem,
     FailureCategory,
@@ -27,7 +36,9 @@ from docling.datamodel.service.responses import (
     PublicFailureInfo,
     TaskFailureResult,
     TaskStatusResponse,
+    ZipArchiveResult,
 )
+from docling.datamodel.service.sources import S3Coordinates
 from docling.datamodel.service.targets import (
     AzureBlobTarget,
     GoogleCloudStorageTarget,
@@ -37,16 +48,144 @@ from docling.datamodel.service.targets import (
     ZipTarget,
 )
 
+S3_MODEL_TYPES = (S3Coordinates, S3SourceRequest, S3Target)
+FAKE_S3_CREDENTIALS = {
+    "access_key": "fake-access-key-for-testing-only",
+    "secret_key": "fake-secret-key-for-testing-only",
+}
 
-def test_http_source_request_rejects_zip_urls() -> None:
+
+def test_s3_source_and_target_inherit_coordinates() -> None:
+    assert issubclass(S3SourceRequest, S3Coordinates)
+    assert issubclass(S3Target, S3Coordinates)
+
+
+@pytest.mark.parametrize("model_type", S3_MODEL_TYPES)
+def test_s3_coordinates_allow_ambient_credentials(
+    model_type: type[S3Coordinates],
+) -> None:
+    coordinates = model_type(endpoint="s3.example.com", bucket="documents")
+
+    assert coordinates.access_key is None
+    assert coordinates.secret_key is None
+
+
+@pytest.mark.parametrize("model_type", S3_MODEL_TYPES)
+def test_s3_coordinates_preserve_explicit_string_credentials(
+    model_type: type[S3Coordinates],
+) -> None:
+    coordinates = model_type(
+        endpoint="s3.example.com",
+        bucket="documents",
+        **FAKE_S3_CREDENTIALS,
+    )
+
+    assert coordinates.access_key == FAKE_S3_CREDENTIALS["access_key"]
+    assert coordinates.secret_key == FAKE_S3_CREDENTIALS["secret_key"]
+    assert isinstance(coordinates.access_key, str)
+    assert isinstance(coordinates.secret_key, str)
+
+
+@pytest.mark.parametrize("model_type", S3_MODEL_TYPES)
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        {"access_key": "fake-access-key-for-testing-only"},
+        {"secret_key": "fake-secret-key-for-testing-only"},
+    ],
+)
+def test_s3_coordinates_reject_incomplete_explicit_credentials(
+    model_type: type[S3Coordinates], credentials: dict[str, str]
+) -> None:
+    with pytest.raises(ValidationError, match="access_key and secret_key"):
+        model_type(endpoint="s3.example.com", bucket="documents", **credentials)
+
+
+@pytest.mark.parametrize("model_type", S3_MODEL_TYPES)
+def test_s3_coordinates_credential_schema_is_optional_string(
+    model_type: type[S3Coordinates],
+) -> None:
+    schema = model_type.model_json_schema()
+
+    assert not {"access_key", "secret_key"} & set(schema["required"])
+    for field_name in ("access_key", "secret_key"):
+        field_schema = schema["properties"][field_name]
+        assert {item.get("type") for item in field_schema["anyOf"]} == {
+            "null",
+            "string",
+        }
+        assert "Optional" in field_schema["description"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/report.zip",
+        "https://example.com/report.zip#download",
+    ],
+)
+def test_http_source_request_rejects_zip_urls(url: str) -> None:
     with pytest.raises(ValidationError, match="ZIP URLs are not accepted"):
-        HttpSourceRequest(url="https://example.com/report.zip")
+        HttpSourceRequest(url=url)
+
+
+def test_http_source_request_allows_zip_suffix_in_fragment() -> None:
+    request = HttpSourceRequest(url="https://example.com/report.pdf#a.zip")
+
+    assert str(request.url) == "https://example.com/report.pdf#a.zip"
 
 
 def test_any_http_source_request_allows_zip_urls() -> None:
     request = AnyHttpSourceRequest(url="https://example.com/report.zip")
 
     assert str(request.url) == "https://example.com/report.zip"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"kind": "file", "base64_string": "", "filename": "bundle.zip"},
+        {"kind": "file", "base64_string": "", "filename": "BUNDLE.ZIP"},
+        {"kind": "http", "url": "https://example.com/bundle.zip"},
+        {"kind": "http", "url": "https://example.com/bundle.ZIP?sig=1"},
+    ],
+)
+def test_extract_request_rejects_zip_sources(source: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="not accepted as extraction sources"):
+        ExtractSourcesRequest.model_validate(
+            {
+                "extraction_spec": {"native_template": {"a": "string"}},
+                "sources": [source],
+            }
+        )
+
+
+def test_extract_request_checks_zip_suffix_in_url_path_only() -> None:
+    request = ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "http", "url": "https://example.com/report.pdf#a.zip"},
+                {"kind": "http", "url": "https://example.com/report.pdf?f=a.zip"},
+            ],
+        }
+    )
+
+    assert len(request.sources) == 2
+
+
+def test_source_requests_accept_office_zip_containers() -> None:
+    assert FileSourceRequest(filename="report.docx", base64_string="").filename
+    assert AnyHttpSourceRequest(url="https://example.com/report.xlsx").url
+    assert ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "file", "base64_string": "", "filename": "report.docx"},
+                {"kind": "http", "url": "https://example.com/report.xlsx"},
+            ],
+        }
+    ).sources
 
 
 def test_convert_sources_request_rejects_s3_sources() -> None:
@@ -333,6 +472,91 @@ def test_docling_task_result_accepts_presigned_artifact_results() -> None:
     assert result.result.kind == "PresignedArtifactResult"
 
 
+def test_extract_request_separates_guidance_from_storage() -> None:
+    spec = {"native_template": {"invoice": "verbatim-string"}}
+    request = ExtractSourcesRequest(
+        extraction_spec=spec,
+        sources=[{"kind": "http", "url": "https://example.com/report.pdf"}],
+    )
+    assert request.extraction_spec.native_template == {"invoice": "verbatim-string"}
+    assert request.options == ExtractDocumentsOptions()
+    assert request.target.kind == "inbody"
+    assert (
+        ExtractSourcesRequest.model_validate_json(request.model_dump_json()) == request
+    )
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        ExtractSourcesRequest.model_validate(
+            {**request.model_dump(), "targets": [{"kind": "inbody"}]}
+        )
+
+
+def test_extract_request_accepts_inline_file_sources() -> None:
+    # Extraction accepts ad-hoc file uploads that batch convert rejects.
+    request = ExtractSourcesRequest.model_validate(
+        {
+            "extraction_spec": {"native_template": {"a": "string"}},
+            "sources": [
+                {"kind": "file", "base64_string": "ZmFrZQ==", "filename": "report.pdf"}
+            ],
+        }
+    )
+    assert request.sources[0].kind == "file"
+
+
+def test_extract_request_schema_constrained_requires_output_schema() -> None:
+    sources = [{"kind": "http", "url": "https://example.com/report.pdf"}]
+    options = {"extraction_output_mode": "schema_constrained"}
+    with pytest.raises(ValidationError, match=r"requires extraction_spec\.json_schema"):
+        ExtractSourcesRequest(
+            extraction_spec={"native_template": {"a": "string"}},
+            sources=sources,
+            options=options,
+        )
+    request = ExtractSourcesRequest(
+        extraction_spec={"json_schema": {"type": "object"}},
+        sources=sources,
+        options=options,
+    )
+    assert request.options.extraction_output_mode == "schema_constrained"
+
+
+def test_artifact_ref_accepts_chunks_artifact_type() -> None:
+    # Producers upload "{stem}.chunks.jsonl" as a presigned artifact when
+    # "chunks" is requested in to_formats.
+    artifact = ArtifactRef.model_validate(
+        {
+            "artifact_type": "chunks",
+            "mime_type": "application/jsonl",
+            "uri": "https://example.com/converted/input.chunks.jsonl",
+        }
+    )
+
+    assert artifact.artifact_type == "chunks"
+
+
+def test_zip_archive_result_filename_is_optional_on_the_wire() -> None:
+    # Results from producers that predate `filename` must still parse.
+    legacy = DoclingTaskResult.model_validate(
+        {
+            "result": {"kind": "ZipArchiveResult", "content": ""},
+            "processing_time": 1.0,
+            "num_converted": 1,
+            "num_succeeded": 1,
+            "num_failed": 0,
+        }
+    )
+    assert isinstance(legacy.result, ZipArchiveResult)
+    assert legacy.result.filename is None
+
+    named = DoclingTaskResult.model_validate_json(
+        legacy.model_copy(
+            update={"result": ZipArchiveResult(content=b"", filename="report.zip")}
+        ).model_dump_json()
+    )
+    assert isinstance(named.result, ZipArchiveResult)
+    assert named.result.filename == "report.zip"
+
+
 def test_task_failure_result_roundtrip() -> None:
     failure = PublicFailureInfo(
         category=FailureCategory.INTERNAL,
@@ -366,3 +590,67 @@ def test_task_status_response_accepts_structured_failure() -> None:
 
     assert response.failure is not None
     assert response.failure.phase == FailurePhase.ORCHESTRATION
+
+
+def test_confidence_scores_from_flat_scores() -> None:
+    scores = PageConfidenceScores(
+        parse_score=0.9, layout_score=0.8, table_score=None, ocr_score=0.95
+    )
+    wire = ConfidenceScores.from_scores(scores)
+
+    assert wire.parse_score == 0.9
+    assert wire.layout_score == 0.8
+    assert wire.table_score is None
+    assert wire.ocr_score == 0.95
+    assert wire.pages == {}
+
+    # JSON serialization must emit an empty dict for pages, not null or a list
+    dump = wire.model_dump(mode="json")
+    assert dump["pages"] == {}
+
+    # Deserializing back into ConfidenceReport succeeds
+    report = ConfidenceReport.model_validate(dump)
+    assert report.parse_score == 0.9
+    assert report.pages == {}
+
+
+def test_confidence_scores_from_report_with_pages() -> None:
+    report = ConfidenceReport(
+        pages={
+            1: PageConfidenceScores(parse_score=0.9, layout_score=0.8),
+            2: PageConfidenceScores(parse_score=0.7, layout_score=0.6),
+        }
+    )
+    wire = ConfidenceScores.from_scores(report)
+
+    assert 1 in wire.pages
+    assert 2 in wire.pages
+    assert wire.pages[1].parse_score == 0.9
+    assert wire.pages[2].parse_score == 0.7
+
+    dump = wire.model_dump(mode="json")
+    assert "1" in dump["pages"]
+    assert "2" in dump["pages"]
+
+    restored = ConfidenceReport.model_validate(dump)
+    assert len(restored.pages) == 2
+    assert restored.pages[1].parse_score == 0.9
+    assert restored.pages[2].parse_score == 0.7
+
+
+def test_confidence_report_tolerant_to_pages_none() -> None:
+    legacy_payload = {
+        "parse_score": 0.85,
+        "layout_score": 0.80,
+        "table_score": None,
+        "ocr_score": 0.90,
+        "mean_score": 0.85,
+        "low_score": 0.80,
+        "mean_grade": QualityGrade.GOOD,
+        "low_grade": QualityGrade.GOOD,
+        "pages": None,
+    }
+
+    restored = ConfidenceReport.model_validate(legacy_payload)
+    assert restored.parse_score == 0.85
+    assert restored.pages == {}

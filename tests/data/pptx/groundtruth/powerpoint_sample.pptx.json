@@ -248,10 +248,10 @@
           "page_no": 1,
           "bbox": {
             "l": 1524000.0,
-            "t": 1576935.0,
+            "t": 644526.0,
             "r": 10668000.0,
-            "b": 644526.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 1576935.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
@@ -269,16 +269,16 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 1,
           "bbox": {
             "l": 1524000.0,
-            "t": 5888420.0,
+            "t": 5433848.0,
             "r": 10668000.0,
-            "b": 5433848.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 5888420.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
@@ -287,7 +287,14 @@
         }
       ],
       "orig": "With footnote",
-      "text": "With footnote"
+      "text": "With footnote",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/2",
@@ -302,10 +309,10 @@
           "page_no": 2,
           "bbox": {
             "l": 838200.0,
-            "t": 1690688.0,
+            "t": 365125.0,
             "r": 11353800.0,
-            "b": 365125.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 1690688.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
@@ -323,16 +330,16 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 2,
           "bbox": {
             "l": 6180463.0,
-            "t": 5221995.0,
+            "t": 1344058.0,
             "r": 10256704.0,
-            "b": 1344058.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 5221995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
@@ -341,7 +348,14 @@
         }
       ],
       "orig": "A rectangle shape with this text inside.",
-      "text": "A rectangle shape with this text inside."
+      "text": "A rectangle shape with this text inside.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/4",
@@ -350,25 +364,32 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 2,
           "bbox": {
             "l": 838200.0,
-            "t": 3962400.0,
+            "t": 1825625.0,
             "r": 4461831.0,
-            "b": 1825625.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3962400.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            50
+            22
           ]
         }
       ],
       "orig": "Let’s introduce a list",
-      "text": "Let’s introduce a list"
+      "text": "Let’s introduce a list",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/5",
@@ -383,19 +404,26 @@
           "page_no": 2,
           "bbox": {
             "l": 838200.0,
-            "t": 3962400.0,
+            "t": 1825625.0,
             "r": 4461831.0,
-            "b": 1825625.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3962400.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            50
+            8
           ]
         }
       ],
       "orig": "With foo",
       "text": "With foo",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -412,19 +440,26 @@
           "page_no": 2,
           "bbox": {
             "l": 838200.0,
-            "t": 3962400.0,
+            "t": 1825625.0,
             "r": 4461831.0,
-            "b": 1825625.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3962400.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            50
+            3
           ]
         }
       ],
       "orig": "Bar",
       "text": "Bar",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -441,19 +476,26 @@
           "page_no": 2,
           "bbox": {
             "l": 838200.0,
-            "t": 3962400.0,
+            "t": 1825625.0,
             "r": 4461831.0,
-            "b": 1825625.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3962400.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            50
+            14
           ]
         }
       ],
       "orig": "And baz things",
       "text": "And baz things",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -497,19 +539,26 @@
           "page_no": 3,
           "bbox": {
             "l": 2423634.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 3928277.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            32
+            10
           ]
         }
       ],
       "orig": "List item4",
       "text": "List item4",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "1."
     },
@@ -526,19 +575,26 @@
           "page_no": 3,
           "bbox": {
             "l": 2423634.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 3928277.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            32
+            10
           ]
         }
       ],
       "orig": "List item5",
       "text": "List item5",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "2."
     },
@@ -555,19 +611,26 @@
           "page_no": 3,
           "bbox": {
             "l": 2423634.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 3928277.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            32
+            10
           ]
         }
       ],
       "orig": "List item6",
       "text": "List item6",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "3."
     },
@@ -584,19 +647,26 @@
           "page_no": 3,
           "bbox": {
             "l": 4453634.0,
-            "t": 3657882.0,
+            "t": 2457553.0,
             "r": 5109583.0,
-            "b": 2457553.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3657882.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            11
+            2
           ]
         }
       ],
       "orig": "I1",
       "text": "I1",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -613,19 +683,26 @@
           "page_no": 3,
           "bbox": {
             "l": 4453634.0,
-            "t": 3657882.0,
+            "t": 2457553.0,
             "r": 5109583.0,
-            "b": 2457553.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3657882.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            11
+            2
           ]
         }
       ],
       "orig": "I2",
       "text": "I2",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -642,19 +719,26 @@
           "page_no": 3,
           "bbox": {
             "l": 4453634.0,
-            "t": 3657882.0,
+            "t": 2457553.0,
             "r": 5109583.0,
-            "b": 2457553.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3657882.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            11
+            2
           ]
         }
       ],
       "orig": "I3",
       "text": "I3",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -671,19 +755,26 @@
           "page_no": 3,
           "bbox": {
             "l": 4453634.0,
-            "t": 3657882.0,
+            "t": 2457553.0,
             "r": 5109583.0,
-            "b": 2457553.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3657882.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            11
+            2
           ]
         }
       ],
       "orig": "I4",
       "text": "I4",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -694,25 +785,32 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 3,
           "bbox": {
             "l": 5634940.0,
-            "t": 3380884.0,
+            "t": 2457554.0,
             "r": 6881050.0,
-            "b": 2457554.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3380884.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            24
+            10
           ]
         }
       ],
       "orig": "Some info:",
-      "text": "Some info:"
+      "text": "Some info:",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/17",
@@ -727,19 +825,26 @@
           "page_no": 3,
           "bbox": {
             "l": 5634940.0,
-            "t": 3380884.0,
+            "t": 2457554.0,
             "r": 6881050.0,
-            "b": 2457554.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3380884.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            24
+            6
           ]
         }
       ],
       "orig": "Item A",
       "text": "Item A",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -756,19 +861,26 @@
           "page_no": 3,
           "bbox": {
             "l": 5634940.0,
-            "t": 3380884.0,
+            "t": 2457554.0,
             "r": 6881050.0,
-            "b": 2457554.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3380884.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            24
+            6
           ]
         }
       ],
       "orig": "Item B",
       "text": "Item B",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -779,25 +891,32 @@
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [
         {
           "page_no": 3,
           "bbox": {
             "l": 7531336.0,
-            "t": 3659750.0,
+            "t": 2459421.0,
             "r": 9009626.0,
-            "b": 2459421.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3659750.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            31
+            13
           ]
         }
       ],
       "orig": "Maybe a list?",
-      "text": "Maybe a list?"
+      "text": "Maybe a list?",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/20",
@@ -812,19 +931,26 @@
           "page_no": 3,
           "bbox": {
             "l": 7531336.0,
-            "t": 3659750.0,
+            "t": 2459421.0,
             "r": 9009626.0,
-            "b": 2459421.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3659750.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            31
+            5
           ]
         }
       ],
       "orig": "List1",
       "text": "List1",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "1."
     },
@@ -841,19 +967,26 @@
           "page_no": 3,
           "bbox": {
             "l": 7531336.0,
-            "t": 3659750.0,
+            "t": 2459421.0,
             "r": 9009626.0,
-            "b": 2459421.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3659750.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            31
+            5
           ]
         }
       ],
       "orig": "List2",
       "text": "List2",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "2."
     },
@@ -870,19 +1003,26 @@
           "page_no": 3,
           "bbox": {
             "l": 7531336.0,
-            "t": 3659750.0,
+            "t": 2459421.0,
             "r": 9009626.0,
-            "b": 2459421.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3659750.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            31
+            5
           ]
         }
       ],
       "orig": "List3",
       "text": "List3",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": true,
       "marker": "3."
     },
@@ -899,19 +1039,26 @@
           "page_no": 3,
           "bbox": {
             "l": 9404392.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 10060341.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            9
+            3
           ]
         }
       ],
       "orig": "l1 ",
       "text": "l1 ",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -928,19 +1075,26 @@
           "page_no": 3,
           "bbox": {
             "l": 9404392.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 10060341.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            9
+            2
           ]
         }
       ],
       "orig": "l2",
       "text": "l2",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -957,19 +1111,26 @@
           "page_no": 3,
           "bbox": {
             "l": 9404392.0,
-            "t": 3357995.0,
+            "t": 2434665.0,
             "r": 10060341.0,
-            "b": 2434665.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 3357995.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,
-            9
+            2
           ]
         }
       ],
       "orig": "l3",
       "text": "l3",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
       "enumerated": false,
       "marker": ""
     },
@@ -1016,10 +1177,10 @@
           "page_no": 1,
           "bbox": {
             "l": 2031999.0,
-            "t": 5283200.0,
+            "t": 1945640.0,
             "r": 10160000.0,
-            "b": 1945640.0,
-            "coord_origin": "BOTTOMLEFT"
+            "b": 5283200.0,
+            "coord_origin": "TOPLEFT"
           },
           "charspan": [
             0,

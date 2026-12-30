@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import IO, TYPE_CHECKING, cast
 
 from docling_core.types.doc import BoundingBox, CoordOrigin, Size
 from docling_core.types.doc.page import (
@@ -25,9 +25,11 @@ from PIL import Image
 from PIL.Image import Image as PILImage
 
 from docling.backend.pdf_backend import PdfDocumentBackend, PdfPageBackend
+from docling.backend.utils.tar_limits import open_tar_gz
 from docling.datamodel.backend_options import MetsGbsBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.exceptions import DocumentLoadError
+from docling.utils.image_utils import check_image_pixels, open_image
 
 if TYPE_CHECKING:
     from docling.datamodel.document import InputDocument
@@ -249,22 +251,22 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
             options = MetsGbsBackendOptions()
         super().__init__(in_doc, path_or_stream, options)
         self.options: MetsGbsBackendOptions
-        self._tar: tarfile.TarFile = (
-            tarfile.open(name=self.path_or_stream, mode="r:gz")
-            if isinstance(self.path_or_stream, Path)
-            else tarfile.open(fileobj=self.path_or_stream, mode="r:gz")
-        )
+        # Hashing the input document reads the stream to its end.
+        if isinstance(self.path_or_stream, BytesIO):
+            self.path_or_stream.seek(0)
+        self._tar: tarfile.TarFile = open_tar_gz(self.path_or_stream)
         self.root_mets: etree._Element | None = None
         self.page_map: dict[int, _PageFiles] = {}
         self._total_bytes_extracted = 0
-        member_count = 0
+        # Members are read lazily, one header at a time, so that the member count
+        # limit is enforced while iterating instead of after reading all members.
+        self._members: dict[str, tarfile.TarInfo] = {}
+        self._member_count = 0
 
-        for member in self._tar.getmembers():
-            member_count += 1
-            if member_count > self.options.max_member_count:
-                raise ValueError(
-                    f"Archive exceeds maximum member count limit of {self.options.max_member_count}"
-                )
+        while self.root_mets is None:
+            member = self._next_member()
+            if member is None:
+                break
 
             if member.name.endswith(".xml"):
                 file = self._tar.extractfile(member)
@@ -282,8 +284,6 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
                         )
 
                     self.root_mets = self._validate_mets_xml(content)
-                    if self.root_mets is not None:
-                        break
 
         if self.root_mets is None:
             raise DocumentLoadError(
@@ -352,6 +352,15 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
 
             self.page_map[page_no] = page_files
 
+        # A div without a usable ORDER is skipped above, so the ORDER sequence
+        # can have gaps, while load_page() addresses pages by position
+        # 0..page_count()-1. Re-index the pages contiguously in scan order so
+        # every parsed page stays reachable.
+        self.page_map = {
+            index: files
+            for index, (_, files) in enumerate(sorted(self.page_map.items()))
+        }
+
     def _validate_mets_xml(self, xml_string: bytes) -> etree._Element | None:
         # Security: disable entity resolution
         parser = etree.XMLParser(
@@ -367,6 +376,34 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
         _log.warning(f"The root element is not <mets:mets> with PROFILE='gbs': {root}")
         return None
 
+    def _next_member(self) -> tarfile.TarInfo | None:
+        """Read the next archive member header, enforcing the member count limit."""
+        member = self._tar.next()
+        if member is None:
+            return None
+        self._member_count += 1
+        if self._member_count > self.options.max_member_count:
+            raise ValueError(
+                f"Archive exceeds maximum member count limit of {self.options.max_member_count}"
+            )
+        self._members.setdefault(member.name, member)
+        return member
+
+    def _extract_member(self, name: str) -> IO[bytes] | None:
+        """Open an archive member by name, reading further headers only as needed.
+
+        Unlike ``TarFile.extractfile(name)``, this does not load the whole member
+        list, so the member count limit keeps applying.
+        """
+        member = self._members.get(name)
+        while member is None:
+            candidate = self._next_member()
+            if candidate is None:
+                raise KeyError(f"filename {name!r} not found in archive")
+            if candidate.name == name:
+                member = candidate
+        return self._tar.extractfile(member)
+
     def _parse_page(
         self, page_no: int
     ) -> tuple[SegmentedPdfPage | None, PILImage | None]:
@@ -374,7 +411,7 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
         # _PageFiles), so a page can legitimately have no `image` or `coordOCR` fptr
         # (e.g. a blank/cover page with no OCR layer). Report it as unparseable rather
         # than asserting, so the caller can mark it invalid and skip it, consistent
-        # with how sibling PDF backends (e.g. DoclingParsePageBackend) handle a page
+        # with how sibling PDF page backends handle a page
         # they can't build.
         image_info = self.page_map[page_no].image
         ocr_info = self.page_map[page_no].coordOCR
@@ -386,7 +423,7 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
             return None, None
 
         # Security: limit extraction size to prevent decompression bombs
-        image_file = self._tar.extractfile(image_info.path)
+        image_file = self._extract_member(image_info.path)
         if image_file is None:
             raise RuntimeError(
                 f"Archive member '{image_info.path}' is not a regular file "
@@ -406,10 +443,13 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
                 f"Total extracted data exceeds maximum limit of {self.options.max_total_bytes} bytes"
             )
 
-        buf = BytesIO(image_data)
-        im: PILImage = Image.open(buf)
+        try:
+            im: PILImage = open_image(image_data)
+        except (Image.DecompressionBombError, OSError, ValueError) as exc:
+            _log.warning(f"Page {page_no} image cannot be opened: {exc}; skipping.")
+            return None, None
 
-        ocr_file = self._tar.extractfile(ocr_info.path)
+        ocr_file = self._extract_member(ocr_info.path)
         if ocr_file is None:
             raise RuntimeError(
                 f"Archive member '{ocr_info.path}' is not a regular file "
@@ -446,7 +486,17 @@ class MetsGbsDocumentBackend(PdfDocumentBackend):
         else:
             _log.error(f"Could not find ocr_page for page {page_no}")
 
-        im = im.resize(size=(round(size.width), round(size.height)))
+        # The page size comes from the hOCR, not from the image. Check both
+        # before the image is decoded and resized.
+        page_px = (round(size.width), round(size.height))
+        try:
+            check_image_pixels(im.size, self.options.max_image_pixels)
+            check_image_pixels(page_px, self.options.max_image_pixels)
+        except ValueError as exc:
+            _log.warning(f"Page {page_no}: {exc} Skipping.")
+            return None, None
+
+        im = im.resize(size=page_px)
         im = im.convert("RGB")
 
         # Extract all ocrx_word spans

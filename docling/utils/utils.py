@@ -2,19 +2,38 @@
 # SPDX-License-Identifier: MIT
 
 import hashlib
+import logging
 from io import BytesIO
 from itertools import islice
 from pathlib import Path
-from typing import List, Union
+from typing import Union
 
 import requests
 from tqdm import tqdm
 
+from docling.datamodel.settings import settings
+
+_log = logging.getLogger(__name__)
+
+
+def backend_error_message(message: str, exc: BaseException) -> str:
+    """Error text for a failed call to a remote model backend.
+
+    Raw transport errors name internal hosts, ports and peer addresses, and
+    callers surface this text in public error items. The raw error is always
+    logged, and appended only when ``settings.debug.error_details`` is set.
+    """
+    _log.warning("%s: %s", message, exc)
+    if settings.debug.error_details:
+        return f"{message}: {exc}"
+    return message
+
 
 def chunkify(iterator, chunk_size):
     """Yield successive chunks of chunk_size from the iterable."""
-    if isinstance(iterator, List):
-        iterator = iter(iterator)
+    # Always take one iterator: re-iterating a tuple or range in islice()
+    # would restart it from the beginning for every chunk.
+    iterator = iter(iterator)
     for first in iterator:  # Take the first element from the iterator
         yield [first, *list(islice(iterator, chunk_size - 1))]
 
@@ -52,6 +71,7 @@ def download_url_with_progress(url: str, progress: bool = False) -> BytesIO:
     with requests.get(
         url, stream=True, allow_redirects=True, timeout=(5, 30)
     ) as response:
+        response.raise_for_status()
         total_size = int(response.headers.get("content-length", 0))
         progress_bar = tqdm(
             total=total_size,

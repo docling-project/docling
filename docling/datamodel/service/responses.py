@@ -5,22 +5,22 @@ import enum
 import math
 import warnings
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from docling_core.types.doc.document import DoclingDocument
 from pydantic import AliasChoices, AnyUrl, BaseModel, ConfigDict, Field
 
 from docling.datamodel.base_models import (
+    ConfidenceReport,
     ConversionStatus,
     ErrorItem,
     FailureCategory,
+    PageConfidenceScores,
     QualityGrade,
 )
+from docling.datamodel.extraction import EXTRACTION_RESULT_VERSION, ExtractionItem
 from docling.datamodel.service.tasks import TaskProcessingMeta, TaskType
 from docling.utils.profiling import ProfilingItem
-
-if TYPE_CHECKING:
-    from docling.datamodel.base_models import ConfidenceReport, PageConfidenceScores
 
 
 def _nan_to_none(value: float) -> Optional[float]:
@@ -33,10 +33,6 @@ class ConfidenceScores(BaseModel):
     Plain stored floats (NaN coerced to null) rather than a reuse of
     docling's ``ConfidenceReport``, so the wire schema carries no numpy
     computed fields and deserializing clients don't recompute anything.
-
-    Document-level only. A per-page breakdown can be added later as an
-    optional ``pages`` field without breaking this shape (adding an optional
-    field is non-breaking on its own).
     """
 
     parse_score: Optional[float] = None
@@ -47,11 +43,11 @@ class ConfidenceScores(BaseModel):
     low_score: Optional[float] = None
     mean_grade: QualityGrade = QualityGrade.UNSPECIFIED
     low_grade: QualityGrade = QualityGrade.UNSPECIFIED
+    pages: Optional[dict[int, "ConfidenceScores"]] = {}
 
     @classmethod
-    def from_scores(
-        cls, scores: "PageConfidenceScores | ConfidenceReport"
-    ) -> "ConfidenceScores":
+    def from_scores(cls, scores: PageConfidenceScores) -> "ConfidenceScores":
+        pages = scores.pages if isinstance(scores, ConfidenceReport) else None
         return cls(
             parse_score=_nan_to_none(scores.parse_score),
             layout_score=_nan_to_none(scores.layout_score),
@@ -61,6 +57,14 @@ class ConfidenceScores(BaseModel):
             low_score=_nan_to_none(scores.low_score),
             mean_grade=scores.mean_grade,
             low_grade=scores.low_grade,
+            pages=(
+                {
+                    page_no: cls.from_scores(page_scores)
+                    for page_no, page_scores in pages.items()
+                }
+                if pages
+                else {}
+            ),
         )
 
 
@@ -116,6 +120,14 @@ class ZipArchiveResult(BaseModel):
 
     kind: Literal["ZipArchiveResult"] = "ZipArchiveResult"
     content: bytes
+    filename: Optional[str] = Field(
+        default=None,
+        description=(
+            "Suggested download name for the archive, e.g. derived from the "
+            "source document when the task had a single input. None when no "
+            "specific name applies."
+        ),
+    )
 
 
 class RemoteTargetResult(BaseModel):
@@ -134,6 +146,8 @@ class ArtifactRef(BaseModel):
         "doclang",
         "dclx",
         "resource_bundle",
+        "chunks",
+        "extraction",
     ]
     mime_type: str
     uri: AnyUrl
@@ -209,6 +223,31 @@ class PresignedArtifactResult(BaseModel):
     documents: list[DocumentArtifactItem]
 
 
+class ExtractionDocumentResult(BaseModel):
+    """JSON-safe extraction envelope owned by one expanded source document.
+
+    ``version`` is the extraction result schema version of this envelope. It is
+    in each document, because a stored result file is read without its request.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    version: str = EXTRACTION_RESULT_VERSION
+    source_index: int = Field(ge=0, strict=True)
+    source_uri: str
+    filename: str
+    status: ConversionStatus
+    errors: list[ErrorItem] = Field(default_factory=list)
+    items: list[ExtractionItem] = Field(default_factory=list)
+
+
+class ExtractionTaskResult(BaseModel):
+    """In-body extraction result envelope; mirrors PresignedArtifactResult."""
+
+    kind: Literal["ExtractionResult"] = "ExtractionResult"
+    documents: list[ExtractionDocumentResult]
+
+
 class ConvertedOutcomeCountsMixin(BaseModel):
     num_converted: int
     num_succeeded: int
@@ -244,7 +283,8 @@ ResultType = Annotated[
     | ZipArchiveResult
     | RemoteTargetResult
     | ChunkedDocumentResult
-    | PresignedArtifactResult,
+    | PresignedArtifactResult
+    | ExtractionTaskResult,
     Field(discriminator="kind"),
 ]
 
@@ -298,6 +338,14 @@ class PresignedUrlConvertDocumentResponse(ConvertedOutcomeCountsMixin):
 
 class PresignedUrlConvertResponse(PresignedUrlConvertDocumentResponse):
     documents: list[DocumentArtifactItem]
+
+
+class ExtractDocumentResponse(ConvertedOutcomeCountsMixin):
+    """In-body extraction response with task-level counts and timing."""
+
+    version: str = EXTRACTION_RESULT_VERSION
+    documents: list[ExtractionDocumentResult]
+    processing_time: float
 
 
 class ConvertDocumentErrorResponse(BaseModel):

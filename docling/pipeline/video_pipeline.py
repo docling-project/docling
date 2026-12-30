@@ -14,7 +14,6 @@ Orchestrates three steps:
 
 import logging
 import shutil
-import subprocess
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -34,11 +33,17 @@ from docling.datamodel.base_models import (
     ConversionStatus,
     DoclingComponentType,
     ErrorItem,
+    FailureCategory,
 )
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.pipeline_options import VideoPipelineOptions
+from docling.datamodel.pipeline_options_asr_model import (
+    InlineAsrMlxAudioOptions,
+    InlineAsrTransformersOptions,
+)
 from docling.pipeline.asr_transcriber import (
     _AsrModelFactory,
+    _keep_media,
     _merge_into_sentences,
 )
 from docling.pipeline.base_pipeline import BasePipeline
@@ -48,10 +53,16 @@ from docling.utils.speaker_diarization import (
     diarize,
 )
 from docling.utils.video_frame_sampling import (
+    FfmpegRunner,
     FixedIntervalFrameSampler,
     SimpleSceneChangeFrameSampler,
     VideoFrame,
     VideoFrameSamplingMode,
+    ffmpeg_base_args,
+    ffmpeg_demuxer_for,
+    ffmpeg_input_args,
+    probe_duration,
+    unsupported_container_message,
 )
 
 _log = logging.getLogger(__name__)
@@ -77,35 +88,37 @@ def _video_mimetype(filename: str) -> str:
     return _VIDEO_SUFFIX_TO_MIMETYPE.get(suffix, "video/mp4")
 
 
-def _extract_audio(video_path: Path, wav_path: Path) -> bool:
-    """Extract audio track from video to a 16kHz mono WAV. Returns True on success."""
-    result = subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-i",
-            str(video_path),
-            "-vn",
-            "-acodec",
-            "pcm_s16le",
-            "-ar",
-            "16000",
-            "-ac",
-            "1",
-            "-y",
-            str(wav_path),
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        _log.debug(
-            "Audio extraction failed (rc=%s): %s",
-            result.returncode,
-            result.stderr.decode("utf-8", "replace")[-300:],
+def _gives_finished_phrases(asr_options: object) -> bool:
+    """Tell if the items already have their final times and speakers.
+
+    Granite Speech Plus gives timed phrases with almost no punctuation. A merge to
+    sentences would join them to one item, and it would lose the speaker changes.
+    """
+    return (
+        isinstance(
+            asr_options, (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions)
         )
-        return False
-    return True
+        and asr_options.model_family == "granite_plus"
+        and (asr_options.word_timestamps or asr_options.speaker_attribution)
+    )
+
+
+def _extract_audio(video_path: Path, wav_path: Path, runner: FfmpegRunner) -> bool:
+    """Extract audio track from video to a 16kHz mono WAV. Returns True on success."""
+    argv = [
+        *ffmpeg_base_args(),
+        *ffmpeg_input_args(video_path),
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        "-y",
+        str(wav_path),
+    ]
+    return runner.run(argv, "Audio extraction")
 
 
 class VideoPipeline(BasePipeline):
@@ -122,6 +135,7 @@ class VideoPipeline(BasePipeline):
             asr_options=self.pipeline_options.asr_options,
             artifacts_path=self.artifacts_path,
             accelerator_options=pipeline_options.accelerator_options,
+            enable_remote_services=pipeline_options.enable_remote_services,
         )
 
     @classmethod
@@ -133,8 +147,14 @@ class VideoPipeline(BasePipeline):
         return isinstance(backend, NoOpBackend)
 
     def _determine_status(self, conv_res: ConversionResult) -> ConversionStatus:
-        if conv_res.status == ConversionStatus.FAILURE or conv_res.errors:
+        if conv_res.status == ConversionStatus.FAILURE:
             return ConversionStatus.FAILURE
+        if any(e.category != FailureCategory.TIMEOUT for e in conv_res.errors):
+            return ConversionStatus.FAILURE
+        if conv_res.errors:
+            # Only time-budget errors: keep what was produced, as other
+            # pipelines do when document_timeout is exceeded.
+            return ConversionStatus.PARTIAL_SUCCESS
         has_text = conv_res.document and any(
             t.text and t.text.strip() for t in (conv_res.document.texts or [])
         )
@@ -151,10 +171,13 @@ class VideoPipeline(BasePipeline):
         _log.info("Processing video document %s.", conv_res.input.file.name)
         with TimeRecorder(conv_res, "doc_build", scope=ProfilingScope.DOCUMENT):
             self._process_video(conv_res)
+        if self.pipeline_options.keep_media:
+            _keep_media(conv_res)
         return conv_res
 
     def _process_video(self, conv_res: ConversionResult) -> None:
         # 1. Resolve input to a local path
+        assert conv_res.input._backend is not None
         path_or_stream = conv_res.input._backend.path_or_stream
         temp_video: Path | None = None
 
@@ -190,16 +213,34 @@ class VideoPipeline(BasePipeline):
                 conv_res.status = ConversionStatus.FAILURE
                 return
 
+            if ffmpeg_demuxer_for(video_path) is None:
+                conv_res.errors.append(
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name="VideoPipeline",
+                        error_message=unsupported_container_message(video_path),
+                    )
+                )
+                conv_res.status = ConversionStatus.FAILURE
+                return
+
+            # One time budget for all ffmpeg calls of this document.
+            runner = FfmpegRunner(
+                document_timeout=self.pipeline_options.document_timeout
+            )
+            runner.scale_to_duration(probe_duration(video_path, runner))
+
             # 3. Extract audio and transcribe
             transcript_items = []
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wf:
                 wav_path = Path(wf.name)
 
             try:
-                audio_ok = _extract_audio(video_path, wav_path)
+                audio_ok = _extract_audio(video_path, wav_path, runner)
                 if audio_ok and wav_path.exists() and wav_path.stat().st_size > 0:
                     transcript_items = self._asr_model.transcribe(wav_path)
-                    transcript_items = _merge_into_sentences(transcript_items)
+                    if not _gives_finished_phrases(self.pipeline_options.asr_options):
+                        transcript_items = _merge_into_sentences(transcript_items)
                     # Run diarization while WAV is still available
                     if self.pipeline_options.enable_diarization:
                         try:
@@ -238,16 +279,31 @@ class VideoPipeline(BasePipeline):
                         min_scene_duration_seconds=opts.min_scene_duration_seconds,
                         max_frames=opts.max_sampled_frames,
                         smooth_window=opts.scene_change_smooth_window,
+                        runner=runner,
                     )
                 else:
                     sampler = FixedIntervalFrameSampler(
                         interval_seconds=opts.frame_interval_seconds,
                         max_frames=opts.max_sampled_frames,
+                        runner=runner,
                     )
                 try:
                     frames = sampler.sample(video_path)
                 except Exception as exc:
                     _log.warning("Frame sampling failed: %s", exc)
+
+            if runner.timeouts:
+                conv_res.errors.append(
+                    ErrorItem(
+                        component_type=DoclingComponentType.PIPELINE,
+                        module_name="VideoPipeline",
+                        error_message=(
+                            f"Video processing incomplete: {runner.timeouts[0]} "
+                            f"({len(runner.timeouts)} ffmpeg call(s) out of time)."
+                        ),
+                        category=FailureCategory.TIMEOUT,
+                    )
+                )
 
             # 5. Build DoclingDocument
             filename = conv_res.input.file.name or "video.mp4"
@@ -273,6 +329,7 @@ class VideoPipeline(BasePipeline):
                 events.append((frame.timestamp, 0, frame))
 
             events.sort(key=lambda e: (e[0], e[1]))
+            track = conv_res.document.add_track() if events else None
 
             for _, event_type, payload in events:
                 if event_type == 0:
@@ -281,9 +338,10 @@ class VideoPipeline(BasePipeline):
                         conv_res.document.add_picture(
                             image=ImageRef.from_pil(frame.image, dpi=72),
                             content_layer=ContentLayer.BODY,
+                            parent=track,
                             source=TrackSource(
                                 start_time=frame.timestamp,
-                                end_time=frame.timestamp + 0.001,
+                                end_time=frame.timestamp,
                                 identifier=(
                                     f"scene:{frame.scene_id}"
                                     if frame.scene_id is not None
@@ -304,6 +362,7 @@ class VideoPipeline(BasePipeline):
                             label=DocItemLabel.TEXT,
                             text=item.text,
                             content_layer=ContentLayer.BODY,
+                            parent=track,
                             source=TrackSource(
                                 start_time=item.start_time,
                                 end_time=item.end_time,

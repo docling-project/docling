@@ -23,7 +23,10 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    by font size first -- with near-equal sizes merged, since the size is measured from the cells
    and the same font measures taller on a heading that has descenders -- and then by font weight,
    slant and letter case, so that headings sharing a size are still separated (bold above
-   regular, upright above italic, all-caps above mixed).
+   regular, upright above italic, all-caps above mixed). When the document also has numbered
+   headings, an unnumbered heading is placed on the numbering scale by comparing its style with
+   theirs: it takes the level of the numbered headings that share its style, or the upper of the
+   two levels whose styles it falls between.
 
 Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
 levels -- it never adds, removes or reorders items. The core
@@ -33,54 +36,46 @@ drive the style fallback.
 """
 
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from statistics import median
+from statistics import median, median_low
 
-from docling_core.types.doc import DoclingDocument
+from docling_core.types.doc import DocItemLabel, DoclingDocument
 from docling_core.types.doc.document import ListItem, SectionHeaderItem
 from docling_core.types.doc.page import PdfTextCell, SegmentedPdfPage
 
+from docling.datamodel.base_models import Page
 from docling.datamodel.document import ConversionResult
-from docling.datamodel.pipeline_options import HeadingHierarchyOptions
+from docling.datamodel.pipeline_options import (
+    DEFAULT_NUMBERING_SCHEMES,
+    HeadingHierarchyOptions,
+)
+from docling.models.stages.heading_hierarchy.numbering_lexicon import (
+    KeywordLexicon,
+    is_roman_numeral,
+)
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
 
-# Default precedence of numbering schemes, highest hierarchy level first. ``dotted`` shares
-# the ``arabic`` rank and is ordered below it by its segment depth (1.1 below 1.).
-_DEFAULT_FAMILY_ORDER = [
-    "part",  # PART I / TITLE I / BOOK I
-    "chapter",  # CHAPTER 1
-    "article",  # ARTICLE 1 / SECTION 1 / Clause / § 1
-    "roman_u",  # I. II. III.
-    "arabic",  # 1. 2. 3.  (and dotted 1.1, 1.1.1 by depth)
-    "alpha_u",  # A. B. C.
-    "alpha_l",  # (a) (b) (c)
-    "roman_l",  # (i) (ii) (iii)
-]
+_DEFAULT_FAMILY_ORDER = list(DEFAULT_NUMBERING_SCHEMES)
+_DEFAULT_LEXICON = KeywordLexicon()
 
 # Single characters that are valid Roman numerals and therefore ambiguous with alpha markers
 # (e.g. "I." may be Roman "1" or alpha "9"). Resolved in :func:`_resolve_ambiguous`.
 _ROMAN_SINGLES = set("IVXLCDMivxlcdm")
 
-# Canonical Roman-numeral validator (1..3999), case-insensitive via ``.upper()``.
-_ROMAN_RE = re.compile(
-    r"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", re.IGNORECASE
-)
-
-_KW_PART = re.compile(r"^(part|title|book)\b", re.IGNORECASE)
-_KW_CHAPTER = re.compile(r"^(chapter)\b", re.IGNORECASE)
-_KW_ARTICLE = re.compile(
-    r"^(article|section|clause|schedule|annex|appendix|rule)\b", re.IGNORECASE
-)
 _SECTION_SYMBOL = re.compile(r"^§+\s*\d")  # § 1 / §§ 1.2
-# Dotted decimal outline (1.1, 1.1.1, ...), terminated by space/end/punctuation.
-_DOTTED = re.compile(r"^(\d+(?:\.\d+)+)(?:[.)\]\s]|$)")
-# Single Arabic index (1. / 2)).
-_ARABIC = re.compile(r"^(\d+)[.)]")
-# Single/multi letter marker, optionally parenthesized: (a) / A. / (iv) / IV.
-_LETTER = re.compile(r"^\(?\s*([A-Za-z]+)\s*[).]")
+_SEP = r"(?:[)\]]|[:\-\u2013\u2014](?=\s|$))"
+# Dotted decimal outline (1.1, 1.1.1, ...), terminated by punctuation/space/end.
+_DOTTED = re.compile(r"^\(?\s*(\d+(?:\.\d+)+)(?:[.)\]\s]|[:\-\u2013\u2014](?=\s|$)|$)")
+# Single Arabic index (1. / 1) / (1) / 1: / 1 -).
+_ARABIC = re.compile(r"^\(?\s*(\d+)\s*(?:\.(?!\d)|" + _SEP + r")")
+# A bare index is only accepted with document-wide sequence evidence.
+_BARE_ARABIC = re.compile(r"^(\d+)\s+\S")
+# Single/multi letter marker, optionally parenthesized: (a) / A. / (iv) / IV. / A: / A -
+_LETTER = re.compile(r"^\(?\s*([A-Za-z]+)\s*(?:\.|" + _SEP + r")")
 
 
 @dataclass
@@ -91,10 +86,6 @@ class _Marker:
     depth: int = 1  # dotted-decimal segment count; 1 for everything else
     token: str | None = None  # raw alpha/roman token, kept for ambiguity resolution
     ambiguous: bool = False  # single-letter Roman/alpha that needs context to resolve
-
-
-def _is_roman(token: str) -> bool:
-    return bool(token) and _ROMAN_RE.fullmatch(token) is not None
 
 
 def _classify_letter(token: str) -> _Marker | None:
@@ -109,22 +100,23 @@ def _classify_letter(token: str) -> _Marker | None:
         return _Marker(family="alpha_u" if upper else "alpha_l", token=token)
     # Multi-letter tokens only count as numbering if they are valid Roman numerals;
     # otherwise they are plain words (e.g. "Summary."), not a numbered heading.
-    if _is_roman(token):
+    if is_roman_numeral(token):
         return _Marker(family="roman_u" if upper else "roman_l", token=token)
     return None
 
 
-def _parse_marker(text: str) -> _Marker | None:
+def _parse_marker(
+    text: str, lexicon: KeywordLexicon = _DEFAULT_LEXICON
+) -> _Marker | None:
     """Extract the leading numbering marker from a heading, or None if unnumbered."""
     s = (text or "").strip()
     if not s:
         return None
 
-    if _KW_PART.match(s):
-        return _Marker(family="part")
-    if _KW_CHAPTER.match(s):
-        return _Marker(family="chapter")
-    if _KW_ARTICLE.match(s) or _SECTION_SYMBOL.match(s):
+    family = lexicon.family(s)
+    if family is not None:
+        return _Marker(family=family)
+    if _SECTION_SYMBOL.match(s):
         return _Marker(family="article")
 
     m = _DOTTED.match(s)
@@ -183,13 +175,49 @@ def _family_rank(family: str, order: list[str]) -> int:
         return len(order)  # unknown scheme -> lowest priority
 
 
+def _resolve_bare_arabic(
+    headings: list[SectionHeaderItem], markers: list[_Marker | None]
+) -> None:
+    """Accept bare Arabic indices in consecutive runs starting at 1, with at least two entries.
+
+    A leading number alone may be a year or quantity. Require a chapter sequence before treating
+    it as numbering, allowing explicit Arabic markers to provide evidence too. Dotted sections
+    and unnumbered headings may intervene. A gap such as ``1 Intro``, ``2 Methods``, ``4 Results``
+    ends the run, leaving the bare ``4`` unrecognized. A 1-based run of incidental headings, such
+    as ``1 January``, ``2 February`` or ``1 kg``, ``2 kg``, can still be misclassified.
+    """
+    sequence: list[int] = []
+    for i, heading in enumerate(headings):
+        marker = markers[i]
+        if marker is not None and marker.family != "arabic":
+            continue
+        text = heading.text.strip()
+        match = _ARABIC.match(text) if marker is not None else _BARE_ARABIC.match(text)
+        if match is None:
+            continue
+        number = int(match.group(1))
+        if number == 1:
+            sequence = [i]
+        elif sequence and number == len(sequence) + 1:
+            sequence.append(i)
+            # Confirm the first entry when 2 arrives, then only the newly extended pair.
+            for index in sequence[-2:]:
+                if markers[index] is None:
+                    markers[index] = _Marker(family="arabic")
+        else:
+            sequence = []
+
+
 def _infer_from_numbering(
-    headings: list[SectionHeaderItem], options: HeadingHierarchyOptions
+    headings: list[SectionHeaderItem],
+    options: HeadingHierarchyOptions,
+    lexicon: KeywordLexicon,
 ) -> dict[int, int]:
     """Map heading index -> level from numbering markers (relative, compressed levels)."""
     order = options.numbering_schemes or _DEFAULT_FAMILY_ORDER
-    markers = [_parse_marker(h.text) for h in headings]
+    markers = [_parse_marker(h.text, lexicon) for h in headings]
     _resolve_ambiguous(markers)
+    _resolve_bare_arabic(headings, markers)
 
     keys: dict[int, tuple[int, int]] = {}
     for i, m in enumerate(markers):
@@ -219,6 +247,9 @@ class _HeadingStyle:
 
 # Share of the heading's characters that must be italic for the heading to count as italic.
 _ITALIC_RATIO = 0.6
+
+# Layout labels whose text lines the style signal reads.
+_STYLE_LABELS = frozenset({DocItemLabel.SECTION_HEADER, DocItemLabel.LIST_ITEM})
 
 
 def _is_all_caps(text: str) -> bool:
@@ -337,42 +368,103 @@ def _infer_from_style(
     return {i: ranked[key] for i, key in keys.items()}
 
 
-# --------------------------------------------------------------------------------- bookmarks
+# A single numbered heading is weak evidence ("U.S. Citizens" reads as the marker "U."), and its
+# style alone would decide the level of every unnumbered heading.
+_MIN_ANCHOR_HEADINGS = 2
 
-# Leading numbering marker stripped before fuzzy-matching a title, so a bookmark "Definitions"
-# matches an on-page heading "1.1 Definitions" (and vice-versa).
-_LEADING_MARKER = re.compile(
-    r"^\s*(?:"
-    r"(?:part|title|book|chapter|article|section|clause|schedule|annex|appendix|rule)"
-    r"\b[\s.:]*[0-9ivxlcdm]*"
-    r"|§+\s*[0-9.]+"
-    r"|\(?[0-9]+(?:\.[0-9]+)*[).]?"
-    r"|\(?[A-Za-z]{1,2}[).]"
-    r")[\s.:)\-]*",
-    re.IGNORECASE,
-)
+
+def _anchored_level(rank: int, anchors: list[tuple[int, int]]) -> int | None:
+    """Numbering level for an unnumbered heading of the given style rank.
+
+    ``anchors`` are ``(numbering level, style rank)`` pairs, top level first. Returns ``None``
+    when the heading is less prominent than every anchor.
+    """
+    upper = anchors[0][0]
+    for level, anchor in anchors:
+        if anchor == rank:
+            return level
+        if anchor > rank:
+            return upper
+        upper = level
+    return None
+
+
+def _align_style_to_numbering(
+    numbering_levels: dict[int, int], style_ranks: dict[int, int]
+) -> dict[int, int]:
+    """Place the unnumbered headings on the scale of the numbering levels.
+
+    Each signal compresses its own keys into levels that start at 1, so style level 3 and
+    numbering level 3 are not the same depth. Each numbering level is therefore anchored at the
+    typical style rank of its headings. An unnumbered heading takes the level of the numbered
+    headings that share its style. A heading styled between two levels takes the upper one, so
+    it holds the numbered headings that follow it, and a heading more prominent than every
+    numbered heading takes the top level. Only headings less prominent than every level get new
+    levels, below the deepest one. The numbered headings keep their levels.
+    """
+    ranks_by_level: dict[int, list[int]] = {}
+    for i, level in numbering_levels.items():
+        if i in style_ranks:
+            ranks_by_level.setdefault(level, []).append(style_ranks[i])
+    if sum(len(ranks) for ranks in ranks_by_level.values()) < _MIN_ANCHOR_HEADINGS:
+        return {
+            **{i: r for i, r in style_ranks.items() if i not in numbering_levels},
+            **numbering_levels,
+        }
+    anchors = sorted(
+        (level, median_low(ranks)) for level, ranks in ranks_by_level.items()
+    )
+
+    levels = dict(numbering_levels)
+    below: dict[int, int] = {}
+    for i, rank in style_ranks.items():
+        if i in levels:
+            continue
+        level = _anchored_level(rank, anchors)
+        if level is None:
+            below[i] = rank
+        else:
+            levels[i] = level
+    deepest = max(numbering_levels.values())
+    below_levels = {
+        rank: level
+        for level, rank in enumerate(sorted(set(below.values())), start=deepest + 1)
+    }
+    levels.update({i: below_levels[rank] for i, rank in below.items()})
+    return levels
+
+
+# --------------------------------------------------------------------------------- bookmarks
 
 
 def _norm(text: str) -> str:
-    """Lower-case, collapse whitespace and trim outer punctuation for matching."""
-    s = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    """Lower-case, collapse whitespace and trim outer punctuation for matching.
+
+    NFC-normalize first, so canonically equivalent spellings (a composed accent
+    vs. the same accent as a combining character) compare equal.
+    """
+    s = re.sub(r"\s+", " ", unicodedata.normalize("NFC", text or "").lower()).strip()
     # Trim leading/trailing punctuation (incl. unicode dash variants) and underscores.
     return re.sub(r"^[\W_]+|[\W_]+$", "", s)
 
 
-def _strip_marker(text: str) -> str:
-    return _LEADING_MARKER.sub("", text or "", count=1)
+def _strip_marker(text: str, lexicon: KeywordLexicon = _DEFAULT_LEXICON) -> str:
+    """Strip the leading numbering marker, so a bookmark "Definitions" matches an on-page
+    heading "1.1 Definitions" (and vice-versa)."""
+    return lexicon.strip_marker(text)
 
 
-def _match_score(cand_text: str, bm_title: str) -> float:
+def _match_score(
+    cand_text: str, bm_title: str, lexicon: KeywordLexicon = _DEFAULT_LEXICON
+) -> float:
     """Fuzzy similarity in 0..1 between a detected heading and a bookmark title.
 
     Both strings are compared with and without their leading numbering marker (bookmarks often
     omit or carry a different marker), and containment of one normalized title in the other
     boosts the score (bookmarks are frequently truncated).
     """
-    variants_a = {_norm(cand_text), _norm(_strip_marker(cand_text))} - {""}
-    variants_b = {_norm(bm_title), _norm(_strip_marker(bm_title))} - {""}
+    variants_a = {_norm(cand_text), _norm(_strip_marker(cand_text, lexicon))} - {""}
+    variants_b = {_norm(bm_title), _norm(_strip_marker(bm_title, lexicon))} - {""}
     best = 0.0
     for a in variants_a:
         for b in variants_b:
@@ -399,6 +491,7 @@ def _infer_from_bookmarks(
     document: DoclingDocument,
     outline: list[_PdfOutlineItem],
     options: HeadingHierarchyOptions,
+    lexicon: KeywordLexicon,
 ) -> dict[int, int]:
     """Match the PDF outline to detected headings/list-items and return authoritative levels.
 
@@ -434,7 +527,7 @@ def _infer_from_bookmarks(
                 continue
             if bm.page_no is not None and page_no is not None and page_no != bm.page_no:
                 continue
-            score = _match_score(item.text, title)
+            score = _match_score(item.text, title, lexicon)
             if score < threshold:
                 continue
             dist = (
@@ -491,6 +584,44 @@ class HeadingHierarchyModel:
 
     def __init__(self, options: HeadingHierarchyOptions):
         self.options = options
+        self._lexicon = KeywordLexicon(
+            options.numbering_keywords, options.numbering_number_words
+        )
+
+    def retain_parsed_lines(self, page: Page) -> SegmentedPdfPage | None:
+        """Return the part of a finished page's ``parsed_page`` that this stage reads later.
+
+        The pipeline releases the parsed pages before assembly to save memory, but the style
+        signal reads the text lines of the headings during assembly. Only the text lines that
+        overlap a section header, or a list item that a bookmark can promote, are kept.
+        """
+        parsed = page.parsed_page
+        layout = page.predictions.layout
+        if not (self.options.enabled and self.options.use_style) or (
+            parsed is None or layout is None
+        ):
+            return None
+        height = parsed.dimension.height
+        boxes = [
+            cluster.bbox.to_top_left_origin(height)
+            for cluster in layout.clusters
+            if cluster.label in _STYLE_LABELS
+        ]
+        lines = [
+            cell
+            for cell in parsed.textline_cells
+            if any(
+                box.overlaps(cell.rect.to_bounding_box().to_top_left_origin(height))
+                for box in boxes
+            )
+        ]
+        return SegmentedPdfPage(
+            dimension=parsed.dimension,
+            char_cells=[],
+            word_cells=[],
+            textline_cells=lines,
+            has_lines=bool(lines),
+        )
 
     def __call__(self, conv_res: ConversionResult) -> DoclingDocument:
         document = conv_res.document
@@ -522,15 +653,19 @@ class HeadingHierarchyModel:
         """Assign heading levels in place from the configured signals.
 
         Precedence: bookmarks (when confidently matched) > numbering > style. The bookmark pass
-        may promote a mis-classified list-item to a heading. Headings with no applicable signal
-        keep their existing level. ``parsed_pages`` (page number -> parsed page) is only needed
-        for the style fallback; ``outline`` (PDF bookmarks) for bookmark inference.
+        may promote a mis-classified list-item to a heading. Style levels are placed on the
+        numbering scale, so an unnumbered heading lands beside or below the numbered headings
+        according to its style. Headings with no applicable signal keep their existing level.
+        ``parsed_pages`` (page number -> parsed page) is only needed for the style fallback;
+        ``outline`` (PDF bookmarks) for bookmark inference.
         """
         # Bookmark pass first: it may promote list-items, changing the set of headings, so it
         # has to run before the heading list is collected.
         bookmark_levels: dict[int, int] = {}
         if self.options.use_bookmarks and outline:
-            bookmark_levels = _infer_from_bookmarks(document, outline, self.options)
+            bookmark_levels = _infer_from_bookmarks(
+                document, outline, self.options, self._lexicon
+            )
 
         headings = [
             item for item in document.texts if isinstance(item, SectionHeaderItem)
@@ -544,14 +679,18 @@ class HeadingHierarchyModel:
             level = bookmark_levels.get(id(heading))
             if level is not None:
                 levels[i] = level
+        numbering_levels: dict[int, int] = {}
         if self.options.use_numbering:
-            for i, level in _infer_from_numbering(headings, self.options).items():
-                levels.setdefault(i, level)  # do not override a bookmark-derived level
+            numbering_levels = _infer_from_numbering(
+                headings, self.options, self._lexicon
+            )
+        style_ranks: dict[int, int] = {}
         if self.options.use_style and parsed_pages:
-            for i, level in _infer_from_style(
-                headings, parsed_pages, self.options
-            ).items():
-                levels.setdefault(i, level)  # do not override bookmark/numbering levels
+            style_ranks = _infer_from_style(headings, parsed_pages, self.options)
+        for i, level in _align_style_to_numbering(
+            numbering_levels, style_ranks
+        ).items():
+            levels.setdefault(i, level)  # do not override a bookmark-derived level
 
         for i, heading in enumerate(headings):
             level = levels.get(i)

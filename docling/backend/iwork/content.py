@@ -1,17 +1,25 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""The content a Pages document holds, however its container spells it.
+"""The content an iWork document holds, however its container spells it.
 
 Both container generations describe the same things — paragraphs made of runs,
 lists, tables, pictures, page furniture, comments — so they are modelled once
-here and read into that model by :mod:`docling.backend.iwork.pages_iwa` and
-:mod:`docling.backend.iwork.pages_xml`. Turning the result into a
+here and read into that model by :mod:`docling.backend.iwork.archives` and
+:mod:`docling.backend.iwork.legacy`. Turning the result into a
 :class:`~docling_core.types.doc.DoclingDocument` is the backend's job, which is
 what keeps the two readers from having to agree on anything else.
+
+A table cell holds a typed value rather than a string, and every iWork app stores
+it as one. Rendering happens here too, so that the readers agree on what, say,
+``4650`` looks like even though one gets it as an IEEE double and the other as
+an XML attribute.
 """
 
 import re
+from datetime import datetime, timedelta, timezone
+from decimal import MAX_EMAX, MAX_PREC, MIN_EMIN, Context, Decimal, InvalidOperation
+from enum import Enum
 from typing import NamedTuple, TypeVar
 
 from docling_core.types.doc import (
@@ -101,6 +109,20 @@ class Paragraph(NamedTuple):
         return "".join(run.text for run in self.runs)
 
 
+class Geometry(NamedTuple):
+    """Where a drawable sits on the page it is placed on, in points.
+
+    Both container generations record this, and both record it for the same
+    reason: a drawable is positioned on the page rather than flowing in the
+    text, so where it sits is the only thing that says when it is read.
+    """
+
+    left: float
+    top: float
+    width: float
+    height: float
+
+
 class Picture(NamedTuple):
     """An image anchored in the text flow.
 
@@ -111,6 +133,61 @@ class Picture(NamedTuple):
 
     data: bytes | None
     name: str
+
+
+class ChartKind(Enum):
+    """What a chart draws, whichever app or container generation it came from.
+
+    A 3D chart is read as the flat kind it extrudes: its data, and what that data
+    means, are the same. ``MIXED`` is a chart whose series are drawn in different
+    ways, against one value axis or two, and ``OTHER`` one this does not know.
+    """
+
+    COLUMN = "column"
+    BAR = "bar"
+    LINE = "line"
+    AREA = "area"
+    PIE = "pie"
+    DONUT = "donut"
+    SCATTER = "scatter"
+    BUBBLE = "bubble"
+    RADAR = "radar"
+    MIXED = "mixed"
+    OTHER = "other"
+
+
+class ChartSeries(NamedTuple):
+    """One series of a chart: its name, and its value in each category.
+
+    A value the chart has no number for is None, which is how a gap in a series
+    stays in its place rather than pulling the values after it forwards.
+    """
+
+    name: str
+    values: tuple[float | None, ...]
+
+
+class Chart(NamedTuple):
+    """A chart, and the data it was last drawn from.
+
+    iWork keeps no picture of a chart, only the model the app draws one from, so
+    this is everything there is to recover: the kind of chart, its title, and
+    its data as categories and the series plotted across them.
+
+    A ``stacked`` chart draws its series on top of each other. An
+    ``interactive`` one holds several data sets and shows one at a time, and its
+    series are all of them. A scatter chart with ``shared_x`` takes the x value
+    of every point from its first series, and otherwise pairs its series up, x
+    before y.
+    """
+
+    kind: ChartKind
+    title: str | None
+    categories: tuple[str, ...]
+    series: tuple[ChartSeries, ...]
+    stacked: bool = False
+    interactive: bool = False
+    shared_x: bool = False
 
 
 class StorageRuns(NamedTuple):
@@ -128,7 +205,7 @@ class StorageRuns(NamedTuple):
     links: list[tuple[int, str | None]] = []
 
 
-Block = Paragraph | Picture | TableData
+Block = Paragraph | Picture | TableData | Chart
 """One piece of document content, in the order Pages lays it out."""
 
 
@@ -349,6 +426,28 @@ def label_for_style(style_name: str | None) -> tuple[DocItemLabel, int | None]:
     return DocItemLabel.TEXT, None
 
 
+def titled(block: Block, label: DocItemLabel) -> Block:
+    """Relabel a paragraph by the drawable it sits in, not by its style name.
+
+    A Keynote theme or a Numbers template names its paragraph styles in the
+    language it was written in, so a style called "Title" is not something a
+    reader can rely on seeing. Numbers' own templates also set whole sentences of
+    explanation in a style called "Heading". The drawable is reliable, and it is
+    what decides here; a list item is left alone, since it is already labelled by
+    the marker it carries.
+
+    Args:
+        block: One block read out of a placeholder or a drawable.
+        label: The label to give it, if it is a paragraph.
+
+    Returns:
+        The block, relabelled where that means anything.
+    """
+    if not isinstance(block, Paragraph) or block.list_label is not None:
+        return block
+    return block._replace(label=label, level=None)
+
+
 def authored(author: str | None, text: str) -> str:
     """Prefix a comment with its author, the way the Word backend renders one."""
     return f"[author: {author}]: {text}" if author else text
@@ -385,3 +484,81 @@ def build_formatting(active: set[str], script: Script | None) -> Formatting | No
         strikethrough="strikethrough" in active,
         script=script or Script.BASELINE,
     )
+
+
+APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
+"""Instant iWork counts its dates and times from."""
+
+_EXACT_CONTEXT = Context(prec=MAX_PREC, Emax=MAX_EMAX, Emin=MIN_EMIN)
+"""Context wide enough to hold every decimal128 digit unchanged.
+
+``Decimal.normalize`` rounds to the caller's context, which keeps 28 digits by
+default, and a decimal128 holds 34.
+"""
+
+
+def format_number(value: Decimal | float) -> str:
+    """Render a numeric cell the way the document shows it, near enough.
+
+    iWork keeps a cell's number format beside the value rather than in it, so a
+    currency or percentage cell is rendered as the plain number it holds. What
+    this does guarantee is that a whole number reads as one — ``4650`` rather
+    than ``4650.0`` — and that a fraction does not pick up binary floating point
+    noise on the way out.
+
+    Args:
+        value: The cell's value, exact when it came from a decimal128.
+
+    Returns:
+        The value as text, without an exponent.
+    """
+    if not isinstance(value, Decimal):
+        # repr() of a float is its shortest round-tripping form, so this is the
+        # decimal the document meant rather than the full binary expansion.
+        try:
+            value = Decimal(repr(value))
+        except InvalidOperation:  # nan and the infinities
+            return repr(value)
+    return f"{value.normalize(_EXACT_CONTEXT):f}"
+
+
+def format_date(seconds: Decimal | float) -> str | None:
+    """Render a date cell, which iWork stores as seconds from its epoch.
+
+    Returns None when the span lands outside what a datetime can hold, which
+    only a corrupt or hostile document records.
+    """
+    instant = moment(seconds)
+    return None if instant is None else instant.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def format_duration(seconds: Decimal | float) -> str | None:
+    """Render a duration cell, which iWork stores as a span in seconds.
+
+    Returns None when the span lands outside what a timedelta can hold, which
+    only a corrupt or hostile document records.
+    """
+    try:
+        return str(timedelta(seconds=float(seconds)))
+    except (OverflowError, ValueError):
+        return None
+
+
+def format_bool(value: Decimal | float) -> str:
+    """Render a boolean cell, which iWork stores as a number."""
+    return "True" if value > 0 else "False"
+
+
+def moment(seconds: Decimal | float) -> datetime | None:
+    """Turn a span of seconds from the Apple epoch into an instant.
+
+    Args:
+        seconds: The span the document recorded.
+
+    Returns:
+        The instant, or None when it lands outside what a datetime can hold.
+    """
+    try:
+        return APPLE_EPOCH + timedelta(seconds=float(seconds))
+    except (OverflowError, OSError, ValueError):
+        return None

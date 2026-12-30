@@ -4,7 +4,21 @@
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from typing import Any, Generic, Optional, Protocol, Type, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Generic,
+    Optional,
+    Protocol,
+    Type,
+    Union,
+    runtime_checkable,
+)
+
+if TYPE_CHECKING:
+    from docling.datamodel.extraction import ContentItem
+    from docling.models.extraction.prompt_utils import _PreparedTarget
 
 import numpy as np
 from docling_core.types.doc import (
@@ -28,6 +42,7 @@ from docling.datamodel.pipeline_options_vlm_model import (
     InlineVlmOptions,
     TransformersPromptStyle,
 )
+from docling.datamodel.progress import EnrichmentStep
 from docling.datamodel.settings import settings
 
 
@@ -66,6 +81,17 @@ class BaseVlmModel(ABC):
         Raises:
             ValueError: If prompt list length doesn't match image count.
         """
+
+
+@runtime_checkable
+class SupportsContentExtraction(Protocol):
+    """Extraction models that accept multi-channel content-item requests."""
+
+    def process(
+        self,
+        requests: Iterable[list["ContentItem"]],
+        target: "_PreparedTarget",
+    ) -> Iterable[VlmPrediction]: ...
 
 
 class BaseVlmPageModel(BasePageModel, BaseVlmModel):
@@ -148,6 +174,8 @@ EnrichElementT = TypeVar("EnrichElementT", default=NodeItem)
 
 class GenericEnrichmentModel(ABC, Generic[EnrichElementT]):
     elements_batch_size: int = settings.perf.elements_batch_size
+    # Reported in progress events; docling's own models override it.
+    progress_step: ClassVar[EnrichmentStep] = EnrichmentStep.OTHER
 
     @abstractmethod
     def is_processable(self, doc: DoclingDocument, element: NodeItem) -> bool:

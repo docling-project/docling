@@ -30,6 +30,11 @@ from docling_core.types.doc.items.text import ListItem
 from PIL import Image as PILImage
 
 from docling.backend.iwork import iwa
+from docling.backend.iwork.archives import (
+    iwa_formatting,
+    iwa_list_style,
+    iwa_style_name,
+)
 from docling.backend.iwork.content import label_for_style
 from docling.backend.iwork.iwa import (
     IWAObject,
@@ -37,15 +42,10 @@ from docling.backend.iwork.iwa import (
     iter_objects,
     read_fields,
 )
-from docling.backend.iwork.pages_iwa import (
-    iwa_formatting,
-    iwa_list_style,
-    iwa_style_name,
-)
-from docling.backend.iwork.pages_xml import legacy_formatting
+from docling.backend.iwork.legacy import legacy_formatting
 from docling.backend.iwork_backend import IWorkPagesDocumentBackend
 from docling.datamodel.backend_options import IWorkBackendOptions
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import InputDocument, _DocumentConversionInput
 from docling.document_converter import DocumentConverter
 from docling.exceptions import DocumentLoadError
@@ -144,6 +144,25 @@ def test_legacy_placeholder_text_is_not_emitted():
 
     text = _backend(PAGES_IWORK09).convert().export_to_markdown()
     assert "Lorem ipsum dolor sit amet" not in text
+
+
+@pytest.mark.parametrize(
+    "source",
+    [PAGES_IWORK09, PAGES_IWORK09_COMMENTS, PAGES_IWORK09_FORMATTED],
+    ids=lambda path: path.name,
+)
+def test_reused_placeholder_text_is_not_emitted(source: Path):
+    """A template defines each placeholder once and every later paragraph that
+    reuses it carries an sf:ghost-text-ref instead — which names the original by
+    IDREF but holds its own inline copy of the text. Pruning only sf:ghost-text
+    let that copy through as a paragraph of garbled pseudo-English that is not
+    in the document at all."""
+    raw = zipfile.ZipFile(source).read("index.xml").decode("utf-8", "replace")
+    assert "ghost-text-ref" in raw, "fixture no longer reuses a placeholder"
+
+    text = _backend(source).convert().export_to_markdown()
+    assert "Plloaso mako nuto uf cakso dodtos" not in text
+    assert "Nunc volutpat dapibus nisi" not in text
 
 
 def test_pages_backend_accepts_a_stream():
@@ -521,6 +540,39 @@ def test_legacy_page_furniture_stays_out_of_the_body(tmp_path: Path):
     assert recovered["A footnote body"] == DocItemLabel.FOOTNOTE
 
 
+def test_sub_list_belongs_to_the_item_above_it(tmp_path: Path):
+    """A deeper item opens a sub-list under the list item above it, not directly
+    under the outer list group, as in the other backends."""
+    namespace = "http://developer.apple.com/namespaces/sf"
+    bullet = '<sf:list-label-typeinfo><sf:text-label sf:type="bullet" sf:format="*"/></sf:list-label-typeinfo>'
+    xml = f"""<?xml version="1.0"?>
+    <sf:document xmlns:sf="{namespace}">
+      <sf:stylesheet>
+        <sf:liststyle sf:ident="ls-bullet">
+          <sf:list-label-typeinfo sf:type="none"/>{bullet}{bullet}{bullet}
+        </sf:liststyle>
+      </sf:stylesheet>
+      <sf:text-storage><sf:text-body>
+        <sf:p sf:list-style="ls-bullet" sf:list-level="1">outer one</sf:p>
+        <sf:p sf:list-style="ls-bullet" sf:list-level="2">inner a</sf:p>
+        <sf:p sf:list-style="ls-bullet" sf:list-level="3">inner a.1</sf:p>
+        <sf:p sf:list-style="ls-bullet" sf:list-level="2">inner b</sf:p>
+        <sf:p sf:list-style="ls-bullet" sf:list-level="1">outer two</sf:p>
+      </sf:text-body></sf:text-storage>
+    </sf:document>""".encode()
+
+    source = _write_pages(tmp_path / "nested.pages", {"index.xml": xml})
+    doc = _backend(source).convert()
+    items = {item.text: item for item in doc.texts if isinstance(item, ListItem)}
+
+    outer = items["outer one"].parent
+    assert items["outer two"].parent == outer
+    inner = items["inner a"].parent.resolve(doc)
+    assert inner.parent == items["outer one"].get_ref()
+    assert items["inner b"].parent == inner.get_ref()
+    assert items["inner a.1"].parent.resolve(doc).parent == items["inner a"].get_ref()
+
+
 def test_modern_table_is_extracted_from_the_tile_storage():
     """A Pages 5+ table places its cells through per-row offsets into a packed
     buffer, each referencing a shared string by key. Reading the tile is what
@@ -677,9 +729,10 @@ def test_iwa_list_styles_decode_to_their_real_labels():
     not by its nesting depth: Pages leaves a style in force over plain paragraphs
     too and marks them with the "None" style. Check that against the styles the
     fixture's template actually defines."""
+    objects = _iwa_objects(PAGES_2013)
     by_name = {
-        iwa_style_name(obj.payload): iwa_list_style(obj.payload)
-        for obj in _iwa_objects(PAGES_2013).values()
+        iwa_style_name(obj.payload): iwa_list_style(obj.payload, objects)
+        for obj in objects.values()
         if obj.message_type == 2023
     }
 
@@ -896,6 +949,52 @@ def test_legacy_image_is_read_from_the_container_member(tmp_path: Path):
     assert order.index(doc.pictures[0].self_ref) == 1
 
 
+def _transparent_png() -> bytes:
+    """A PNG with one opaque blue pixel on a transparent background."""
+    image = PILImage.new("RGBA", (4, 4), (0, 0, 0, 0))
+    image.putpixel((0, 0), (0, 0, 255, 255))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _with_legacy_image(target: Path, png: bytes) -> Path:
+    """Write an iWork '09 Pages container whose body holds just one image."""
+    namespace = "http://developer.apple.com/namespaces/sf"
+    xml = f"""<?xml version="1.0"?>
+    <sf:document xmlns:sf="{namespace}">
+      <sf:text-storage>
+        <sf:text-body>
+          <sf:media>
+            <sf:content><sf:image-media><sf:filtered-image><sf:unfiltered>
+              <sf:data sf:path="logo.png"/>
+            </sf:unfiltered></sf:filtered-image></sf:image-media></sf:content>
+          </sf:media>
+        </sf:text-body>
+      </sf:text-storage>
+    </sf:document>""".encode()
+    return _write_pages(target, {"index.xml": xml, "logo.png": png})
+
+
+@pytest.mark.parametrize(
+    "build",
+    [_with_image_anchored, _with_legacy_image],
+    ids=["pages-5", "pages-09"],
+)
+def test_transparent_image_keeps_its_transparency(tmp_path: Path, build):
+    """A picture is stored as PNG, so its transparency is kept as in the other
+    backends. Dropping the alpha channel exposed the colour stored under the
+    transparent pixels, which is usually black."""
+    doc = _backend(build(tmp_path / "logo.pages", _transparent_png())).convert()
+
+    assert len(doc.pictures) == 1
+    picture = doc.pictures[0].image
+    assert picture is not None
+    assert picture.pil_image.mode == "RGBA"
+    assert picture.pil_image.getpixel((3, 3)) == (0, 0, 0, 0)
+    assert picture.pil_image.getpixel((0, 0)) == (0, 0, 255, 255)
+
+
 def test_table_is_placed_where_the_document_anchors_it():
     """The fixture anchors its table inline, at a U+FFFC early in the body text.
     Reading the attachment table is what puts it there instead of after
@@ -1074,6 +1173,48 @@ def test_legacy_hyperlink_survives_as_a_run_of_its_own():
     assert str(linked[0].hyperlink).startswith("http://www.oasis-open.org")
 
 
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("https://[broken", None),
+        ("https://example.org/valid", "https://example.org/valid"),
+        ("notes.docx", "notes.docx"),
+    ],
+)
+def test_legacy_malformed_hyperlink_keeps_the_following_paragraph(
+    tmp_path: Path, address: str, expected: str | None
+):
+    """``urlparse`` rejects a bracketed host before the URL check can.
+
+    The link text and the next paragraph stay. A usable address is still kept.
+    """
+    namespace = "http://developer.apple.com/namespaces/sf"
+    xml = f"""<?xml version="1.0"?>
+    <sf:document xmlns:sf="{namespace}">
+      <sf:text-storage><sf:text-body>
+        <sf:p><sf:link href="{address}">Link text</sf:link></sf:p>
+        <sf:p>Following text</sf:p>
+      </sf:text-body></sf:text-storage>
+    </sf:document>""".encode()
+    source = _write_pages(tmp_path / "link.pages", {"index.xml": xml})
+
+    result = DocumentConverter(allowed_formats=[InputFormat.IWORK_PAGES]).convert(
+        source
+    )
+
+    assert result.status == ConversionStatus.SUCCESS
+    linked = [item for item in result.document.texts if item.hyperlink is not None]
+    if expected is None:
+        assert linked == []
+    else:
+        assert [str(item.hyperlink) for item in linked] == [expected]
+    markdown = result.document.export_to_markdown()
+    assert "Link text" in markdown
+    assert "Following text" in markdown
+    if expected is None:
+        assert address not in markdown
+
+
 def test_modern_hyperlink_is_read_from_the_smart_field_table(tmp_path: Path):
     """Pages calls a hyperlink a smart field and keeps it in a run table of its
     own, so the link and the character styling are separate boundaries that both
@@ -1191,6 +1332,132 @@ def test_table_saved_by_a_recent_pages_release_is_read(tmp_path: Path, wide: boo
     assert by_position[(0, 0)] == "Column one"
     assert by_position[(0, 2)] == "Column three"
     assert by_position[(1, 1)] == "Cell two"
+
+
+def _tile_of_cells(rows: list[list[str]]) -> bytes:
+    """A ``TST.Tile`` holding packed cells, given as hexadecimal text, by row."""
+    payload = b""
+    for index, row in enumerate(rows):
+        buffers = [bytes.fromhex(cell) for cell in row]
+        offsets = b""
+        position = 0
+        for buffer in buffers:
+            offsets += position.to_bytes(2, "little", signed=True)
+            position += len(buffer)
+        payload += _len_field(
+            5,
+            _varint_field(1, index)
+            + _len_field(6, b"".join(buffers))
+            + _len_field(7, offsets),
+        )
+    return payload
+
+
+def test_modern_table_reads_numbers_dates_durations_and_checkboxes(tmp_path: Path):
+    """No public Pages document holds a typed cell. The fixture's own table is
+    rewritten with packed cells captured from Numbers documents, because Pages and
+    Numbers store a table in the same ``TST`` archives.
+    """
+    number = (
+        "050200000000000041300000d00700000000000000000000"
+        "00004030020000000100000003000000"
+    )
+    date = "05050000000008006490000000000000d0337a4110000000130000000300000002000000"
+    duration = (
+        "050700000000000042120100000000000075224102000000090000000400000002000000"
+    )
+    checked = "050600000000200002140400000000000000f03f010000000600000005000000"
+    source = _redefined(
+        tmp_path / "typed.pages",
+        [(4027, 6002, _tile_of_cells([[number, date, duration], [checked]]))],
+    )
+    doc = _backend(source).convert()
+
+    grid = doc.tables[0].data.grid
+    assert [cell.text for cell in grid[0]] == [
+        "2000",
+        "2001-11-15 00:00:00",
+        "7 days, 0:00:00",
+    ]
+    assert grid[1][0].text == "True"
+
+
+def _with_legacy_table(target: Path, cells: str, num_cols: int) -> Path:
+    """Write an iWork '09 Pages container whose body holds one table of one row."""
+    sf = "http://developer.apple.com/namespaces/sf"
+    sfa = "http://developer.apple.com/namespaces/sfa"
+    xml = f"""<?xml version="1.0"?>
+    <sf:document xmlns:sf="{sf}" xmlns:sfa="{sfa}">
+      <sf:text-storage>
+        <sf:text-body>
+          <sf:tabular-model>
+            <sf:grid sf:numcols="{num_cols}" sf:numrows="1">
+              <sf:datasource>{cells}</sf:datasource>
+            </sf:grid>
+          </sf:tabular-model>
+        </sf:text-body>
+      </sf:text-storage>
+    </sf:document>""".encode()
+    return _write_pages(target, {"index.xml": xml})
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        ('<sf:n sf:v="4650"/>', "4650"),
+        ('<sf:n sf:v="-97.4"/>', "-97.4"),
+        ('<sf:d sf:cell-date="276048000"/>', "2009-10-01 00:00:00"),
+        ('<sf:cb sf:v="1"/>', "True"),
+        ('<sf:f><sf:r><sf:rn sf:v="3875"/></sf:r></sf:f>', "3875"),
+        ('<sf:f><sf:r><sf:rt><sf:ct sfa:s="Sum"/></sf:rt></sf:r></sf:f>', "Sum"),
+        (
+            "<sf:pm><sf:menu-choices>"
+            '<sf:t sfa:ID="first"><sf:ct sfa:s="Deposit"/></sf:t>'
+            '<sf:t sfa:ID="second"><sf:ct sfa:s="Withdrawal"/></sf:t>'
+            '</sf:menu-choices><sf:proxied-cell-ref sfa:IDREF="second"/></sf:pm>',
+            "Withdrawal",
+        ),
+        ('<sf:t><sf:ct sfa:s="Note￼ "/></sf:t>', "Note"),
+        ("<sf:g/>", ""),
+        ('<sf:pm sfa:ID="x"><sf:proxied-cell-ref sfa:IDREF="x"/></sf:pm>', ""),
+        (
+            "".join(
+                f'<sf:pm sfa:ID="m{level}"><sf:proxied-cell-ref sfa:IDREF="m{level + 1}"/>'
+                for level in range(2_000)
+            )
+            + "</sf:pm>" * 2_000,
+            "",
+        ),
+    ],
+    ids=[
+        "number",
+        "fraction",
+        "date",
+        "checkbox",
+        "formula number",
+        "formula text",
+        "pop-up menu",
+        "text",
+        "empty",
+        "pop-up menu that selects itself",
+        "pop-up menus nested 2000 deep",
+    ],
+)
+def test_legacy_table_reads_the_value_of_each_kind_of_cell(
+    tmp_path: Path, cell: str, expected: str
+):
+    """The element names and attributes are the ones Numbers '09 writes, which the
+    Numbers fixtures pin. The text cell after the one under test shows that a cell
+    keeps its place in the row.
+
+    A pop-up menu that a cell selects is not followed: a cell that selects itself,
+    or a chain of nested pop-up menus, would recurse until the document failed.
+    """
+    after = '<sf:t><sf:ct sfa:s="After"/></sf:t>'
+    source = _with_legacy_table(tmp_path / "typed.pages", cell + after, 2)
+    doc = _backend(source).convert()
+
+    assert [item.text for item in doc.tables[0].data.grid[0]] == [expected, "After"]
 
 
 @pytest.mark.parametrize("source", CONVERTIBLE, ids=lambda path: path.name)

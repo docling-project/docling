@@ -20,8 +20,12 @@ pulling heavy packages (torch, OCR engines, VLM stacks) you won't use.
 | Scanned PDFs with a lightweight OCR engine | `docling-slim[format-pdf,feat-ocr-rapidocr]` |
 | Local layout/table/OCR ML models | `docling-slim[models-local]` |
 | Local VLM pipeline | `docling-slim[models-vlm-inline]` |
+| Whisper transcription | `docling-slim[format-audio]` |
+| All inline ASR engines | `docling-slim[models-asr-inline]` |
+| ASR on Apple Silicon without torch | `docling-slim[feat-asr-mlx-audio]` |
 | Chunking for RAG | `docling-slim[feat-chunking]` |
 | Everything the default package has | `docling-slim[standard]` |
+| The default package without RapidOCR (e.g. for the Tesseract CLI) | `docling-slim[format-pdf,models-local,format-office,format-web,format-latex,format-email,format-iwork,feat-chunking,extract-core,service-client,cli]` plus `opencv-python-headless` |
 | Kitchen sink (all optional features) | `docling-slim[all]` |
 
 Extras compose — combine them with commas:
@@ -31,7 +35,7 @@ Extras compose — combine them with commas:
 
 **Core**
 - `convert-core` — numpy/pillow/rtree/scipy (base of most format extras)
-- `extract-core` — structured extraction support
+- `extract-core` — structured extraction targets, JSON Schema validation (`jsonschema`), and SDK execution
 
 **Formats**
 - `format-pdf` (`format-pdf-pypdfium2`, `format-pdf-docling`)
@@ -43,6 +47,8 @@ Extras compose — combine them with commas:
 - `format-html-render` (Playwright for JS-rendered HTML)
 - `format-audio` (ASR), `format-video` (ASR + diarization; needs a C compiler)
 
+`format-html` also enables conversion of MediaWiki exports and wikitext.
+
 **OCR engines** — install only the one(s) you use
 - `feat-ocr-rapidocr` (lightweight), `feat-ocr-rapidocr-onnx`
 - `feat-ocr-easyocr`
@@ -53,6 +59,8 @@ Extras compose — combine them with commas:
 **Models**
 - `models-local` — torch + docling-ibm-models (local layout/table/OCR models)
 - `models-vlm-inline` — local vision-language models
+- `models-asr-inline` — all inline ASR engines (Whisper, Transformers, mlx-audio);
+  needs macOS 14 or later on Apple Silicon
 - `models-remote` — Triton client for remote model serving
 - `models-onnxruntime` — ONNX runtime backends
 
@@ -64,7 +72,8 @@ Extras compose — combine them with commas:
 **Bundles**
 - `standard` — the default `docling` set: `format-pdf`, `models-local`,
   `feat-ocr-rapidocr`, `format-office`, `format-web`, `format-latex`,
-  `format-email`, `feat-chunking`, `extract-core`, `service-client`, `cli`.
+  `format-email`, `format-iwork`, `feat-chunking`, `extract-core`,
+  `service-client`, `cli`.
 - `all` — `standard` plus VLM, audio, HTML render, all XML, remote/onnx models,
   and the extra OCR engines. (Excludes `format-video`, which needs a compiler.)
 
@@ -75,7 +84,22 @@ Extras compose — combine them with commas:
 ## Notes
 
 - The `docling` CLI requires the `cli` extra (bundled in `standard`/`docling`).
+- The default OCR selection (`OcrAutoOptions`) never picks Tesseract. Without
+  RapidOCR, select an engine explicitly, e.g. `TesseractCliOcrOptions(lang=["eng"])`
+  or `docling --ocr-engine tesseract --ocr-lang eng`; otherwise PDFs are
+  converted without OCR. The table structure model also needs OpenCV, which
+  RapidOCR otherwise brings in, so add `opencv-python-headless` (or
+  `opencv-python`).
 - `models-local` is the heavy one (pulls torch); omit it if you only convert
   non-PDF formats or use a remote service.
 - To convert with zero local models, use `service-client` and point at a
   `docling-serve` endpoint — see [service-client.md](service-client.md).
+- `extract-core` pulls no torch, Transformers or qwen-vl-utils. API SDK
+  extraction needs `extract-core` plus the relevant format extra and an explicit
+  API engine; local extraction also needs `models-vlm-inline`.
+- `service-client` imports extraction wire targets/items and sync/async clients
+  without `extract-core` or local model packages. Call `extract` / `extract_all`
+  (in-body, `spec=` contract as in `DocumentExtractor`) or `submit_extract`
+  (job/storage/callbacks; `spec` contract plus a separate storage `target`),
+  with operational `options`. Matching downstream Jobkit/Serve
+  contracts are required.

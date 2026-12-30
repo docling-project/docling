@@ -15,6 +15,7 @@ The docling-serve HTTP API. Examples target a local server at `http://localhost:
 | `/v1/convert/source/async`, `/v1/convert/file/async` | POST | submit an async task |
 | `/v1/status/poll/{task_id}` | GET | poll task status |
 | `/v1/status/ws/{task_id}` | WebSocket | subscribe to status |
+| `/v1/extract/source/async` | POST | submit a structured extraction task — see [Extraction endpoint](extraction.md) |
 | `/v1/result/{task_id}` | GET | fetch a finished result |
 
 The full, interactive schema is always available at **`/docs`** (OpenAPI / Swagger) on any running server.
@@ -45,6 +46,19 @@ print(result.document.export_to_markdown())
 ```
 
 `source` accepts an HTTP/HTTPS URL string, a local `pathlib.Path`, or a `DocumentStream`; for multiple inputs use `convert_all(source=[...])` to stream multiple conversion results. The `options` are the same [conversion options](#conversion-options-common) shown below. See the [examples](../../examples/index.md) for more recipes.
+
+### Artifact storage on a private network
+
+By default, the client downloads the result artifacts (presigned URLs) only from public addresses. It refuses an artifact URL on a private, loopback or link-local address, so a misconfigured or compromised service cannot point the client at your internal network. If your artifact storage is on a private network, for example MinIO in the same Kubernetes cluster or on `localhost`, list its origin in `artifact_url_allowlist`:
+
+```python
+client = DoclingServiceClient(
+    url="http://docling-serve.svc.cluster.local:5001",
+    artifact_url_allowlist=["http://minio.storage.svc.cluster.local:9000"],
+)
+```
+
+Each entry is an origin: scheme, host and optional port (the default port of the scheme applies when you omit it). The client checks every redirect hop, so a redirect from an allowlisted origin to another private host is still refused.
 
 ## Conversion options (common)
 

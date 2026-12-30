@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DoclingDocument, GroupItem, TextItem
+from docling_core.types.doc import DoclingDocument, GroupItem, TextItem, TrackItem
 
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, _DocumentConversionInput
@@ -63,7 +63,7 @@ def _process_vtt_doc(doc: DoclingDocument) -> str:
             and item.source[0].kind == "track"
         ):
             parent = item.parent.resolve(doc)
-            if parent and isinstance(parent, GroupItem):
+            if parent and isinstance(parent, (GroupItem, TrackItem)):
                 text += " "
             text += item.text
 
@@ -278,6 +278,19 @@ there</v> and afterwards
     assert _process_vtt_doc(doc) == "Hello there  and afterwards"
 
 
+def test_ruby_text_is_left_out_of_the_base_text(converter):
+    vtt = """
+WEBVTT
+
+00:00:01.000 --> 00:00:05.000
+首都は<ruby>東京<rt>とうきょう</rt></ruby>です。<ruby>漢<rt>かん</rt>字<rt>じ</ruby>
+"""
+    stream = _create_vtt_stream(vtt)
+    doc = converter.convert(stream).document
+
+    assert "".join(item.text for item in doc.texts) == "首都は東京です。漢字"
+
+
 def test_style_blocks_and_note_between_styles_are_ignored(converter):
     vtt = """
 WEBVTT
@@ -327,6 +340,31 @@ def test_utf8_bom_does_not_invalidate_the_signature(converter, tmp_path):
     stream_doc = converter.convert(stream, raises_on_error=True).document
 
     vtt_file = tmp_path / "bom.vtt"
+    vtt_file.write_bytes(vtt_bytes)
+    file_doc = converter.convert(vtt_file, raises_on_error=True).document
+
+    for doc in (stream_doc, file_doc):
+        assert _process_vtt_doc(doc) == "Hello there"
+
+
+@pytest.mark.parametrize("terminator", ["\r\n", "\r"])
+def test_crlf_and_cr_line_terminators(converter, terminator, tmp_path):
+    """WebVTT counts CRLF, LF and a lone CR as line terminators.
+
+    WebVTTFile.parse() normalizes them, but is_valid() calls verify_signature()
+    on the content as decoded, and that rejects a CR after "WEBVTT". Only the
+    stream arrives with the CR still in it, since a path is read in text mode.
+    """
+    vtt_bytes = (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nHello there\n".replace(
+            "\n", terminator
+        )
+    ).encode()
+
+    stream = DocumentStream(name="eol.vtt", stream=BytesIO(vtt_bytes))
+    stream_doc = converter.convert(stream, raises_on_error=True).document
+
+    vtt_file = tmp_path / "eol.vtt"
     vtt_file.write_bytes(vtt_bytes)
     file_doc = converter.convert(vtt_file, raises_on_error=True).document
 

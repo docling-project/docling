@@ -5,6 +5,7 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from unicodedata import normalize
 
 import pytest
 from docling_core.types.doc import (
@@ -16,6 +17,9 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.document import ListItem, SectionHeaderItem
 
+from docling.backend.docling_parse_backend import (
+    ThreadedDoclingParseDocumentBackend,
+)
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -26,11 +30,10 @@ from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
 )
 from docling.utils.pdf_outline import (
     _PdfOutlineItem,
-    extract_outline_from_docling_parse,
     extract_outline_from_pdfium,
 )
 
-SAMPLE_PDF = Path("./tests/data/pdf/bookmark_sample.pdf")
+SAMPLE_PDF = Path("./tests/data/pdf/fixtures/bookmark_sample.pdf")
 
 
 def _bbox(top: float) -> BoundingBox:
@@ -157,6 +160,34 @@ def test_wrong_page_bookmark_does_not_match():
     assert [h.level for h in doc.texts] == [1]
 
 
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_bookmark_levels_ignore_unicode_normalization(form):
+    # A bookmark that omits a configured numbering keyword must nest the same
+    # way whether the PDF encodes the accented keyword composed (NFC) or
+    # decomposed (NFD); the original heading text is preserved either way.
+    options = HeadingHierarchyOptions(
+        enabled=True,
+        use_bookmarks=True,
+        use_style=False,
+        use_numbering=False,
+        numbering_keywords={"chapter": ["étage"]},
+    )
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=1, size=Size(width=600, height=800))
+    heading = normalize(form, "Étage II Tax")
+    doc.add_heading(text="Preamble", prov=_prov(1, "Preamble", 40))
+    doc.add_heading(text=heading, prov=_prov(1, heading, 120))
+
+    outline = [
+        _PdfOutlineItem(title="Preamble", level=0, page_no=1),
+        _PdfOutlineItem(title="Tax", level=1, page_no=1),
+    ]
+    HeadingHierarchyModel(options=options).assign_heading_levels(doc, outline=outline)
+
+    assert [item.level for item in doc.texts] == [1, 2]
+    assert doc.texts[1].text == heading
+
+
 def test_use_bookmarks_false_ignores_outline():
     doc = DoclingDocument(name="t")
     doc.add_page(page_no=1, size=Size(width=600, height=800))
@@ -268,19 +299,19 @@ def test_pypdfium_backend_outline_from_sample_pdf():
 
 
 def test_docling_parse_native_outline_from_sample_pdf():
-    # docling-parse backends use the native get_table_of_contents() (no pypdfium2). It carries
-    # titles + hierarchy only, so page_no/y_top are None. Loaded via the parser directly because
-    # the same tree drives DoclingParseDocumentBackend.get_document_outline().
-    from docling_parse.pdf_parser import DoclingPdfParser
-
-    dp_doc = DoclingPdfParser(loglevel="fatal").load(str(SAMPLE_PDF))
+    in_doc = InputDocument(
+        path_or_stream=SAMPLE_PDF,
+        format=InputFormat.PDF,
+        backend=ThreadedDoclingParseDocumentBackend,
+    )
     try:
-        outline = extract_outline_from_docling_parse(dp_doc)
+        outline = in_doc._backend.get_document_outline()
     finally:
-        dp_doc.unload()
+        in_doc._backend.unload()
 
     assert [(o.title, o.level) for o in outline] == EXPECTED_OUTLINE
-    assert all(o.page_no is None and o.y_top is None for o in outline)
+    assert [o.page_no for o in outline] == [1, 1, 1, 2, 2, 2, 3, 3]
+    assert all(o.y_top is not None and o.y_top > 0 for o in outline)
 
 
 def test_outline_empty_for_pdf_without_bookmarks(tmp_path):
@@ -288,7 +319,6 @@ def test_outline_empty_for_pdf_without_bookmarks(tmp_path):
     # outline; the native flattener must return [] rather than crashing on None.children.
     reportlab_canvas = pytest.importorskip("reportlab.pdfgen.canvas")
     import pypdfium2 as pdfium
-    from docling_parse.pdf_parser import DoclingPdfParser
 
     path = tmp_path / "no_outline.pdf"
     c = reportlab_canvas.Canvas(str(path))
@@ -299,8 +329,12 @@ def test_outline_empty_for_pdf_without_bookmarks(tmp_path):
     pdoc = pdfium.PdfDocument(str(path))
     assert extract_outline_from_pdfium(pdoc) == []
 
-    dp_doc = DoclingPdfParser(loglevel="fatal").load(str(path))
+    in_doc = InputDocument(
+        path_or_stream=path,
+        format=InputFormat.PDF,
+        backend=ThreadedDoclingParseDocumentBackend,
+    )
     try:
-        assert extract_outline_from_docling_parse(dp_doc) == []
+        assert in_doc._backend.get_document_outline() == []
     finally:
-        dp_doc.unload()
+        in_doc._backend.unload()
