@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 import re
 import zipfile
 from io import BytesIO
@@ -12,7 +13,11 @@ from pptx import Presentation
 
 from docling.backend import mspowerpoint_backend as pptx_backend_module
 from docling.backend.mspowerpoint_backend import MsPowerpointDocumentBackend
-from docling.backend.utils.ooxml import is_strict_ooxml
+from docling.backend.utils.ooxml import (
+    _detect_xml_encoding,
+    is_strict_ooxml,
+    strict_ns_to_transitional,
+)
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument, get_input_rejection_cause
 from docling.document_converter import DocumentConverter
@@ -176,3 +181,43 @@ def test_transitional_pptx_skips_strict_normalization(
 
     doc = _get_converter().convert(pptx_path).document
     assert any(item.text == "Title" for item in doc.texts)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (codecs.BOM_UTF8 + b"<?xml version='1.0'?><a/>", ("utf-8", codecs.BOM_UTF8)),
+        (
+            codecs.BOM_UTF16_LE + "<a/>".encode("utf-16-le"),
+            ("utf-16-le", codecs.BOM_UTF16_LE),
+        ),
+        (
+            codecs.BOM_UTF16_BE + "<a/>".encode("utf-16-be"),
+            ("utf-16-be", codecs.BOM_UTF16_BE),
+        ),
+        ("<a/>".encode("utf-16-le"), ("utf-16-le", b"")),
+        ("<a/>".encode("utf-16-be"), ("utf-16-be", b"")),
+        (b'<?xml version="1.0" encoding="latin-1"?><a/>', ("latin-1", b"")),
+        (b'<?xml version="1.0" encoding="not-a-real-encoding"?><a/>', ("utf-8", b"")),
+        (b"<Relationships/>", ("utf-8", b"")),
+    ],
+)
+def test_detect_xml_encoding_variants(
+    content: bytes, expected: tuple[str, bytes]
+) -> None:
+    """XML encoding detection covers BOMs, BOM-less UTF-16, declared, unknown, and default UTF-8."""
+    assert _detect_xml_encoding(content) == expected
+
+
+def test_ooxml_helper_edge_cases() -> None:
+    """Cover single-segment Strict URIs and archives without _rels/.rels."""
+    assert (
+        strict_ns_to_transitional("http://purl.oclc.org/ooxml/wordprocessingml")
+        == "http://schemas.openxmlformats.org/wordprocessingml/2006"
+    )
+    empty_zip = BytesIO()
+    with zipfile.ZipFile(empty_zip, "w"):
+        pass
+    empty_zip.seek(0)
+    with zipfile.ZipFile(empty_zip, "r") as archive:
+        assert is_strict_ooxml(archive) is False
