@@ -11,11 +11,13 @@ import pytest
 from docling_core.types.doc import (
     BoundingBox,
     CoordOrigin,
+    DocItemLabel,
     DoclingDocument,
+    GroupLabel,
     ProvenanceItem,
     Size,
 )
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
+from docling_core.types.doc.document import ListItem, SectionHeaderItem, TextItem
 
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
@@ -114,6 +116,158 @@ def test_bookmark_promotes_listitem_and_sets_levels():
     assert not any(
         isinstance(i, ListItem) and i.text == "Definitions" for i in doc.texts
     )
+
+
+def _list_doc(texts: list[str]) -> DoclingDocument:
+    """A page with a heading, one list group holding ``texts``, and a body paragraph."""
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=1, size=Size(width=600, height=800))
+    doc.add_heading(text="Report", level=1, prov=_prov(1, "Report", 40))
+    group = doc.add_list_group()
+    for n, text in enumerate(texts):
+        doc.add_list_item(text=text, parent=group, prov=_prov(1, text, 100 + 30 * n))
+    doc.add_text(
+        label=DocItemLabel.TEXT, text="Body text.", prov=_prov(1, "Body text.", 400)
+    )
+    return doc
+
+
+def _outline_for(*titles: str) -> list[_PdfOutlineItem]:
+    outline = [_PdfOutlineItem(title="Report", level=0, page_no=1)]
+    outline += [_PdfOutlineItem(title=t, level=1, page_no=1) for t in titles]
+    return outline
+
+
+def _shape(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
+    """Return ``(label, text, parent-chain labels)`` for every item, in reading order."""
+    shape = []
+    for item, _ in doc.iterate_items(with_groups=True):
+        chain = []
+        parent = item.parent.resolve(doc) if item.parent else None
+        while parent is not None:
+            chain.append(parent.label.value)
+            parent = parent.parent.resolve(doc) if parent.parent else None
+        text = item.text if isinstance(item, TextItem) else ""
+        shape.append((item.label.value, text, chain))
+    return shape
+
+
+def _assert_tree_is_consistent(doc: DoclingDocument) -> None:
+    for node in [doc.body, *doc.groups, *doc.texts]:
+        for child_ref in node.children:
+            assert child_ref.resolve(doc).parent == node.get_ref()
+    for group in doc.groups:
+        assert group.children, f"empty group {group.self_ref}"
+    # the tree must survive a serialization round trip
+    assert DoclingDocument.model_validate(doc.model_dump()) == doc
+
+
+def test_promoted_list_item_in_the_middle_splits_the_list():
+    # The heading leaves the list group: the list ends before it, and the items after it
+    # start a new list group (issue: a heading must not be a child of a list).
+    doc = _list_doc(["1. Scope", "2. Definitions", "3. Duties", "4. Term"])
+    _model().assign_heading_levels(doc, outline=_outline_for("Definitions"))
+
+    assert _shape(doc) == [
+        ("unspecified", "", []),
+        ("section_header", "Report", ["unspecified"]),
+        ("list", "", ["unspecified"]),
+        ("list_item", "1. Scope", ["list", "unspecified"]),
+        ("section_header", "2. Definitions", ["unspecified"]),
+        ("list", "", ["unspecified"]),
+        ("list_item", "3. Duties", ["list", "unspecified"]),
+        ("list_item", "4. Term", ["list", "unspecified"]),
+        ("text", "Body text.", ["unspecified"]),
+    ]
+    assert [h.level for h in doc.texts if isinstance(h, SectionHeaderItem)] == [1, 2]
+    assert doc.export_to_markdown().splitlines() == [
+        "## Report",
+        "",
+        "- 1. Scope",
+        "",
+        "### 2. Definitions",
+        "",
+        "- 3. Duties",
+        "- 4. Term",
+        "",
+        "Body text.",
+    ]
+    _assert_tree_is_consistent(doc)
+
+
+@pytest.mark.parametrize(
+    ("items", "titles", "expected"),
+    [
+        # first item: no list before the heading, the rest follow it in a new list
+        (
+            ["1. Scope", "2. Duties"],
+            ["Scope"],
+            [("h", "1. Scope"), ("list", ""), ("li", "2. Duties")],
+        ),
+        # last item: no list after the heading
+        (
+            ["1. Scope", "2. Duties"],
+            ["Duties"],
+            [("list", ""), ("li", "1. Scope"), ("h", "2. Duties")],
+        ),
+        # only item: no list is left
+        (["1. Only"], ["Only"], [("h", "1. Only")]),
+        # every item: no list is left
+        (
+            ["1. Scope", "2. Duties"],
+            ["Scope", "Duties"],
+            [("h", "1. Scope"), ("h", "2. Duties")],
+        ),
+        # several promoted items: each ends the list, the items between them form lists
+        (
+            ["1. Scope", "2. Terms", "3. Duties", "4. Law", "5. Term"],
+            ["Scope", "Duties"],
+            [
+                ("h", "1. Scope"),
+                ("list", ""),
+                ("li", "2. Terms"),
+                ("h", "3. Duties"),
+                ("list", ""),
+                ("li", "4. Law"),
+                ("li", "5. Term"),
+            ],
+        ),
+    ],
+)
+def test_promoted_list_item_at_the_edges_leaves_no_empty_list(items, titles, expected):
+    doc = _list_doc(items)
+    _model().assign_heading_levels(doc, outline=_outline_for(*titles))
+
+    short = {"section_header": "h", "list": "list", "list_item": "li"}
+    # skip the document root, the "Report" heading and the trailing body text
+    got = [(short[label], text) for label, text, _ in _shape(doc)[2:-1]]
+    assert got == expected
+    for item in doc.texts:
+        if isinstance(item, SectionHeaderItem):
+            assert item.parent == doc.body.get_ref()
+    _assert_tree_is_consistent(doc)
+
+
+def test_promoted_list_items_stay_in_their_container():
+    # As in PDF output: the list sits in a form area, and the number is in the marker.
+    doc = DoclingDocument(name="t")
+    area = doc.add_group(label=GroupLabel.FORM_AREA)
+    group = doc.add_list_group(name="list", parent=area)
+    for n, text in enumerate(["Scope", "Duties", "Term"], start=1):
+        doc.add_list_item(text, enumerated=True, marker=f"{n}.", parent=group)
+    loose = ListItem(self_ref="#", text="Notices", orig="Notices")
+    doc.append_child_item(child=loose, parent=area)  # not in a list group
+    _model().assign_heading_levels(doc, outline=_outline_for("Duties", "Notices"))
+
+    before, duties, after, notices = (ref.resolve(doc) for ref in area.children)
+    assert isinstance(duties, SectionHeaderItem)
+    assert duties.text == "2. Duties"
+    assert isinstance(notices, SectionHeaderItem)
+    assert notices.text == "Notices"
+    assert before.name == after.name == "list"
+    kept = [part.children[0].resolve(doc) for part in (before, after)]
+    assert [(i.marker, i.text) for i in kept] == [("1.", "Scope"), ("3.", "Term")]
+    _assert_tree_is_consistent(doc)
 
 
 def test_bookmark_overrides_numbering():

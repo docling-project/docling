@@ -28,8 +28,9 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    theirs: it takes the level of the numbered headings that share its style, or the upper of the
    two levels whose styles it falls between.
 
-Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
-levels -- it never adds, removes or reorders items. The core
+Apart from promoting a confidently bookmark-matched list-item (which also takes the heading
+out of its list group, and splits the group around it), the model only rewrites heading levels
+-- it never adds, removes or reorders items. The core
 (:meth:`HeadingHierarchyModel.assign_heading_levels`) works on a bare ``DoclingDocument`` so it
 can be reused outside the pipeline; the outline drives bookmark inference and the parsed pages
 drive the style fallback.
@@ -43,7 +44,7 @@ from difflib import SequenceMatcher
 from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
+from docling_core.types.doc.document import ListGroup, ListItem, SectionHeaderItem
 from docling_core.types.doc.page import PdfTextCell, SegmentedPdfPage
 
 from docling.datamodel.base_models import Page
@@ -55,6 +56,7 @@ from docling.datamodel.pipeline_options import (
 from docling.models.stages.heading_hierarchy.numbering_lexicon import (
     KeywordLexicon,
     is_roman_numeral,
+    roman_value,
 )
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
@@ -131,13 +133,34 @@ def _parse_marker(
     return None
 
 
-def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
-    """Resolve single-letter Roman/alpha markers in place using document-wide evidence.
+def _ordinal(marker: _Marker) -> int | None:
+    """Position of a resolved Roman/alpha marker in its sequence (``C`` -> 3, ``IV`` -> 4)."""
+    if marker.token is None:
+        return None
+    if marker.family in ("roman_u", "roman_l"):
+        return roman_value(marker.token)
+    if marker.family in ("alpha_u", "alpha_l") and len(marker.token) == 1:
+        return ord(marker.token.lower()) - ord("a") + 1
+    return None
 
-    A lone ``I.`` is Roman when the document also contains unambiguous Roman markers
-    (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers (``B``, ``F``
-    ...). When evidence is absent or conflicting, ``I``/``i`` default to Roman (the common
-    legal case) and other letters to alpha.
+
+def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
+    """Resolve single-letter Roman/alpha markers in place, in document order.
+
+    The sequence decides first. The next unambiguous marker of the same case is checked
+    first: when it continues the letter's Roman value or its alphabet position, it
+    decides, so ``(h) -> (i) -> (ii)`` starts a Roman list at ``(i)`` and ``H. -> I. ->
+    J.`` stays alphabetic. Otherwise the previous marker decides: a ``V.`` right after
+    ``IV.`` continues the Roman numbering, and a ``C.`` right after ``B.`` continues the
+    alphabet, even when the document mixes Roman sections with lettered subsections
+    (``I. -> A. -> B. -> II.``). An ``I.`` after ``H.`` is not the ninth letter when it
+    opens a new list: ``A.`` comes right after it, or a numeral that does not continue the
+    Roman list before it. When the letter continues neither or both sequences
+    on either side, document-wide evidence
+    decides: a lone ``I.`` is Roman when the document also contains unambiguous Roman
+    markers (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers
+    (``B``, ``F`` ...). When that evidence is absent or conflicting, ``I``/``i`` default
+    to Roman (the common legal case) and other letters to alpha.
     """
 
     def _has(family: str) -> bool:
@@ -148,23 +171,76 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     upper_roman, upper_alpha = _has("roman_u"), _has("alpha_u")
     lower_roman, lower_alpha = _has("roman_l"), _has("alpha_l")
 
-    for m in markers:
-        if m is None or not m.ambiguous or m.token is None:
+    # For each index, the next unambiguous Roman/alpha marker after it, per case
+    # (upper, lower). One reverse pass keeps the look-ahead linear. The ambiguous
+    # markers are only resolved below, at their own index, so they never count here.
+    next_by_case: list[tuple[_Marker | None, _Marker | None]] = [(None, None)] * len(
+        markers
+    )
+    next_upper: _Marker | None = None
+    next_lower: _Marker | None = None
+    for index in range(len(markers) - 1, -1, -1):
+        next_by_case[index] = (next_upper, next_lower)
+        marker = markers[index]
+        if marker is not None and not marker.ambiguous and marker.token is not None:
+            if marker.token.isupper():
+                next_upper = marker
+            else:
+                next_lower = marker
+
+    # The ordinal of the latest marker of each family, in document order.
+    last: dict[str, int] = {}
+    for index, m in enumerate(markers):
+        if m is None:
             continue
-        upper = m.token.isupper()
-        has_roman = upper_roman if upper else lower_roman
-        has_alpha = upper_alpha if upper else lower_alpha
-        if has_roman and not has_alpha:
-            roman = True
-        elif has_alpha and not has_roman:
-            roman = False
-        else:
-            roman = m.token in ("I", "i")
-        if roman:
-            m.family = "roman_u" if upper else "roman_l"
-        else:
-            m.family = "alpha_u" if upper else "alpha_l"
-        m.ambiguous = False
+        if m.ambiguous and m.token is not None:
+            upper = m.token.isupper()
+            roman_family = "roman_u" if upper else "roman_l"
+            alpha_family = "alpha_u" if upper else "alpha_l"
+            roman_ordinal = roman_value(m.token)
+            alpha_value = ord(m.token.lower()) - ord("a") + 1
+            following = next_by_case[index][0 if upper else 1]
+            following_ordinal = _ordinal(following) if following else None
+            followed_by_roman = (
+                following is not None
+                and following.family == roman_family
+                and following_ordinal == roman_ordinal + 1
+            )
+            followed_by_alpha = (
+                following is not None
+                and following.family == alpha_family
+                and following_ordinal == alpha_value + 1
+            )
+            continues_roman = last.get(roman_family) == roman_ordinal - 1
+            continues_alpha = last.get(alpha_family) == alpha_value - 1
+            if m.token in ("I", "i") and following is not None and following_ordinal:
+                opens_letters = (
+                    following_ordinal == 1 and following is markers[index + 1]
+                )
+                opens_numerals = (
+                    following.family == roman_family
+                    and following_ordinal <= last.get(roman_family, following_ordinal)
+                )
+                if opens_letters or opens_numerals:
+                    continues_alpha = False
+            if followed_by_roman != followed_by_alpha:
+                roman = followed_by_roman
+            elif continues_roman != continues_alpha:
+                roman = continues_roman
+            else:
+                has_roman = upper_roman if upper else lower_roman
+                has_alpha = upper_alpha if upper else lower_alpha
+                if has_roman and not has_alpha:
+                    roman = True
+                elif has_alpha and not has_roman:
+                    roman = False
+                else:
+                    roman = m.token in ("I", "i")
+            m.family = roman_family if roman else alpha_family
+            m.ambiguous = False
+        ordinal = _ordinal(m)
+        if ordinal is not None:
+            last[m.family] = ordinal
 
 
 def _family_rank(family: str, order: list[str]) -> int:
@@ -487,6 +563,52 @@ def _item_page_and_top(
     return prov.page_no, None
 
 
+def _promote_list_item(
+    document: DoclingDocument, item: ListItem, level: int
+) -> SectionHeaderItem:
+    """Replace a mis-classified list-item by a section header and return the header.
+
+    The header keeps the content and position of the list-item, and the number that PDF output
+    has in the marker ("2.") goes back into the text. When the list-item sits in a
+    list group, the header must not stay in it: a heading is not a child of a list. The list ends
+    before the header, the header takes the parent of the group, and the list-items that followed
+    it move to a new list group behind the header. A list group left without items is removed.
+    """
+    heading = SectionHeaderItem(
+        self_ref=item.self_ref,  # reassigned by the insert below
+        parent=item.parent,
+        content_layer=item.content_layer,
+        prov=item.prov,
+        orig=item.orig,
+        text=f"{item.marker} {item.text}".strip() if item.enumerated else item.text,
+        formatting=item.formatting,
+        hyperlink=item.hyperlink,
+        level=level,
+    )
+    group = item.parent.resolve(document) if item.parent is not None else None
+    if not isinstance(group, ListGroup):
+        document.replace_item(new_item=heading, old_item=item)
+        return heading
+
+    position = group.children.index(item.get_ref())
+    trailing = group.children[position + 1 :]
+    document.insert_item_after_sibling(new_item=heading, sibling=group)
+    if trailing:
+        tail = document.insert_list_group(
+            sibling=heading,
+            name=group.name,
+            content_layer=group.content_layer,
+            after=True,
+        )
+        tail.children = trailing
+        for ref in trailing:
+            ref.resolve(document).parent = tail.get_ref()
+        group.children = group.children[: position + 1]
+    # One call: each one walks the whole document. A first item leaves the group empty.
+    document.delete_items(node_items=[item, group] if position == 0 else [item])
+    return heading
+
+
 def _infer_from_bookmarks(
     document: DoclingDocument,
     outline: list[_PdfOutlineItem],
@@ -496,8 +618,9 @@ def _infer_from_bookmarks(
     """Match the PDF outline to detected headings/list-items and return authoritative levels.
 
     Returns ``id(item) -> level`` for every confidently matched heading (existing or promoted).
-    A matched list-item is promoted to a ``SectionHeaderItem`` in place. The mapping is keyed by
-    object identity so it survives the ``texts`` reshuffling that promotion causes.
+    A matched list-item is promoted to a ``SectionHeaderItem`` in place (see
+    :func:`_promote_list_item`). The mapping is keyed by object identity so it survives the
+    ``texts`` reshuffling that promotion causes.
     """
     candidates: list[SectionHeaderItem | ListItem] = [
         item
@@ -554,19 +677,7 @@ def _infer_from_bookmarks(
     for item, raw_level in matches:
         level = level_map[raw_level]
         if isinstance(item, ListItem):
-            # Promote a mis-classified list-item: same content/position, now a heading.
-            heading = SectionHeaderItem(
-                self_ref=item.self_ref,  # reassigned by replace_item's insert
-                parent=item.parent,
-                content_layer=item.content_layer,
-                prov=item.prov,
-                orig=item.orig,
-                text=item.text,
-                formatting=item.formatting,
-                hyperlink=item.hyperlink,
-                level=level,
-            )
-            document.replace_item(new_item=heading, old_item=item)
+            heading = _promote_list_item(document, item, level)
             result[id(heading)] = level
         else:
             result[id(item)] = level
