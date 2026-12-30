@@ -6,9 +6,9 @@ import os
 import warnings
 import zipfile
 from collections.abc import Iterable
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import List, Optional, Type
+from typing import TYPE_CHECKING, List, Optional, Type
 
 import numpy
 from docling_core.types.doc import BoundingBox, CoordOrigin
@@ -32,6 +32,9 @@ from docling.utils.ocr_language import (
 )
 from docling.utils.profiling import TimeRecorder
 from docling.utils.utils import download_url_with_progress
+
+if TYPE_CHECKING:
+    from filelock import BaseFileLock
 
 _log = logging.getLogger(__name__)
 
@@ -154,6 +157,19 @@ def _resolve_easyocr_recognition_models(codes: Iterable[str]) -> List[str]:
     return sorted(model_names)
 
 
+def _easyocr_download_lock(model_storage_directory: Optional[str]) -> "BaseFileLock":
+    """Lock that lets one process or thread at a time download into the directory.
+
+    EasyOCR downloads every model to the same `temp.zip` in this directory, so
+    downloads that overlap overwrite and delete the archive of each other.
+    """
+    from easyocr.config import MODULE_PATH
+    from filelock import FileLock
+
+    directory = Path(model_storage_directory or Path(MODULE_PATH) / "model")
+    return FileLock(directory / ".docling-download.lock")
+
+
 class EasyOcrModel(BaseOcrModel):
     _model_repo_folder = "EasyOcr"
 
@@ -220,14 +236,22 @@ class EasyOcrModel(BaseOcrModel):
             with warnings.catch_warnings():
                 if self.options.suppress_mps_warnings:
                     warnings.filterwarnings("ignore", message=".*pin_memory.*MPS.*")
-                self.reader = easyocr.Reader(
+                create_reader = partial(
+                    easyocr.Reader,
                     lang_list=self._native_codes,
                     gpu=use_gpu,
                     model_storage_directory=model_storage_directory,
                     recog_network=self.options.recog_network,
-                    download_enabled=download_enabled,
                     verbose=False,
                 )
+                try:
+                    self.reader = create_reader(download_enabled=False)
+                except FileNotFoundError:
+                    # A model is missing or incomplete
+                    if not download_enabled:
+                        raise
+                    with _easyocr_download_lock(model_storage_directory):
+                        self.reader = create_reader(download_enabled=True)
 
     def supported_ocr_languages(self) -> OcrLanguageSupport:
         r"""Report the native and BCP74 languages without script whenever it is not needed"""

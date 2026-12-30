@@ -1,7 +1,11 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import hashlib
+import threading
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 
@@ -127,6 +131,59 @@ def test_empty_lang_reaches_the_reader_as_english(
     )
 
     assert captured == [expected]
+
+
+def test_concurrent_readers_download_each_model_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """EasyOCR downloads every model to the same `temp.zip`, so readers that
+    start together on an empty model directory must not overlap there."""
+    from easyocr import easyocr as easyocr_reader, utils as easyocr_utils
+    from easyocr.config import detection_models, recognition_models
+
+    checksum = hashlib.md5(b"weights").hexdigest()
+    filenames_by_url: dict[str, str] = {}
+    for models, name in (
+        (detection_models, "craft"),
+        (recognition_models["gen2"], "english_g2"),
+    ):
+        monkeypatch.setitem(models[name], "md5sum", checksum)
+        filenames_by_url[models[name]["url"]] = models[name]["filename"]
+
+    downloaded: list[str] = []
+
+    def slow_urlretrieve(url: str, zip_path: str, reporthook=None) -> None:
+        downloaded.append(filenames_by_url[url])
+        with zipfile.ZipFile(zip_path, "w") as archive:
+            archive.writestr(filenames_by_url[url], b"weights")
+        time.sleep(0.2)
+
+    monkeypatch.setattr(easyocr_utils, "urlretrieve", slow_urlretrieve)
+    # The weights are not real, so do not load them into the networks
+    monkeypatch.setattr(easyocr_reader.Reader, "initDetector", lambda *args: None)
+    monkeypatch.setattr(
+        easyocr_reader, "get_recognizer", lambda *args, **kwargs: (None, None)
+    )
+
+    readers = 4
+    start = threading.Barrier(readers)
+
+    def create_model() -> None:
+        start.wait()
+        EasyOcrModel(
+            enabled=True,
+            artifacts_path=None,
+            options=EasyOcrOptions(
+                lang=["iso:en"], model_storage_directory=str(tmp_path)
+            ),
+            accelerator_options=AcceleratorOptions(device="cpu"),
+        )
+
+    with ThreadPoolExecutor(readers) as executor:
+        for future in [executor.submit(create_model) for _ in range(readers)]:
+            future.result()
+
+    assert sorted(downloaded) == ["craft_mlt_25k.pth", "english_g2.pth"]
 
 
 def test_easyocr_downloader_supports_gen1_and_gen2_models(
