@@ -1214,11 +1214,7 @@ def test_email_backend_lists_attachments_when_enabled():
 
 
 def test_email_backend_labels_unnamed_attachments_by_position():
-    """An attachment part with no filename gets a stable positional label.
-
-    mail-parser invents a random ten-letter filename for such a part, so the
-    listing used to change on every run and show a ".txt" name for e.g. a PDF.
-    """
+    """An unnamed attachment part gets a stable positional label."""
     message = EmailMessage()
     message["Subject"] = "Unnamed attachments"
     message["From"] = "Alice Example <alice@example.com>"
