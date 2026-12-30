@@ -322,6 +322,21 @@ def api_image_request(
         return _failed_request("Could not encode the page image as PNG")
 
 
+def _extract_sse_choice_fields(
+    obj: dict[str, Any], finish_reason: str | None
+) -> tuple[dict[str, Any], Any, str | None]:
+    """Extract (delta, raw_logprobs, finish_reason) from an SSE chunk dict."""
+    choices = obj.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    if not isinstance(choice, dict):
+        _log.debug("Unexpected SSE chunk shape: choices=%s", type(choices).__name__)
+        return {}, None, finish_reason
+    delta = choice.get("delta")
+    if not isinstance(delta, dict):
+        delta = {}
+    return delta, choice.get("logprobs"), choice.get("finish_reason") or finish_reason
+
+
 def api_image_request_streaming(
     image: Image.Image,
     prompt: str,
@@ -468,14 +483,17 @@ def api_image_request_streaming(
                             _log.debug("Skipping non-JSON SSE chunk: %r", data[:200])
                             continue
 
+                        if not isinstance(obj, dict):
+                            _log.debug(
+                                "Skipping non-object SSE chunk of type %s",
+                                type(obj).__name__,
+                            )
+                            continue
+
                         # An SSE chunk can carry the server's error instead of a delta
                         # (`data: {"error": {...}}`, no `choices`). Ending the loop on it
                         # reported an empty, successful result.
-                        if (
-                            isinstance(obj, dict)
-                            and obj.get("error")
-                            and not obj.get("choices")
-                        ):
+                        if obj.get("error") and not obj.get("choices"):
                             error = obj["error"]
                             message = (
                                 error.get("message")
@@ -491,17 +509,9 @@ def api_image_request_streaming(
 
                         # OpenAI-compatible delta format; the final usage chunk
                         # has empty choices.
-                        try:
-                            choice = obj["choices"][0]
-                            delta = choice.get("delta") or {}
-                            raw_logprobs = choice.get("logprobs")
-                            # finish_reason is null until the server stops; keep the
-                            # last value it sets.
-                            finish_reason = choice.get("finish_reason") or finish_reason
-                        except (KeyError, IndexError) as e:
-                            _log.debug("Unexpected SSE chunk shape: %s", e)
-                            delta = {}
-                            raw_logprobs = None
+                        delta, raw_logprobs, finish_reason = _extract_sse_choice_fields(
+                            obj, finish_reason
+                        )
 
                         usage = _extract_response_usage(obj, usage_key)
                         if usage is not None:
