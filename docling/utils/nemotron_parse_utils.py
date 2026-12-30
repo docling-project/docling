@@ -126,6 +126,8 @@ def transform_nemotron_bbox(
     """Undo Nemotron's centered padding and map the box to page coordinates."""
     image_width = inference_image_size.width
     image_height = inference_image_size.height
+    if image_width <= 0 or image_height <= 0:
+        raise ValueError("inference_image_size dimensions must be positive")
     target_width = _MODEL_CANVAS.width
     target_height = _MODEL_CANVAS.height
 
@@ -134,10 +136,10 @@ def transform_nemotron_bbox(
     resized_height = image_height
     if resized_height > target_height:
         resized_height = target_height
-        resized_width = int(resized_height * aspect_ratio)
+        resized_width = max(1, int(resized_height * aspect_ratio))
     if resized_width > target_width:
         resized_width = target_width
-        resized_height = int(resized_width / aspect_ratio)
+        resized_height = max(1, int(resized_width / aspect_ratio))
 
     pad_left = max(0, target_width - resized_width) // 2
     pad_top = max(0, target_height - resized_height) // 2
