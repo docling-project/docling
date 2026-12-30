@@ -28,14 +28,21 @@ PAGE_WIDTH = 120
 PAGE_HEIGHT = 80
 
 
-def _cell(x0: float, y0: float, x1: float, y1: float, text: str = "cell") -> TextCell:
+def _cell(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    text: str = "cell",
+    coord_origin: CoordOrigin = CoordOrigin.TOPLEFT,
+) -> TextCell:
     return TextCell(
         index=0,
         text=text,
         orig=text,
         from_ocr=False,
         rect=BoundingRectangle.from_bounding_box(
-            BoundingBox(l=x0, t=y0, r=x1, b=y1, coord_origin=CoordOrigin.TOPLEFT)
+            BoundingBox(l=x0, t=y0, r=x1, b=y1, coord_origin=coord_origin)
         ),
     )
 
@@ -111,6 +118,50 @@ def test_draw_clusters_normalises_inverted_boxes():
     draw_clusters(image, [inverted], scale_x=1.0, scale_y=1.0)
 
     assert image.getpixel((40, 30)) != (255, 255, 255)
+
+
+@pytest.mark.parametrize(
+    ("coords", "coord_origin"),
+    [
+        pytest.param(
+            (70, 60, 100, 50),
+            CoordOrigin.TOPLEFT,
+            id="inverted_y",
+        ),
+        pytest.param(
+            (100, 50, 70, 60),
+            CoordOrigin.TOPLEFT,
+            id="inverted_x",
+        ),
+        pytest.param(
+            (70, 50, 100, 60),
+            CoordOrigin.TOPLEFT,
+            id="normal_topleft",
+        ),
+    ],
+)
+def test_draw_clusters_normalises_cell_coordinates(
+    coords: tuple[float, float, float, float],
+    coord_origin: CoordOrigin,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Cells with inverted Y or inverted X must still be drawn without ValueError."""
+    x0, y0, x1, y1 = coords
+    cell = _cell(70, 50, 100, 60)
+    monkeypatch.setattr(
+        BoundingRectangle,
+        "to_bounding_box",
+        lambda self: BoundingBox(l=x0, t=y0, r=x1, b=y1, coord_origin=coord_origin),
+    )
+    cluster = _cluster(1, DocItemLabel.TEXT, bbox=(10, 10, 50, 30), cells=[cell])
+    image = Image.new("RGB", (PAGE_WIDTH, PAGE_HEIGHT), color=(255, 255, 255))
+
+    draw_clusters(image, [cluster], scale_x=1.0, scale_y=1.0)
+
+    # Pixel inside the cell (outside the cluster box) is tinted.
+    assert image.getpixel((85, 55)) != (255, 255, 255)
+    # Pixel outside both cluster and cell remains untouched.
+    assert image.getpixel((110, 75)) == (255, 255, 255)
 
 
 def test_draw_clusters_applies_the_scale_factors():
