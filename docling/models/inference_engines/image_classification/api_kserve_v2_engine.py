@@ -158,7 +158,7 @@ class ApiKserveV2ImageClassificationEngine(HfImageClassificationEngineBase):
         assert self._input_name is not None
         assert self._output_name is not None
 
-        images = [item.image.convert("RGB") for item in input_batch]
+        images = self._prepare_images(input_batch)
         processed_inputs = self._processor(images=images, return_tensors="np")
         pixel_values = np.asarray(processed_inputs["pixel_values"])
 

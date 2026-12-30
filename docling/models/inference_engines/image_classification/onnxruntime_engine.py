@@ -168,7 +168,7 @@ class OnnxRuntimeImageClassificationEngine(HfImageClassificationEngineBase):
         ):
             raise RuntimeError("Engine not initialized. Call initialize() first.")
 
-        images = [item.image.convert("RGB") for item in input_batch]
+        images = self._prepare_images(input_batch)
         inputs = self._processor(images=images, return_tensors="np")
         input_tensor = np.asarray(inputs["pixel_values"], dtype=np.float32)
 
