@@ -156,7 +156,8 @@ def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineIte
 
             page_no: int | None = None
             y_top: float | None = None
-            if page_index is not None:
+            # A bookmark into another file (GoToR) carries that file's page number.
+            if page_index is not None and 0 <= page_index < len(pdoc):
                 page_no = page_index + 1
                 if y_pdf is not None:
                     if page_index not in page_heights:

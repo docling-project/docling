@@ -158,6 +158,9 @@ class _MockPdfiumDocument:
         # Mirrors pypdfium2: entries below the depth bound are dropped silently.
         return iter([bm for bm in self._toc if bm.level < max_depth])
 
+    def __len__(self) -> int:
+        return 10
+
     def __getitem__(self, index: int) -> _MockPdfiumPage:
         self.pages_opened.append(index)
         return _MockPdfiumPage(self._page_height)
@@ -282,6 +285,20 @@ def test_outline_pdfium_view_mode_without_a_vertical_position(pypdfium2_4x):
     items = extract_outline_from_pdfium(doc)
 
     assert [(i.title, i.page_no, i.y_top) for i in items] == [("Fitted", 5, None)]
+    assert doc.pages_opened == []
+
+
+def test_outline_pdfium_page_outside_the_document(pypdfium2_4x):
+    """A bookmark into another file (GoToR) carries that file's page number."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [_Pypdfium4Bookmark("Part 2", 0, 120, _xyz_mode(), [0.0, 700.0, 0.0])]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.page_no, i.y_top) for i in items] == [("Part 2", None, None)]
     assert doc.pages_opened == []
 
 
