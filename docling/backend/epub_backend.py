@@ -39,6 +39,11 @@ _log = logging.getLogger(__name__)
 # An attribute value cannot hold a literal "<" either, but it can hold a ">".
 _START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
 
+# The encoding named by the XML declaration that opens a content document.
+_XML_ENCODING = re.compile(
+    rb"""<\?xml[^>]*?\sencoding\s*=\s*["']([A-Za-z][A-Za-z0-9._-]*)["']"""
+)
+
 # General purpose bit 11 of a ZIP entry: its name is encoded as UTF-8.
 _ZIP_UTF8_NAME_FLAG = 0x800
 
@@ -398,7 +403,11 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _decode_content_file(xhtml_data: bytes) -> str:
-        """Decode a content document, honouring a UTF-16 byte order mark.
+        """Decode a content document.
+
+        A UTF-16 byte order mark is honoured, then UTF-8 is tried. EPUB allows only
+        these two, but older books, such as Russian ones in ``windows-1251``, declare
+        a legacy encoding. That declaration is used when the bytes are not UTF-8.
 
         Args:
             xhtml_data: Raw bytes of a content document as stored in the archive
@@ -409,7 +418,13 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         if xhtml_data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
             return xhtml_data.decode("utf-16")
 
-        return xhtml_data.decode("utf-8")
+        try:
+            return xhtml_data.decode("utf-8")
+        except UnicodeDecodeError:
+            declared = _XML_ENCODING.match(xhtml_data)
+            if declared is None:
+                raise
+            return xhtml_data.decode(declared.group(1).decode("ascii"))
 
     @override
     def is_valid(self) -> bool:

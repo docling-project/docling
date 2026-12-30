@@ -547,6 +547,90 @@ def test_epub_utf16_content_document_is_read(tmp_path: Path):
     assert "Chapter 1 body." in text
 
 
+def _build_epub_with_legacy_encoding(path: Path, declaration: str) -> Path:
+    """Build a minimal EPUB whose second content document holds cp1251 bytes."""
+    container = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<container version="1.0"'
+        ' xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        "<rootfiles>"
+        '<rootfile full-path="OEBPS/content.opf"'
+        ' media-type="application/oebps-package+xml"/>'
+        "</rootfiles></container>"
+    )
+    opf = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="2.0"'
+        ' unique-identifier="uid">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        "<dc:title>Legacy encoding</dc:title></metadata>"
+        "<manifest>"
+        '<item id="c0" href="chapter-0.xhtml"'
+        ' media-type="application/xhtml+xml"/>'
+        '<item id="c1" href="chapter-1.xhtml"'
+        ' media-type="application/xhtml+xml"/>'
+        "</manifest>"
+        '<spine><itemref idref="c0"/><itemref idref="c1"/></spine>'
+        "</package>"
+    )
+
+    def chapter(text: str) -> str:
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+            f"<p>{text}</p></body></html>"
+        )
+
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED
+        z.writestr(zi, "application/epub+zip")
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/chapter-0.xhtml", chapter("Chapter 0 body."))
+        z.writestr(
+            "OEBPS/chapter-1.xhtml",
+            (declaration + chapter("Привет, мир")).encode("cp1251"),
+        )
+    return path
+
+
+def test_epub_content_document_in_declared_legacy_encoding_is_read(tmp_path: Path):
+    """A chapter in a declared legacy encoding is read instead of being dropped."""
+    epub_path = _build_epub_with_legacy_encoding(
+        tmp_path / "cp1251.epub", '<?xml version="1.0" encoding="windows-1251"?>'
+    )
+
+    result = get_converter().convert(epub_path)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert [item.text for item in result.document.texts] == [
+        "Chapter 0 body.",
+        "Привет, мир",
+    ]
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        pytest.param("", id="no declaration"),
+        pytest.param('<?xml version="1.0"?>', id="no encoding"),
+        pytest.param('<?xml version="1.0" encoding="UTF-8"?>', id="wrong encoding"),
+        pytest.param('<?xml version="1.0" encoding="no-such"?>', id="unknown encoding"),
+    ],
+)
+def test_epub_undecodable_content_document_does_not_stop_the_conversion(
+    tmp_path: Path, declaration: str
+):
+    """A chapter that cannot be decoded is skipped and the others are kept."""
+    epub_path = _build_epub_with_legacy_encoding(
+        tmp_path / "undecodable.epub", declaration
+    )
+
+    result = get_converter().convert(epub_path)
+
+    assert [item.text for item in result.document.texts] == ["Chapter 0 body."]
+
+
 def test_epub_link_fixing():
     """Test that internal EPUB links are properly fixed after content combination."""
     epub_path = Path("./tests/data/epub/sources/epub_purvis_poetry.epub")
