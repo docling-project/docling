@@ -21,6 +21,7 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
+from docling.backend.latex.utils.algorithmic import format_algorithmic_body
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.utils.code_language import detect_code_language
 
@@ -228,6 +229,11 @@ class EnvironmentHandlerMixin:
                     else None
                 ),
             )
+
+        elif node.envname in {"algorithmic", "algorithmicx"}:
+            code_text = format_algorithmic_body(node.latex_verbatim())
+            if code_text:
+                doc.add_code(parent=parent, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
