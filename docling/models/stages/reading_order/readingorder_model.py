@@ -235,7 +235,12 @@ class ReadingOrderModel:
             charspan=(0, len(element.text)),
             bbox=element.cluster.bbox.to_bottom_left_origin(page_height),
         )
-        return out_doc.add_code(text=element.text, prov=prov, parent=parent)
+        return out_doc.add_code(
+            text=element.text,
+            code_language=element.cluster.code_language,
+            prov=prov,
+            parent=parent,
+        )
 
     def _add_related_text_items(
         self,
@@ -1070,9 +1075,13 @@ class ReadingOrderModel:
         continuation_text = merged_elem.text.lstrip()
         token_before_hyphen = self._TOKEN_BEFORE_HYPHEN_RE.search(new_item.text)
         # A hyphen no hyphenation rule could have placed -- after a
-        # single-character token, or before a digit -- belongs to the word.
+        # single-character token, before a digit, or after an uppercase
+        # abbreviation with a lowercase continuation -- belongs to the word.
+        token = token_before_hyphen.group(1) if token_before_hyphen else ""
         hyphen_belongs_to_word = token_before_hyphen is not None and (
-            len(token_before_hyphen.group(1)) == 1 or continuation_text[:1].isdigit()
+            len(token) == 1
+            or continuation_text[:1].isdigit()
+            or (token[-1].isupper() and continuation_text[:1].islower())
         )
         if new_item.text.endswith("\u00ad") or (
             new_item.text.endswith("-")

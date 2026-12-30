@@ -138,3 +138,91 @@ def test_whitespace_between_inline_equations_is_kept(listed: bool) -> None:
     ]
     assert runs == ["Let ", "a", " ", "b", " hold."]
     assert ("- " if listed else "") + "Let $a$ $b$ hold." in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected_formula"),
+    [
+        ("x\u2208\u211d", r"x \in  \mathbb{R}"),
+        ("\U0001d42f", r"\mathbf{v}"),
+        ("\u221a2", r"\sqrt{} 2"),
+        ("\u2102", r"\mathbb{C}"),
+        ("\u2112", r"\mathscr{L}"),
+    ],
+)
+def test_omml_unicode_macros_preserve_balanced_braces(
+    omml_text: str, expected_formula: str
+) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+    formulas = [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA]
+    assert len(formulas) == 1
+    assert formulas[0].strip() == expected_formula
+    assert formulas[0].count("{") == formulas[0].count("}")
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected"),
+    [
+        pytest.param("x→0", r"x \rightarrow 0", id="right-arrow"),
+        pytest.param("a←b↑c↓d", r"a \leftarrow b \uparrow c \downarrow d", id="arrows"),
+        pytest.param("¬p", r"\neg p", id="negation"),
+        pytest.param("a·b÷c", r"a \cdot b \div c", id="operators"),
+        pytest.param("5µm", r"5 \mu m", id="micro"),
+        pytest.param("x¹+y²+z³", r"x^{1}+y^{2}+z^{3}", id="superscripts"),
+        pytest.param("¼+½+¾", r"\frac{1}{4}+\frac{1}{2}+\frac{3}{4}", id="fractions"),
+        pytest.param("37 ℃", r"37 {}^{\circ}\mathrm{C}", id="celsius"),
+        pytest.param("1\u20442", "1/2", id="fraction-slash"),
+        pytest.param(
+            "•+◦+◯+℧", r"\bullet + \circ + \bigcirc + \mho", id="math-symbols"
+        ),
+        pytest.param("§+¶+¥", r"\S + \P + \yen", id="other-symbols"),
+        pytest.param("a\u2013b\u00d7c^2", r"a-b\times c^2", id="existing-math"),
+        pytest.param("𝜆+𝛿=𝜋", r"\lambda + \delta = \pi", id="italic-greek"),
+        pytest.param(
+            "𝛥+𝛺+𝜕", r"\Delta + \Omega + \partial", id="italic-greek-capitals"
+        ),
+        pytest.param(
+            "𝜀+𝜖+𝜑+𝜙",
+            r"\varepsilon + \epsilon + \varphi + \phi",
+            id="italic-greek-variants",
+        ),
+        pytest.param("™", r"\text{ \texttrademark }", id="text-fallback"),
+    ],
+)
+def test_omml_unicode_symbols_use_math_mode(omml_text: str, expected: str) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("border_box_xml", "expected"),
+    [
+        pytest.param(
+            "<m:borderBox><m:e><m:r><m:t>E=mc^2</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{E=mc^2}",
+            id="boxed",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            '<m:hideTop m:val="1"/><m:hideBot m:val="1"/>'
+            '<m:hideLeft m:val="1"/><m:hideRight m:val="1"/>'
+            "</m:borderBoxPr>"
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="hidden-sides",
+        ),
+    ],
+)
+def test_border_box_equation_uses_shared_omml_converter(
+    border_box_xml: str, expected: str
+) -> None:
+    doc = _convert_paragraph(f"<a14:m><m:oMath>{border_box_xml}</m:oMath></a14:m>")
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()

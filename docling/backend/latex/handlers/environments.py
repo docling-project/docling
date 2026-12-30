@@ -22,6 +22,7 @@ from docling_core.types.doc.document import (
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
 from docling.backend.latex.utils.text import iter_child_nodelists
+from docling.utils.code_language import detect_code_language
 
 if TYPE_CHECKING:
     from concurrent.futures import Future, ThreadPoolExecutor
@@ -37,6 +38,7 @@ try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
         LatexCharsNode,
         LatexEnvironmentNode,
+        LatexGroupNode,
         LatexMacroNode,
     )
 except ImportError:
@@ -44,6 +46,30 @@ except ImportError:
 
 _log = logging.getLogger(__name__)
 _TIKZ_END_PATTERN = re.compile(r"\\end\s*\{\s*tikzpicture\s*\}")
+# The counter of each enumerate level; LaTeX allows four levels.
+_ENUMERATE_COUNTERS = ("enumi", "enumii", "enumiii", "enumiv")
+
+
+def _split_options(options: str) -> list[str]:
+    """Split a key=value option list at the commas outside braces."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(options + ","):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(depth - 1, 0)
+        elif char == "," and depth == 0:
+            parts.append(options[start:index])
+            start = index + 1
+    return parts
+
+
+def _parse_int(text: str) -> int | None:
+    """Return ``text`` as an integer, or None if it is not a plain integer."""
+    text = text.strip().strip("{}").strip()
+    return int(text) if re.fullmatch(r"[+-]?\d+", text) else None
 
 
 class EnvironmentHandlerMixin:
@@ -57,6 +83,8 @@ class EnvironmentHandlerMixin:
         _tikz_untrusted_warned: bool
         _suppress_image_path_caption: bool
         _input_stack: set[str]
+        _enumerate_depth: int
+        _enumerate_resume_value: int
 
         def _read_input(self, node: Any) -> tuple[str, list] | None: ...
         def _process_nodes(
@@ -71,6 +99,9 @@ class EnvironmentHandlerMixin:
         def _parse_table(self, node: Any) -> Any: ...
         def _add_rich_table_cells(self, parsed: Any, doc: Any, table: Any) -> None: ...
         def _extract_verbatim_content(self, latex_str: str, env_name: str) -> str: ...
+        def _code_environment_language(
+            self, latex_str: str, env_name: str
+        ) -> str | None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _add_formula(self, doc: Any, parent: Any, text: str) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
@@ -121,7 +152,8 @@ class EnvironmentHandlerMixin:
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
-                text=f"**{env_title}.**",
+                text=f"{env_title}.",
+                formatting=Formatting(bold=True),
             )
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
 
@@ -129,7 +161,8 @@ class EnvironmentHandlerMixin:
             doc.add_text(
                 parent=parent,
                 label=DocItemLabel.TEXT,
-                text="*Proof.*",
+                text="Proof.",
+                formatting=Formatting(italic=True),
             )
             self._process_nodes(node.nodelist, doc, parent, formatting, text_label)
             body_latex = node.latex_verbatim() if node else ""
@@ -183,10 +216,18 @@ class EnvironmentHandlerMixin:
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
 
         elif node.envname in ["verbatim", "lstlisting", "minted"]:
-            code_text = self._extract_verbatim_content(
-                node.latex_verbatim(), node.envname
+            verbatim = node.latex_verbatim()
+            code_text = self._extract_verbatim_content(verbatim, node.envname)
+            language = self._code_environment_language(verbatim, node.envname)
+            doc.add_code(
+                parent=parent,
+                text=code_text,
+                code_language=(
+                    detect_code_language(code_text, hint=language)
+                    if language is not None
+                    else None
+                ),
             )
-            doc.add_text(parent=parent, label=DocItemLabel.CODE, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
@@ -378,13 +419,112 @@ class EnvironmentHandlerMixin:
             stray = child.resolve(doc)
             if isinstance(stray, ListItem):
                 stray.enumerated = enumerated
+        stray_count = len(list_group.children)
 
         # Every ``\item`` adds a list item, even an empty one, so that the
         # numbering matches the document.
-        for item_nodes in items:
-            self._process_list_item(
-                item_nodes, doc, list_group, formatting, enumerated=enumerated
+        depth = self._enumerate_depth
+        if enumerated:
+            self._enumerate_depth += 1
+        try:
+            for item_nodes in items:
+                self._process_list_item(
+                    item_nodes, doc, list_group, formatting, enumerated=enumerated
+                )
+        finally:
+            if enumerated:
+                self._enumerate_depth = depth
+
+        if enumerated:
+            self._number_enumerate_items(
+                node, doc, list_group, stray_count, leading, items, depth
             )
+
+    def _number_enumerate_items(
+        self,
+        node: LatexEnvironmentNode,
+        doc: DoclingDocument,
+        list_group: NodeItem,
+        stray_count: int,
+        leading: list,
+        items: list[list],
+        depth: int,
+    ) -> None:
+        """Give the items of an ``enumerate`` the numbers that LaTeX prints.
+
+        The counter starts at 1, at the ``start`` of enumitem, or after the
+        last item of the previous ``enumerate`` with enumitem's ``resume``.
+        A ``\\setcounter`` of the counter of the list level (``enumi`` to
+        ``enumiv``) sets it before the next ``\\item``.
+
+        docling-core numbers an item without a marker by its position in the
+        list group. The items only get a marker when the numbers differ from
+        that, so a list that counts from 1 keeps the default labels of its
+        level, such as ``(a)`` in a nested list.
+        """
+        counter = (
+            _ENUMERATE_COUNTERS[depth] if depth < len(_ENUMERATE_COUNTERS) else None
+        )
+        value = self._enumerate_start(node) - 1
+        value = self._apply_setcounter(leading, counter, value)
+        # Stray text before the first ``\item`` takes the first numbers.
+        numbers = list(range(value + 1, value + stray_count + 1))
+        value += stray_count
+        for item_nodes in items:
+            value += 1
+            numbers.append(value)
+            value = self._apply_setcounter(item_nodes, counter, value)
+        self._enumerate_resume_value = value
+
+        if numbers == list(range(1, len(numbers) + 1)):
+            return
+        for ref, number in zip(list_group.children, numbers):
+            item = ref.resolve(doc)
+            if isinstance(item, ListItem):
+                item.marker = f"{number}."
+
+    def _enumerate_start(self, node: LatexEnvironmentNode) -> int:
+        """Return the first number of an ``enumerate`` from its enumitem options."""
+        start = 1
+        if not (node.nodeargd and node.nodeargd.argnlist):
+            return start
+        options = node.nodeargd.argnlist[0]
+        if not isinstance(options, LatexGroupNode):
+            return start
+        verbatim = options.latex_verbatim()
+        for option in _split_options(verbatim[1:-1]):
+            key, sep, value = option.partition("=")
+            key = key.strip()
+            if key in ("resume", "resume*") and not sep:
+                start = self._enumerate_resume_value + 1
+            elif key == "start" and sep:
+                number = _parse_int(value)
+                if number is not None:
+                    start = number
+        return start
+
+    @staticmethod
+    def _apply_setcounter(nodes: list, counter: str | None, value: int) -> int:
+        """Return the counter value after the ``\\setcounter`` of ``counter`` in ``nodes``."""
+        if counter is None:
+            return value
+        for n in nodes:
+            if not (
+                isinstance(n, LatexMacroNode)
+                and n.macroname == "setcounter"
+                and n.nodeargd
+            ):
+                continue
+            args = [
+                arg.latex_verbatim().strip("{} \t\n") if arg is not None else ""
+                for arg in n.nodeargd.argnlist
+            ]
+            if len(args) < 2 or args[-2] != counter:
+                continue
+            number = _parse_int(args[-1])
+            if number is not None:
+                value = number
+        return value
 
     def _splice_list_inputs(self, nodes) -> list:
         """Replace each ``\\input`` in a list body with the nodes of its file.

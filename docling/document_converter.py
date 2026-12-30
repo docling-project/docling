@@ -64,6 +64,7 @@ from docling.backend.webvtt_backend import WebVTTDocumentBackend
 from docling.backend.xml.doclang_archive_backend import DocLangArchiveBackend
 from docling.backend.xml.doclang_backend import DocLangDocumentBackend
 from docling.backend.xml.jats_backend import JatsDocumentBackend
+from docling.backend.xml.mediawiki_backend import MediaWikiDocumentBackend
 from docling.backend.xml.uspto_backend import PatentUsptoDocumentBackend
 from docling.backend.xml.xbrl_backend import XBRLDocumentBackend
 from docling.datamodel.backend_options import (
@@ -80,6 +81,7 @@ from docling.datamodel.backend_options import (
     JatsBackendOptions,
     LatexBackendOptions,
     MarkdownBackendOptions,
+    MediaWikiBackendOptions,
     MetsGbsBackendOptions,
     MsWordBackendOptions,
     PdfBackendOptions,
@@ -115,6 +117,9 @@ from docling.datamodel.progress import (
     ProgressReporter,
 )
 from docling.datamodel.settings import (
+    DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+    DEFAULT_MAX_ZIP_MEMBER_COUNT,
+    DEFAULT_MAX_ZIP_MEMBER_SIZE,
     DEFAULT_PAGE_RANGE,
     DocumentLimits,
     PageRange,
@@ -271,6 +276,12 @@ class XMLJatsFormatOption(FormatOption):
 class XMLDocLangFormatOption(FormatOption):
     pipeline_cls: Type = SimplePipeline
     backend: Type[AbstractDocumentBackend] = DocLangDocumentBackend
+
+
+class MediaWikiFormatOption(FormatOption):
+    pipeline_cls: Type = SimplePipeline
+    backend: Type[AbstractDocumentBackend] = MediaWikiDocumentBackend
+    backend_options: MediaWikiBackendOptions | None = None
 
 
 class DclxFormatOption(FormatOption):
@@ -520,6 +531,7 @@ def _get_default_option(format: InputFormat) -> FormatOption:
         InputFormat.XML_USPTO: PatentUsptoFormatOption(),
         InputFormat.XML_JATS: XMLJatsFormatOption(),
         InputFormat.XML_DOCLANG: XMLDocLangFormatOption(),
+        InputFormat.MEDIAWIKI: MediaWikiFormatOption(),
         InputFormat.DCLX: DclxFormatOption(),
         InputFormat.XML_XBRL: XBRLFormatOption(),
         InputFormat.METS_GBS: FormatOption(
@@ -701,6 +713,9 @@ class DocumentConverter:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         progress_callback: Optional[ProgressCallback] = None,
     ) -> ConversionResult:
         """Convert one document fetched from a file path, URL, or DocumentStream.
@@ -724,6 +739,14 @@ class DocumentConverter:
                 Documents exceeding this number will not be converted.
             max_file_size: Maximum file size to convert.
             page_range: Range of pages to convert.
+            max_zip_member_size: Maximum size in bytes of one member of a ZIP
+                archive that is expanded into documents. Larger members are
+                not converted.
+            max_zip_expanded_size: Maximum total size in bytes of the members
+                read from a ZIP archive that is expanded into documents.
+            max_zip_member_count: Maximum number of members in a ZIP archive
+                that is expanded into documents. A larger archive is not
+                converted.
             progress_callback: Optional callable that receives the progress
                 events of this call only, on top of the converter-level
                 `progress_callback`. Use it when one converter serves several
@@ -764,6 +787,9 @@ class DocumentConverter:
                 max_file_size=max_file_size,
                 headers=headers,
                 page_range=page_range,
+                max_zip_member_size=max_zip_member_size,
+                max_zip_expanded_size=max_zip_expanded_size,
+                max_zip_member_count=max_zip_member_count,
                 progress_callback=progress_callback,
             )
         )
@@ -789,6 +815,9 @@ class DocumentConverter:
         max_num_pages: int = sys.maxsize,
         max_file_size: int = sys.maxsize,
         page_range: PageRange = DEFAULT_PAGE_RANGE,
+        max_zip_member_size: int = DEFAULT_MAX_ZIP_MEMBER_SIZE,
+        max_zip_expanded_size: int = DEFAULT_MAX_ZIP_EXPANDED_SIZE,
+        max_zip_member_count: int = DEFAULT_MAX_ZIP_MEMBER_COUNT,
         progress_callback: Optional[ProgressCallback] = None,
     ) -> Iterator[ConversionResult]:
         """Convert multiple documents from file paths, URLs, or DocumentStreams.
@@ -805,6 +834,15 @@ class DocumentConverter:
             max_file_size: Maximum file size in bytes. Documents exceeding this
                 limit will be skipped.
             page_range: Range of pages to convert in each document.
+            max_zip_member_size: Maximum size in bytes of one member of a ZIP
+                archive that is expanded into documents. Members exceeding this
+                limit will be skipped.
+            max_zip_expanded_size: Maximum total size in bytes of the members
+                read from a ZIP archive that is expanded into documents. Members
+                exceeding the remaining budget will be skipped.
+            max_zip_member_count: Maximum number of members in a ZIP archive
+                that is expanded into documents. A larger archive will be
+                skipped as a whole.
             progress_callback: Optional callable that receives the progress
                 events of this call only, on top of the converter-level
                 `progress_callback`. Use it when one converter serves several
@@ -836,6 +874,9 @@ class DocumentConverter:
             max_num_pages=max_num_pages,
             max_file_size=max_file_size,
             page_range=page_range,
+            max_zip_member_size=max_zip_member_size,
+            max_zip_expanded_size=max_zip_expanded_size,
+            max_zip_member_count=max_zip_member_count,
         )
         conv_input = _DocumentConversionInput(
             path_or_stream_iterator=source, limits=limits, headers=headers
@@ -884,9 +925,10 @@ class DocumentConverter:
     ) -> ConversionResult:
         """Convert a document given as a string using the specified format.
 
-        Only Markdown (`InputFormat.MD`), HTML (`InputFormat.HTML`), and DocLang
-        (`InputFormat.XML_DOCLANG`) formats are supported. The content is wrapped
-        in a `DocumentStream` and passed to the main conversion pipeline.
+        Markdown (`InputFormat.MD`), HTML (`InputFormat.HTML`), DocLang
+        (`InputFormat.XML_DOCLANG`), and MediaWiki (`InputFormat.MEDIAWIKI`) are
+        supported. The content is wrapped in a `DocumentStream` and passed to
+        the main conversion pipeline.
 
         Args:
             content: The document content as a string.
@@ -950,6 +992,13 @@ class DocumentConverter:
             buff = BytesIO(content.encode("utf-8"))
             doc_stream = DocumentStream(name=name, stream=buff)
 
+            return self.convert(doc_stream, progress_callback=progress_callback)
+        elif format == InputFormat.MEDIAWIKI:
+            if not name.lower().endswith((".wiki", ".wikitext", ".xml")):
+                name += ".wiki"
+            doc_stream = DocumentStream(
+                name=name, stream=BytesIO(content.encode("utf-8"))
+            )
             return self.convert(doc_stream, progress_callback=progress_callback)
         else:
             raise ValueError(f"format {format} is not supported in `convert_string`")

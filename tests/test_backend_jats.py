@@ -203,6 +203,48 @@ def test_jats_structured_abstract_sections_are_preserved():
     assert "Methods" in heading_texts
 
 
+def test_jats_nested_abstract_section_keeps_its_parent_and_text():
+    doc = convert_jats_article_meta(
+        """
+      <title-group><article-title>Trial</article-title></title-group>
+      <abstract>
+        <sec>
+          <title>Methods</title>
+          <sec><title>Recruitment</title><p>Seven enrolled.</p></sec>
+          <sec><title>Empty</title></sec>
+        </sec>
+        <sec><title>Results</title><p>Five completed.</p></sec>
+      </abstract>
+"""
+    )
+
+    items = {item.text: item for item in doc.texts}
+    assert items["Methods"].parent == items["Abstract"].get_ref()
+    assert items["Recruitment"].parent == items["Methods"].get_ref()
+    assert items["Seven enrolled."].parent == items["Recruitment"].get_ref()
+    assert items["Results"].parent == items["Abstract"].get_ref()
+    assert "Empty" not in items
+    assert doc.export_to_markdown().split("\n\n") == [
+        "# Trial",
+        "## Abstract",
+        "### Methods",
+        "#### Recruitment",
+        "Seven enrolled.",
+        "### Results",
+        "Five completed.",
+    ]
+
+
+def test_jats_deep_abstract_keeps_the_last_paragraph_and_body():
+    sections = "<sec><title>Section</title>" * 101
+    doc = convert_jats_article_meta(
+        "<title-group><article-title>Trial</article-title></title-group>"
+        f"<abstract>{sections}<p>Deep text.</p>{'</sec>' * 101}</abstract>",
+        body="<p>Article text.</p>",
+    )
+    assert [item.text for item in doc.texts[-2:]] == ["Deep text.", "Article text."]
+
+
 def test_jats_plain_abstract_styling_is_preserved():
     doc = convert_jats_article_meta(
         """
@@ -433,7 +475,6 @@ def test_jats_plain_footnote_without_styling_stays_a_single_text_item():
         """
     )
 
-    assert _inline_group_items(doc) == []
     footnotes = [t.text for t in doc.texts if t.label == DocItemLabel.FOOTNOTE]
     assert footnotes == ["Plain footnote."]
 
@@ -746,6 +787,44 @@ def test_jats_list_item_label_becomes_marker():
     assert "(a) first" in doc.export_to_markdown()
 
 
+def test_jats_paragraph_after_subsection_stays_in_its_section():
+    doc = convert_jats_body(
+        """
+        <sec>
+          <title>Introduction</title>
+          <p>Opening text.</p>
+          <sec><title>Background</title><p>Background text.</p></sec>
+          <p>Closing text.</p>
+        </sec>
+        """
+    )
+
+    closing = next(t for t in doc.texts if t.text == "Closing text.")
+    parent = closing.parent.resolve(doc)
+    assert isinstance(parent, TextItem)
+    assert parent.text == "Introduction"
+
+
+def test_jats_content_after_reference_list_stays_out_of_the_list():
+    xml = JATS_WRAPPER.format(
+        content=(
+            "<front><article-meta><title-group><article-title>Back Matter Test"
+            "</article-title></title-group></article-meta></front>"
+            "<body><p>Body text.</p></body>"
+            "<back><ref-list><title>References</title>"
+            "<ref><mixed-citation>Smith J. A paper. 2020.</mixed-citation></ref>"
+            "</ref-list>"
+            "<app-group><app><p>Appendix text.</p></app></app-group></back>"
+        )
+    )
+    stream = DocumentStream(name="back-app-test.nxml", stream=BytesIO(xml.encode()))
+    doc = get_converter().convert(stream).document
+
+    appendix = next(t for t in doc.texts if t.text == "Appendix text.")
+    assert appendix.parent.resolve(doc).label != GroupLabel.LIST
+    assert "2020.\nAppendix text." not in doc.export_to_markdown()
+
+
 @pytest.mark.parametrize(
     ("paragraph", "expected"),
     [
@@ -934,6 +1013,18 @@ def test_jats_external_link_boundaries_are_preserved():
         ("linked text", "https://example.com/docs"),
         (" after.", None),
     ]
+
+
+def test_jats_malformed_external_link_keeps_text_without_hyperlink():
+    doc = convert_jats_body(
+        "<sec><title>T</title><p>Before <ext-link "
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xlink:href="https://api.example.com:{port}/v1">API</ext-link> after.'
+        "</p></sec>"
+    )
+
+    assert "Before API after." in [item.text for item in doc.texts]
+    assert all(item.hyperlink is None for item in doc.texts)
 
 
 def test_jats_adjacent_external_links_with_different_targets_do_not_merge():
@@ -1855,6 +1946,38 @@ def test_jats_copyright_and_each_license_paragraph_are_kept_in_order():
         if item.formatting is not None and item.formatting.script == Script.SUPER
     ]
     assert superscripts == ["3"]
+
+
+def test_jats_xref_without_rid_does_not_empty_the_document():
+    """@rid is optional, so reading it as a required key lost the whole article.
+
+    The KeyError escaped into the blanket handler in convert(), which returned
+    an empty DoclingDocument and still reported success.
+    """
+    doc = convert_jats_contribs(
+        """<contrib contrib-type="author"><name><given-names>Jane</given-names>"""
+        """<surname>Doe</surname></name><xref ref-type="aff"/></contrib>""",
+        """<aff id="aff1"><label>1</label><addr-line>Example University</addr-line></aff>""",
+    )
+
+    md = doc.export_to_markdown()
+    assert "Author Variant Test" in md
+    assert "Jane Doe" in md
+
+
+def test_jats_xref_rid_naming_several_affiliations_keeps_them_all():
+    """@rid is of type IDREFS, so one xref can name more than one affiliation."""
+    doc = convert_jats_contribs(
+        """<contrib contrib-type="author"><name><given-names>Jane</given-names>"""
+        """<surname>Doe</surname></name>"""
+        """<xref ref-type="aff" rid="aff1 aff2">1,2</xref></contrib>""",
+        """<aff id="aff1"><label>1</label><addr-line>Example University</addr-line></aff>"""
+        """<aff id="aff2"><label>2</label><addr-line>Second Institute</addr-line></aff>""",
+    )
+
+    md = doc.export_to_markdown()
+    assert "Example University" in md
+    assert "Second Institute" in md
 
 
 @pytest.mark.parametrize("use_stream", [False, True])

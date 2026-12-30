@@ -184,7 +184,7 @@ def test_models_command_shows_rows_families_and_every_legend_entry():
         "VLM models",
         "Granite Speech",
         "parakeet_ctc_1_1b",
-        "granite_docling *",
+        "granite_docling_v2_500m *",
         "whisper_tiny *",
         "selected on this machine",
         "supported:",

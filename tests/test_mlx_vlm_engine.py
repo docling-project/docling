@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -84,6 +85,44 @@ def test_mlx_engine_forwards_optional_repetition_settings(
         for key, value in captured.items()
         if key in {"repetition_penalty", "repetition_context_size"}
     } == expected_repetition_kwargs
+
+
+def test_mlx_engine_prefills_the_reply_and_forwards_processor_kwargs() -> None:
+    captured: dict[str, Any] = {}
+    engine = MlxVlmEngine(options=MlxVlmEngineOptions(), artifacts_path=None)
+    engine._initialized = True
+    engine.vlm_model = object()
+    engine.processor = object()
+    engine.config = object()
+    engine.apply_chat_template = lambda *args, **kwargs: "prompt"
+
+    def stream_generate(model, processor, prompt, images, **kwargs):
+        captured["prompt"] = prompt
+        captured.update(kwargs)
+        yield SimpleNamespace(text="<fcel/>cell")
+        yield SimpleNamespace(text="</table></doclang>")
+        yield SimpleNamespace(text="not read")
+
+    engine.stream_generate = stream_generate
+
+    (output,) = engine.predict_batch(
+        [
+            VlmEngineInput(
+                image=Image.new("RGB", (8, 8), "white"),
+                prompt="<doclang> [<table>]",
+                response_prefix="<doclang><table>",
+                stop_strings=["</doclang>"],
+                extra_generation_config={
+                    "extra_processor_kwargs": {"fine_route": True}
+                },
+            )
+        ]
+    )
+
+    # The model continues from the prefix, and the returned text includes it.
+    assert captured["prompt"] == "prompt<doclang><table>"
+    assert output.text == "<doclang><table><fcel/>cell</table></doclang>"
+    assert captured["fine_route"] is True
 
 
 class _ClosingTagStopper(GenerationStopper):
@@ -222,3 +261,65 @@ def test_legacy_mlx_model_only_forwards_kwargs_known_to_mlx_vlm() -> None:
     assert prediction.text == "ok"
     assert captured["temperature"] == 0.2
     assert set(captured) <= known_kwargs
+
+
+@pytest.mark.parametrize(
+    ("options", "expect_drafter"),
+    [
+        (MlxVlmEngineOptions(), True),
+        # Speculative decoding skips the logits processors, so the penalty
+        # would have no effect with a drafter.
+        (MlxVlmEngineOptions(repetition_penalty=1.15), False),
+    ],
+)
+def test_mlx_engine_uses_the_mtp_drafter_without_a_repetition_penalty(
+    options: MlxVlmEngineOptions, expect_drafter: bool
+) -> None:
+    captured: dict[str, Any] = {}
+    engine = MlxVlmEngine(options=options, artifacts_path=None)
+    engine._initialized = True
+    engine.vlm_model = object()
+    engine.processor = object()
+    engine.config = object()
+    engine.draft_model = object()
+    engine.draft_kind = "mtp"
+    engine.apply_chat_template = lambda *args, **kwargs: "prompt"
+
+    def stream_generate(*args, **kwargs):
+        captured.update(kwargs)
+        yield SimpleNamespace(text="ok")
+
+    engine.stream_generate = stream_generate
+
+    engine.predict_batch(
+        [
+            VlmEngineInput(
+                image=Image.new("RGB", (8, 8), "white"),
+                prompt="Prompt",
+                max_new_tokens=10,
+            )
+        ]
+    )
+
+    if expect_drafter:
+        assert captured["draft_model"] is engine.draft_model
+        assert captured["draft_kind"] == "mtp"
+    else:
+        assert "draft_model" not in captured
+
+
+def test_mlx_engine_loads_no_drafter_for_a_model_without_mtp_support(
+    tmp_path: Path,
+) -> None:
+    # load_drafter loads a model without an MTP splitter as a full drafter
+    # model; the engine must not get there.
+    pytest.importorskip(
+        "mlx_vlm.speculative.drafters.mtp_split",
+        reason="mlx-vlm is only installed on Apple silicon",
+    )
+    engine = MlxVlmEngine(options=MlxVlmEngineOptions(), artifacts_path=None)
+    engine.config = {"model_type": "idefics3"}
+
+    engine._load_mtp_drafter(tmp_path, "test/model")
+
+    assert engine.draft_model is None

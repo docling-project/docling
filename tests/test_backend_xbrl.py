@@ -19,9 +19,12 @@ from pathlib import Path
 import pytest
 from docling_core.types.doc import DoclingDocument, GraphCellLabel, GraphLinkLabel
 
-from docling.backend.xml.xbrl_backend import XBRLDocumentBackend
+from docling.backend.xml.xbrl_backend import (
+    XBRLDocumentBackend,
+    _absolutize_missing_refs,
+)
 from docling.datamodel.backend_options import XBRLBackendOptions
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.document_converter import DocumentConverter, XBRLFormatOption
 from docling.exceptions import DocumentLoadError, OperationNotAllowed
@@ -99,7 +102,9 @@ def test_e2e_xbrl_conversions(documents):
         assert verify_document(doc, str(gt_path) + ".json", GENERATE), "export to json"
 
 
-def _convert_with_taxonomy(report: Path, taxonomy: Path) -> DoclingDocument:
+def _convert_with_taxonomy(
+    report: Path | DocumentStream, taxonomy: Path
+) -> DoclingDocument:
     converter = DocumentConverter(
         allowed_formats=[InputFormat.XML_XBRL],
         format_options={
@@ -133,13 +138,75 @@ def _fact_rows(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
     ]
 
 
-def test_ixbrl_report_matches_xbrl_instance_of_same_filing():
-    """The iXBRL report and the XBRL instance of one filing convert alike.
+def test_mlac_share_class_dimension_survives_json(tmp_path: Path) -> None:
+    """Keep the real filing's share-class member on its complete numeric fact."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    document = _convert_with_taxonomy(
+        sources / "mlac-20251231.xml", sources / "mlac-taxonomy"
+    )
+    saved = tmp_path / "mlac.json"
+    document.save_as_json(saved)
+    concept = "us-gaap:CommonStockSharesOutstanding"
+    metadata = [
+        "value: 805000",
+        "period: 2025-12-31",
+        "currency: shares",
+        "decimals: INF",
+    ]
+    # Source context c9 expands both QNames through the filing's us-gaap binding.
+    dimension = (
+        "dimension: {http://fasb.org/us-gaap/2025}StatementClassOfStockAxis = "
+        "{http://fasb.org/us-gaap/2025}CommonClassAMember"
+    )
+    for doc in (document, DoclingDocument.load_from_json(saved)):
+        rows = [
+            row
+            for row in _fact_rows(doc)
+            if row[1] == concept and row[2][:4] == metadata
+        ]
+        assert len(rows) == 1
+        assert rows[0][2] == [*metadata, dimension]
+
+        graph = doc.key_value_items[0].graph
+        cells = {cell.cell_id: cell for cell in graph.cells}
+        links = [link for link in graph.links if link.label == GraphLinkLabel.TO_VALUE]
+        owners = [
+            cell
+            for cell in graph.cells
+            if cell.label == GraphCellLabel.KEY
+            and cell.orig == concept
+            and [
+                cells[link.target_cell_id].text
+                for link in links
+                if link.source_cell_id == cell.cell_id
+            ]
+            == rows[0][2]
+        ]
+        assert len(owners) == 1
+        dimensions = [
+            cells[link.target_cell_id]
+            for link in links
+            if link.source_cell_id == owners[0].cell_id
+            and cells[link.target_cell_id].orig == "dimension"
+        ]
+        assert len(dimensions) == 1
+        member = dimensions[0]
+        assert member.label == GraphCellLabel.VALUE and member.text == dimension
+        assert [
+            link.source_cell_id
+            for link in links
+            if link.target_cell_id == member.cell_id
+        ] == [owners[0].cell_id]
+
+
+def test_ixbrl_report_keeps_html_text_and_facts_of_xbrl_instance():
+    """The iXBRL report converts as its HTML text plus the facts of the filing.
 
     `mlac-20251231.htm` is the inline XBRL report of the filing whose XBRL
-    instance is `sources/mlac-20251231.xml`. The text is the same, and the facts
-    are the same. Only the values that need an inline transformation that Arelle
-    does not implement (`ixt-sec:numwordsen`, "one") differ.
+    instance is `sources/mlac-20251231.xml`. The facts are the same. Only the
+    values that need an inline transformation that Arelle does not implement
+    (`ixt-sec:numwordsen`, "one") differ. The text that is not tagged as a fact,
+    such as the risk factors, is only in the iXBRL report.
     """
     data_dir = Path(__file__).parent / "data" / "xbrl"
     taxonomy = data_dir / "sources" / "mlac-taxonomy"
@@ -151,10 +218,8 @@ def test_ixbrl_report_matches_xbrl_instance_of_same_filing():
         data_dir / "ixbrl" / "mlac-20251231.htm", taxonomy
     )
 
-    assert ixbrl_doc.export_to_markdown(
-        compact_tables=True
-    ) == xbrl_doc.export_to_markdown(compact_tables=True)
-    assert len(ixbrl_doc.tables) == len(xbrl_doc.tables) == 23
+    assert "Item 1A. Risk Factors" in ixbrl_doc.export_to_markdown()
+    assert "Item 1A. Risk Factors" not in xbrl_doc.export_to_markdown()
 
     xbrl_rows = _fact_rows(xbrl_doc)
     ixbrl_rows = _fact_rows(ixbrl_doc)
@@ -194,8 +259,23 @@ def test_ixbrl_warns_when_taxonomy_is_not_found(tmp_path, caplog, no_taxonomy_pa
     with caplog.at_level("WARNING", logger="docling.backend.xml.xbrl_backend"):
         doc = _convert_with_taxonomy(data_dir / "ixbrl" / "mlac-20251231.htm", tmp_path)
 
-    assert len(doc.tables) == 0
+    assert not doc.key_value_items
+    assert "Item 1A. Risk Factors" in doc.export_to_markdown()
     assert "480 of 480 facts could not be linked to a concept" in caplog.text
+
+
+def test_ixbrl_report_converts_as_html_without_fetch_options(caplog):
+    """With the default options, the taxonomy cannot load, and the HTML text stays."""
+    report = Path(__file__).parent / "data" / "xbrl" / "ixbrl" / "mlac-20251231.htm"
+
+    with caplog.at_level("WARNING", logger="docling.backend.xml.xbrl_backend"):
+        result = DocumentConverter().convert(report)
+
+    assert result.input.format == InputFormat.XML_XBRL
+    assert result.status == ConversionStatus.SUCCESS
+    assert not result.document.key_value_items
+    assert "Item 1A. Risk Factors" in result.document.export_to_markdown()
+    assert "converted as HTML, without its XBRL facts" in caplog.text
 
 
 def test_xbrl_divide_unit_keeps_denominator(documents):
@@ -307,6 +387,22 @@ def test_xbrl_source_uri_does_not_rewrite_other_origins(
     )
 
     assert "fetch options: //other.example/x.xsd (" in message
+
+
+def test_xbrl_source_uri_keeps_malformed_references(tmp_path):
+    content = (
+        b'<link:schemaRef xlink:href="http://[broken/x.xsd"/>'
+        b'<link:linkbaseRef xlink:href="relative.xml"/>'
+    )
+
+    result = _absolutize_missing_refs(
+        content, tmp_path, "https://example.com/reports/report.xbrl"
+    )
+
+    assert result == (
+        b'<link:schemaRef xlink:href="http://[broken/x.xsd"/>'
+        b'<link:linkbaseRef xlink:href="https://example.com/reports/relative.xml"/>'
+    )
 
 
 def test_xbrl_source_uri_keeps_local_taxonomy_files(
@@ -432,6 +528,18 @@ def no_taxonomy_packages() -> None:
     from arelle import PackageManager  # type: ignore
 
     PackageManager.reset()
+
+
+@pytest.mark.parametrize("source_uri", [None, "https://example.com/dir/report.xbrl"])
+def test_xbrl_remote_fetch_refuses_malformed_url(no_taxonomy_packages, source_uri):
+    url = "http://[broken/x.xsd"
+
+    message = _load_refused(
+        _instance_with_schema_ref(url),
+        XBRLBackendOptions(enable_remote_fetch=True, source_uri=source_uri),
+    )
+
+    assert f"{url} (Malformed URL)" in message
 
 
 @pytest.fixture
