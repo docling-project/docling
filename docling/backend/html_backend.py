@@ -241,6 +241,21 @@ _BLOCK_TAGS: Final = {
     "ul",
 }
 
+# Elements whose text is emitted without an item for an <input> they contain
+_NO_INPUT_ITEM_TAGS: Final = {
+    "caption",
+    "dd",
+    "dt",
+    "figcaption",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "pre",
+}
+
 # Block-level elements that should not appear inside <p>
 _PARA_BREAKERS = {
     "address",
@@ -740,6 +755,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         self._generated_html_id_counter: int = 0
         self._render_visibility_cache: dict[int, bool] = {}
         self._captioned_figure_ids: set[int] = set()
+        # Labels whose text is the text of a checkbox or radio item.
+        self._checkbox_label_obj_ids: set[int] = set()
 
         try:
             raw = (
@@ -1202,6 +1219,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         # reset context
         self.ctx = _Context()
         self._captioned_figure_ids.clear()
+        self._checkbox_label_obj_ids = self._find_checkbox_label_obj_ids(content)
         self._walk(content, doc)
         return doc
 
@@ -2840,6 +2858,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 if self._is_suppressed_tag(item.parent):
                     return AnnotatedTextList()
                 if self._is_checkbox_label_container(item.parent):
+                    return AnnotatedTextList()
+                if self._is_text_of_checkbox_label(item):
                     return AnnotatedTextList()
 
             if keep_newlines:
@@ -4560,6 +4580,52 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         if isinstance(parent, Tag) and self._is_checkbox_label_container(parent):
             return True
         return False
+
+    def _find_checkbox_label_obj_ids(self, content: Tag) -> set[int]:
+        """Find the <label> tags whose text `_emit_input` puts on a checkbox or
+        radio item, so that the text is not emitted a second time.
+
+        A label with a link or block content is left out: the item holds only
+        plain text, so dropping the label text would lose the link or structure.
+        """
+        wrapping_label_obj_ids: set[int] = set()
+        input_html_ids: set[str] = set()
+        for input_tag in content.find_all("input"):
+            if not self._is_input_checkbox_or_radio_tag(input_tag):
+                continue
+            # No item is emitted for a hidden input, nor for one in these tags.
+            if any(
+                tag.name in _NO_INPUT_ITEM_TAGS or self._is_suppressed_tag(tag)
+                for tag in takewhile(
+                    lambda t: t is not content, (input_tag, *input_tag.parents)
+                )
+            ):
+                continue
+            if wrapping_label := input_tag.find_parent("label"):
+                wrapping_label_obj_ids.add(id(wrapping_label))
+            if html_id := self._get_html_id(input_tag):
+                input_html_ids.add(html_id)
+        if not wrapping_label_obj_ids and not input_html_ids:
+            return set()
+
+        label_obj_ids: set[int] = set()
+        for label_tag in content.find_all("label"):
+            if (
+                id(label_tag) not in wrapping_label_obj_ids
+                and label_tag.get("for") not in input_html_ids
+            ):
+                continue
+            if label_tag.find("a", href=True) or label_tag.find(["div", *_BLOCK_TAGS]):
+                continue
+            if self._normalize_checkbox_text(self.get_text(label_tag)):
+                label_obj_ids.add(id(label_tag))
+        return label_obj_ids
+
+    def _is_text_of_checkbox_label(self, text: NavigableString) -> bool:
+        if not self._checkbox_label_obj_ids:
+            return False
+        label_tag = text.find_parent("label")
+        return label_tag is not None and id(label_tag) in self._checkbox_label_obj_ids
 
     @staticmethod
     def _normalize_checkbox_text(text: str) -> str:

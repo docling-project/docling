@@ -3697,6 +3697,96 @@ def test_task_list_item_keeps_nested_content_list_item():
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
+        # The label wraps the input.
+        ("<label><input type='checkbox' checked> Yes</label>", "- [x] Yes"),
+        ("<label>Yes <input type='radio'></label>", "- [ ] Yes"),
+        # The label points to the input, after or before it.
+        (
+            "<div><input type='checkbox' id='a'><label for='a'>Yes</label></div>",
+            "- [ ] Yes",
+        ),
+        (
+            "<div><label for='a'>Yes</label><input type='checkbox' id='a'></div>",
+            "- [ ] Yes",
+        ),
+        # A paragraph emits its text before its inputs.
+        (
+            "<p>Agree? <label><input type='radio' checked> Yes</label>"
+            "<label><input type='radio'> No</label></p>",
+            "Agree?\n\n- [x] Yes\n\n- [ ] No",
+        ),
+        (
+            "<ul><li><p><label><input type='checkbox'> Yes</label></p></li></ul>",
+            "- [ ] Yes",
+        ),
+        # Another field in the label keeps its own item.
+        (
+            "<label><input type='radio'> Other <input type='text' value='Bob'></label>",
+            "- [ ] Other\n\nBob",
+        ),
+    ],
+)
+def test_checkbox_label_text_is_emitted_once(body, expected):
+    stream = BytesIO(f"<html><body>{body}</body></html>".encode())
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="labels.html",
+    )
+
+    assert in_doc._backend.convert().export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # No checkbox item is emitted for a hidden input, nor for one in a heading,
+        # a caption or a description list, so the label is the only copy.
+        (
+            "<input type='checkbox' id='a' style='display:none'>"
+            "<label for='a'>Yes</label>",
+            "Yes",
+        ),
+        ("<h2><label><input type='checkbox'> Yes</label></h2>", "## Yes"),
+        (
+            "<table><caption><label><input type='checkbox'> Yes</label></caption>"
+            "<tr><td>A</td></tr></table>",
+            "Yes\n\n| A   |\n|-----|",
+        ),
+        (
+            "<dl><dt>Agree?</dt><dd><label><input type='radio'> Yes</label></dd></dl>",
+            "- **Agree?**\n    - Yes",
+        ),
+        # The checkbox item holds plain text only, so the link needs the label text.
+        (
+            "<label><input type='checkbox'> I accept the "
+            "<a href='https://example.com/terms'>terms</a></label>",
+            "- [ ] I accept the terms\n\n"
+            "I accept the [terms](https://example.com/terms)",
+        ),
+        # The label of a text field is not on a checkbox item.
+        (
+            "<label for='a'>Name</label><input type='text' id='a' value='Bob'>",
+            "Name\n\nBob",
+        ),
+    ],
+)
+def test_label_text_not_covered_by_checkbox_is_kept(body, expected):
+    stream = BytesIO(f"<html><body>{body}</body></html>".encode())
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="labels_kept.html",
+    )
+
+    assert in_doc._backend.convert().export_to_markdown() == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
         # An empty formatted element between two words is one boundary, not three spaces.
         (b"<p>a <strong> </strong> b</p>", "a b"),
         # No whitespace at the boundary in the source: none in the output.
