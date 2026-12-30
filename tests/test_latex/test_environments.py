@@ -339,7 +339,6 @@ def test_latex_quote_environment():
         r"\begin{spacing}{1.5}",
         r"\begin{otherlanguage}{french}",
         r"\begin{otherlanguage*}[hyphenrules=french]{french}",
-        r"\begin{algorithmic}[1]",
     ],
 )
 def test_latex_environment_arguments_are_not_text(begin):
@@ -358,3 +357,90 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+def test_latex_algorithmic_environment():
+    """Test algorithmic pseudo-code keeps its keywords and line breaks"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithm}[t]
+    \\caption{Early stopping}
+    \\begin{algorithmic}[1]
+    \\Require data $D$
+    \\For{$t = 1$ to $T$}
+      \\State update $\\theta$
+      \\If{$\\ell > \\ell_{best}$}
+        \\State \\Return $\\theta$ \\Comment{stop early}
+      \\EndIf
+    \\EndFor
+    \\end{algorithmic}
+    \\end{algorithm}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == (
+        "Require: data $D$\n"
+        "for $t = 1$ to $T$ do\n"
+        "    update $\\theta$\n"
+        "    if $\\ell > \\ell_{best}$ then\n"
+        "        return $\\theta$ \u25b7 stop early\n"
+        "    end if\n"
+        "end for"
+    )
+    markdown = doc.export_to_markdown()
+    # The float position and the line numbering are layout arguments, not text.
+    assert "[t]" not in markdown
+    assert "[1]" not in markdown
+
+
+def test_latex_algpseudocode_environment():
+    """Test the algpseudocode spelling of the algorithmic commands"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\State \\textbf{init} $x = 0$
+    \\WHILE{$x < 3$}
+      \\STATE $x = x + 1$
+      \\IF{$x = 2$}
+        \\STATE \\RETURN $x$
+      \\ELSE
+        \\STATE continue
+      \\ENDIF
+    \\ENDWHILE
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == (
+        "init $x = 0$\n"
+        "while $x < 3$ do\n"
+        "    $x = x + 1$\n"
+        "    if $x = 2$ then\n"
+        "        return $x$\n"
+        "    else\n"
+        "        continue\n"
+        "    end if\n"
+        "end while"
+    )
