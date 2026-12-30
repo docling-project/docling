@@ -175,6 +175,83 @@ def test_ambiguous_single_letter_resolves_alpha_in_alpha_context():
     assert levels == {0: 1, 1: 1, 2: 1}  # same scheme -> same level
 
 
+def test_ambiguous_letter_continuing_roman_sections_stays_roman():
+    # IEEE-style paper: Roman sections with lettered subsections. "V." follows "IV."
+    # and must stay a section, although the document also has alpha markers.
+    levels = _levels(
+        [
+            "I. Introduction",
+            "II. Related Work",
+            "A. Prior Art",
+            "B. Baselines",
+            "III. Method",
+            "A. Setup",
+            "B. Model",
+            "C. Training",
+            "IV. Experiments",
+            "A. Data",
+            "V. Conclusion",
+        ]
+    )
+    assert levels == {
+        0: 1,
+        1: 1,
+        2: 2,
+        3: 2,
+        4: 1,
+        5: 2,
+        6: 2,
+        7: 2,
+        8: 1,
+        9: 2,
+        10: 1,
+    }
+
+
+def test_roman_list_starting_after_h_stays_roman():
+    # "(i)" follows "(h)", but "(ii)" right after it shows that "(i)" starts a
+    # nested Roman list: all three Roman items share one level below "(a)".."(h)".
+    texts = [f"({c}) Item" for c in "abcdefgh"] + ["(i) One", "(ii) Two", "(iii) Three"]
+    levels = _levels(texts)
+    assert levels == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2, 10: 2}
+
+
+def test_many_ambiguous_markers_resolve_in_linear_time():
+    # Long Roman/alpha outlines are resolved with one look-ahead pass, not one
+    # scan of the remaining headings per ambiguous letter.
+    sections = ["I. One", "II. Two", "III. Three", "IV. Four", "V. Five"]
+    texts = [*sections, *(["A. Item", "B. Item", "C. Item"] * 20_000)]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(5)] == [1] * 5
+    assert {levels[i] for i in range(5, len(texts))} == {2}
+
+
+def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
+    # "I." right after "H." is the ninth letter, not Roman one, in a document
+    # that also has Roman sections.
+    texts = ["I. Scope", *(f"{c}. Item" for c in "ABCDEFGHIJ"), "II. Annex"]
+    levels = _levels(texts)
+    assert levels == {0: 1, **dict.fromkeys(range(1, 11), 2), 11: 1}
+
+
+def test_roman_sections_restarting_after_eight_letters_stay_roman():
+    # "A." right after "I. Duties" shows that "I." opens the sections of "PART 2".
+    letters = [f"{c}. Item" for c in "ABCDEFGH"]
+    texts = ["PART 1", "I. Scope", "II. Terms", *letters]
+    texts += ["PART 2", "I. Duties", "A. Item", "B. Item", "II. Fees"]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(11, 16)] == [1, 2, 3, 3, 2]
+
+
+def test_next_numeral_shows_whether_i_after_h_opens_a_roman_list():
+    # "(iii)" continues no earlier list, so "(i)" opens one, although "(ii)" is missing.
+    texts = [*(f"({c}) Item" for c in "abcdefgh"), "(i) One", "(iii) Three"]
+    assert _levels(texts) == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2}
+    # "III." continues "II.", so the "I." before it is the ninth letter.
+    texts = ["I. Scope", "II. Terms", *(f"{c}. Item" for c in "ABCDEFGHI"), "III. Fees"]
+    assert _levels(texts) == {0: 1, 1: 1, **dict.fromkeys(range(2, 11), 2), 11: 1}
+
+
 def test_keyword_part_and_article():
     assert _parse_marker("PART I").family == "part"
     assert _parse_marker("Article 1 - Scope").family == "article"

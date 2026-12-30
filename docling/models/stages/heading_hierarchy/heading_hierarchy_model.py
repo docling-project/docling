@@ -55,6 +55,7 @@ from docling.datamodel.pipeline_options import (
 from docling.models.stages.heading_hierarchy.numbering_lexicon import (
     KeywordLexicon,
     is_roman_numeral,
+    roman_value,
 )
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
@@ -131,13 +132,34 @@ def _parse_marker(
     return None
 
 
-def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
-    """Resolve single-letter Roman/alpha markers in place using document-wide evidence.
+def _ordinal(marker: _Marker) -> int | None:
+    """Position of a resolved Roman/alpha marker in its sequence (``C`` -> 3, ``IV`` -> 4)."""
+    if marker.token is None:
+        return None
+    if marker.family in ("roman_u", "roman_l"):
+        return roman_value(marker.token)
+    if marker.family in ("alpha_u", "alpha_l") and len(marker.token) == 1:
+        return ord(marker.token.lower()) - ord("a") + 1
+    return None
 
-    A lone ``I.`` is Roman when the document also contains unambiguous Roman markers
-    (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers (``B``, ``F``
-    ...). When evidence is absent or conflicting, ``I``/``i`` default to Roman (the common
-    legal case) and other letters to alpha.
+
+def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
+    """Resolve single-letter Roman/alpha markers in place, in document order.
+
+    The sequence decides first. The next unambiguous marker of the same case is checked
+    first: when it continues the letter's Roman value or its alphabet position, it
+    decides, so ``(h) -> (i) -> (ii)`` starts a Roman list at ``(i)`` and ``H. -> I. ->
+    J.`` stays alphabetic. Otherwise the previous marker decides: a ``V.`` right after
+    ``IV.`` continues the Roman numbering, and a ``C.`` right after ``B.`` continues the
+    alphabet, even when the document mixes Roman sections with lettered subsections
+    (``I. -> A. -> B. -> II.``). An ``I.`` after ``H.`` is not the ninth letter when it
+    opens a new list: ``A.`` comes right after it, or a numeral that does not continue the
+    Roman list before it. When the letter continues neither or both sequences
+    on either side, document-wide evidence
+    decides: a lone ``I.`` is Roman when the document also contains unambiguous Roman
+    markers (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers
+    (``B``, ``F`` ...). When that evidence is absent or conflicting, ``I``/``i`` default
+    to Roman (the common legal case) and other letters to alpha.
     """
 
     def _has(family: str) -> bool:
@@ -148,23 +170,76 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     upper_roman, upper_alpha = _has("roman_u"), _has("alpha_u")
     lower_roman, lower_alpha = _has("roman_l"), _has("alpha_l")
 
-    for m in markers:
-        if m is None or not m.ambiguous or m.token is None:
+    # For each index, the next unambiguous Roman/alpha marker after it, per case
+    # (upper, lower). One reverse pass keeps the look-ahead linear. The ambiguous
+    # markers are only resolved below, at their own index, so they never count here.
+    next_by_case: list[tuple[_Marker | None, _Marker | None]] = [(None, None)] * len(
+        markers
+    )
+    next_upper: _Marker | None = None
+    next_lower: _Marker | None = None
+    for index in range(len(markers) - 1, -1, -1):
+        next_by_case[index] = (next_upper, next_lower)
+        marker = markers[index]
+        if marker is not None and not marker.ambiguous and marker.token is not None:
+            if marker.token.isupper():
+                next_upper = marker
+            else:
+                next_lower = marker
+
+    # The ordinal of the latest marker of each family, in document order.
+    last: dict[str, int] = {}
+    for index, m in enumerate(markers):
+        if m is None:
             continue
-        upper = m.token.isupper()
-        has_roman = upper_roman if upper else lower_roman
-        has_alpha = upper_alpha if upper else lower_alpha
-        if has_roman and not has_alpha:
-            roman = True
-        elif has_alpha and not has_roman:
-            roman = False
-        else:
-            roman = m.token in ("I", "i")
-        if roman:
-            m.family = "roman_u" if upper else "roman_l"
-        else:
-            m.family = "alpha_u" if upper else "alpha_l"
-        m.ambiguous = False
+        if m.ambiguous and m.token is not None:
+            upper = m.token.isupper()
+            roman_family = "roman_u" if upper else "roman_l"
+            alpha_family = "alpha_u" if upper else "alpha_l"
+            roman_ordinal = roman_value(m.token)
+            alpha_value = ord(m.token.lower()) - ord("a") + 1
+            following = next_by_case[index][0 if upper else 1]
+            following_ordinal = _ordinal(following) if following else None
+            followed_by_roman = (
+                following is not None
+                and following.family == roman_family
+                and following_ordinal == roman_ordinal + 1
+            )
+            followed_by_alpha = (
+                following is not None
+                and following.family == alpha_family
+                and following_ordinal == alpha_value + 1
+            )
+            continues_roman = last.get(roman_family) == roman_ordinal - 1
+            continues_alpha = last.get(alpha_family) == alpha_value - 1
+            if m.token in ("I", "i") and following is not None and following_ordinal:
+                opens_letters = (
+                    following_ordinal == 1 and following is markers[index + 1]
+                )
+                opens_numerals = (
+                    following.family == roman_family
+                    and following_ordinal <= last.get(roman_family, following_ordinal)
+                )
+                if opens_letters or opens_numerals:
+                    continues_alpha = False
+            if followed_by_roman != followed_by_alpha:
+                roman = followed_by_roman
+            elif continues_roman != continues_alpha:
+                roman = continues_roman
+            else:
+                has_roman = upper_roman if upper else lower_roman
+                has_alpha = upper_alpha if upper else lower_alpha
+                if has_roman and not has_alpha:
+                    roman = True
+                elif has_alpha and not has_roman:
+                    roman = False
+                else:
+                    roman = m.token in ("I", "i")
+            m.family = roman_family if roman else alpha_family
+            m.ambiguous = False
+        ordinal = _ordinal(m)
+        if ordinal is not None:
+            last[m.family] = ordinal
 
 
 def _family_rank(family: str, order: list[str]) -> int:

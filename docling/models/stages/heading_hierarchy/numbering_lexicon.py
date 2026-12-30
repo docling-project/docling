@@ -42,6 +42,7 @@ _ENUMERATOR_ONLY = frozenset({"division", "subdivision"})
 _ROMAN_RE = re.compile(
     r"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", re.IGNORECASE
 )
+_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 # What may follow a keyword. An abbreviation carries its dot ("art."), so the enumerator may
 # follow it without a space ("Art.5").
@@ -69,6 +70,15 @@ _STRIP_ENUMERATOR = re.compile(
 
 def is_roman_numeral(token: str) -> bool:
     return bool(token) and _ROMAN_RE.fullmatch(token) is not None
+
+
+def roman_value(token: str) -> int:
+    """Value of a valid Roman numeral (``iv`` -> 4), case-insensitive."""
+    values = [_ROMAN_VALUES[char] for char in token.lower()]
+    return sum(
+        -value if value < following else value
+        for value, following in zip(values, [*values[1:], 0])
+    )
 
 
 def _nfc(text: str) -> str:
