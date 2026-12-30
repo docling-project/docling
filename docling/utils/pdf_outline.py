@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 from functools import cache
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -90,6 +91,16 @@ def _view_top_index() -> dict[int, int]:
     }
 
 
+@cache
+def _pypdfium2_major_version() -> int:
+    """Major version of the installed pypdfium2.
+
+    Not a module constant: this module must import without pypdfium2 (see module
+    docstring), and ``version()`` raises there.
+    """
+    return int(version("pypdfium2").split(".")[0])
+
+
 def _outline_entry(bm: Any) -> tuple[str, int, int | None, float | None]:
     """Read one bookmark as ``(title, level, 0-based page index, top in PDF coords)``.
 
@@ -101,7 +112,7 @@ def _outline_entry(bm: Any) -> tuple[str, int, int | None, float | None]:
     # lazy import (see module docstring)
     from pypdfium2._helpers.misc import PdfiumError
 
-    if hasattr(bm, "get_title"):
+    if _pypdfium2_major_version() >= 5:
         try:
             dest = bm.get_dest()
         except PdfiumError:

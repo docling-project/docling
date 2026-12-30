@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from docling.utils.pdf_outline import extract_outline_from_docling_parse
 
 
@@ -209,7 +211,13 @@ def _xyz_mode() -> int:
     return pdfium_c.PDFDEST_VIEW_XYZ
 
 
-def test_outline_pdfium_reads_the_pypdfium2_4x_namedtuple():
+@pytest.fixture
+def pypdfium2_4x(monkeypatch):
+    """Select the 4.x branch: the test environment has pypdfium2 5.x."""
+    monkeypatch.setattr("docling.utils.pdf_outline._pypdfium2_major_version", lambda: 4)
+
+
+def test_outline_pdfium_reads_the_pypdfium2_4x_namedtuple(pypdfium2_4x):
     """Regression test: on pypdfium2 4.x the bookmarks have no ``get_title()``,
     so reaching for it lost the whole outline on a supported version."""
     from docling.utils.pdf_outline import extract_outline_from_pdfium
@@ -248,7 +256,7 @@ def test_outline_pdfium_reads_the_pypdfium2_5x_bookmark_objects():
     ]
 
 
-def test_outline_pdfium_entry_without_a_target_page():
+def test_outline_pdfium_entry_without_a_target_page(pypdfium2_4x):
     """An entry whose destination carries no page keeps ``page_no`` unset, and no
     page is opened to look up a height."""
     from docling.utils.pdf_outline import extract_outline_from_pdfium
@@ -263,7 +271,7 @@ def test_outline_pdfium_entry_without_a_target_page():
     assert doc.pages_opened == []
 
 
-def test_outline_pdfium_view_mode_without_a_vertical_position():
+def test_outline_pdfium_view_mode_without_a_vertical_position(pypdfium2_4x):
     """FIT carries no top coordinate, so the page survives but ``y_top`` does not."""
     import pypdfium2.raw as pdfium_c
 
@@ -279,7 +287,7 @@ def test_outline_pdfium_view_mode_without_a_vertical_position():
     assert doc.pages_opened == []
 
 
-def test_outline_pdfium_blank_titles_are_excluded():
+def test_outline_pdfium_blank_titles_are_excluded(pypdfium2_4x):
     from docling.utils.pdf_outline import extract_outline_from_pdfium
 
     doc = _MockPdfiumDocument(
@@ -294,7 +302,7 @@ def test_outline_pdfium_blank_titles_are_excluded():
     assert [(i.title, i.page_no) for i in items] == [("Real", 2)]
 
 
-def test_outline_pdfium_reuses_one_page_height_per_page():
+def test_outline_pdfium_reuses_one_page_height_per_page(pypdfium2_4x):
     """The height lookup is cached: several bookmarks on a page open it once."""
     from docling.utils.pdf_outline import extract_outline_from_pdfium
 
