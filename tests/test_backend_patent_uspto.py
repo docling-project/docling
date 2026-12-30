@@ -781,6 +781,12 @@ def test_uspto_table_cells_stay_inside_the_declared_grid():
         ]
         assert not outside, f"{table.self_ref} is {data.num_rows}x{data.num_cols}"
 
+    # Narrowing the grid is not the only way to satisfy the bound: dropping the
+    # cells that fall outside it would too, and would lose what they carry. On
+    # the declared four-column grid the 172-row table reaches column 4 and
+    # "Summer wheat" is absent from the Markdown export of every table.
+    assert any("Summer wheat" in table.export_to_markdown(doc) for table in doc.tables)
+
 
 def test_patent_uspto_app_v1(patents):
     """Test applications Full Text Data/XML Version 1.x."""
