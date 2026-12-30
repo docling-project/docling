@@ -17,8 +17,9 @@ from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.chartspace import ChartSpace
 from openpyxl.chart.data_source import StrData, StrRef, StrVal
 from openpyxl.chart.reader import read_chart
-from openpyxl.chart.text import Text
+from openpyxl.chart.text import RichText, Text
 from openpyxl.chart.title import Title
+from openpyxl.drawing.text import Paragraph, RegularTextRun
 
 from docling.backend import msexcel_backend
 from docling.datamodel.backend_options import MsExcelBackendOptions
@@ -311,3 +312,43 @@ def test_chart_category_levels(tmp_path: Path, depth: int):
         ]
     )
     assert _grid(_only_chart(path)) == expected
+
+
+def _rich_title(*paragraphs: list[str]) -> Title:
+    return Title(
+        tx=Text(
+            rich=RichText(
+                p=[
+                    Paragraph(r=[RegularTextRun(t=run) for run in runs])
+                    for runs in paragraphs
+                ]
+            )
+        )
+    )
+
+
+def test_multiline_chart_and_axis_titles_preserve_line_separation(tmp_path: Path):
+    """Multi-paragraph chart captions keep line breaks and axis titles separate lines with spaces."""
+    workbook = Workbook()
+    sheet = workbook.worksheets[0]
+    sheet.append(["Region", "Revenue"])
+    sheet.append(["North", 10])
+
+    chart = BarChart()
+    chart.add_data(
+        Reference(sheet, min_col=2, min_row=1, max_row=2), titles_from_data=True
+    )
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=2))
+    chart.title = _rich_title(["Sales ", "by region"], ["(EUR ", "millions)"])
+    chart.x_axis.title = _rich_title(["Sales"], [], ["region"])
+    sheet.add_chart(chart, "D1")
+
+    path = tmp_path / "multiline_titles.xlsx"
+    workbook.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    picture = doc.pictures[0]
+
+    assert picture.caption_text(doc) == "Sales by region\n(EUR millions)"
+    assert _grid(picture)[0][0] == "Sales region"
