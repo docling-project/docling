@@ -444,3 +444,54 @@ def test_latex_algpseudocode_environment():
         "    end if\n"
         "end while"
     )
+
+
+def test_latex_algorithmic_statement_text_is_kept():
+    """Test a statement that starts with a bracket or a brace keeps its text"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\State [a, b] = f()
+    \\State {\\bf Initialize} $x$
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == "[a, b] = f()\n{\\bf Initialize} $x$"
+
+
+def test_latex_algorithmic_comments_are_dropped():
+    """Test LaTeX comments do not reach the pseudo-code"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    % \\State old step
+    \\State x % note
+    \\State y
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == "x\ny"
