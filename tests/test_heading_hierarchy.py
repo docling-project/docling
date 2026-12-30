@@ -273,6 +273,47 @@ def test_non_marker_text_is_ignored():
     assert _parse_marker("Y-axis") is None
     assert _parse_marker("X-ray Imaging") is None
     assert _parse_marker("1.5-fold increase") is None
+    for text in (
+        "Chapter Idea",
+        "Article Introduction",
+        "Part Views",
+        "Article Civil Procedure",
+        "Section Overview",
+        "2024 Annual Financial Report",
+        "2024-2025 Budget",
+        "10-K Filing",
+        "1.5-fold increase",
+        "Dr. Smith",
+        "In: Review",
+        "X-ray Imaging",
+    ):
+        assert _strip_marker(text) == text
+    assert _strip_marker("Chapter 2D Powers") == "Powers"
+    assert _strip_marker("Chapter: Scope") == "Scope"
+    assert _strip_marker("  Chapter 1 Scope") == "Scope"
+    assert _strip_marker("IV. Scope") == "Scope"
+    assert _match_score("Chapter Idea", "ea") < 0.8
+    assert _match_score("Part Views", "ews") < 0.8
+
+
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        ("1 API", "API"),
+        ("12 Results", "Results"),
+        ("101 Scope", "Scope"),
+        ("1 引言", "引言"),
+    ],
+)
+def test_bare_section_number_is_stripped_for_matching(heading, title):
+    # Bookmarks often have the title without the number, for example from LaTeX.
+    assert _strip_marker(heading) == title
+    assert _match_score(heading, title) == pytest.approx(1.0)
+
+
+def test_exact_title_after_a_bare_number_beats_a_longer_title():
+    longer = _match_score("Methods and Materials", "Methods")
+    assert _match_score("2 Methods", "Methods") > longer
 
 
 def test_numbering_delimiter_variants():
