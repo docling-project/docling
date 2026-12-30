@@ -495,3 +495,29 @@ def test_latex_algorithmic_comments_are_dropped():
     codes = [item for item in doc.texts if isinstance(item, CodeItem)]
     assert len(codes) == 1
     assert codes[0].text == "x\ny"
+
+
+def test_latex_algorithmic_prefixed_text_is_kept():
+    """Test Require, Ensure and Return keep unbraced text that starts with ["""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\Require [a] {b}
+    \\Ensure {data}
+    \\Return [x] + y
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == "Require: [a] {b}\nEnsure: data\nreturn [x] + y"
