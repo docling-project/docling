@@ -416,7 +416,13 @@ def _format_excel_date(value: Any, fmt: str) -> str:
     ):
         return str(value)
     twelve_hour = "am/pm" in tokens
-    dt = datetime.combine(date(1900, 1, 1), value) if isinstance(value, time) else value
+    if isinstance(value, time):
+        dt = datetime.combine(date(1900, 1, 1), value)
+        # Round before rendering so carries also update the minute, hour and AM/PM.
+        if value.microsecond >= 500_000 and ("s" in tokens or "ss" in tokens):
+            dt += timedelta(seconds=1)
+    else:
+        dt = value
     rendered: list[str] = []
     token_index = 0
     for part in parts:
