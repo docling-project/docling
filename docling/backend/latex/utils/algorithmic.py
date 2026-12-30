@@ -120,6 +120,27 @@ _KNOWN = (
 )
 
 
+def _strip_braces(text: str) -> str:
+    """Remove one pair of braces that wraps the whole argument."""
+    if not text.startswith("{"):
+        return text
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[1:index] if index == len(text) - 1 else text
+        index += 1
+    return text
+
+
 def _read_to_line_end(text: str, index: int) -> tuple[str, int]:
     """Read the text that follows a command, up to the next algorithmic command.
 
@@ -184,13 +205,16 @@ def format_algorithmic_body(body: str) -> str:
         key = name.lower()
         index = match.end()
         arguments: list[str] = []
-        if key in _ARGUMENT_COMMANDS:
-            arguments, index = _read_arguments(text, index)
-        if not arguments and (key in _PREFIXED or key == "comment"):
-            # These commands usually take their argument without braces.
+        if key in _PREFIXED or key == "comment":
+            # These commands take their text to the end of the line, with or
+            # without braces. Reading arguments first would drop an unbraced
+            # text that starts with a bracket, as in ``\\Return [a] + b``.
             argument, index = _read_to_line_end(text, index)
+            argument = _strip_braces(argument)
             if argument:
                 arguments = [argument]
+        elif key in _ARGUMENT_COMMANDS:
+            arguments, index = _read_arguments(text, index)
 
         if key == "state":
             flush()
