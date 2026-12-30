@@ -187,6 +187,8 @@ def _build_context_db() -> Any:
                 ("spacing", "{"),
                 ("otherlanguage", "[{"),
                 ("otherlanguage*", "[{"),
+                ("algorithm", "["),
+                ("algorithm*", "["),
                 ("algorithmic", "["),
             )
         ],
