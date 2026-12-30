@@ -59,6 +59,10 @@ from docling.utils.markdown_math import create_markdown_parser
             r"$x+1$ and \$y+1$",
         ),
         (
+            r"\$a$b$ and \\\$c$d$",
+            r"$a<math>b</math> and \$c<math>d</math>",
+        ),
+        (
             r"$$a=1\\$$ and $$b=2\\\$$ and $c\\$",
             r'<math display="block">a=1\\</math> and $$b=2\$$ and <math>c\\</math>',
         ),
