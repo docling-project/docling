@@ -175,6 +175,10 @@ MACROS_IGNORED = frozenset(
         "index",
         "newacronym",
         "newglossaryentry",
+        # The name of a link anchor. The linked text is not part of the macro node
+        # (utils/latex_context.py), so it is kept.
+        "hypertarget",
+        "hyperlink",
     ]
 )
 

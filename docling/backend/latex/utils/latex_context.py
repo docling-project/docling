@@ -237,9 +237,16 @@ def _build_context_db() -> Any:
     )
     # pylatexenc does not know hyperref's \href[options]{URL}{text}, so its two
     # arguments would stay in the body and be read as text glued together.
+    # Of \hypertarget{name}{text} and \hyperlink{name}{text}, only the name is an
+    # argument here: it is not printed, so it is dropped with the macro. The text
+    # stays in the body as a group, because it can hold a whole section.
     db.add_context_category(
         "docling-links",
-        macros=[MacroSpec("href", "[{{")],
+        macros=[
+            MacroSpec("href", "[{{"),
+            MacroSpec("hypertarget", _BracedArgsParser(1)),
+            MacroSpec("hyperlink", _BracedArgsParser(1)),
+        ],
         prepend=True,
     )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
