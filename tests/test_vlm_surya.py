@@ -7,7 +7,7 @@ import pytest
 from docling_core.types.doc import ContentLayer, DocItemLabel, Size, TableItem
 
 from docling.utils.chandra_utils import parse_chandra_html
-from docling.utils.surya_utils import parse_surya_html
+from docling.utils.surya_utils import decode_surya_html, parse_surya_html
 
 _SIZE = Size(width=612, height=792)
 # Raw datalab-to/surya-ocr-2.5 output for page 9 of arXiv 2305.03393, shortened:
@@ -142,3 +142,39 @@ def test_end_token_only_is_an_empty_page():
 def test_response_without_html_is_invalid():
     with pytest.raises(ValueError):
         parse_surya_html("I cannot read this page.<|im_end|>", _SIZE, page_no=1)
+
+
+@pytest.mark.parametrize(
+    ("kind_attr", "cs_attr", "rs_attr", "parent_val", "ghost_val"),
+    [
+        ("data-kind", "data-cs", "data-rs", "parent", "ghost"),
+        ("DATA-KIND", "DATA-CS", "DATA-RS", "PARENT", "GHOST"),
+        ("Data-Kind", "Data-Cs", "Data-Rs", "Parent", "Ghost"),
+    ],
+)
+def test_decode_surya_html_converts_merged_cells_case_insensitively(
+    kind_attr: str,
+    cs_attr: str,
+    rs_attr: str,
+    parent_val: str,
+    ghost_val: str,
+):
+    content = (
+        "<|Table|><|100|><|100|><|900|><|400|><table>"
+        f'<tr><th {rs_attr}="2" {kind_attr}="{parent_val}">A'
+        f'<th {cs_attr}="2" {kind_attr}="{parent_val}">B'
+        f'<th {kind_attr}="{ghost_val}">'
+        f'<tr><th {kind_attr}="{ghost_val}"><th>C<th>D'
+        "</table>"
+    )
+
+    decoded = decode_surya_html(content)
+
+    assert "rowspan" in decoded
+    assert "colspan" in decoded
+    assert "data-kind" not in decoded.lower()
+    assert "data-cs" not in decoded.lower()
+    assert "data-rs" not in decoded.lower()
+    assert "ghost" not in decoded.lower()
+    assert 'rowspan="2"' in decoded
+    assert 'colspan="2"' in decoded
