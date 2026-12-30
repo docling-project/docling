@@ -1011,3 +1011,29 @@ def test_table_right_after_a_list_closes_the_list(tmp_path, nested):
 
     markdown = doc.export_to_markdown()
     assert "\n\n| cell 00" in markdown
+
+
+def test_numbered_paragraphs_in_table_cells_advance_the_list(tmp_path):
+    """A single list item in a cell still counts towards the next number."""
+    document = Document()
+    table = document.add_table(rows=3, cols=2)
+    table.cell(0, 0).text = "Step"
+    for row, step in enumerate(["Mix", "Bake"], 1):
+        paragraph = table.cell(row, 0).paragraphs[0]
+        paragraph.style = "List Number"
+        paragraph.text = step
+    document.add_paragraph("Cool", style="List Number")
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert [
+        (item.marker, item.text) for item in doc.texts if isinstance(item, ListItem)
+    ] == [
+        ("1.", "Mix"),
+        ("2.", "Bake"),
+        ("3.", "Cool"),
+    ]
+    markdown = doc.export_to_markdown()
+    assert "| 1. Mix" in markdown
+    assert "| 2. Bake" in markdown
+    assert markdown.endswith("3. Cool")

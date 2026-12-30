@@ -4695,7 +4695,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         is simpler and using a TableCell is preferred.
 
         Plain text means:
-        - The cell has only one paragraph
+        - The cell has only one paragraph without list numbering.
         - The paragraph consists solely of runs with no run properties
           (no need of Docling formatting).
         - No other block-level elements are present inside the cell element.
@@ -4732,12 +4732,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     if fm != Formatting():
                         return True
 
-        # Walk a non-empty code-styled cell as rich content so it can emit a
-        # CodeItem; the font fallback never fires inside cells.
+        # Plain cell text has neither list markers nor code styling.
         if paragraphs:
             first_para = Paragraph(paragraphs[0], self.docx_obj)
-            if first_para.text.strip() and self._is_code_style(first_para.style):
-                return True
+            if first_para.text.strip():
+                numid, ilevel = self._get_numId_and_ilvl(first_para)
+                if numid is not None and numid != 0 and ilevel is not None:
+                    return True
+                if self._is_code_style(first_para.style):
+                    return True
 
         # All checks passed: plain text only
         return False
