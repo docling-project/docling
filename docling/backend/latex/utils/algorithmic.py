@@ -54,7 +54,18 @@ _PREFIXED = {
 
 _INLINE = frozenset({"textbf", "textit", "emph", "texttt", "textsc", "textrm"})
 
+
 _DROPPED = frozenset({"label", "index", "vspace", "hspace", "phantomsection"})
+_ARGUMENT_COMMANDS = (
+    set(_BLOCK_START)
+    | set(_ELSE_IF)
+    | set(_PREFIXED)
+    | set(_INLINE)
+    | set(_DROPPED)
+    | {"until", "comment", "call"}
+)
+"""Commands that take arguments. Any other command leaves the text that follows
+in the statement, so ``\\State [a, b] = f()`` keeps its left-hand side."""
 
 _COMMENT_MARK = "\u25b7"
 
@@ -172,7 +183,9 @@ def format_algorithmic_body(body: str) -> str:
         name = match.group(1)
         key = name.lower()
         index = match.end()
-        arguments, index = _read_arguments(text, index)
+        arguments: list[str] = []
+        if key in _ARGUMENT_COMMANDS:
+            arguments, index = _read_arguments(text, index)
         if not arguments and (key in _PREFIXED or key == "comment"):
             # These commands usually take their argument without braces.
             argument, index = _read_to_line_end(text, index)
