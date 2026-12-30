@@ -3,6 +3,7 @@
 
 """Unit tests for VLM utility functions."""
 
+import pytest
 from docling_core.types.doc import Size
 
 from docling.utils.vlm_utils import (
@@ -64,6 +65,14 @@ class TestStripStopStrings:
         result = strip_stop_strings(texts, ["<|im_end|>", "<|endoftext|>"])
         assert result == ["<div>content</div>"]
 
+    def test_ignores_empty_stop_string(self):
+        result = strip_stop_strings(["hello world"], [""])
+        assert result == ["hello world"]
+
+    def test_ignores_empty_stop_string_with_valid_stop(self):
+        result = strip_stop_strings(["hello STOP world"], ["", "STOP"])
+        assert result == ["hello "]
+
 
 class TestStripTrailingToken:
     """Tests for pad-token removal from decoded VLM outputs."""
@@ -81,6 +90,12 @@ class TestStripTrailingToken:
     def test_removes_repeated_padding(self):
         result = strip_trailing_token(["text<pad><pad><pad>"], "<pad>")
         assert result == ["text"]
+
+    def test_empty_token_returns_unchanged_texts(self):
+        texts = ["abc"]
+        result = strip_trailing_token(texts, "")
+        assert result == ["abc"]
+        assert result is not texts
 
 
 class TestComputeQwen2vlImageSize:
@@ -147,3 +162,26 @@ class TestComputeQwen2vlImageSize:
             width=500, height=700, max_size=2000
         )
         assert result_no_clamp == result_with_clamp
+
+    @pytest.mark.parametrize(
+        ("width", "height", "scale"),
+        [
+            (0, 100, 1.0),
+            (100, 0, 1.0),
+            (-10, 100, 1.0),
+            (100, -10, 1.0),
+            (100, 100, 0.0),
+            (100, 100, -0.5),
+        ],
+    )
+    def test_non_positive_dimensions_or_scale_raise_value_error(
+        self, width: int, height: int, scale: float
+    ):
+        with pytest.raises(ValueError):
+            compute_qwen2vl_image_size(width=width, height=height, scale=scale)
+
+    def test_tiny_scale_avoids_zero_division(self):
+        result = compute_qwen2vl_image_size(width=1, height=1, scale=0.1)
+        assert result.width > 0
+        assert result.height > 0
+        assert result.width * result.height >= 200704
