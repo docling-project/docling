@@ -381,3 +381,21 @@ class TestSanitizeTextArabicPresentationForms:
     def test_mixed_arabic_and_latin(self, model):
         """Only the Arabic run is folded; surrounding Latin is untouched."""
         assert model.sanitize_text(["2024 ﻣﺎﺮﺱ x²"]) == "2024 مارس x²"
+
+
+class TestSanitizeTextImmutability:
+    """Tests ensuring sanitize_text() does not mutate caller-owned lists."""
+
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            (["algo-", "rithms"], "algorithms"),
+            (["hello", "world"], "hello world"),
+            (["gsh -", "prio"], "gsh - prio"),
+        ],
+    )
+    def test_does_not_mutate_input_list(self, model, lines, expected):
+        """Caller's lines list must remain unmodified after sanitize_text()."""
+        original = list(lines)
+        assert model.sanitize_text(lines) == expected
+        assert lines == original
