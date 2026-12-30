@@ -1363,7 +1363,21 @@ class _DocumentConversionInput(BaseModel):
         if not fields or not lines[0][:1].isalpha():
             return None
         names = {line.split(b":", 1)[0].strip().lower() for line in fields}
-        if len(names & {b"from", b"to", b"subject", b"date", b"message-id", b"mime-version", b"received"}) < 1:
+        if (
+            len(
+                names
+                & {
+                    b"from",
+                    b"to",
+                    b"subject",
+                    b"date",
+                    b"message-id",
+                    b"mime-version",
+                    b"received",
+                }
+            )
+            < 1
+        ):
             return None
         return FormatToMimeType[InputFormat.EMAIL][0]
 
