@@ -133,6 +133,32 @@ def test_bookmark_overrides_numbering():
     assert {h.text: h.level for h in doc.texts} == {"Preamble": 1, "1. Scope": 2}
 
 
+def test_promoted_listitem_keeps_its_place_in_the_numbering():
+    # The promoted "2 Methods" is the last entry of ``doc.texts``. The bare numbers must still
+    # read 1, 2, 3, so that "3.1 Details", which has no bookmark, goes below "3 Results".
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=1, size=Size(width=600, height=800))
+    doc.add_heading(text="1 Introduction", prov=_prov(1, "1 Introduction", 50))
+    group = doc.add_list_group(name="list")
+    doc.add_list_item(text="2 Methods", parent=group, prov=_prov(1, "2 Methods", 120))
+    doc.add_heading(text="3 Results", prov=_prov(1, "3 Results", 190))
+    doc.add_heading(text="3.1 Details", prov=_prov(1, "3.1 Details", 260))
+
+    outline = [
+        _PdfOutlineItem(title="Introduction", level=0, page_no=1),
+        _PdfOutlineItem(title="Methods", level=0, page_no=1),
+    ]
+    _model().assign_heading_levels(doc, outline=outline)
+
+    headings = {h.text: h.level for h in doc.texts if isinstance(h, SectionHeaderItem)}
+    assert headings == {
+        "1 Introduction": 1,
+        "2 Methods": 1,
+        "3 Results": 1,
+        "3.1 Details": 2,
+    }
+
+
 def test_unmatched_bookmark_falls_back_to_numbering():
     # A noisy/partial outline that matches nothing must not degrade the numbering result.
     doc = DoclingDocument(name="t")

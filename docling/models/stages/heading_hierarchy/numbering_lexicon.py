@@ -42,6 +42,7 @@ _ENUMERATOR_ONLY = frozenset({"division", "subdivision"})
 _ROMAN_RE = re.compile(
     r"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", re.IGNORECASE
 )
+_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 # What may follow a keyword. An abbreviation carries its dot ("art."), so the enumerator may
 # follow it without a space ("Art.5").
@@ -66,6 +67,15 @@ _BOUNDARY = r"(?=\s|$|[.:\u2013\u2014-])"
 
 def is_roman_numeral(token: str) -> bool:
     return bool(token) and _ROMAN_RE.fullmatch(token) is not None
+
+
+def roman_value(token: str) -> int:
+    """Value of a valid Roman numeral (``iv`` -> 4), case-insensitive."""
+    values = [_ROMAN_VALUES[char] for char in token.lower()]
+    return sum(
+        -value if value < following else value
+        for value, following in zip(values, [*values[1:], 0])
+    )
 
 
 def _nfc(text: str) -> str:
@@ -126,6 +136,14 @@ class KeywordLexicon:
 
     def family(self, text: str) -> str | None:
         """Scheme family of the keyword marker that starts ``text``, or None."""
+        marker = self.marker(text)
+        return None if marker is None else marker[0]
+
+    def marker(self, text: str) -> tuple[str, str | None] | None:
+        """Family and enumerator token of the keyword marker that starts ``text``, or None.
+
+        The token is None for a keyword that stands alone ("APPENDIX").
+        """
         text = _nfc(text)
         keyword = self._keyword.match(text)
         if keyword is None or keyword.lastindex is None:
@@ -137,7 +155,7 @@ class KeywordLexicon:
             enumerator = _ENUMERATOR.match(text, end)
             if enumerator is None or not self._is_enumerator(enumerator.group(1)):
                 return None
-            return family
+            return family, enumerator.group(1)
 
         if family == "chapter" and _CITATION.match(text, end):
             return None
@@ -146,7 +164,7 @@ class KeywordLexicon:
             return None
         token = tail.group(1)
         if token is None or self._is_enumerator(token, with_words=True):
-            return family
+            return family, token
         return None
 
     def strip_marker(self, text: str) -> str:

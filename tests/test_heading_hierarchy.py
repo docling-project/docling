@@ -156,6 +156,13 @@ def test_bare_arabic_chapters_respect_custom_scheme_order():
     ) == {0: 3, 1: 1, 2: 2, 3: 1}
 
 
+def test_a_very_long_arabic_number_does_not_stop_the_numbering_pass():
+    # int() refuses more than 4300 digits, which used to raise out of the bare-number check.
+    levels = _levels(["1. Introduction", "1" * 5000 + ". Overflow", "2. End"])
+
+    assert levels == {0: 1, 1: 1, 2: 1}
+
+
 def test_unnumbered_headings_have_no_numbering_level():
     levels = _levels(["Introduction", "1. Scope", "Summary"])
     assert levels == {1: 1}  # only the numbered heading gets a level
@@ -577,6 +584,7 @@ def test_bare_chapters_and_style_fallback_preserve_hierarchy():
         options=HeadingHierarchyOptions(enabled=True)
     ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
 
+    # "Constraints" sits directly below "2.2", so it is one level deeper than "2.2", not two.
     assert [heading.level for heading in doc.texts] == [
         1,
         2,
@@ -588,7 +596,7 @@ def test_bare_chapters_and_style_fallback_preserve_hierarchy():
         3,
         4,
         2,
-        4,
+        3,
         1,
         2,
     ]
@@ -792,7 +800,7 @@ def test_font_names_without_styling_rank_by_size_only():
     assert levels == [1, 2, 2]
 
 
-def _numbered_and_styled_levels(rows) -> list[int]:
+def _numbered_and_styled_levels(rows, outline=None, **opts) -> list[int]:
     """Level of each heading from ``(text, height)`` rows, with numbering and style both on."""
     doc = DoclingDocument(name="t")
     cells = []
@@ -809,15 +817,18 @@ def _numbered_and_styled_levels(rows) -> list[int]:
         cells.append(_cell(text, 100, top, 500, top + height))
 
     HeadingHierarchyModel(
-        options=HeadingHierarchyOptions(enabled=True)
-    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+        options=HeadingHierarchyOptions(enabled=True, **opts)
+    ).assign_heading_levels(
+        doc, parsed_pages={1: _segmented_page(cells)}, outline=outline
+    )
     return [heading.level for heading in doc.texts]
 
 
-def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_one():
+def test_unnumbered_heading_styled_between_two_numbering_levels_gets_a_level_between():
     # The example of #5790: the title of a sub-document whose numbering restarts. Style alone
     # ranks it 3rd, the same value as the numbering level of the Arabic sections, so it used to
-    # become their sibling instead of their parent.
+    # become their sibling instead of their parent. It belongs to "II. General Terms", so it
+    # sits between that heading and the restarted sections.
     levels = _numbered_and_styled_levels(
         [
             ("PART 2", 24),
@@ -830,13 +841,14 @@ def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_
         ]
     )
 
-    assert levels == [1, 2, 3, 2, 3, 3, 3]
+    assert levels == [1, 2, 3, 3, 4, 4, 4]
 
 
 def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
     # "References" has the style of the numbered sections, so it is their peer and not a child
     # of "2. Results". The title is more prominent than every numbered heading and takes the
-    # top level, so the numbered headings keep their levels.
+    # top level, so the numbered headings keep their levels. "Notation" is less prominent than
+    # every numbered heading and goes one level below "References".
     levels = _numbered_and_styled_levels(
         [
             ("A Study of Heading Levels", 24),
@@ -848,7 +860,7 @@ def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style(
         ]
     )
 
-    assert levels == [1, 1, 2, 1, 1, 3]
+    assert levels == [1, 1, 2, 1, 1, 2]
 
 
 def test_unnumbered_heading_with_the_style_of_the_top_level_does_not_shift_numbering():

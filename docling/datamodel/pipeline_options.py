@@ -2330,8 +2330,8 @@ class HeadingHierarchyOptions(BaseModel):
                 "Use the visual style of the heading (font size, and with `use_font_style` also "
                 "weight, slant and letter case) as a fallback for headings without recognizable "
                 "numbering. Such a heading is placed relative to the numbered headings: it takes "
-                "the level of the numbered headings that have its style, or the upper of two "
-                "numbering levels when its style falls between theirs."
+                "the level of the numbered headings that have its style. When its style falls "
+                "between two numbering levels, it takes a level between them or the upper one."
             )
         ),
     ] = True
@@ -2369,7 +2369,9 @@ class HeadingHierarchyOptions(BaseModel):
                 "Known schemes: 'part', 'chapter', 'division', 'subdivision', 'article', "
                 "'roman_u', 'arabic', 'alpha_u', 'alpha_l', 'roman_l', plus any family that "
                 "`numbering_keywords` defines. When None, a default legal/regulatory ordering "
-                "is used."
+                "is used. Either order is a default: when the headings of one scheme sit inside "
+                "the numbered runs of another, the outer scheme ranks above the inner one in "
+                "that document."
             )
         ),
     ] = None
