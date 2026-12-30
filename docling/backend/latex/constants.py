@@ -363,6 +363,7 @@ TABLE_MACROS_RULE = frozenset(
 
 TABLE_MACROS_IGNORE = frozenset(
     [
+        "addlinespace",
         "rule",
         "vspace",
         "hspace",
