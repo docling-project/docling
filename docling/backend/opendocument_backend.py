@@ -297,10 +297,12 @@ class _OdfBaseBackend(DeclarativeDocumentBackend):
         # "//office:..." queries that walk the whole part, body included.
         for part in (self.odf_obj.content, self.odf_obj.styles):
             part.get_element = functools.cache(part.get_element)  # type: ignore[method-assign]
-        if self._odf_type and self.odf_obj.get_type() != self._odf_type:
+        # A template (.ott, .ots, .otp) has the same content as a document, and only
+        # its type ends in "-template".
+        odf_type = self.odf_obj.get_type()
+        if self._odf_type and odf_type.removesuffix("-template") != self._odf_type:
             raise RuntimeError(
-                f"Expected an OpenDocument {self._odf_type!r} but got "
-                f"{self.odf_obj.get_type()!r}"
+                f"Expected an OpenDocument {self._odf_type!r} but got {odf_type!r}"
             )
         self.valid = True
         self._image_loader = ImageResourceLoader(

@@ -12,7 +12,7 @@ Below you can find a listing of all supported input and output formats.
 | DOCX, XLSX, PPTX | Default formats in MS Office 2007+, based on Office Open XML |
 | DOC, XLS, PPT | Legacy binary Office formats (97–2004); requires LibreOffice |
 | RTF | Rich Text Format; requires LibreOffice |
-| ODT, ODS, ODP | OpenDocument Format for text documents, spreadsheets, and presentations |
+| ODT, ODS, ODP | OpenDocument Format for text documents, spreadsheets, and presentations, including templates (`.ott`, `.ots`, `.otp`) |
 | EPUB | Electronic Publication format for e-books |
 | Pages | Apple Pages documents (`.pages`), both container generations (Pages 5+ and iWork '09); requires the `format-iwork` extra |
 | Numbers | Apple Numbers spreadsheets (`.numbers`), both container generations (Numbers 3+ and iWork '09); requires the `format-iwork` extra |
