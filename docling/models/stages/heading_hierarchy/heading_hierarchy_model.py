@@ -624,6 +624,11 @@ def _section_number(text: str) -> str | None:
     return match.group(1).upper() if match else None
 
 
+def _title_key(text: str, lexicon: KeywordLexicon) -> str:
+    """The normalized title without its number, as the bookmark matcher compares it."""
+    return _norm(_strip_marker(text, lexicon)) or _norm(text)
+
+
 def _body_size(parsed_pages: dict[int, SegmentedPdfPage]) -> float | None:
     """The median text-line height of the document, weighted by characters.
 
@@ -674,7 +679,8 @@ def _share_a_heading_style(
     other than the body face. The face check catches bold and italic fonts whose names carry no
     readable style, such as the TeX fonts ``CMBX10`` and ``CMTI10``. A family of unmatched
     headings in such a style means that the outline omits a level (often the deepest one), so
-    those headings are real and the outline is not complete.
+    those headings are real and the outline is not complete. A heading without a font name (OCR
+    text, the pypdfium2 backend) counts as heading-like, because its weight is unknown.
     """
     body_size = _body_size(parsed_pages)
     if body_size is None:
@@ -692,7 +698,7 @@ def _share_a_heading_style(
         face = _main_face(_heading_cells(heading, parsed_pages))
         larger = style.size > body_size * (1 + options.style_size_tolerance)
         bold = style.weight_cls > 0
-        if larger or bold or (face is not None and face != body_face):
+        if larger or bold or face is None or face != body_face:
             keys.append((style.size, face, bold))
     clusters = _cluster_sizes(
         {size for size, _, _ in keys}, options.style_size_tolerance
@@ -739,9 +745,10 @@ def _demote_unmatched_headings(
 
     ``matched`` holds the ``id`` of every bookmark-matched heading. Standard unnumbered headings
     (Abstract, References, ...) and headings with children are kept. A heading also counts as
-    matched when its section number belongs to a bookmark that matched no heading: the bookmark
-    title can differ from the printed one (for example, unresolved LaTeX references in hyperref
-    bookmarks). Returns the number of demoted headings.
+    matched when its section number or its title belongs to a bookmark that matched no heading:
+    the bookmark title can differ from the printed one (for example, unresolved LaTeX references
+    in hyperref bookmarks), or the bookmark can point to another page. Returns the number of
+    demoted headings.
     """
     headings = [item for item in document.texts if isinstance(item, SectionHeaderItem)]
     matched_numbers = {
@@ -753,11 +760,20 @@ def _demote_unmatched_headings(
         if (number := _section_number(bm.title or "")) is not None
         and number not in matched_numbers
     }
+    # The matcher skips a bookmark that points to another page, but the outline still lists
+    # the heading: count the bookmarks of each title that matched no heading.
+    free_titles = Counter(_title_key(bm.title or "", lexicon) for bm in outline)
+    free_titles.subtract(
+        _title_key(heading.text, lexicon)
+        for heading in headings
+        if id(heading) in matched
+    )
     unmatched = [
         heading
         for heading in headings
         if id(heading) not in matched
         and _section_number(heading.text) not in free_numbers
+        and free_titles[_title_key(heading.text, lexicon)] <= 0
     ]
     demotable = [
         heading

@@ -17,6 +17,7 @@ from docling_core.types.doc import (
     Size,
 )
 from docling_core.types.doc.document import ListItem, SectionHeaderItem, TextItem
+from docling_core.types.doc.page import TextCell
 
 from docling.backend.docling_parse_backend import (
     ThreadedDoclingParseDocumentBackend,
@@ -500,6 +501,77 @@ def test_outline_missing_its_deepest_level_demotes_nothing(deepest):
 
     assert len(_headings(doc)) == 4 + sum(row is not _PARA for row in deepest)
     assert not any(type(item) is TextItem and item.text != _BODY for item in doc.texts)
+
+
+def test_missing_level_without_font_names_demotes_nothing():
+    # OCR text and the pypdfium2 backend carry no font names, so a bold level is not visible.
+    doc, pages = _paged_doc(
+        [
+            _section("1 Introduction"),
+            _PARA,
+            _subsection("1.1 Background"),
+            _PARA,
+            _section("2 Method"),
+            _PARA,
+            _subsection("2.1 Setup"),
+            _PARA,
+            _bold_run_in("Data collection"),
+            _PARA,
+            _bold_run_in("Data cleaning"),
+            _PARA,
+        ]
+    )
+    pages[1].textline_cells = [
+        TextCell(
+            index=cell.index,
+            rect=cell.rect,
+            text=cell.text,
+            orig=cell.orig,
+            from_ocr=False,
+        )
+        for cell in pages[1].textline_cells
+    ]
+    outline = _outline(
+        ("Introduction", 0), ("Background", 1), ("Method", 0), ("Setup", 1)
+    )
+
+    _model(demote_unmatched_headings=True).assign_heading_levels(
+        doc, parsed_pages=pages, outline=outline
+    )
+
+    assert len(_headings(doc)) == 6
+
+
+def test_heading_listed_on_another_page_is_kept():
+    # The bookmark of "Discussion" points to the next page, so it matches no heading.
+    doc, pages = _paged_doc(
+        [
+            _section("Introduction"),
+            _PARA,
+            _subsection("Background"),
+            _PARA,
+            _RUNNING_HEADER,
+            _section("Method"),
+            _PARA,
+            _section("Discussion"),
+            _PARA,
+        ]
+    )
+    outline = [
+        *_outline(("Introduction", 0), ("Background", 1), ("Method", 0)),
+        _PdfOutlineItem(title="Discussion", level=0, page_no=2),
+    ]
+
+    _model(demote_unmatched_headings=True).assign_heading_levels(
+        doc, parsed_pages=pages, outline=outline
+    )
+
+    assert set(_headings(doc)) == {
+        "Introduction",
+        "Background",
+        "Method",
+        "Discussion",
+    }
 
 
 def test_outline_matching_under_half_of_the_headings_demotes_nothing():

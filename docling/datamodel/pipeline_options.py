@@ -2287,7 +2287,7 @@ class HeadingHierarchyOptions(BaseModel):
         - ``use_bookmarks`` reads the PDF outline surfaced on ``ConversionResult._pdf_outline``.
           When a bookmark confidently matches a detected heading it is authoritative; entries
           that match nothing fall back to numbering/style, so partial/noisy outlines never
-          degrade the numbering result.
+          degrade the numbering result (except with ``demote_unmatched_headings``).
         - ``use_style`` reads the text lines of the headings from the parsed PDF cells. The PDF
           pipeline keeps those lines until the heading-hierarchy step has run, so
           ``PdfPipelineOptions.generate_parsed_pages`` is not needed.

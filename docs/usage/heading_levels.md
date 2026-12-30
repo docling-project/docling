@@ -73,7 +73,8 @@ Two things are worth knowing about this pass:
   Apart from the opt-in demotion described below, this is the only structural change the stage
   makes.
 - Bookmarks that match nothing are simply dropped. A stale or partial outline can only add
-  correct levels, never take away the ones numbering and style would have found.
+  correct levels, never take away the ones numbering and style would have found. The opt-in
+  demotion described below is the exception.
 
 !!! note "Which backends supply bookmarks"
 
@@ -91,8 +92,9 @@ that matches no bookmark into plain text in that case. Matched headings keep the
 usual, and standard unnumbered headings that outlines often skip (Abstract, Keywords,
 Acknowledgements, References, Bibliography, Appendix) are always kept, also when they are set with
 letter spacing (`A B S T R A C T`). A heading also counts as matched when its section number
-belongs to a bookmark that matched no heading, because a bookmark title can differ from the
-printed heading (for example, unresolved LaTeX references in the bookmark).
+or its title belongs to a bookmark that matched no heading, because a bookmark title can differ
+from the printed heading (for example, unresolved LaTeX references in the bookmark) and a
+bookmark can point to another page.
 
 Many outlines are partial, so Docling demotes nothing unless the outline looks complete. All of
 these must be true:
@@ -103,7 +105,12 @@ these must be true:
 - no two of the headings to demote share a heading-like style: larger than the body text, bold,
   or set in a font face other than the body text's (this also catches bold and italic fonts whose
   names carry no readable style, such as the TeX font `CMBX10`). A family of such headings usually
-  means that the outline omits a level.
+  means that the outline omits a level. Without font names (OCR text, the pypdfium2 backend),
+  every heading counts as heading-like.
+
+These checks cannot prove that the outline is complete. A real heading still becomes text when it
+is the only one that the outline omits, or when the omitted headings are set like body text
+without a dotted number. The document title, which outlines seldom list, usually becomes text too.
 
 The option is off by default and never promotes body text. Its style check compares the headings
 with the body text, so with the option on the pipeline keeps all text lines of each page (not the
