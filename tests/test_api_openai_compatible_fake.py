@@ -197,6 +197,32 @@ def test_streaming_reports_usage_from_the_final_chunk(api, endpoint, image):
     assert result.num_tokens == 7
 
 
+@pytest.mark.parametrize(
+    ("stream_options", "expected_options", "expected_tokens"),
+    [
+        (
+            {"continuous_usage_stats": False},
+            {"include_usage": True, "continuous_usage_stats": False},
+            7,
+        ),
+        ({"include_usage": False}, {"include_usage": False}, None),
+    ],
+    ids=["extends-default", "overrides-default"],
+)
+def test_user_stream_options_are_merged_over_the_default(
+    api, endpoint, image, stream_options, expected_options, expected_tokens
+):
+    api.prompt_tokens, api.completion_tokens = 3, 4
+
+    result = api_image_request_streaming(
+        image, "describe", endpoint, model="m", stream_options=stream_options
+    )
+
+    assert _sent_body(api)["stream_options"] == expected_options
+    assert result.text == DEFAULT_COMPLETION
+    assert result.num_tokens == expected_tokens
+
+
 def test_non_data_lines_in_the_stream_are_ignored(api, endpoint, image):
     """Proxies inject comments and keep-alives; they must not corrupt output."""
     api.stream_chunks = ["ok"]
