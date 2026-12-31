@@ -199,6 +199,7 @@ def _build_context_db() -> Any:
             MacroSpec("toprule", "["),
             MacroSpec("midrule", "["),
             MacroSpec("bottomrule", "["),
+            MacroSpec("addlinespace", "["),
             MacroSpec("cmidrule", _CmidruleArgsParser()),
             # Only rowcolor takes overhangs: a bracket after cellcolor is cell text.
             MacroSpec("cellcolor", "[{"),

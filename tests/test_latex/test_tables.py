@@ -12,7 +12,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel, RichT
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.backend.utils.table_spans import MAX_COLSPAN
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -117,6 +117,52 @@ def test_table_rule_arguments_are_not_cell_text(rule: bytes):
     joined = " ".join(cells)
     for leftover in ("1-2", "0pt", "2ex", "1pt", "(lr)", "[0.5pt]"):
         assert leftover not in joined
+
+
+def test_addlinespace_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace[2pt]
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
+
+
+def test_addlinespace_without_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
 
 
 @pytest.mark.parametrize(
