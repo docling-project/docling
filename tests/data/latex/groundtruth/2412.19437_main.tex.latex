@@ -95,8 +95,6 @@
 
 \maketitle
 
-UTF8gbsn
-
 \begin{figure}[h]
 % image
 \caption{Benchmark performance of DeepSeek-V3 and its counterparts.}

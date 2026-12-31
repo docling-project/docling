@@ -26,7 +26,11 @@ from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
-from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
+from docling.backend.latex.utils.text import (
+    TextHelperMixin,
+    iter_child_nodelists,
+    unwrap_font_environments,
+)
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
 from docling.datamodel.backend_options import LatexBackendOptions
 from docling.datamodel.base_models import InputFormat
@@ -318,6 +322,7 @@ class LatexDocumentBackend(
         if nodes is None:
             return
 
+        nodes = unwrap_font_environments(nodes)
         text_buffer: list[str | InlineFormula] = []
 
         def flush_text_buffer():

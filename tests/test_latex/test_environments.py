@@ -340,6 +340,8 @@ def test_latex_quote_environment():
         r"\begin{otherlanguage}{french}",
         r"\begin{otherlanguage*}[hyphenrules=french]{french}",
         r"\begin{algorithmic}[1]",
+        r"\begin{CJK}{UTF8}{gbsn}",
+        r"\begin{CJK*}[T1]{UTF8}{min}",
     ],
 )
 def test_latex_environment_arguments_are_not_text(begin):
@@ -358,3 +360,48 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            r"The word \begin{CJK}{UTF8}{gbsn}你好\end{CJK} means hello.",
+            "The word 你好 means hello.",
+        ),
+        (
+            r"\section{The \begin{CJK}{UTF8}{gbsn}春节\end{CJK} holiday}",
+            "## The 春节 holiday",
+        ),
+        (
+            r"\begin{itemize}\item \begin{CJK}{UTF8}{gbsn}苹果\end{CJK} (apple)"
+            r"\item pear\end{itemize}",
+            "- 苹果 (apple)\n- pear",
+        ),
+        (
+            r"\textcolor{red}{\begin{CJK}{UTF8}{gbsn}面积\end{CJK} is $x^2$}",
+            "面积 is $x^2$",
+        ),
+        (
+            "\\begin{CJK*}{UTF8}{gbsn}\nFirst.\n\nSecond.\n"
+            "\\section{结果}\nThird.\n\\end{CJK*}",
+            "First.\n\nSecond.\n\n## 结果\n\nThird.",
+        ),
+    ],
+)
+def test_latex_cjk_environment_is_part_of_the_text_around_it(
+    body: str, expected: str
+) -> None:
+    latex_content = (
+        "\\documentclass{article}\n\\begin{document}\n" + body + "\n\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert doc.export_to_markdown() == expected

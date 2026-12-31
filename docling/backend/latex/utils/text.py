@@ -16,6 +16,7 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.latex.constants import (
+    ENV_FONT,
     MACROS_ACCENTS,
     MACROS_CITATION,
     MACROS_CITATION_VARIANTS,
@@ -78,6 +79,20 @@ _LISTINGS_DIALECT_LANGUAGES = {
     ("objective", "c"): "objective-c",
     ("visual", "basic"): "vb",
 }
+
+
+def unwrap_font_environments(nodes: list) -> list:
+    """Replace each environment that only selects a font with its content.
+
+    The content is then read together with the text around it.
+    """
+    unwrapped: list = []
+    for node in nodes:
+        if isinstance(node, LatexEnvironmentNode) and node.envname in ENV_FONT:
+            unwrapped.extend(unwrap_font_environments(node.nodelist or []))
+        else:
+            unwrapped.append(node)
+    return unwrapped
 
 
 def iter_child_nodelists(node: Any) -> Iterator[list]:
@@ -483,6 +498,7 @@ class TextHelperMixin:
         text_buffer: list[str | InlineFormula],
         flush_fn: Callable[[], None],
     ) -> None:
+        nodes = unwrap_font_environments(nodes)
         index = 0
         while index < len(nodes):
             node = nodes[index]
