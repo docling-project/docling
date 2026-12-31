@@ -21,8 +21,7 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
-from docling.backend.latex.handlers.macros import _strip_latex_comments
-from docling.backend.latex.utils.algorithmic import format_algorithmic_body
+from docling.backend.latex.utils.algorithmic import format_algorithmic_nodes
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.utils.code_language import detect_code_language
 
@@ -232,8 +231,8 @@ class EnvironmentHandlerMixin:
             )
 
         elif node.envname in {"algorithmic", "algorithmicx"}:
-            code_text = format_algorithmic_body(
-                _strip_latex_comments(node.latex_verbatim())
+            code_text = format_algorithmic_nodes(
+                node.nodelist, self._parse_latex_fragment_to_text
             )
             if code_text:
                 doc.add_code(parent=parent, text=code_text)
