@@ -197,6 +197,7 @@ def _quoted_data_fields(sample: str, dialect: type[csv.Dialect]) -> Set[str]:
         if at_start and char in ("'", '"'):
             quote = char
             i += 1
+            field_start = i
             closed = False
             while i < n:
                 if sample[i] == quote:
@@ -210,10 +211,15 @@ def _quoted_data_fields(sample: str, dialect: type[csv.Dialect]) -> Set[str]:
             at_start = False
             if not closed:
                 break
-            if record > 0 and (
-                i == n or sample[i] == delimiter or sample[i] in ("\r", "\n")
-            ):
-                quotes.add(quote)
+            if i == n or sample[i] == delimiter or sample[i] in ("\r", "\n"):
+                if record > 0:
+                    quotes.add(quote)
+                elif quote == "'":
+                    content = sample[field_start : i - 1]
+                    # Preserve single quotes when the header needs them to
+                    # protect a delimiter or a line break.
+                    if delimiter in content or "\r" in content or "\n" in content:
+                        quotes.add(quote)
             continue
         if char == delimiter:
             at_start = True

@@ -783,6 +783,14 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
             b"""'id','label','note'\n'1','a,"b,c"','ok'\n""",
             ["id", "label", "note", "1", 'a,"b,c"', "ok"],
         ),
+        (
+            b"id,'a,1',note\n1,\"Hello\",ok\n",
+            ["id", "a,1", "note", "1", '"Hello"', "ok"],
+        ),
+        (
+            b"id;'a;1';note\n1;\"Hello\";ok\n",
+            ["id", "a;1", "note", "1", '"Hello"', "ok"],
+        ),
     ],
     ids=[
         "double-quoted-comma",
@@ -791,6 +799,8 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
         "double-quoted-newline",
         "consistent-single-quotes",
         "double-quotes-inside-single-quoted-field",
+        "single-quoted-header-delimiter",
+        "single-quoted-header-semicolon",
     ],
 )
 def test_data_rows_determine_quote_character(
