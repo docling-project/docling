@@ -352,6 +352,26 @@ def test_table_rowspan_stops_at_the_row_group(span: str) -> None:
     ] == expected[1:]
 
 
+@pytest.mark.parametrize("spans", [("0", "0"), ("4", "3")])
+def test_table_rows_after_a_run_of_row_headers_stay_apart(
+    spans: tuple[str, str],
+) -> None:
+    doc = _convert_html(
+        f"""<table>
+        <tr><th rowspan="{spans[0]}">2026</th></tr>
+        <tr><th rowspan="{spans[1]}">North</th></tr>
+        <tr><td>Jan</td><td>10</td></tr>
+        <tr><td>Feb</td><td>15</td></tr>
+        </table>""".encode()
+    )
+
+    assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [
+        ["2026", "", "", ""],
+        ["2026", "North", "Jan", "10"],
+        ["2026", "North", "Feb", "15"],
+    ]
+
+
 def test_table_row_group_does_not_share_a_header_or_empty_row() -> None:
     doc = _convert_html(
         b'<table><thead><tr><th rowspan="3">Price</th></tr></thead>'

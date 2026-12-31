@@ -2390,7 +2390,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 # A data row shares the grid row of the last row header before
                 # it, so a run of row headers stays above the row it belongs to.
                 grid_row = num_rows - 1 + header_run if header_run else num_rows
-                num_rows += 1
+                num_rows = grid_row + 1
                 header_run = 0
                 max_span = max(row_span for _, row_span in cell_spans)
             covered_until = max(covered_until, grid_row + max_span)
