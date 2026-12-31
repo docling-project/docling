@@ -163,6 +163,29 @@ def test_doclang_literal_markup_in_cdata_is_unchanged() -> None:
     assert doc.texts[0].text == "Example </formula><ldiv> and <formula><![CDATA[x"
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "x=1",
+        "x=1]]></formula>",
+        "x=1</formula><ldiv><marker>1</marker></ldiv><formula><![CDATA[y]]></formula>",
+        'x=1</formula><ldiv><marker>1</marker></ldiv><location value="1"/>'
+        '<location value="2"/><location value="3"/><formula><![CDATA[y]]></formula>',
+    ],
+)
+def test_formula_cdata_requires_a_complete_list_boundary(body: str) -> None:
+    fragment = f"<doclang><formula><![CDATA[{body}</doclang>"
+
+    assert VlmPipeline._close_doclang_formula_cdata(fragment) == fragment
+
+
+@pytest.mark.parametrize("suffix", ["<text>", "<text></list>", ""])
+def test_caption_repair_rejects_unbalanced_outer_tags(suffix: str) -> None:
+    fragment = f"<doclang><picture><caption>Chart</picture>{suffix}"
+
+    assert VlmPipeline._close_doclang_picture_captions(fragment) == fragment
+
+
 @pytest.mark.parametrize("opener", ["<![CDATA[", "<!--", "<?"])
 def test_doclang_unclosed_markup_hides_nested_tags(opener: str) -> None:
     fragment = (
