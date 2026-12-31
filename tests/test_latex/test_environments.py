@@ -5,7 +5,13 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import CodeItem, CodeLanguageLabel, DocItemLabel, GroupLabel
+from docling_core.types.doc import (
+    CodeItem,
+    CodeLanguageLabel,
+    ContentLayer,
+    DocItemLabel,
+    GroupLabel,
+)
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
@@ -199,6 +205,153 @@ def test_latex_code_environment_keeps_its_language(opening, language):
     assert [(t.text, t.code_language) for t in code_items] == [("x = 1", language)]
 
 
+def _convert(latex_content):
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    return backend.convert()
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        "\\begin{lstlisting}",
+        "\\begin{lstlisting}[language=bash,caption={array[0]}]",
+        "\\begin{minted}{bash}",
+    ],
+)
+@pytest.mark.parametrize(
+    "code",
+    [
+        "$ pip install docling",
+        "int main() {",
+        "{",
+        "a[0] = \\[1",
+        "\\section{Title}\n\\begin{itemize}",
+        "} elseif {$x} {",
+    ],
+)
+def test_latex_code_environment_does_not_end_the_document(opening, code):
+    """Code is not LaTeX: a lone $ or brace in it must not hide what follows."""
+    env_name = opening[len("\\begin{") : opening.index("}")]
+    latex_content = (
+        "\\documentclass{article}\n"
+        "\\begin{document}\n"
+        "Before.\n"
+        f"{opening}\n{code}\n\\end{{{env_name}}}\n"
+        "\\section{Next}\n"
+        "After.\n"
+        "\\end{document}\n"
+    ).encode()
+    doc = _convert(latex_content)
+
+    assert [
+        (t.label, t.text) for t in doc.texts if t.content_layer == ContentLayer.BODY
+    ] == [
+        (DocItemLabel.TEXT, "Before."),
+        (DocItemLabel.CODE, code),
+        (DocItemLabel.SECTION_HEADER, "Next"),
+        (DocItemLabel.TEXT, "After."),
+    ]
+
+
+def test_latex_code_environment_in_table_cell_and_macros():
+    """Code stays in its cell, and shortcuts for the begin and end still work."""
+    latex_content = rb"""
+    \documentclass{article}
+    \newcommand{\bcode}{\begin{lstlisting}}
+    \newcommand{\ecode}{\end{lstlisting}}
+    \begin{document}
+    \begin{tabular}{ll}
+    Run
+    \begin{minted}{bash}
+    echo $HOME & wait
+    \end{minted}
+    & shell \\
+    \end{tabular}
+
+    \bcode
+    $ ls
+    \ecode
+    After.
+    \end{document}
+    """
+    doc = _convert(latex_content)
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Run echo $HOME & wait", "shell"]
+    body = [t for t in doc.texts if t.content_layer == ContentLayer.BODY]
+    assert [(t.label, t.text.strip()) for t in body] == [
+        (DocItemLabel.CODE, "$ ls"),
+        (DocItemLabel.TEXT, "After."),
+    ]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\renewenvironment{py}{\\begin{minted}{python}}{\\end{minted}}",
+        "\\newenvironment{py}[1][]%\n{\\begin{minted}[#1]{python}}%\n{\\end{minted}}",
+        "\\renewenvironment{py}{\\begin{minted}\n[fontsize=\\small]\n{python}}{\\end{minted}}",
+        "\\renewenvironment{py}{\\begin{minted}{python}\n}{\\end{minted}}",
+        "\\renewenvironment{py}{\n\\begin{minted}{python}\n}{\n\\end{minted}\n}",
+        "\\renewenvironment{py}{\n\\begin{minted}{python}\n}{\n\\vspace{1em}\n\\end{minted}\n}",
+        "\\DeclareRobustCommand{\\bcode}{\n\\begin{lstlisting}\n}",
+        "% before \\begin{document}\n\\renewenvironment{py}{\\begin{minted}{python}}{\\end{minted}}",
+    ],
+)
+def test_latex_code_environment_in_environment_definition(definition):
+    """The \\end in a definition does not end code: what follows is kept."""
+    latex_content = (
+        "\\documentclass{article}\n"
+        f"{definition}\n"
+        "\\title{Paper}\n"
+        "\\newcommand{\\snip}{\\begin{lstlisting}\nx = 1\n\\end{lstlisting}}\n"
+        "\\begin{document}\n"
+        "\\maketitle\n"
+        "Run \\snip{} now.\n"
+        "\\end{document}\n"
+    ).encode()
+    doc = _convert(latex_content)
+
+    assert [
+        (t.label, t.text) for t in doc.texts if t.content_layer == ContentLayer.BODY
+    ] == [(DocItemLabel.TITLE, "Paper"), (DocItemLabel.TEXT, "Run x = 1 now.")]
+
+
+@pytest.mark.parametrize(
+    "document",
+    ["%s", "\\documentclass{article}\n\\begin{document}\n%s\n\\end{document}\n"],
+    ids=["no_document_environment", "in_the_body"],
+)
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\newcommand{\\bcode}{\\begin{lstlisting}}",
+        "\\newenvironment{py}{\\begin{minted}{python}}{\\end{minted}}",
+        "\\renewenvironment{py}{\n\\begin{minted}{python}\n}{\n\\end{minted}\n}",
+    ],
+)
+def test_latex_code_environment_in_definition_outside_preamble(document, definition):
+    """A definition in a chapter file or in the body does not hide what follows."""
+    content = (
+        f"Before.\n\n{definition}\n\nMiddle.\n\n"
+        "\\begin{lstlisting}\n$ ls\n\\end{lstlisting}\n\nAfter."
+    )
+    doc = _convert((document % content).encode())
+
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "Before.",
+        "Middle.",
+        "$ ls",
+        "After.",
+    ]
+
+
 def test_latex_subequations_environment():
     """Test subequations wrapper environment passes through inner equations."""
     latex_content = rb"""
@@ -257,6 +410,41 @@ def test_latex_theorem_environment():
     assert "exercise" in md
     assert "◻" in md
     assert "**Lemma.**" in md
+
+
+def test_latex_theorem_and_proof_headings_use_formatting():
+    """Theorem and proof headings carry formatting instead of Markdown markers."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    \begin{theorem}
+    Every even integer greater than 2 is the sum of two primes.
+    \end{theorem}
+    \begin{proof}
+    Left as an exercise.
+    \end{proof}
+    \end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    headings = [t for t in doc.texts if t.text in {"Theorem.", "Proof."}]
+    assert [t.text for t in headings] == ["Theorem.", "Proof."]
+    theorem, proof = headings
+    assert theorem.formatting is not None
+    assert theorem.formatting.bold
+    assert proof.formatting is not None
+    assert proof.formatting.italic
+
+    html = doc.export_to_html()
+    assert "**Theorem.**" not in html
+    assert "*Proof.*" not in html
 
 
 def test_latex_quote_environment():

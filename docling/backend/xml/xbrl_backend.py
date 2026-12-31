@@ -58,9 +58,12 @@ try:
     from arelle import (
         Cntlr,
         PackageManager as _ArellePackageManager,
+        XbrlConst,
+        XmlUtil,
     )
     from arelle.ModelDocument import Type
     from arelle.ModelDtsObject import ModelConcept
+    from arelle.ModelInstanceObject import ModelContext
     from arelle.ModelXbrl import ModelXbrl
 
     from docling.backend.xml.xbrl_web_cache import FetchPolicyWebCache
@@ -114,8 +117,9 @@ def _absolutize_missing_refs(content: bytes, base_dir: Path, source_uri: str) ->
     Relative references to schemas and linkbases are resolved against the URL
     where the document was published, unless the referenced file exists in
     ``base_dir`` (e.g. it was provided in the ``taxonomy`` folder). The result
-    is escaped for XML, and it always stays on the origin of ``source_uri``. The fetch
-    policy of the web cache still applies to every resulting URL.
+    is escaped for XML, and it always stays on the origin of ``source_uri``. The
+    fetch policy of the web cache still applies to every resulting URL. Malformed
+    references that cannot be parsed are left unchanged.
 
     Args:
         content: The XBRL or iXBRL document.
@@ -131,16 +135,20 @@ def _absolutize_missing_refs(content: bytes, base_dir: Path, source_uri: str) ->
         raw = match.group(2) if match.group(2) is not None else match.group(3)
         href = html.unescape(raw.decode("utf-8", errors="replace")).strip()
         path_part = href.split("#", 1)[0]
-        if (
-            not path_part
-            or urlparse(href).scheme
-            or _is_local_file(base_dir, unquote(path_part))
-        ):
+        try:
+            if (
+                not path_part
+                or urlparse(href).scheme
+                or _is_local_file(base_dir, unquote(path_part))
+            ):
+                return match.group(0)
+            absolute = urljoin(source_uri, href)
+            # A relative reference must stay on the origin of the source URL. This
+            # drops, for instance, the network-path reference `//other.host/x.xsd`.
+            origin, resolved = urlparse(source_uri), urlparse(absolute)
+        except ValueError:
+            # Leave a malformed reference unchanged; the web cache refuses it.
             return match.group(0)
-        absolute = urljoin(source_uri, href)
-        # A relative reference must stay on the origin of the source URL. This
-        # drops, for instance, the network-path reference `//other.host/x.xsd`.
-        origin, resolved = urlparse(source_uri), urlparse(absolute)
         if (resolved.scheme, resolved.netloc) != (origin.scheme, origin.netloc):
             return match.group(0)
         _log.debug(f"Resolving reference {href!r} to {absolute!r}")
@@ -151,6 +159,30 @@ def _absolutize_missing_refs(content: bytes, base_dir: Path, source_uri: str) ->
         return _HREF_ATTR_RE.sub(_replace_href, match.group(0), count=1)
 
     return _REF_TAG_RE.sub(_replace_tag, content)
+
+
+def _numeric_fact_entities(model: ModelXbrl) -> dict[str, tuple[str, str]]:
+    """Identify reporting entities only when numeric facts span multiple entities."""
+    entities: dict[str, tuple[str, str]] = {}
+    for fact in model.facts:
+        if not (
+            fact.concept is not None
+            and fact.concept.isNumeric
+            and fact.localName
+            and fact.value
+        ):
+            continue
+        context = fact.context
+        if (
+            context is None
+            or context.id in entities
+            or context.entityIdentifierElement is None
+        ):
+            continue
+        scheme, identifier = context.entityIdentifier
+        if scheme and identifier:
+            entities[context.id] = (scheme, identifier)
+    return entities if len(set(entities.values())) > 1 else {}
 
 
 def _warn_unresolved_facts(model: ModelXbrl) -> None:
@@ -172,6 +204,29 @@ def _warn_unresolved_facts(model: ModelXbrl) -> None:
         )
 
 
+def _period_text(context: ModelContext | None) -> str:
+    """Keep the dates or timestamps declared in a numeric fact's context."""
+    if context is None or context.period is None:
+        return ""
+
+    # Use Arelle's parsed dates to guard against incomplete contexts, but render
+    # the source values. The date accessors drop times and offsets and can move
+    # an explicit midnight instant or end date back a day.
+    period = context.period
+    if context.isInstantPeriod and context.instantDate is not None:
+        return XmlUtil.childText(period, XbrlConst.xbrli, "instant") or ""
+    if (
+        context.isStartEndPeriod
+        and context.startDatetime is not None
+        and context.endDate is not None
+    ):
+        start = XmlUtil.childText(period, XbrlConst.xbrli, "startDate")
+        end = XmlUtil.childText(period, XbrlConst.xbrli, "endDate")
+        if start and end:
+            return f"{start} - {end}"
+    return ""
+
+
 class XBRLDocumentBackend(DeclarativeDocumentBackend):
     """Backend to parse XBRL and iXBRL (inline XBRL) documents.
 
@@ -191,6 +246,9 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
       When the facts cannot be read, the report converts as HTML only.
 
     In both cases, the taxonomy can be supplied via `XBRLBackendOptions.taxonomy`.
+
+    Period cells keep the dates and times from each numeric fact's context.
+    For example, `2025-01-01T00:00:00Z` and `2025-01-01` remain distinct.
 
     Refer to https://www.xbrl.org for more details on XBRL. In particular, refer to
     https://www.xbrl.org/Specification/taxonomy-package/REC-2016-04-19/taxonomy-package-REC-2016-04-19.html
@@ -557,6 +615,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
 
         # Text blocks (as HTML)
 
+        entities = _numeric_fact_entities(self.model_xbrl)
         html_options = HTMLBackendOptions(
             enable_local_fetch=False,
             enable_remote_fetch=False,
@@ -565,6 +624,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
             add_title=False,
         )
 
+        text_blocks: list[DoclingDocument] = []
         _log.debug("Parsing text block items and key-value items...")
 
         for fact in self.model_xbrl.facts:
@@ -590,29 +650,10 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                     path_or_stream=stream,
                     options=html_options,
                 )
-                html_doc = html_backend.convert()
-                doc = DoclingDocument.concatenate(docs=(doc, html_doc))
+                text_blocks.append(html_backend.convert())
 
             if fact.concept.isNumeric and fact.localName and fact.value:
-                # period
-                # Arelle adjusts date-only instants and end dates by one day
-                # (they denote the end of that day); `instantDate`/`endDate`
-                # report the dates as declared in the instance contexts.
-                # The properties are `date | None`, so guard against a
-                # malformed context producing a literal "None" in the cell.
-                period_text = ""
-                if fact.context is not None:
-                    if (
-                        fact.context.isInstantPeriod
-                        and fact.context.instantDate is not None
-                    ):
-                        period_text = str(fact.context.instantDate)
-                    elif (
-                        fact.context.isStartEndPeriod
-                        and fact.context.startDatetime is not None
-                        and fact.context.endDate is not None
-                    ):
-                        period_text = f"{fact.context.startDatetime.date()} - {fact.context.endDate}"
+                period_text = _period_text(fact.context)
 
                 # unit
                 unit_text = ""
@@ -649,6 +690,30 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                     (f"decimals: {decimals_text}" if decimals_text else "", "decimals"),
                 ]
 
+                if fact.context is not None:
+                    if fact.context.id in entities:
+                        scheme, identifier = entities[fact.context.id]
+                        value_cells.append(
+                            (f"entity: {{{scheme}}}{identifier}", "entity")
+                        )
+                    for dimension_qname, dimension in fact.context.qnameDims.items():
+                        member_text = None
+                        if dimension.isExplicit and dimension.memberQname is not None:
+                            member_text = dimension.memberQname.clarkNotation
+                        elif dimension.isTyped and dimension.typedMember is not None:
+                            # Typed members can be complex XML, not just text. Keep
+                            # namespace declarations so the value is self-contained.
+                            member_text = XmlUtil.xmlstring(
+                                dimension.typedMember, stripXmlns=False
+                            )
+                        if member_text is not None:
+                            value_cells.append(
+                                (
+                                    f"dimension: {dimension_qname.clarkNotation} = {member_text}",
+                                    "dimension",
+                                )
+                            )
+
                 for text, orig in value_cells:
                     self._cells.append(
                         GraphCell(
@@ -666,6 +731,10 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                         )
                     )
                     self._kv_idx += 1
+
+        # Reindex each disclosure only once, in filing order.
+        if text_blocks:
+            doc = DoclingDocument.concatenate(docs=[doc, *text_blocks])
 
         self._build_presentation_hierarchy()
         self._build_calculation_hierarchy()
