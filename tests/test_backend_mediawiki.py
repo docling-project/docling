@@ -382,6 +382,34 @@ def test_xml_reader_discards_unknown_elements(section: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{{convert|12|km|mi}}", "12 km"),
+        ("{{convert|12|km|0|abbr=on}}", "12 km"),
+        ("{{convert|5|-|10|km}}", "5-10 km"),
+        ("{{convert|5|&ndash;|10|km}}", "5-10 km"),
+        ("{{convert|100|to|200|mi|km}}", "100 to 200 mi"),
+        ("{{cvt|3|and|4|m}}", "3 and 4 m"),
+        ("{{convert|2|x|4|in}}", "2 \u00d7 4 in"),
+        ("{{convert|5|+/-|1|°C}}", "5 ± 1 °C"),
+        ("{{convert|1|,|2|, and|3|m}}", "1, 2, and 3 m"),
+        ("{{convert|6|ft|2|in|m}}", "6 ft 2 in"),
+        ("{{convert|2|yd|1|ft|8|in}}", "2 yd 1 ft 8 in"),
+        ("{{convert|11|st|4|lb|kg}}", "11 st 4 lb"),
+        ("{{convert|5|to|6|ft|2|in|m}}", "5 to 6 ft 2 in"),
+    ],
+)
+def test_convert_template_keeps_the_whole_measurement(
+    source: str, expected: str
+) -> None:
+    # Docling writes an en dash between two values as a plain hyphen.
+    result = DocumentConverter().convert_string(
+        f"Lead {source} end.", format=InputFormat.MEDIAWIKI
+    )
+    assert result.document.export_to_markdown() == f"Lead {expected} end."
+
+
 def test_infobox_and_common_templates_preserve_content() -> None:
     source = """{{Infobox person
 | name = Alice Example
