@@ -630,6 +630,44 @@ def test_guess_format_odf_mimetype_member(tmp_path, mimetype, expected):
     assert stream.stream.tell() == 0
 
 
+@pytest.mark.parametrize("mimetype_first", [True, False], ids=["first", "last"])
+@pytest.mark.parametrize(
+    "compression",
+    [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED],
+    ids=["stored", "deflated"],
+)
+@pytest.mark.parametrize("name", ["book.epub", "book"])
+def test_guess_format_epub_mimetype_member(
+    tmp_path: Path, name: str, compression: int, mimetype_first: bool
+) -> None:
+    path = tmp_path / name
+    members = [
+        ("mimetype", b"application/epub+zip"),
+        ("META-INF/container.xml", b"<container/>"),
+    ]
+    if not mimetype_first:
+        members.reverse()
+    with zipfile.ZipFile(path, "w", compression=compression) as zf:
+        for member, data in members:
+            zf.writestr(member, data)
+
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    stream = DocumentStream(name=name, stream=BytesIO(path.read_bytes()))
+    formats = (dci._guess_format(path), dci._guess_format(stream))
+    assert formats == (InputFormat.EPUB, InputFormat.EPUB)
+
+
+def test_guess_format_epub_without_mimetype_member(tmp_path: Path) -> None:
+    path = tmp_path / "book.epub"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("META-INF/container.xml", b"<container/>")
+
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    stream = DocumentStream(name="book.epub", stream=BytesIO(path.read_bytes()))
+    formats = (dci._guess_format(path), dci._guess_format(stream))
+    assert formats == (InputFormat.EPUB, InputFormat.EPUB)
+
+
 _IXBRL_NS = b"http://www.xbrl.org/2013/inlineXBRL"
 _LATE_NAMESPACES = b"".join(
     b' xmlns:p%d="http://example.org/ns/%d"' % (i, i) for i in range(30)
