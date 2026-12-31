@@ -322,6 +322,19 @@ def api_image_request(
         return _failed_request("Could not encode the page image as PNG")
 
 
+def _with_default_stream_options(
+    payload: dict[str, Any], params: dict[str, Any]
+) -> None:
+    """Default ``stream_options.include_usage`` to True for OpenAI-compatible streams."""
+    if "stream_options" not in params:
+        payload["stream_options"] = {"include_usage": True}
+    elif isinstance(params["stream_options"], dict):
+        payload["stream_options"] = {
+            "include_usage": True,
+            **params["stream_options"],
+        }
+
+
 def api_image_request_streaming(
     image: Image.Image,
     prompt: str,
@@ -377,6 +390,7 @@ def api_image_request_streaming(
                 "stream": True,  # <-- critical for SSE streaming
                 **params,
             }
+            _with_default_stream_options(payload, params)
 
             # Debug: Log the payload to verify temperature is included
             _log.debug(

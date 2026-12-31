@@ -617,6 +617,73 @@ class TestApiImageRequestStreamingErrors:
         assert response.error is not None
         assert "context length exceeded" in response.error
 
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_requests_usage_by_default_and_populates_num_tokens(
+        self, mock_session_factory
+    ):
+        response = self._run(
+            mock_session_factory,
+            [
+                'data: {"choices": [{"delta": {"content": "hello"}, "finish_reason": "stop"}]}',
+                'data: {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}',
+                "data: [DONE]",
+            ],
+        )
+
+        sent_payload = mock_session_factory.return_value.__enter__.return_value.post.call_args.kwargs[
+            "json"
+        ]
+        assert sent_payload["stream_options"] == {"include_usage": True}
+        assert response.text == "hello"
+        assert response.num_tokens == 15
+        assert response.usage == {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+        }
+
+    @pytest.mark.parametrize(
+        ("stream_options", "expected"),
+        [
+            ({"chunk_size": 1}, {"include_usage": True, "chunk_size": 1}),
+            ({"include_usage": False}, {"include_usage": False}),
+            (None, None),
+        ],
+    )
+    @patch("docling.utils.api_image_request._make_retry_session")
+    def test_preserves_caller_stream_options(
+        self, mock_session_factory, stream_options, expected
+    ):
+        class _StreamingResponse:
+            ok = True
+            text = ""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                yield "data: [DONE]"
+
+        mock_post = mock_session_factory.return_value.__enter__.return_value.post
+        mock_post.return_value = _StreamingResponse()
+        original = (
+            dict(stream_options) if isinstance(stream_options, dict) else stream_options
+        )
+
+        api_image_request_streaming(
+            image=Image.new("RGB", (10, 10), color="red"),
+            prompt="Test prompt",
+            url="http://test.api/v1/chat/completions",
+            stream_options=stream_options,
+        )
+
+        sent_payload = mock_post.call_args.kwargs["json"]
+        assert sent_payload["stream_options"] == expected
+        assert stream_options == original
+
 
 @pytest.mark.parametrize("debug_enabled", [False, True])
 @patch("docling.utils.api_image_request._make_retry_session")
