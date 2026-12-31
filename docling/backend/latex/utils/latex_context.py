@@ -722,6 +722,12 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("let", _LetArgsParser())],
         prepend=True,
     )
+    # pylatexenc does not know \ding{code}, so the code would be read as text.
+    db.add_context_category(
+        "docling-pifont",
+        macros=[MacroSpec("ding", "{")],
+        prepend=True,
+    )
     # pylatexenc does not know siunitx, so the numbers and units would stay in the
     # body, where the unit macros give no text.
     db.add_context_category(

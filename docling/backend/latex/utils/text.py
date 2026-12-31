@@ -35,6 +35,7 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.pifont import DINGBATS
 from docling.backend.latex.utils.siunitx import (
     SIUNITX_LIST_MACROS,
     SIUNITX_MACROS,
@@ -288,7 +289,8 @@ class TextHelperMixin:
         """Return the text of an accent, letter, symbol, separator or siunitx macro.
 
         ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß``,
-        ``\\S`` gives ``§`` and ``\\qty{5}{\\gram}`` gives ``5 g``.
+        ``\\S`` gives ``§``, ``\\ding{51}`` gives ``✓`` and
+        ``\\qty{5}{\\gram}`` gives ``5 g``.
         ``None`` means the node is not one of these: another macro, or a name
         the document redefines.
         """
@@ -297,6 +299,9 @@ class TextHelperMixin:
             return None
         if name in SIUNITX_MACROS:
             return self._quantity_text(node)
+        if name == "ding":
+            code = self._nodes_to_text(node.nodeargd.argnlist).strip()
+            return DINGBATS.get(code, code)
         if name in MACROS_PARAGRAPH_BREAK:
             return "\n\n"
         if name in MACROS_WORD_SEPARATOR:
