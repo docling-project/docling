@@ -3,11 +3,14 @@
 
 import logging
 import os
+import sys
 import warnings
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, nullcontext, suppress
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import List, Optional, Type
 
 import numpy
@@ -154,6 +157,19 @@ def _resolve_easyocr_recognition_models(codes: Iterable[str]) -> List[str]:
     return sorted(model_names)
 
 
+@contextmanager
+def _temporary_user_network_directory() -> Iterator[str]:
+    # EasyOCR creates a directory for custom networks and adds it to sys.path
+    # even when the standard recognizer never uses it.
+    with TemporaryDirectory(prefix="docling-easyocr-") as directory:
+        try:
+            yield directory
+        finally:
+            # Reader initialization can fail before or after it adds the path.
+            with suppress(ValueError):
+                sys.path.remove(directory)
+
+
 class EasyOcrModel(BaseOcrModel):
     _model_repo_folder = "EasyOcr"
 
@@ -213,17 +229,25 @@ class EasyOcrModel(BaseOcrModel):
 
             download_enabled = self.options.download_enabled
             model_storage_directory = self.options.model_storage_directory
+            network_directory = nullcontext()
             if artifacts_path is not None and model_storage_directory is None:
                 download_enabled = False
                 model_storage_directory = str(artifacts_path / self._model_repo_folder)
+                if (
+                    self.options.recog_network == "standard"
+                    and not os.getenv("EASYOCR_MODULE_PATH")
+                    and not os.getenv("MODULE_PATH")
+                ):
+                    network_directory = _temporary_user_network_directory()
 
-            with warnings.catch_warnings():
+            with network_directory as user_network_directory, warnings.catch_warnings():
                 if self.options.suppress_mps_warnings:
                     warnings.filterwarnings("ignore", message=".*pin_memory.*MPS.*")
                 self.reader = easyocr.Reader(
                     lang_list=self._native_codes,
                     gpu=use_gpu,
                     model_storage_directory=model_storage_directory,
+                    user_network_directory=user_network_directory,
                     recog_network=self.options.recog_network,
                     download_enabled=download_enabled,
                     verbose=False,
