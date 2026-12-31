@@ -365,6 +365,7 @@ class _TableRow(NamedTuple):
         column_header: Whether the row holds column headers only.
         row_header: Whether the row holds row headers only.
         grid_row: The row of the grid where the row starts.
+        spans: Column and row spans within this row group, in cell order.
     """
 
     element: Tag
@@ -372,6 +373,7 @@ class _TableRow(NamedTuple):
     column_header: bool
     row_header: bool
     grid_row: int
+    spans: list[tuple[int, int]]
 
 
 def _max_table_columns(num_rows: int) -> int:
@@ -2315,25 +2317,43 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         less of rowspan, and its rowspan covers the empty rows after it.
 
         Args:
-            element: The `<table>` element, with its row groups unwrapped.
+            element: The `<table>` element.
 
         Returns:
             The number of rows of the grid, and the rows that take part in it.
         """
-        rows: list[tuple[Tag, list[Tag]]] = []
-        for row in element("tr", recursive=False):
-            if isinstance(row, Tag):
-                cells = cast(list[Tag], row(["td", "th"], recursive=False))
-                rows.append((row, cells))
-        max_rows_without_cells: int = max(sum(1 for _, cells in rows if cells), 1)
+        groups = [
+            [
+                (row, cast(list[Tag], row(["td", "th"], recursive=False)))
+                for row in group
+            ]
+            for group in HTMLDocumentBackend._table_row_groups(element)
+        ]
+        empty_budget = sum(1 for group in groups for _, cells in group if cells)
+        num_rows = 0
+        table_rows: list[_TableRow] = []
+        for group in groups:
+            num_rows, used, rows = HTMLDocumentBackend._table_group_rows(
+                group, num_rows, empty_budget
+            )
+            empty_budget -= used
+            table_rows.extend(rows)
+        return num_rows, table_rows
 
-        num_rows: int = 0
+    @staticmethod
+    def _table_group_rows(
+        rows: list[tuple[Tag, list[Tag]]], num_rows: int, max_rows_without_cells: int
+    ) -> tuple[int, int, list[_TableRow]]:
+        """Return the next free grid row, the empty rows used and the placed rows.
+
+        Row headers and spans stop at the last grid row of this group.
+        """
         rows_without_cells: int = 0
         # Row after the last one that the rowspans placed so far cover.
         covered_until: int = 0
         header_run: int = 0
         table_rows: list[_TableRow] = []
-        for row, cells in rows:
+        for index, (row, cells) in enumerate(rows):
             if not cells:
                 # A row without cells holds no content, so it is a row of the
                 # grid only when an earlier rowspan covers it and it stays
@@ -2351,7 +2371,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             row_header = True
             cell_spans: list[tuple[int, int]] = []
             for cell in cells:
-                col_span, row_span = HTMLDocumentBackend._get_cell_spans(cell)
+                col_span, row_span = HTMLDocumentBackend._get_cell_spans(
+                    cell, rows_left=len(rows) - index
+                )
                 cell_spans.append((col_span, row_span))
                 if cell.name == "td":
                     column_header = False
@@ -2373,14 +2395,21 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 max_span = max(row_span for _, row_span in cell_spans)
             covered_until = max(covered_until, grid_row + max_span)
             table_rows.append(
-                _TableRow(row, cells, column_header, row_header, grid_row)
+                _TableRow(row, cells, column_header, row_header, grid_row, cell_spans)
             )
         # The cells of row headers after the last row with cells need grid rows
         # too, so the grid is as tall as the furthest row it holds.
         num_rows = max(
             num_rows, max((row.grid_row + 1 for row in table_rows), default=0)
         )
-        return num_rows, table_rows
+        # Empty rows can be skipped and row headers can share a grid row.
+        # Resolve spans against the actual group height once for sizing and fill.
+        for placed in table_rows:
+            for i, (col_span, row_span) in enumerate(placed.spans):
+                if placed.row_header:
+                    row_span -= 1
+                placed.spans[i] = (col_span, min(row_span, num_rows - placed.grid_row))
+        return num_rows, rows_without_cells, table_rows
 
     def parse_table_data(
         self,
@@ -2398,7 +2427,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         cell covers.
 
         Args:
-            element: The `<table>` element, with its row groups unwrapped.
+            element: The `<table>` element.
             doc: The document that owns the table.
             docling_table: The table item that receives the cells.
             num_rows: The number of rows of the grid.
@@ -2409,8 +2438,6 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         Returns:
             The table data of `docling_table`, with the cells of the table.
         """
-        self._unwrap_table_sections(element)
-
         _log.debug(f"The table has {num_rows} rows and {num_cols} cols.")
         grid: list = [[None for _ in range(num_cols)] for _ in range(num_rows)]
         claimed = [[False] * num_cols for _ in range(num_rows)]
@@ -2430,7 +2457,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             # Extract the text content of each cell
             col_idx = 0
-            for html_cell in table_row.cells:
+            for html_cell, (col_span, row_span) in zip(
+                table_row.cells, table_row.spans, strict=True
+            ):
                 cell_classes = {
                     class_name.lower()
                     for class_name in self._get_tag_classes(html_cell)
@@ -2464,13 +2493,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 text = HTMLDocumentBackend._clean_unicode(
                     self.get_text(html_cell).strip()
                 )
-                col_span, row_span = self._get_cell_spans(html_cell)
                 cell_bbox = None
                 rendered_cell = self._get_rendered_bbox_for_tag(html_cell)
                 if rendered_cell is not None:
                     cell_bbox = rendered_cell.bbox
-                if row_header:
-                    row_span -= 1
                 while (
                     col_idx < num_cols
                     and grid_row < num_rows
@@ -3844,26 +3870,39 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         )
 
     @staticmethod
-    def _unwrap_table_sections(tag: Tag) -> None:
-        """Lift the rows of a table's row groups into the table itself.
+    def _table_row_groups(tag: Tag) -> Iterator[list[Tag]]:
+        """Yield direct rows as implicit groups and keep explicit groups separate.
 
         The HTML table model places tfoot rows after all other row groups,
         wherever the tfoot element appears in the source (HTML 4 required it
-        before tbody), so tfoot elements move to the end before unwrapping.
+        before tbody).
         """
-        for t in cast(list[Tag], tag.find_all("tfoot", recursive=False)):
-            tag.append(t.extract())
-        for t in cast(list[Tag], tag.find_all(_TABLE_SECTION_TAGS, recursive=False)):
-            t.unwrap()
+        direct: list[Tag] = []
+        footers: list[list[Tag]] = []
+        for child in tag.children:
+            if not isinstance(child, Tag):
+                continue
+            if child.name == "tr":
+                direct.append(child)
+            elif child.name in _TABLE_SECTION_TAGS:
+                if direct:
+                    yield direct
+                    direct = []
+                rows = cast(list[Tag], child("tr", recursive=False))
+                if child.name == "tfoot":
+                    footers.append(rows)
+                else:
+                    yield rows
+        if direct:
+            yield direct
+        yield from footers
 
     @staticmethod
     def _table_grid(tag: Tag) -> tuple[int, int, list[_TableRow]]:
         """Return the size of the grid of a table and the rows it holds.
 
         `_table_rows` decides which rows take part in the grid and which grid
-        row they start in; this method adds the cells and the width. The row
-        groups of the table (`thead`, `tbody`, `tfoot`) are unwrapped into the
-        table first.
+        row they start in; this method adds the cells and the width.
 
         Args:
             tag: The `<table>` element.
@@ -3871,17 +3910,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         Returns:
             The number of rows, the number of columns, and the rows of the grid.
         """
-        HTMLDocumentBackend._unwrap_table_sections(tag)
         num_rows, table_rows = HTMLDocumentBackend._table_rows(tag)
         grid_row_cell_spans: list[list[tuple[int, int]]] = [[] for _ in range(num_rows)]
         for table_row in table_rows:
-            cell_spans: list[tuple[int, int]] = []
-            for cell in table_row.cells:
-                col_span, row_span = HTMLDocumentBackend._get_cell_spans(cell)
-                if table_row.row_header:
-                    row_span -= 1
-                cell_spans.append((col_span, row_span))
-            grid_row_cell_spans[table_row.grid_row].extend(cell_spans)
+            grid_row_cell_spans[table_row.grid_row].extend(table_row.spans)
         num_cols = table_width(
             grid_row_cell_spans, max_width=_max_table_columns(num_rows)
         )
@@ -6062,12 +6094,14 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         return text
 
     @staticmethod
-    def _get_cell_spans(cell: Tag) -> tuple[int, int]:
+    def _get_cell_spans(cell: Tag, *, rows_left: int = 1) -> tuple[int, int]:
         """Extract colspan and rowspan values from a table cell tag.
 
         This function retrieves the 'colspan' and 'rowspan' attributes from a given
         table cell tag.
-        If the attribute does not exist, is not numeric, or is zero, it defaults to 1.
+        Missing or invalid spans and a zero colspan default to 1. A zero
+        rowspan reaches the end of the row group, including the current row.
+        Without row group information (JATS), keep the one-row fallback.
         Values above the HTML limits (1000 columns, 65534 rows) are clamped to them.
         """
         raw_spans: tuple[str, str] = (
@@ -6075,25 +6109,21 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             str(cell.get("rowspan", "1")),
         )
 
-        def _extract_num(s: str) -> int:
+        def _extract_num(s: str, zero: int = 1) -> int:
             if s and s[0].isnumeric():
                 match = re.search(r"\d+", s)
                 if match:
-                    # A span of 0 covers no grid position, so the cell drops out
-                    # of the table and the cells after it shift. HTML5 reads
-                    # rowspan="0" as "span to the end of the row group"; falling
-                    # back to 1 keeps the cell without implementing that rule.
                     digits = match.group().lstrip("0")
                     # Any value this long is above both span limits; skip
                     # converting very long digit strings to int.
                     if len(digits) > len(str(MAX_ROWSPAN)):
                         return MAX_ROWSPAN
-                    return max(int(digits or "0"), 1)
+                    return int(digits or "0") or zero
             return 1
 
         int_spans: tuple[int, int] = (
             clamp_span(_extract_num(raw_spans[0]), MAX_COLSPAN),
-            clamp_span(_extract_num(raw_spans[1]), MAX_ROWSPAN),
+            clamp_span(_extract_num(raw_spans[1], zero=rows_left), MAX_ROWSPAN),
         )
 
         return int_spans
