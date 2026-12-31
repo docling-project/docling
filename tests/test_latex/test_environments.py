@@ -468,7 +468,8 @@ def test_latex_algorithmic_statement_text_is_kept():
 
     codes = [item for item in doc.texts if isinstance(item, CodeItem)]
     assert len(codes) == 1
-    assert codes[0].text == "[a, b] = f()\n{\\bf Initialize} $x$"
+    # The group prints its content, and \bf sets the weight of that text.
+    assert codes[0].text == "[a, b] = f()\nInitialize $x$"
 
 
 def test_latex_algorithmic_comments_are_dropped():
