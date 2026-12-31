@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import logging
+import math
 import mimetypes
 import re
 import sys
@@ -1038,9 +1039,12 @@ class _BaseDoclingServiceClient:
             return None
 
         try:
-            return max(0.0, float(retry_after_header))
+            delay = float(retry_after_header)
         except ValueError:
             pass
+        else:
+            # Non-finite values are invalid retry delays, not sleep durations.
+            return max(0.0, delay) if math.isfinite(delay) else None
 
         try:
             retry_at = parsedate_to_datetime(retry_after_header)
