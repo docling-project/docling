@@ -850,3 +850,50 @@ def test_redirect_directive_after_the_start_stays_a_list_item():
     doc = _converter().convert(stream).document
 
     assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]
+
+
+@pytest.mark.parametrize(
+    ("caption_line", "expected_caption"),
+    [
+        ('|+ style="font-weight:bold" | Sales', "Sales"),
+        ('|+ class="sr-only" | Population by year', "Population by year"),
+        ("|+ Norm ||x|| values", "Norm ||x|| values"),
+        ('|+ style="font-weight:bold" | Norm ||x|| values', "Norm ||x|| values"),
+        ("  |+ Indented caption", "Indented caption"),
+        ("|-\n|+ Sales", "Sales"),
+        ("|+", ""),
+        ('|+ style="font-weight:bold" |', ""),
+    ],
+)
+def test_mediawiki_table_captions_with_attributes_and_double_pipes(
+    caption_line: str, expected_caption: str
+) -> None:
+    source = f'{{| class="wikitable"\n{caption_line}\n! A !! B\n|-\n| 1 || 2\n|}}'
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+
+    (table,) = doc.tables
+    assert table.caption_text(doc) == expected_caption
+    assert [[cell.text for cell in row] for row in table.data.grid] == [
+        ["A", "B"],
+        ["1", "2"],
+    ]
+
+
+def test_mediawiki_first_row_cell_starting_with_plus_is_not_a_caption() -> None:
+    source = (
+        '{| class="wikitable"\n'
+        "| Alpha\n"
+        '| style="text-align:right" |+12.5%\n'
+        "|-\n"
+        "| Beta\n"
+        '| style="text-align:right" |-3.1%\n'
+        "|}"
+    )
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+
+    (table,) = doc.tables
+    assert table.caption_text(doc) == ""
+    assert [[cell.text for cell in row] for row in table.data.grid] == [
+        ["Alpha", "+12.5%"],
+        ["Beta", "-3.1%"],
+    ]

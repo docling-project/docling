@@ -94,7 +94,6 @@ class _Tag:
     name: str
     attrs: dict[str, str]
     body: Sequence[Node]
-    marker: str
 
 
 @dataclass
@@ -205,7 +204,6 @@ def _tag(node: Syntax) -> _Tag:
         name=_plain(name_tokens).strip().lower(),
         attrs=attrs,
         body=_split(body[0], tokens.TagOpenClose)[0] if body else (),
-        marker=node.start.get("wiki_markup") or "",
     )
 
 
@@ -707,7 +705,7 @@ class _Renderer:
             href = urljoin(self.wiki_base, href)
         return _link(href, visible, allow_relative=True) if href else visible
 
-    def _render_tag(self, tag: _Tag, content: str | None = None) -> str:
+    def _render_tag(self, tag: _Tag) -> str:
         name = _EMPHASIS_ALIASES.get(tag.name, tag.name)
         if name in _HIDDEN_TAGS:
             return ""
@@ -728,14 +726,16 @@ class _Renderer:
             return f"<code>{escape(_plain(tag.body), quote=False)}</code>"
         if name == "table":
             return self._table(tag.body)
-        if content is None:
-            content = self.inlines(tag.body)
+        content = self.inlines(tag.body)
         if name == "a":
             return _link(tag.attrs.get("href", ""), content, allow_relative=True)
         if name == "ref":
             return f"<sup>{content}</sup>" if content else ""
         if name == "span":
             return content
+        if name == "caption":
+            caption = content.strip()
+            return f"<caption>{caption}</caption>" if caption else ""
         if name in _BLOCK_TAGS or name in _INLINE_TAGS or name in _TABLE_TAGS:
             attrs = ""
             if name in {"td", "th"}:
@@ -757,12 +757,7 @@ class _Renderer:
                 continue
             tag = _tag(node)
             if tag.name in {"td", "th"}:
-                content = self.inlines(tag.body)
-                # The tokenizer represents the |+ caption as an implicit cell.
-                if tag.marker == "|" and content.startswith("+"):
-                    output.append(f"<caption>{content[1:].strip()}</caption>")
-                else:
-                    cells.append(self._render_tag(tag, content))
+                cells.append(self._render_tag(tag))
                 continue
             if cells:
                 output.append("<tr>" + "".join(cells) + "</tr>")
