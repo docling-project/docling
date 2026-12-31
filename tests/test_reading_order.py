@@ -590,6 +590,21 @@ def test_captions_above_side_by_side_tables_pair_with_both():
     assert result == {2: [0], 3: [1]}
 
 
+def test_caption_next_to_picture_keeps_it_from_a_caption_further_away():
+    # Two captions above one picture, for example a caption that layout split
+    # in two. The caption next to the picture keeps it; the one above it may
+    # not take the picture by looking past the nearer caption.
+    elements = [
+        _box(0, DocItemLabel.CAPTION, 360.0, 380.0),
+        _box(1, DocItemLabel.CAPTION, 330.0, 350.0),
+        _box(2, DocItemLabel.PICTURE, 149.0, 320.0),
+    ]
+
+    result = ReadingOrderPredictor()._find_to_captions(elements)
+
+    assert result == {2: [1]}
+
+
 def _predicted_cids(elements: List[PageElement]) -> List[int]:
     return [
         e.cid
