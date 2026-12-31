@@ -1,8 +1,12 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import logging
+from contextlib import closing
+
 import pytest
 
+from docling.utils import pdf_markdown_links
 from docling.utils.pdf_markdown_links import (
     _apply_evidence,
     _MarkerEvidence,
@@ -220,12 +224,23 @@ def _citation_pdf(path, counts):
         b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"
     )
     for count in counts:
+        if isinstance(count, list):
+            annotations = b" ".join(
+                f"{6 + len(counts) + i} 0 R".encode() for i in count
+            )
+        else:
+            annotations = b"4 0 R " * count
         objects.append(
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 250] "
             b"/Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots ["
-            + b"4 0 R " * count
+            + annotations
             + b"] >>"
         )
+    if isinstance(counts[0], list):
+        for i in range(len(counts)):
+            objects.append(
+                objects[3].replace(b"/Dest [6 ", f"/Dest [{6 + i} ".encode())
+            )
     data = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, obj in enumerate(objects, 1):
@@ -243,7 +258,8 @@ def _citation_pdf(path, counts):
 
 
 @pytest.mark.parametrize("counts", [[1], [256], [257], [256] * 16, [256] * 17])
-def test_link_evidence_limits(tmp_path, counts):
+def test_link_evidence_limits(tmp_path, counts, caplog):
+    caplog.set_level(logging.INFO, logger=pdf_markdown_links.__name__)
     pytest.importorskip("pypdfium2")
     path = tmp_path / "links.pdf"
     _citation_pdf(path, counts)
@@ -262,6 +278,14 @@ def test_link_evidence_limits(tmp_path, counts):
         ] == [("7", "citation", 1, "authorexampl", "thepaper", "formored")]
     else:
         assert evidence == set()
+        limit = (
+            "document annotation limit (4096)"
+            if len(counts) > 16
+            else "page annotation limit (256)"
+        )
+        assert caplog.messages == [
+            f"Skipping PDF link restoration: {limit} exceeded on page {len(counts)}"
+        ]
 
 
 def test_common_prefix_keeps_unique_citation_context():
@@ -277,3 +301,28 @@ def test_common_prefix_keeps_unique_citation_context():
         repeated + "Read the paper [[7](#ref-7)] for more details.\n\n"
         '<a id="ref-7"></a>\n[7] Author Example. A useful reference.\n'
     )
+
+
+@pytest.mark.parametrize("shortfall", [0, 1])
+def test_link_budget_counts_evicted_targets(tmp_path, monkeypatch, caplog, shortfall):
+    pdfium = pytest.importorskip("pypdfium2")
+    path = tmp_path / "targets.pdf"
+    _citation_pdf(path, [[*range(17), 0]] + [0] * 16)
+    with pdfium.PdfDocument(path) as pdf:
+        with closing(pdf[0]) as page, closing(page.get_textpage()) as text:
+            count = text.count_chars()
+    # The 17th destination evicts page 1 from both 16-page caches.
+    limit = 2 * 18 * count - shortfall
+    monkeypatch.setattr(pdf_markdown_links, "_MAX_DOCUMENT_CHARS", limit)
+    caplog.set_level(logging.INFO, logger=pdf_markdown_links.__name__)
+    markdown = "Read the paper [7] for more details.\n\n[7] Author Example. URL https://example.org/ page."
+    if shortfall:
+        assert pdf_markdown_links.restore_pdf_markdown_links(path, markdown) == markdown
+        assert caplog.messages == [
+            f"Skipping PDF link restoration: document character limit ({limit}) exceeded"
+        ]
+    else:
+        assert sorted(item.target_page for item in _read_evidence(path)) == list(
+            range(1, 18)
+        )
+        assert not caplog.messages

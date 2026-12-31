@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 _MAX_PAGE_ANNOTATIONS = 256
 _MAX_DOCUMENT_ANNOTATIONS = 4096
 _MAX_PAGE_CHARS = 65536
+_MAX_DOCUMENT_CHARS = 1_048_576
 _MAX_ROW_CHARS = 1024
 _MAX_LABEL_LENGTH = 32
 _MAX_CONTEXT_HITS = 128
@@ -82,7 +83,20 @@ def _page_links(
         page = pdf[page_index]
         try:
             count = raw.FPDFPage_GetAnnotCount(page)
-            if not 0 <= count <= min(_MAX_PAGE_ANNOTATIONS, remaining):
+            if count > _MAX_PAGE_ANNOTATIONS or count > remaining:
+                scope, limit = (
+                    ("page", _MAX_PAGE_ANNOTATIONS)
+                    if count > _MAX_PAGE_ANNOTATIONS
+                    else ("document", _MAX_DOCUMENT_ANNOTATIONS)
+                )
+                _log.info(
+                    "Skipping PDF link restoration: %s annotation limit (%d) exceeded on page %d",
+                    scope,
+                    limit,
+                    page_index + 1,
+                )
+                return None
+            if count < 0:
                 return None
             if not count or page.get_rotation():
                 return links, count
@@ -268,8 +282,21 @@ def _reference_italics(
     return titles
 
 
+class _CharacterLimitExceeded(Exception):
+    pass
+
+
 def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
     evidence: set[_MarkerEvidence] = set()
+    remaining_chars = _MAX_DOCUMENT_CHARS
+    page_sizes: dict[int, int] = {}
+
+    def charge_read(index: int) -> None:
+        nonlocal remaining_chars
+        remaining_chars -= page_sizes[index]
+        if remaining_chars < 0:
+            raise _CharacterLimitExceeded
+
     with open_pdf(pdf_path) as pdf:
 
         @lru_cache(maxsize=16)
@@ -279,12 +306,16 @@ def _read_evidence(pdf_path: Path) -> set[_MarkerEvidence]:
                 closing(pdf[index]) as page,
                 closing(page.get_textpage()) as text,
             ):
-                if page.get_rotation() or not 0 < text.count_chars() <= _MAX_PAGE_CHARS:
+                count = text.count_chars()
+                if page.get_rotation() or not 0 < count <= _MAX_PAGE_CHARS:
                     return None
+                page_sizes[index] = count
+            charge_read(index)
             return _PageIndex(read_page_chars(pdf, index))
 
         @lru_cache(maxsize=16)
         def page_italics(index: int) -> dict[tuple[str, str], tuple[str, ...]]:
+            charge_read(index)
             return _reference_italics(pdf, index)
 
         with pypdfium2_lock:
@@ -642,6 +673,12 @@ def restore_pdf_markdown_links(pdf_path: Path, markdown: str) -> str:
 
     try:
         return _apply_evidence(markdown, _read_evidence(pdf_path))
+    except _CharacterLimitExceeded:
+        _log.info(
+            "Skipping PDF link restoration: document character limit (%d) exceeded",
+            _MAX_DOCUMENT_CHARS,
+        )
+        return markdown
     except (OSError, PdfiumError) as exc:
         _log.debug("PDF link evidence unavailable: %s", exc)
         return markdown
