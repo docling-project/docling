@@ -3,6 +3,7 @@
 
 import logging
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Dict, List, Optional, Union
@@ -117,7 +118,9 @@ class PageAssembleModel(BasePageModel):
         when the continuation is lowercase ("DNA-" / "binding"), or after an
         all-lowercase word when the continuation opens on an uppercase letter
         ("non-" / "Hodgkin"). There the hyphen belongs to the word, as it does
-        between two words listed in `compounds` ("well-" / "developed").
+        between two words listed in `compounds` ("well-" / "developed"). The
+        hyphen is also kept after a combining mark, such as the vowel signs of
+        Indic scripts ("कभी-" / "कभी"), where it is mostly part of a compound.
 
         The joined text is then normalized: a few typographic characters are
         replaced by ASCII equivalents and ligatures are expanded.
@@ -133,6 +136,9 @@ class PageAssembleModel(BasePageModel):
                 line_words = re.findall(r"\b[\w]+\b", line)
 
                 hyphen_attached_to_word = len(prev_line) > 1 and prev_line[-2].isalnum()
+                hyphen_after_mark = len(prev_line) > 1 and unicodedata.category(
+                    prev_line[-2]
+                ).startswith("M")
                 hyphen_after_uppercase_abbrev = (
                     len(prev_words)
                     and len(line_words)
@@ -160,7 +166,7 @@ class PageAssembleModel(BasePageModel):
                     not in compounds
                 ):
                     lines[ix] = prev_line[:-1]
-                elif not hyphen_attached_to_word:
+                elif not (hyphen_attached_to_word or hyphen_after_mark):
                     lines[ix] += " "
             else:
                 lines[ix] += " "
