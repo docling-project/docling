@@ -37,10 +37,12 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    FloatingItem,
     GroupItem,
     GroupLabel,
     ImageRef,
     NodeItem,
+    PictureItem,
     PictureMeta,
     RichTableCell,
     TableCell,
@@ -1088,7 +1090,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     def _add_figure_captions(
         self, doc: DoclingDocument, parent: NodeItem, node: etree._Element
-    ) -> None:
+    ) -> PictureItem:
         label_node = node.xpath("label")
         label: str | None = (
             JatsDocumentBackend._get_text(label_node[0]).strip() if label_node else ""
@@ -1135,7 +1137,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     description=DescriptionMetaField(text=description)
                 )
 
-        return
+        return picture
 
     def _load_figure_image(self, node: etree._Element) -> ImageRef | None:
         """Load an explicitly enabled local JATS figure image."""
@@ -1470,9 +1472,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _add_table_footnotes(
-        doc: DoclingDocument, table_item: TableItem, node: etree._Element
+        doc: DoclingDocument, table_item: FloatingItem, node: etree._Element
     ) -> None:
-        """Attach direct and grouped table footer notes as table FOOTNOTE items."""
+        """Attach direct and grouped footnotes to a table or its picture."""
         for fn in node.xpath("table-wrap-foot/fn | table-wrap-foot/fn-group/fn"):
             # Coalesce equivalent text runs (e.g. a literal <xref>) first.
             merged: list[InlineSegment] = []
@@ -1513,9 +1515,10 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             table_content_node = node.xpath("alternatives/table")[0]
         else:
             # A table published as an image, as PMC often does, is kept as a
-            # picture with its label and caption.
+            # picture with its label, caption, and footnotes.
             if node.xpath(_GRAPHIC_XPATH):
-                self._add_figure_captions(doc, parent, node)
+                picture = self._add_figure_captions(doc, parent, node)
+                self._add_table_footnotes(doc, picture, node)
             return
         table["content"] = etree.tostring(table_content_node).decode("utf-8")
 
