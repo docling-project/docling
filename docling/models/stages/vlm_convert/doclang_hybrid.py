@@ -34,8 +34,8 @@ from docling.models.inference_engines.vlm import VlmEngineInput, VlmEngineType
 from docling.models.stages.page_assemble.page_assemble_model import PageAssembleModel
 from docling.models.stages.script_position.script_position_model import _Page
 from docling.models.stages.vlm_convert.doclang_diagrams import (
+    DiagramPage,
     _space_cases,
-    diagram_latex,
 )
 from docling.models.stages.vlm_convert.doclang_inline import (
     _MATH_SIGNAL,
@@ -1315,11 +1315,11 @@ def promote_doclang_bookmarks(
 
 
 def reconcile_doclang_page(  # noqa: C901
-    page: Page,
+    diagrams: DiagramPage,
     document: DoclingDocument,
     model: VlmConvertModel,
-    result: ConversionResult,
 ) -> None:
+    page, result = diagrams.page, diagrams.result
     if page._backend is None or page.size is None:
         return
     cells = page._backend.get_visible_text_cells()
@@ -1417,7 +1417,7 @@ def reconcile_doclang_page(  # noqa: C901
             and native
             and _latex_text(item.text) != _math_text(native)
         ):
-            diagram = diagram_latex(page, bbox, result)
+            diagram = diagrams.latex(bbox)
             if diagram:
                 _replace_text(item, diagram)
                 corrected += 1

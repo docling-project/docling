@@ -22,7 +22,7 @@ from PIL import Image
 from docling.datamodel.base_models import Page
 from docling.datamodel.pipeline_options import VlmConvertOptions
 from docling.models.inference_engines.vlm import VlmEngineOutput, VlmEngineType
-from docling.models.stages.vlm_convert.doclang_diagrams import _array
+from docling.models.stages.vlm_convert.doclang_diagrams import DiagramPage, _array
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     _complete_case,
     _font_math_spans,
@@ -354,7 +354,9 @@ def _reconcile_region(monkeypatch, source, native, reply):
     model.options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
     model.engine = Mock(selected_engine_type=VlmEngineType.MLX)
     model.engine.predict_batch.return_value = [VlmEngineOutput(text=reply)]
-    reconcile_doclang_page(page, doc, model, Mock(input=Mock(_backend=None)))
+    reconcile_doclang_page(
+        DiagramPage(page, Mock(input=Mock(_backend=None))), doc, model
+    )
     return doc
 
 
@@ -473,7 +475,9 @@ def test_doclang_hybrid_reconciles_only_source_supported_crops(monkeypatch):
     model.engine = engine
     model.options = VlmConvertOptions.from_preset("granite_docling_v2_500m")
 
-    reconcile_doclang_page(page, doc, model, Mock(input=Mock(_backend=None)))
+    reconcile_doclang_page(
+        DiagramPage(page, Mock(input=Mock(_backend=None))), doc, model
+    )
 
     assert doc.texts[0].text == cells[0].text
     assert [item.text for item in doc.texts if isinstance(item, FormulaItem)] == [

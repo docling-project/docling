@@ -29,7 +29,7 @@ from docling.models.stages.reading_order.readingorder_model import (
     ReadingOrderOptions,
 )
 from docling.models.stages.script_position.script_position_model import _Page
-from docling.models.stages.vlm_convert.doclang_diagrams import diagram_latex
+from docling.models.stages.vlm_convert.doclang_diagrams import DiagramPage
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     _confirmed_formula,
     _crop_reply,
@@ -476,12 +476,12 @@ def _merge_derivations(
 
 
 def _recognize_displays(
-    page: Page,
+    diagrams: DiagramPage,
     doc: DoclingDocument,
     model: VlmConvertModel,
     pictures: bool,
-    result: ConversionResult,
 ) -> None:
+    page, result = diagrams.page, diagrams.result
     assert page.size is not None
     geometry = None
     merged = _merge_derivations(page, doc, result)
@@ -494,7 +494,7 @@ def _recognize_displays(
             continue
         native = item.orig
         box = item.prov[0].bbox.to_top_left_origin(page.size.height)
-        diagram = diagram_latex(page, box, result)
+        diagram = diagrams.latex(box)
         if diagram:
             _replace_text(item, diagram)
             continue
@@ -560,8 +560,9 @@ class NativeDocLang:
         self.order = ReadingOrderModel(ReadingOrderOptions())
 
     def convert(
-        self, result: ConversionResult, page: Page, prediction: LayoutPrediction
+        self, diagrams: DiagramPage, prediction: LayoutPrediction
     ) -> DoclingDocument | None:
+        page, result = diagrams.page, diagrams.result
         assert page._backend is not None
         visible = page._backend.get_visible_text_cells()
         if not visible:
@@ -588,7 +589,7 @@ class NativeDocLang:
         assert page.assembled is not None
         local = result.model_copy(update={"pages": [page], "assembled": page.assembled})
         doc = self.order(local)
-        _recognize_displays(page, doc, self.model, self.pictures, result)
+        _recognize_displays(diagrams, doc, self.model, self.pictures)
         count = _recognize_inline(page, doc, self.model, result)
         _log.info(
             "Page %s: native text, %s matched inline formulas", page.page_no, count

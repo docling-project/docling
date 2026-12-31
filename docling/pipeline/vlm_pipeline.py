@@ -67,6 +67,7 @@ from docling.models.stages.layout.layout_object_detection_model import (
     LayoutObjectDetectionModel,
 )
 from docling.models.stages.vlm_convert.doclang_diagrams import (
+    DiagramPage,
     preserve_unverified_displays,
     recover_picture_diagrams,
 )
@@ -459,7 +460,7 @@ class VlmPipeline(PaginatedPipeline):
 
     def _page_documents(
         self, conv_res: ConversionResult, pages: list[Page]
-    ) -> Generator[tuple[Page, DoclingDocument], None, None]:
+    ) -> Generator[tuple[DiagramPage, DoclingDocument], None, None]:
         options = self.pipeline_options.vlm_options
         if (
             isinstance(options, VlmConvertOptions)
@@ -476,7 +477,8 @@ class VlmPipeline(PaginatedPipeline):
             predictions = self.hybrid_layout_model.predict_layout(conv_res, pages)
             fallback = []
             for page, prediction in zip(pages, predictions, strict=True):
-                document = native.convert(conv_res, page, prediction)
+                diagrams = DiagramPage(page, conv_res)
+                document = native.convert(diagrams, prediction)
                 if document is None:
                     fallback.append(page)
                     continue
@@ -493,12 +495,15 @@ class VlmPipeline(PaginatedPipeline):
                         prediction,
                         max_pixels=backend.options.max_image_pixels,
                     )
-                yield page, document
+                yield diagrams, document
             pages = fallback
         if pages:
             for page in self._apply_on_pages(conv_res, pages):
                 if page.size is not None:
-                    yield page, self._finalize_page_document(conv_res, page)
+                    yield (
+                        DiagramPage(page, conv_res),
+                        self._finalize_page_document(conv_res, page),
+                    )
 
     def _process_page_batch(
         self,
@@ -510,7 +515,8 @@ class VlmPipeline(PaginatedPipeline):
         total_pages: int,
     ) -> None:
         try:
-            for page, document in self._page_documents(conv_res, page_batch):
+            for diagrams, document in self._page_documents(conv_res, page_batch):
+                page = diagrams.page
                 options = self.pipeline_options.vlm_options
                 if isinstance(options, VlmConvertOptions) and (
                     options.doclang.hybrid
@@ -518,7 +524,7 @@ class VlmPipeline(PaginatedPipeline):
                 ):
                     model = self.build_pipe[0]
                     assert isinstance(model, VlmConvertModel)
-                    reconcile_doclang_page(page, document, model, conv_res)
+                    reconcile_doclang_page(diagrams, document, model)
                     if self.pipeline_options.generate_picture_images:
                         backend = conv_res.input._backend
                         if isinstance(backend, PdfDocumentBackend):
@@ -544,7 +550,7 @@ class VlmPipeline(PaginatedPipeline):
                     options.doclang.hybrid or options.doclang.native_first
                 ):
                     restore_inline_math(page, document, conv_res)
-                    recover_picture_diagrams(page, document, conv_res)
+                    recover_picture_diagrams(diagrams, document)
                 self._enrich_page_document(conv_res, page, document)
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)

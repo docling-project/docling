@@ -125,6 +125,19 @@ keeps ordinary labels as text, and renders drawings at 216 DPI. If the grid
 is incomplete, Docling keeps the model's table. The SDK stores the pictures
 in `RichTableCell` references when `generate_picture_images=True`.
 
+## Export vector diagrams as LaTeX
+
+Use hybrid or native-first conversion to recover a commutative diagram from
+PDF text and vector paths. This example converts page 10 of a PDF.
+
+```bash
+docling convert paper.pdf --page-range 10 --doclang-native-first --to md --image-export-mode embedded
+```
+
+Docling writes a LaTeX array when it can match the labels and arrows to a grid.
+If a label is clipped or an arrow is ambiguous, Docling keeps the picture.
+Without either option, the CLI uses the standard Markdown export.
+
 ## Available local models
 
 By default, the vision-language models are running locally.

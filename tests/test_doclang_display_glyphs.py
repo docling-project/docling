@@ -17,6 +17,7 @@ from docling_core.types.doc.page import BoundingRectangle, TextCell
 from docling.datamodel.base_models import Page
 from docling.models.stages.script_position.script_position_model import _Page
 from docling.models.stages.vlm_convert import doclang_native
+from docling.models.stages.vlm_convert.doclang_diagrams import DiagramPage
 from docling.models.stages.vlm_convert.doclang_inline import (
     _font_derivation,
     _font_equivalences,
@@ -296,7 +297,7 @@ def test_overlapping_derivation_merges_verified_rows_and_annotation(monkeypatch)
     doc.add_text(label=DocItemLabel.TEXT, text="Next paragraph.")
     model = Mock()
 
-    doclang_native._recognize_displays(page, doc, model, True, Mock())
+    doclang_native._recognize_displays(DiagramPage(page, Mock()), doc, model, True)
 
     assert [item.text for item, _ in doc.iterate_items()] == [
         r"\begin{aligned}&\phantom{=}\mathscr{F}_{1}\\&=x_{1}&&\text{by the rule}\\&=y_{2}&&\text{by the result}\end{aligned}",

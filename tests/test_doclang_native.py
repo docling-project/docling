@@ -12,6 +12,7 @@ from docling.datamodel.base_models import LayoutPrediction, Page
 from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
 from docling.datamodel.vlm_prompts import DocLangTask
 from docling.models.stages.vlm_convert import doclang_native
+from docling.models.stages.vlm_convert.doclang_diagrams import DiagramPage
 from docling.models.stages.vlm_convert.doclang_hybrid import (
     _inline_spans,
     _insert_inline,
@@ -34,7 +35,7 @@ def test_unusable_layer_returns_page_to_full_conversion(text):
     primary = Mock()
     pipeline = NativeDocLang(primary, pictures=True)
 
-    assert pipeline.convert(Mock(), page, LayoutPrediction()) is None
+    assert pipeline.convert(DiagramPage(page, Mock()), LayoutPrediction()) is None
     assert page.assembled is None
     primary.engine.predict_batch.assert_not_called()
 
@@ -185,7 +186,9 @@ def test_display_crop_uses_pdf_evidence(monkeypatch, first, expected):
     predictions = Mock(return_value=first)
     monkeypatch.setattr(doclang_native, "_predict_formula", predictions)
 
-    _recognize_displays(page, doc, primary, True, Mock(input=Mock(_backend=None)))
+    _recognize_displays(
+        DiagramPage(page, Mock(input=Mock(_backend=None))), doc, primary, True
+    )
 
     predictions.assert_called_once()
     assert predictions.call_args.args[0] is primary
@@ -252,7 +255,9 @@ def test_failed_display_retries_only_verified_glyph_rows(
     monkeypatch.setattr(doclang_native, "_script_geometry", Mock(return_value=geometry))
     monkeypatch.setattr(doclang_native, "_predict_formula", Mock(return_value="x=3"))
 
-    _recognize_displays(page, doc, Mock(), True, Mock(input=Mock(_backend=None)))
+    _recognize_displays(
+        DiagramPage(page, Mock(input=Mock(_backend=None))), doc, Mock(), True
+    )
 
     if expected:
         assert [item.text for item in doc.texts] == [expected]

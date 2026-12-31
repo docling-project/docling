@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from docling_core.types.doc import (
@@ -22,12 +22,13 @@ from docling.backend.pdf_backend import iter_pdf_page_backends
 from docling.datamodel.base_models import InputFormat, Page
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.models.stages.vlm_convert.doclang_diagrams import (
+    DiagramPage,
     _array,
     _diagram_text,
     preserve_unverified_displays,
     recover_picture_diagrams,
 )
-from docling.utils.pdf_char_geometry import PdfChar
+from docling.utils.pdf_char_geometry import PdfChar, read_page_chars
 
 
 @pytest.fixture
@@ -229,6 +230,8 @@ def _write_square_pdf(path: Path, defect: str) -> None:
         ops.append("68 91 m 71 94 l 68 97 l S")
     elif defect == "ambiguous_head":
         ops.append("58 132 m 55 129 l 58 126 l S")
+    elif defect == "path_limit":
+        ops.extend(["150 140 m 160 140 l S"] * 4096)
     elif defect == "crosses_crop":
         ops.append("125 95 m 155 115 l S")
     stream = "\n".join(ops).encode()
@@ -273,6 +276,7 @@ def _write_square_pdf(path: Path, defect: str) -> None:
         "unexplained_head",
         "ambiguous_head",
         "crosses_crop",
+        "path_limit",
         "clipped",
         "extra_child",
     ],
@@ -347,7 +351,7 @@ def test_picture_recovery_requires_complete_pdf_geometry(tmp_path, case):
             page = Page(page_no=2, size=size, parsed_page=backend.get_segmented_page())
             page._backend = backend
             try:
-                recover_picture_diagrams(page, doc, result)
+                recover_picture_diagrams(DiagramPage(page, result), doc)
             finally:
                 backend.unload()
     finally:
@@ -507,3 +511,37 @@ def test_diagram_preserves_balanced_parenthesized_labels(label, expected):
 def test_diagram_rejects_unsupported_calligraphic_letters(font, letter):
     char = PdfChar(letter, 10, 10, 15, 20, 12, 10, True, font)
     assert _diagram_text([char]) is None
+
+
+def test_two_picture_candidates_read_page_once(tmp_path):
+    pdf = tmp_path / "candidates.pdf"
+    _write_square_pdf(pdf, "caption_only")
+    source = InputDocument(
+        path_or_stream=pdf,
+        format=InputFormat.PDF,
+        backend=ThreadedDoclingParseDocumentBackend,
+    )
+    result = ConversionResult(input=source)
+    doc = DoclingDocument(name="candidates")
+    size = Size(width=180, height=180)
+    doc.add_page(page_no=1, size=size)
+    for right in (111, 135):
+        box = BoundingBox(l=20, t=30, r=right, b=125)
+        doc.add_picture(prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 0)))
+    try:
+        for backend in iter_pdf_page_backends(source._backend, [2]):
+            page = Page(page_no=2, size=size, parsed_page=backend.get_segmented_page())
+            page._backend = backend
+            try:
+                with patch(
+                    "docling.models.stages.vlm_convert.doclang_diagrams.read_page_chars",
+                    wraps=read_page_chars,
+                ) as read:
+                    recover_picture_diagrams(DiagramPage(page, result), doc)
+            finally:
+                backend.unload()
+    finally:
+        source._backend.unload()
+    assert [pic.prov[0].bbox.r for pic in doc.pictures] == [111]
+    assert isinstance(doc.body.children[1].resolve(doc), FormulaItem)
+    assert read.call_count == 1

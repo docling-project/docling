@@ -10,18 +10,28 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     ImageRefMode,
+    PictureClassificationMetaField,
+    PictureMeta,
     ProvenanceItem,
     RichTableCell,
     Size,
     TableData,
 )
+from docling_core.types.doc.document import PictureClassificationPrediction
 from docling_core.types.doc.page import BoundingRectangle, TextCell
 from PIL import Image, ImageDraw
+from typer.testing import CliRunner
 
 from docling.backend.pdf_backend import PdfDocumentBackend
-from docling.cli.main import _save_markdown
-from docling.datamodel.base_models import InputFormat, Page, VlmPrediction
+from docling.cli.main import _save_markdown, app
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    InputFormat,
+    Page,
+    VlmPrediction,
+)
 from docling.datamodel.pipeline_options import DocLangOptions, VlmConvertOptions
+from docling.models.stages.vlm_convert.doclang_diagrams import DiagramPage
 from docling.models.stages.vlm_convert.doclang_tables import (
     _grid,
     restore_table_diagrams,
@@ -137,6 +147,67 @@ def diagram_page():
     return page, doc
 
 
+@pytest.mark.parametrize("option", [None, "--doclang-hybrid", "--doclang-native-first"])
+def test_doclang_picture_export_requires_opt_in(tmp_path, monkeypatch, option):
+    doc = DoclingDocument(name="chart")
+    doc.add_page(page_no=1, size=Size(width=100, height=100))
+    picture = doc.add_picture(
+        prov=ProvenanceItem(
+            page_no=1, bbox=BoundingBox(l=10, t=10, r=90, b=70), charspan=(0, 0)
+        )
+    )
+    picture.meta = PictureMeta(
+        classification=PictureClassificationMetaField(
+            predictions=[
+                PictureClassificationPrediction(
+                    class_name="bar_chart", confidence=0.99, created_by="classifier"
+                )
+            ]
+        )
+    )
+    caption = doc.add_text(
+        label=DocItemLabel.CAPTION,
+        text="Figure 1: caption",
+        parent=picture,
+        prov=ProvenanceItem(
+            page_no=1, bbox=BoundingBox(l=10, t=75, r=90, b=85), charspan=(0, 17)
+        ),
+    )
+    picture.captions.append(caption.get_ref())
+    page = Page(page_no=1)
+    page.predictions.vlm_response = VlmPrediction(text="<doclang><picture/></doclang>")
+    source = tmp_path / "chart.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    result = SimpleNamespace(
+        document=doc,
+        pages=[page],
+        status=ConversionStatus.SUCCESS,
+        input=SimpleNamespace(format=InputFormat.PDF, file=source),
+    )
+    monkeypatch.setattr(
+        "docling.document_converter.DocumentConverter.convert_all",
+        lambda *args, **kwargs: [result],
+    )
+    args = [
+        str(source),
+        "--image-export-mode",
+        "placeholder",
+        "--vlm-model",
+        "granite_docling_v2_500m",
+        "--output",
+        str(tmp_path),
+    ]
+    if option:
+        args.append(option)
+    run = CliRunner().invoke(app, args)
+    assert run.exit_code == 0, run.output
+    markdown = (tmp_path / "chart.md").read_text()
+    if option:
+        assert markdown == "<!-- image -->\n\nFigure 1: caption"
+    else:
+        assert markdown == "Figure 1: caption\n\n<!-- image -->\n\nBar chart"
+
+
 @pytest.mark.parametrize("native_first", [False, True])
 def test_embedded_diagrams_keep_native_labels_and_spans(
     diagram_page, tmp_path, native_first
@@ -155,7 +226,6 @@ def test_embedded_diagrams_keep_native_labels_and_spans(
     pipeline.build_pipe = [Mock(spec=VlmConvertModel)]
     pipeline.enrichment_pipe = []
     pipeline.hybrid_layout_model = None
-    pipeline._page_documents = Mock(return_value=[(page, doc)])
     backend = Mock(spec=PdfDocumentBackend)
     backend.options = SimpleNamespace(max_image_pixels=10000)
     table = doc.tables[0]
@@ -167,6 +237,7 @@ def test_embedded_diagrams_keep_native_labels_and_spans(
             format=InputFormat.PDF, file=tmp_path / "missing.pdf", _backend=backend
         ),
     )
+    pipeline._page_documents = Mock(return_value=[(DiagramPage(page, result), doc)])
     pipeline._process_page_batch(
         conv_res=result,
         page_batch=[page],
@@ -175,7 +246,7 @@ def test_embedded_diagrams_keep_native_labels_and_spans(
         total_pages=1,
     )
     filename = tmp_path / "table.md"
-    _save_markdown(result, filename, ImageRefMode.EMBEDDED, native_first)
+    _save_markdown(result, filename, ImageRefMode.EMBEDDED, doclang_recovery=True)
     markdown = filename.read_text()
     cell = table.data.grid[1][1]
 

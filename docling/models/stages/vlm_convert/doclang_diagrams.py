@@ -4,6 +4,8 @@
 import logging
 import re
 from collections import Counter
+from dataclasses import dataclass
+from functools import cached_property
 from itertools import pairwise
 
 from docling_core.types.doc import (
@@ -38,6 +40,7 @@ from docling.utils.pdf_char_geometry import (
 )
 
 _log = logging.getLogger(__name__)
+_MAX_PAGE_PATHS = 4096
 
 
 def _arrow(line: BoundingBox, heads: list[BoundingBox]) -> str | None:
@@ -352,102 +355,124 @@ def _diagram_lines(
     return vertical, horizontal, len(inside)
 
 
-def diagram_latex(page: Page, box: BoundingBox, result: ConversionResult) -> str | None:
-    backend = result.input._backend
-    if page._backend is None or backend is None or not pypdfium2_available():
-        return None
-    lines = page._backend.get_shape_lines()
-    if not lines:
-        return None
-    vertical, horizontal, count = _diagram_lines(lines, box)
-    if len(vertical) > 32 or not 2 <= len(horizontal) <= 64:
-        return None
-    if count != len(vertical) + len(horizontal) or any(
-        bitmap.overlaps(box) for bitmap in page._backend.get_bitmap_rects()
-    ):
-        return None
-    parsed = page._backend.get_segmented_page()
-    if parsed is None:
-        return None
-    password = (
-        backend.options.password
-        if isinstance(backend.options, PdfBackendOptions)
-        else None
-    )
-    try:
-        import pypdfium2.raw as raw
+@dataclass
+class DiagramPage:
+    page: Page
+    result: ConversionResult
 
-        with open_pdf(
-            backend.path_or_stream, password.get_secret_value() if password else None
-        ) as pdf:
-            geometry = _Page(read_page_chars(pdf, page.page_no - 1))
-            if geometry.page.rotation:
-                return None
-            height = geometry.page.display_size.height
-            heads: list[BoundingBox] = []
-            shafts = vertical + horizontal
-            with pypdfium2_lock:
-                p = pdf[page.page_no - 1]
-                try:
-                    for path in p.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
-                        left, bottom, right, top = geometry.page.to_display_frame(
-                            path.get_bounds()
-                        )
-                        bounds = BoundingBox(
-                            l=left, t=height - top, r=right, b=height - bottom
-                        )
-                        if not bounds.overlaps(box):
-                            continue
-                        if not (
-                            box.l <= bounds.l <= bounds.r <= box.r
-                            and box.t <= bounds.t <= bounds.b <= box.b
-                        ):
-                            return None
-                        if (
-                            1 < min(bounds.width, bounds.height)
-                            and max(bounds.width, bounds.height) < 10
-                        ):
-                            heads.append(bounds)
-                            if len(heads) > 2 * count:
-                                return None
-                            continue
-                        candidates = [
-                            line
-                            for line in shafts
-                            if all(
-                                abs(a - b) <= 1
-                                for a, b in zip(
-                                    line.as_tuple(), bounds.as_tuple(), strict=True
-                                )
-                            )
-                        ]
-                        if len(candidates) != 1:
-                            return None
-                        shafts.remove(candidates[0])
-                    if shafts:
-                        return None
-                finally:
-                    p.close()
-    except Exception as exc:
-        _log.debug("Diagram geometry unavailable: %s", exc)
-        return None
-    native = []
-    for word in parsed.word_cells:
-        bounds = word.rect.to_bounding_box().to_top_left_origin(height)
-        if not bounds.overlaps(box):
-            continue
-        if bounds.intersection_over_self(box) < 0.99:
+    @cached_property
+    def _geometry(
+        self,
+    ) -> tuple[_Page, list[BoundingBox], BoundingBoxSpatialIndex] | None:
+        backend = self.result.input._backend
+        if backend is None or not pypdfium2_available():
             return None
-        native.append("".join(word.text.split()))
-    labels = _diagram_labels(geometry, box, height, "".join(native))
-    if labels is None:
-        return None
-    return _array(vertical, horizontal, heads, labels)
+        password = (
+            backend.options.password
+            if isinstance(backend.options, PdfBackendOptions)
+            else None
+        )
+        try:
+            import pypdfium2.raw as raw
+
+            with open_pdf(
+                backend.path_or_stream,
+                password.get_secret_value() if password else None,
+            ) as pdf:
+                geometry = _Page(read_page_chars(pdf, self.page.page_no - 1))
+                if geometry.page.rotation:
+                    return None
+                height = geometry.page.display_size.height
+                paths: list[BoundingBox] = []
+                index = BoundingBoxSpatialIndex()
+                with pypdfium2_lock:
+                    p = pdf[self.page.page_no - 1]
+                    try:
+                        for path in p.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
+                            if len(paths) >= _MAX_PAGE_PATHS:
+                                return None
+                            left, bottom, right, top = geometry.page.to_display_frame(
+                                path.get_bounds()
+                            )
+                            bounds = BoundingBox(
+                                l=left, t=height - top, r=right, b=height - bottom
+                            )
+                            index.insert(len(paths), bounds)
+                            paths.append(bounds)
+                    finally:
+                        p.close()
+                return geometry, paths, index
+        except Exception as exc:
+            _log.debug("Diagram geometry unavailable: %s", exc)
+            return None
+
+    def latex(self, box: BoundingBox) -> str | None:
+        backend = self.page._backend
+        if backend is None or self.result.input._backend is None:
+            return None
+        lines = backend.get_shape_lines()
+        if not lines:
+            return None
+        vertical, horizontal, count = _diagram_lines(lines, box)
+        if len(vertical) > 32 or not 2 <= len(horizontal) <= 64:
+            return None
+        if count != len(vertical) + len(horizontal) or any(
+            bitmap.overlaps(box) for bitmap in backend.get_bitmap_rects()
+        ):
+            return None
+        parsed = backend.get_segmented_page()
+        if parsed is None or self._geometry is None:
+            return None
+        geometry, paths, index = self._geometry
+        height = geometry.page.display_size.height
+        heads: list[BoundingBox] = []
+        shafts = vertical + horizontal
+        for i in index.intersection(box):
+            bounds = paths[i]
+            if not bounds.overlaps(box):
+                continue
+            if not (
+                box.l <= bounds.l <= bounds.r <= box.r
+                and box.t <= bounds.t <= bounds.b <= box.b
+            ):
+                return None
+            if (
+                1 < min(bounds.width, bounds.height)
+                and max(bounds.width, bounds.height) < 10
+            ):
+                heads.append(bounds)
+                if len(heads) > 2 * count:
+                    return None
+                continue
+            candidates = [
+                line
+                for line in shafts
+                if all(
+                    abs(a - b) <= 1
+                    for a, b in zip(line.as_tuple(), bounds.as_tuple(), strict=True)
+                )
+            ]
+            if len(candidates) != 1:
+                return None
+            shafts.remove(candidates[0])
+        if shafts:
+            return None
+        native = []
+        for word in parsed.word_cells:
+            bounds = word.rect.to_bounding_box().to_top_left_origin(height)
+            if not bounds.overlaps(box):
+                continue
+            if bounds.intersection_over_self(box) < 0.99:
+                return None
+            native.append("".join(word.text.split()))
+        labels = _diagram_labels(geometry, box, height, "".join(native))
+        if labels is None:
+            return None
+        return _array(vertical, horizontal, heads, labels)
 
 
-def recover_picture_diagrams(
-    page: Page, document: DoclingDocument, result: ConversionResult
-) -> None:
+def recover_picture_diagrams(diagrams: DiagramPage, document: DoclingDocument) -> None:
+    page = diagrams.page
     if page.size is None:
         return
     for picture in list(document.pictures):
@@ -501,7 +526,7 @@ def recover_picture_diagrams(
         else:
             if len(formulas) > 1 or len(captions) != len(picture.captions):
                 continue
-            latex = diagram_latex(page, crop, result)
+            latex = diagrams.latex(crop)
             if latex is None:
                 continue
             # Keep the original caption subtrees, including their inline math.
