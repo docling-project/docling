@@ -685,6 +685,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         self.pptx_to_pdf_converter_init: bool = False
         self._render_charts: bool = False
         self._metafile_hint_emitted: bool = False
+        self._layout_placeholder_cache: dict[tuple[Any, int], Any] = {}
 
         self.pptx_obj: Optional[presentation.Presentation] = None
         self.valid: bool = False
@@ -1191,11 +1192,16 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         if shape.is_placeholder:
             idx = shape.placeholder_format.idx
             layout = shape.part.slide.slide_layout
-            layout_ph = None
-            try:
-                layout_ph = layout.placeholders.get(idx)
-            except Exception:
-                layout_ph = None
+            # python-pptx walks all shapes of the layout to find the placeholder,
+            # so find it once for each layout and idx.
+            cache_key = (layout.part, idx)
+            if cache_key not in self._layout_placeholder_cache:
+                try:
+                    layout_ph = layout.placeholders.get(idx)
+                except Exception:
+                    layout_ph = None
+                self._layout_placeholder_cache[cache_key] = layout_ph
+            layout_ph = self._layout_placeholder_cache[cache_key]
 
             if layout_ph is not None:
                 layout_tx = layout_ph._element.find(

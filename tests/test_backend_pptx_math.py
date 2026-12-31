@@ -196,3 +196,59 @@ def test_omml_unicode_symbols_use_math_mode(omml_text: str, expected: str) -> No
         (DocItemLabel.FORMULA, expected)
     ]
     assert expected in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("border_box_xml", "expected"),
+    [
+        pytest.param(
+            "<m:borderBox><m:e><m:r><m:t>E=mc^2</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{E=mc^2}",
+            id="boxed",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            '<m:hideTop m:val="1"/><m:hideBot m:val="1"/>'
+            '<m:hideLeft m:val="1"/><m:hideRight m:val="1"/>'
+            "</m:borderBoxPr>"
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="hidden-sides",
+        ),
+    ],
+)
+def test_border_box_equation_uses_shared_omml_converter(
+    border_box_xml: str, expected: str
+) -> None:
+    doc = _convert_paragraph(f"<a14:m><m:oMath>{border_box_xml}</m:oMath></a14:m>")
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    ("omml_text", "expected"),
+    [
+        pytest.param("если x>0", "если x > 0", id="cyrillic"),
+        pytest.param("größe", "größe", id="german"),
+        pytest.param("fűtés", "fűtés", id="hungarian"),
+        pytest.param("1.54 Å", "1.54 Å", id="angstrom"),
+        pytest.param("ƒ(x)", "ƒ(x)", id="florin"),
+        pytest.param("Ώρα", r"Ώ \rho  \alpha", id="greek-accented-capital"),
+        pytest.param(
+            "ɛ+\u03d2+ΐ",
+            r"\varepsilon + \Upsilon + \acute{\ddot{\iota}}",
+            id="math-letters",
+        ),
+        pytest.param("\u0391+ﬁ", "A + fi", id="plain-replacements"),
+    ],
+)
+def test_omml_letters_never_use_text_mode_macros(omml_text: str, expected: str) -> None:
+    doc = _convert_paragraph(_equation(omml_text))
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
