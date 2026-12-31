@@ -239,7 +239,11 @@ class ApiVlmEngineOptions(BaseVlmEngineOptions):
 
     params: Dict[str, Any] = Field(
         default_factory=dict,
-        description="Additional API parameters (model, max_tokens, etc.)",
+        description=(
+            "Additional API parameters (model, max_tokens, etc.). Streaming "
+            "requests ask the server for token usage; set `stream_options` to "
+            "`None` if the server rejects that field."
+        ),
     )
 
     timeout: float = Field(default=60.0, description="Request timeout in seconds")

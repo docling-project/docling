@@ -49,6 +49,23 @@ from docling.utils.markdown_math import create_markdown_parser
             '<math display="block">r\u00b2</math>, and '
             '<math display="block">E</math>.',
         ),
+        (
+            r"\\$x+1$ and \\$$a=1$$ and \\\(y\) and \\\[z_1\]",
+            r'\<math>x+1</math> and \<math display="block">a=1</math> '
+            r'and \<math>y</math> and \<math display="block">z_1</math>',
+        ),
+        (
+            r"\$x+1$ and \\\$y+1$",
+            r"$x+1$ and \$y+1$",
+        ),
+        (
+            r"\$a$b$ and \\\$c$d$",
+            r"$a<math>b</math> and \$c<math>d</math>",
+        ),
+        (
+            r"$$a=1\\$$ and $$b=2\\\$$ and $c\\$",
+            r'<math display="block">a=1\\</math> and $$b=2\$$ and <math>c\\</math>',
+        ),
     ],
 )
 def test_inline_math_preserves_native_text_syntax(source: str, expected: str) -> None:
