@@ -12,7 +12,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel, RichT
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.backend.utils.table_spans import MAX_COLSPAN
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -78,6 +78,193 @@ def test_latex_table_cell_drops_source_linebreaks():
 
     assert len(doc.tables) == 1
     assert [cell.text for cell in doc.tables[0].data.table_cells] == ["first second"]
+
+
+def _convert_latex(latex_content: bytes) -> DoclingDocument:
+    stream = BytesIO(latex_content)
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="table.tex",
+    )
+    return LatexDocumentBackend(in_doc=in_doc, path_or_stream=stream).convert()
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        rb"\cline{1-2}",
+        rb"\cmidrule(lr){1-2}",
+        rb"\cmidrule[0.5pt](lr){1-2}",
+        rb"\hline\rule{0pt}{2ex}",
+        rb"\specialrule{1pt}{2pt}{2pt}",
+        rb"\midrule[0.5pt]",
+    ],
+)
+def test_table_rule_arguments_are_not_cell_text(rule: bytes):
+    doc = _convert_latex(
+        b"\\documentclass{article}\\usepackage{booktabs}\\begin{document}"
+        b"\\begin{tabular}{cc}A & B \\\\ "
+        + rule
+        + b" C & D\\end{tabular}\\end{document}"
+    )
+
+    assert len(doc.tables) == 1
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert "C" in cells
+    assert "D" in cells
+    joined = " ".join(cells)
+    for leftover in ("1-2", "0pt", "2ex", "1pt", "(lr)", "[0.5pt]"):
+        assert leftover not in joined
+
+
+def test_addlinespace_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace[2pt]
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
+
+
+def test_addlinespace_without_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        rb"Ours & \cellcolor{green!25}79.3",
+        rb"Ours & \cellcolor[HTML]{EFEFEF}\textbf{79.3}",
+        rb"\rowcolor{gray!20} Ours & 79.3",
+        rb"\rowcolor[gray]{0.9}[2pt][2pt] Ours & 79.3",
+        rb"\arrayrulecolor{gray}\midrule\arrayrulecolor[gray]{0} Ours & 79.3",
+        rb"\doublerulesepcolor{gray} Ours & 79.3",
+        rb"Ours & \best{79.3}",
+    ],
+)
+def test_table_color_arguments_are_not_cell_text(row: bytes):
+    doc = _convert_latex(
+        b"\\documentclass{article}\\usepackage[table]{xcolor}"
+        b"\\newcommand{\\best}[1]{\\cellcolor{green!25}#1}\\begin{document}"
+        b"\\begin{tabular}{lc}Model & Top-1 \\\\ "
+        + row
+        + b"\\end{tabular}\\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1", "Ours", "79.3"]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (rb"\phantom{0}9.1", "9.1"),
+        (rb"9.1\phantom{0}", "9.1"),
+        (rb"5\phantom{$^{*}$}", "5"),
+        (rb"\textbf{\phantom{0}9.1}", "9.1"),
+        (rb"\zero9.1", "9.1"),
+        (rb"\hphantom{0}9.1\vphantom{X}", "9.1"),
+    ],
+)
+def test_phantom_arguments_are_not_read(body: bytes, expected: str):
+    doc = _convert_latex(
+        rb"\documentclass{article}\newcommand{\zero}{\phantom{0}}\begin{document}"
+        + body
+        + rb"\begin{tabular}{ll}"
+        + body
+        + rb" & x\end{tabular}\end{document}"
+    )
+
+    assert doc.texts[-1].text == expected
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [expected, "x"]
+
+
+def test_table_cell_keeps_brackets_after_cellcolor():
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}"
+        rb"\begin{tabular}{lc}Ours & \cellcolor{green!25}[12.3, 15.1]\end{tabular}"
+        rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Ours", "[12.3, 15.1]"]
+
+
+@pytest.mark.parametrize("star", [b"", b"*"])
+def test_rowcolors_arguments_are_not_body_text(star: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}Before \rowcolors"
+        + star
+        + rb"[\hline]{2}{gray!10}{white} after.\end{document}"
+    )
+
+    assert " ".join(doc.texts[-1].text.split()) == "Before after."
+
+
+def test_rule_arguments_are_not_body_text():
+    doc = _convert_latex(
+        b"\\documentclass{article}\\begin{document}"
+        b"Before \\cmidrule(lr){2-3} after\\end{document}"
+    )
+
+    markdown = doc.export_to_markdown()
+    assert "Before" in markdown
+    assert "after" in markdown
+    assert "(lr)" not in markdown
+    assert "2-3" not in markdown
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        rb"\begin{tabular}[t]{lc}Model & Top-1\end{tabular}",
+        rb"\begin{tabular*}{\textwidth}[t]{lc}Model & Top-1\end{tabular*}",
+        rb"\begin{tabular}{lc}\begin{tabular}[c]{@{}c@{}}Model\end{tabular} & Top-1"
+        rb"\end{tabular}",
+    ],
+)
+def test_table_position_is_not_cell_text(table: bytes):
+    doc = _convert_latex(
+        rb"\documentclass{article}\begin{document}" + table + rb"\end{document}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["Model", "Top-1"]
 
 
 def test_latex_table_cells_keep_inline_formulas():
@@ -600,3 +787,44 @@ def test_latex_span_macros_optional_args_shorthand_nesting_and_math():
     assert table.grid[3][0].text == "A"
     assert table.grid[3][1].text == "B"
     assert "x^2" in doc.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        rb"\textbf{\multirow{2}{*}{75.1}}",
+        rb"{\multirow{2}{*}{75.1}}",
+        rb"{\bf \multirow{2}{*}{75.1}}",
+        rb"\textbf{\textit{\multirow{2}{*}{75.1}}}",
+        rb"\multicolumn{1}{c}{\textbf{\multirow{2}{*}{75.1}}}",
+    ],
+)
+def test_latex_multirow_in_text_style(cell: bytes):
+    """A styled \\multirow spans rows and keeps its arguments out of the text."""
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\usepackage{multirow}\begin{document}"
+        rb"\begin{tabular}{lll}RAG & " + cell + rb" & 5 \\ BART & & 6 \\"
+        rb"\end{tabular}\end{document}"
+    )
+    table = doc.tables[0]
+
+    assert [(c.text, c.row_span) for c in table.data.table_cells] == [
+        ("RAG", 1),
+        ("75.1", 2),
+        ("5", 1),
+        ("BART", 1),
+        ("6", 1),
+    ]
+
+
+def test_latex_multirow_with_other_group_content():
+    """Text beside a \\multirow in the same group is not lost."""
+    doc = _convert_latex_table(
+        rb"\documentclass{article}\usepackage{multirow}\begin{document}"
+        rb"\begin{tabular}{lll}RAG & {\multirow{2}{*}{a} b} & 5 \\ BART & & 6 \\"
+        rb"\end{tabular}\end{document}"
+    )
+    table = doc.tables[0]
+
+    text = table.data.table_cells[1].text
+    assert "a" in text and "b" in text

@@ -203,6 +203,48 @@ def test_jats_structured_abstract_sections_are_preserved():
     assert "Methods" in heading_texts
 
 
+def test_jats_nested_abstract_section_keeps_its_parent_and_text():
+    doc = convert_jats_article_meta(
+        """
+      <title-group><article-title>Trial</article-title></title-group>
+      <abstract>
+        <sec>
+          <title>Methods</title>
+          <sec><title>Recruitment</title><p>Seven enrolled.</p></sec>
+          <sec><title>Empty</title></sec>
+        </sec>
+        <sec><title>Results</title><p>Five completed.</p></sec>
+      </abstract>
+"""
+    )
+
+    items = {item.text: item for item in doc.texts}
+    assert items["Methods"].parent == items["Abstract"].get_ref()
+    assert items["Recruitment"].parent == items["Methods"].get_ref()
+    assert items["Seven enrolled."].parent == items["Recruitment"].get_ref()
+    assert items["Results"].parent == items["Abstract"].get_ref()
+    assert "Empty" not in items
+    assert doc.export_to_markdown().split("\n\n") == [
+        "# Trial",
+        "## Abstract",
+        "### Methods",
+        "#### Recruitment",
+        "Seven enrolled.",
+        "### Results",
+        "Five completed.",
+    ]
+
+
+def test_jats_deep_abstract_keeps_the_last_paragraph_and_body():
+    sections = "<sec><title>Section</title>" * 101
+    doc = convert_jats_article_meta(
+        "<title-group><article-title>Trial</article-title></title-group>"
+        f"<abstract>{sections}<p>Deep text.</p>{'</sec>' * 101}</abstract>",
+        body="<p>Article text.</p>",
+    )
+    assert [item.text for item in doc.texts[-2:]] == ["Deep text.", "Article text."]
+
+
 def test_jats_plain_abstract_styling_is_preserved():
     doc = convert_jats_article_meta(
         """
@@ -1596,6 +1638,36 @@ def test_jats_table_published_as_image_embeds_image_when_enabled(
     image = pictures[0].get_image(doc)
     assert image is not None
     assert image.getpixel((0, 0)) == (0, 0, 255)
+
+
+def test_jats_citation_keeps_group_and_literal_authors_in_order() -> None:
+    doc = convert_jats_body(
+        "<ref-list><ref><element-citation>"
+        '<person-group person-group-type="author">'
+        "<collab>North <italic>Sea</italic> Consortium</collab>"
+        "<name><surname>Smith</surname><given-names>A</given-names></name>"
+        "<string-name>Lee, J</string-name><etal/>"
+        "</person-group><article-title>Protocol</article-title>"
+        "<year>2020</year></element-citation></ref></ref-list>"
+    )
+    entries = [item.text for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    assert len(entries) == 1
+    expected = "North Sea Consortium, Smith A, Lee, J, et al"
+    assert entries[0].startswith(expected)
+    assert expected in doc.export_to_markdown()
+
+
+def test_jats_citation_uses_one_rendering_per_name() -> None:
+    doc = convert_jats_body(
+        "<ref-list><ref><element-citation><person-group>"
+        "<collab-name>Open Standards Board</collab-name>"
+        "<name-alternatives><name><surname>Chen</surname></name>"
+        "<name><surname>Alternate</surname></name></name-alternatives>"
+        "</person-group><source>Report</source></element-citation></ref></ref-list>"
+    )
+    rendered = doc.export_to_markdown()
+    assert "Open Standards Board, Chen" in rendered
+    assert "Alternate" not in rendered
 
 
 def test_jats_element_citation_surname_only_does_not_crash():

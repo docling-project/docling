@@ -24,7 +24,13 @@ MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
 MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
 
-MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"])
+MACROS_CITATION_VARIANTS = frozenset(
+    ["citealt", "citeauthor", "citeyear", "pageref", "autoref", "cref", "Cref", "vref"]
+)
+
+MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"]) | (
+    MACROS_CITATION_VARIANTS
+)
 
 MACROS_COLOR = frozenset(["color", "definecolor", "colorlet"])
 
@@ -110,6 +116,8 @@ MACROS_IGNORED = frozenset(
         "DeclareMathSymbol",
         "setlength",
         "setcounter",
+        "addtocounter",
+        "stepcounter",
         "addtolength",
         "color",
         "definecolor",
@@ -151,6 +159,21 @@ MACROS_IGNORED = frozenset(
         "hyphenation",
         "overfullrule",
         "protect",
+        # Drawing commands. Their arguments are lengths and column ranges, not
+        # text. pylatexenc only drops them when the argument spec is known.
+        "cline",
+        "cmidrule",
+        "toprule",
+        "midrule",
+        "bottomrule",
+        "specialrule",
+        "rule",
+        # Table colors, dropped for the same reason.
+        "cellcolor",
+        "rowcolor",
+        "rowcolors",
+        "arrayrulecolor",
+        "doublerulesepcolor",
         "index",
         "newacronym",
         "newglossaryentry",
@@ -164,6 +187,73 @@ MACROS_ACCENTS = frozenset(
 # Text-mode letters typed as macros without an argument, e.g. \o (ø), \ss (ß).
 MACROS_LETTERS = frozenset(
     ["o", "O", "l", "L", "i", "j", "ss", "aa", "AA", "ae", "AE", "oe", "OE"]
+)
+
+# Text-mode symbols typed as macros without an argument, e.g. \S (§), \ldots (…).
+# latex2text drops several of these, so they are listed here. \textbullet is
+# left out: a list item's \item[\textbullet] label stands for the default marker.
+MACROS_TEXT_SYMBOLS: dict[str, str] = {
+    "ldots": "…",
+    "dots": "…",
+    "textellipsis": "…",
+    "S": "§",
+    "P": "¶",
+    "textbackslash": "\\",
+    "textasciitilde": "~",
+    "textasciicircum": "^",
+    "textless": "<",
+    "textgreater": ">",
+    "textbar": "|",
+    "textunderscore": "_",
+    "textbraceleft": "{",
+    "textbraceright": "}",
+    "textdollar": "$",
+    "copyright": "©",
+    "textcopyright": "©",
+    "textregistered": "®",
+    "texttrademark": "™",
+    "pounds": "£",
+    "textsterling": "£",
+    "euro": "€",
+    "texteuro": "€",
+    "dag": "†",
+    "ddag": "‡",
+    "textdagger": "†",
+    "textdaggerdbl": "‡",
+    "textendash": "\u2013",
+    "textemdash": "\u2014",
+    "textdegree": "°",
+    "checkmark": "\N{CHECK MARK}",
+    # A math symbol, but siunitx numbers use it in text: \qty{5 \pm 1}{\metre}.
+    "pm": " ± ",
+    "TeX": "TeX",
+    "LaTeX": "LaTeX",
+    "LaTeXe": "LaTeX2e",
+}
+
+# These macros start a new paragraph, so text on each side must not join.
+MACROS_PARAGRAPH_BREAK = frozenset(
+    [
+        "par",
+        "newpage",
+        "clearpage",
+        "cleardoublepage",
+    ]
+)
+
+# These macros take the place of a space between two words, even when the
+# source has no space after the macro name.
+MACROS_WORD_SEPARATOR = frozenset(
+    [
+        "linebreak",
+        "\\",
+        "quad",
+        "qquad",
+        "enspace",
+        "enskip",
+        "thinspace",
+        "hspace",
+    ]
 )
 
 MACROS_SPACING = frozenset(
@@ -182,6 +272,9 @@ MACROS_SPACING = frozenset(
         "hskip",
         "vspace",
         "hspace",
+        "phantom",
+        "hphantom",
+        "vphantom",
         # "vspace*" / "hspace*" are intentionally omitted: pylatexenc parses
         # \vspace*{...} as macroname="vspace" (the * becomes an argument node),
         # so "vspace" above already covers the starred forms.
@@ -246,9 +339,12 @@ ENV_MATH = frozenset(
         "alignat",
         "displaymath",
         "eqnarray",
+        "IEEEeqnarray",
         "dmath",
         "dgroup",
         "darray",
+        "xalignat",
+        "xxalignat",
     ]
 )
 
@@ -275,6 +371,7 @@ TABLE_MACROS_RULE = frozenset(
 
 TABLE_MACROS_IGNORE = frozenset(
     [
+        "addlinespace",
         "rule",
         "vspace",
         "hspace",

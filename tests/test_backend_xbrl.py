@@ -19,7 +19,10 @@ from pathlib import Path
 import pytest
 from docling_core.types.doc import DoclingDocument, GraphCellLabel, GraphLinkLabel
 
-from docling.backend.xml.xbrl_backend import XBRLDocumentBackend
+from docling.backend.xml.xbrl_backend import (
+    XBRLDocumentBackend,
+    _absolutize_missing_refs,
+)
 from docling.datamodel.backend_options import XBRLBackendOptions
 from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, InputDocument
@@ -99,7 +102,9 @@ def test_e2e_xbrl_conversions(documents):
         assert verify_document(doc, str(gt_path) + ".json", GENERATE), "export to json"
 
 
-def _convert_with_taxonomy(report: Path, taxonomy: Path) -> DoclingDocument:
+def _convert_with_taxonomy(
+    report: Path | DocumentStream, taxonomy: Path
+) -> DoclingDocument:
     converter = DocumentConverter(
         allowed_formats=[InputFormat.XML_XBRL],
         format_options={
@@ -131,6 +136,128 @@ def _fact_rows(doc: DoclingDocument) -> list[tuple[str, str, list[str]]]:
         and cells[cell.cell_id].label == GraphCellLabel.KEY
         and targets[cell.cell_id][0].startswith("value: ")
     ]
+
+
+def test_xbrl_keeps_explicit_period_times(tmp_path: Path) -> None:
+    """An explicit midnight denotes the start of that day, unlike a date-only instant."""
+    report = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <xbrl xmlns="http://www.xbrl.org/2003/instance"
+      xmlns:us-gaap="http://fasb.org/us-gaap/2025"
+      xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+      xmlns:link="http://www.xbrl.org/2003/linkbase"
+      xmlns:xlink="http://www.w3.org/1999/xlink">
+      <link:schemaRef xlink:type="simple" xlink:href="mlac-20251231.xsd"/>
+      <context id="opening">
+        <entity><identifier scheme="https://example.org/entity">demo</identifier></entity>
+        <period><instant>2025-01-01T00:00:00Z</instant></period>
+      </context>
+      <context id="interval">
+        <entity><identifier scheme="https://example.org/entity">demo</identifier></entity>
+        <period>
+          <startDate>2025-02-03T10:00:00+08:00</startDate>
+          <endDate>2025-02-03T16:00:00+08:00</endDate>
+        </period>
+      </context>
+      <unit id="usd"><measure>iso4217:USD</measure></unit>
+      <us-gaap:Assets contextRef="opening" unitRef="usd" decimals="0">301</us-gaap:Assets>
+      <us-gaap:NetIncomeLoss contextRef="interval" unitRef="usd" decimals="0">302</us-gaap:NetIncomeLoss>
+    </xbrl>"""
+    document = _convert_with_taxonomy(
+        DocumentStream(name="times.xml", stream=BytesIO(report)),
+        Path(__file__).parent / "data/xbrl/sources/mlac-taxonomy",
+    )
+    saved = tmp_path / "times.json"
+    document.save_as_json(saved)
+    for doc in (document, DoclingDocument.load_from_json(saved)):
+        periods = {concept: values[1] for _, concept, values in _fact_rows(doc)}
+        assert periods == {
+            "us-gaap:Assets": "period: 2025-01-01T00:00:00Z",
+            "us-gaap:NetIncomeLoss": "period: 2025-02-03T10:00:00+08:00 - 2025-02-03T16:00:00+08:00",
+        }
+
+
+def test_mlac_share_class_dimension_survives_json(tmp_path: Path) -> None:
+    """Keep the real filing's share-class member on its complete numeric fact."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    document = _convert_with_taxonomy(
+        sources / "mlac-20251231.xml", sources / "mlac-taxonomy"
+    )
+    saved = tmp_path / "mlac.json"
+    document.save_as_json(saved)
+    concept = "us-gaap:CommonStockSharesOutstanding"
+    metadata = [
+        "value: 805000",
+        "period: 2025-12-31",
+        "currency: shares",
+        "decimals: INF",
+    ]
+    # Source context c9 expands both QNames through the filing's us-gaap binding.
+    dimension = (
+        "dimension: {http://fasb.org/us-gaap/2025}StatementClassOfStockAxis = "
+        "{http://fasb.org/us-gaap/2025}CommonClassAMember"
+    )
+    for doc in (document, DoclingDocument.load_from_json(saved)):
+        rows = [
+            row
+            for row in _fact_rows(doc)
+            if row[1] == concept and row[2][:4] == metadata
+        ]
+        assert len(rows) == 1
+        assert rows[0][2] == [*metadata, dimension]
+
+        graph = doc.key_value_items[0].graph
+        cells = {cell.cell_id: cell for cell in graph.cells}
+        links = [link for link in graph.links if link.label == GraphLinkLabel.TO_VALUE]
+        owners = [
+            cell
+            for cell in graph.cells
+            if cell.label == GraphCellLabel.KEY
+            and cell.orig == concept
+            and [
+                cells[link.target_cell_id].text
+                for link in links
+                if link.source_cell_id == cell.cell_id
+            ]
+            == rows[0][2]
+        ]
+        assert len(owners) == 1
+        dimensions = [
+            cells[link.target_cell_id]
+            for link in links
+            if link.source_cell_id == owners[0].cell_id
+            and cells[link.target_cell_id].orig == "dimension"
+        ]
+        assert len(dimensions) == 1
+        member = dimensions[0]
+        assert member.label == GraphCellLabel.VALUE and member.text == dimension
+        assert [
+            link.source_cell_id
+            for link in links
+            if link.target_cell_id == member.cell_id
+        ] == [owners[0].cell_id]
+
+
+def test_text_blocks_do_not_reindex_earlier_disclosures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the actual concatenation path and count visits to the filing title."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    concatenate = DoclingDocument.concatenate
+    visits = 0
+
+    def track(docs: list[DoclingDocument]) -> DoclingDocument:
+        nonlocal visits
+        visits += sum(doc.name.startswith("mlac-20251231") for doc in docs)
+        return concatenate(docs=docs)
+
+    monkeypatch.setattr(DoclingDocument, "concatenate", staticmethod(track))
+    doc = _convert_with_taxonomy(
+        sources / "mlac-20251231.xml", sources / "mlac-taxonomy"
+    )
+    assert doc.name == "mlac-20251231"
+    assert len(_fact_rows(doc)) == 319
+    assert "cybersecurity" in doc.export_to_markdown().lower()
+    assert visits <= 1
 
 
 def test_ixbrl_report_keeps_html_text_and_facts_of_xbrl_instance():
@@ -210,6 +337,58 @@ def test_ixbrl_report_converts_as_html_without_fetch_options(caplog):
     assert not result.document.key_value_items
     assert "Item 1A. Risk Factors" in result.document.export_to_markdown()
     assert "converted as HTML, without its XBRL facts" in caplog.text
+
+
+def test_multi_entity_facts_retain_scheme_and_identifier(tmp_path: Path) -> None:
+    """Two schemes can assign the same number to different reporting entities."""
+    sources = Path(__file__).parent / "data" / "xbrl" / "sources"
+    contexts = "".join(
+        f'<context id="c{i}"><entity><identifier scheme="urn:registry:{registry}">'
+        f"{number}</identifier></entity><period><instant>2025-12-31</instant></period></context>"
+        for i, (registry, number) in enumerate(
+            [("a", "007"), ("b", "007"), ("a", "008")]
+        )
+    )
+    facts = "".join(
+        f'<us-gaap:Assets contextRef="c{i}" unitRef="usd" decimals="0">100</us-gaap:Assets>'
+        for i in (2, 0, 1)
+    )
+    report = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<xbrl xmlns="http://www.xbrl.org/2003/instance" '
+        'xmlns:us-gaap="http://fasb.org/us-gaap/2025" '
+        'xmlns:iso4217="http://www.xbrl.org/2003/iso4217" '
+        'xmlns:link="http://www.xbrl.org/2003/linkbase" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<link:schemaRef xlink:href="mlac-20251231.xsd" xlink:type="simple"/>'
+        f'{contexts}<unit id="usd"><measure>iso4217:USD</measure></unit>{facts}</xbrl>'
+    )
+    doc = _convert_with_taxonomy(
+        DocumentStream(name="entities.xml", stream=BytesIO(report.encode())),
+        sources / "mlac-taxonomy",
+    )
+    saved = tmp_path / "entities.json"
+    doc.save_as_json(saved)
+    for result in (doc, DoclingDocument.load_from_json(saved)):
+        rows = [
+            values
+            for _, concept, values in _fact_rows(result)
+            if concept == "us-gaap:Assets"
+        ]
+        assert rows == [
+            [
+                "value: 100",
+                "period: 2025-12-31",
+                "currency: USD",
+                "decimals: 0",
+                f"entity: {entity}",
+            ]
+            for entity in (
+                "{urn:registry:a}008",
+                "{urn:registry:a}007",
+                "{urn:registry:b}007",
+            )
+        ]
 
 
 def test_xbrl_divide_unit_keeps_denominator(documents):
@@ -321,6 +500,22 @@ def test_xbrl_source_uri_does_not_rewrite_other_origins(
     )
 
     assert "fetch options: //other.example/x.xsd (" in message
+
+
+def test_xbrl_source_uri_keeps_malformed_references(tmp_path):
+    content = (
+        b'<link:schemaRef xlink:href="http://[broken/x.xsd"/>'
+        b'<link:linkbaseRef xlink:href="relative.xml"/>'
+    )
+
+    result = _absolutize_missing_refs(
+        content, tmp_path, "https://example.com/reports/report.xbrl"
+    )
+
+    assert result == (
+        b'<link:schemaRef xlink:href="http://[broken/x.xsd"/>'
+        b'<link:linkbaseRef xlink:href="https://example.com/reports/relative.xml"/>'
+    )
 
 
 def test_xbrl_source_uri_keeps_local_taxonomy_files(
@@ -446,6 +641,18 @@ def no_taxonomy_packages() -> None:
     from arelle import PackageManager  # type: ignore
 
     PackageManager.reset()
+
+
+@pytest.mark.parametrize("source_uri", [None, "https://example.com/dir/report.xbrl"])
+def test_xbrl_remote_fetch_refuses_malformed_url(no_taxonomy_packages, source_uri):
+    url = "http://[broken/x.xsd"
+
+    message = _load_refused(
+        _instance_with_schema_ref(url),
+        XBRLBackendOptions(enable_remote_fetch=True, source_uri=source_uri),
+    )
+
+    assert f"{url} (Malformed URL)" in message
 
 
 @pytest.fixture

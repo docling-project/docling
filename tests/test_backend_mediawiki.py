@@ -382,6 +382,34 @@ def test_xml_reader_discards_unknown_elements(section: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{{convert|12|km|mi}}", "12 km"),
+        ("{{convert|12|km|0|abbr=on}}", "12 km"),
+        ("{{convert|5|-|10|km}}", "5-10 km"),
+        ("{{convert|5|&ndash;|10|km}}", "5-10 km"),
+        ("{{convert|100|to|200|mi|km}}", "100 to 200 mi"),
+        ("{{cvt|3|and|4|m}}", "3 and 4 m"),
+        ("{{convert|2|x|4|in}}", "2 \u00d7 4 in"),
+        ("{{convert|5|+/-|1|°C}}", "5 ± 1 °C"),
+        ("{{convert|1|,|2|, and|3|m}}", "1, 2, and 3 m"),
+        ("{{convert|6|ft|2|in|m}}", "6 ft 2 in"),
+        ("{{convert|2|yd|1|ft|8|in}}", "2 yd 1 ft 8 in"),
+        ("{{convert|11|st|4|lb|kg}}", "11 st 4 lb"),
+        ("{{convert|5|to|6|ft|2|in|m}}", "5 to 6 ft 2 in"),
+    ],
+)
+def test_convert_template_keeps_the_whole_measurement(
+    source: str, expected: str
+) -> None:
+    # Docling writes an en dash between two values as a plain hyphen.
+    result = DocumentConverter().convert_string(
+        f"Lead {source} end.", format=InputFormat.MEDIAWIKI
+    )
+    assert result.document.export_to_markdown() == f"Lead {expected} end."
+
+
 def test_infobox_and_common_templates_preserve_content() -> None:
     source = """{{Infobox person
 | name = Alice Example
@@ -403,6 +431,30 @@ Lead {{lang|fr|bonjour}} and {{convert|12|km|mi}}.
     assert "bonjour" in markdown and "12 km" in markdown
     assert "Source title" not in markdown
     assert result.document.tables
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{{transl|ar|qalam}}",
+        "{{transl|ar|ALA|qalam}}",
+        "{{transliteration|ar|DIN|qalam}}",
+        "{{Transl|ar|ISO|qalam|italic=no}}",
+        "{{transl|3=qalam|1=ar|2=ALA}}",
+        "{{transl|ar|ALA|qalam|extra}}",
+        "{{transl|ar|ALA|qalam|}}",
+        "{{transl|ar|ALA|3=qalam}}",
+    ],
+)
+def test_transliteration_template_keeps_its_text(template: str) -> None:
+    # The scheme (ALA, DIN, ISO) is an optional parameter before the text.
+    # Before, a template with a scheme showed the scheme instead of the text.
+    source = f"The word {template} means pen."
+    result = DocumentConverter().convert_string(source, format=InputFormat.MEDIAWIKI)
+
+    assert result.document.export_to_text().split() == (
+        "The word qalam means pen.".split()
+    )
 
 
 def test_reference_modes_and_empty_sections() -> None:
@@ -536,6 +588,39 @@ def test_headings_before_lists_and_empty_descendants() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "paragraph"),
+    [
+        ("[[File:Flag.svg|20px]] France", "France"),
+        ("Capital [[Image:Seal.png|20px]] city", "city"),
+        (
+            "{{Infobox person|name=Ada}} '''Ada''' was a writer.",
+            "<b>Ada</b> was a writer.",
+        ),
+        ("<div>Note</div> More text", "More text"),
+    ],
+    ids=["file", "image", "infobox", "div"],
+)
+def test_text_after_a_block_on_the_same_line_is_not_preformatted(
+    source: str, paragraph: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(source)
+    assert "<pre>" not in html
+    assert f"<p>{paragraph}</p>" in html
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert not [item for item in doc.texts if isinstance(item, CodeItem)]
+
+
+def test_indented_line_after_a_block_is_still_preformatted() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext("[[File:Flag.svg|20px]] \n code") == (
+        '<figure><img alt="Flag.svg"></figure><pre>code</pre>'
+    )
+
+
+@pytest.mark.parametrize(
     ("preserve_bold", "preserve_italic", "expected"),
     [
         (True, True, "**onetwo three** and *four five* and ***six seven***"),
@@ -637,6 +722,71 @@ def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     cell = doc.tables[0].data.grid[0][0]
     assert isinstance(cell, RichTableCell)
     assert cell.ref.resolve(doc).children == [formula.get_ref()]
+
+
+@pytest.mark.parametrize(
+    ("source", "names", "rest"),
+    [
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n==Next==\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h2>Next</h2><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n===Sub===\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h3>Sub</h3><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n* [[File:A.jpg]]\n* [[File:B.jpg]]\n\n==Next==\nText.",
+            ["A.jpg", "B.jpg"],
+            '<ul><li><figure><img alt="A.jpg"></figure></li>'
+            '<li><figure><img alt="B.jpg"></figure></li></ul>'
+            "<h2>Next</h2><p>Text.</p>",
+        ),
+    ],
+    ids=["next_heading", "page_end", "subheading", "list"],
+)
+def test_picture_only_section_keeps_its_heading_and_pictures(
+    source: str, names: list[str], rest: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == "<h2>Gallery</h2>" + rest
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == names
+
+
+def test_picture_only_table_keeps_its_section_and_pictures() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    source = (
+        "==Gallery==\n{|\n| [[File:A.jpg]]\n| [[File:B.jpg]]\n|}\n\n==Next==\nText."
+    )
+    html = render_wikitext(source)
+    assert html.startswith("<h2>Gallery</h2><table>")
+    assert html.count("<img") == 2
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["A.jpg", "B.jpg"]
+
+
+def test_section_without_text_or_pictures_still_vanishes() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert (
+        render_wikitext("==Empty==\n* \n\n==Next==\nText.")
+        == "<h2>Next</h2><p>Text.</p>"
+    )
+    assert render_wikitext("==Empty==\n") == ""
 
 
 def test_inline_reference_budget_counts_each_reuse() -> None:
