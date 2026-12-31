@@ -48,6 +48,12 @@ def _convert(body: str) -> DoclingDocument:
             r"Run \passthrough{\lstinline@echo $HOME \% \_a@}. Stop.",
             r"Run echo $HOME % _a. Stop.",
         ),
+        # A renamed macro is replaced in the text, but not in code.
+        (
+            r"\newcommand{\tbf}{\textbf}"
+            r"\lstinline|\tbf{a}| \mintinline{tex}{\tbf} \Verb!\tbf{c}!, \tbf{d}, e.",
+            r"\tbf{a} \tbf \tbf{c}, d, e.",
+        ),
         # Without an end, the source is read as before.
         ("The \\lstinline|x is open.\n\nNext | one.", "The |x is open. Next | one."),
         (r"The \lstinline macro.", "The macro."),
