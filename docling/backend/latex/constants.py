@@ -34,7 +34,7 @@ MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"]) | (
 
 MACROS_COLOR = frozenset(["color", "definecolor", "colorlet"])
 
-MACROS_COLOR_INLINE = frozenset(["textcolor", "colorbox"])
+MACROS_COLOR_INLINE = frozenset(["textcolor", "colorbox", "fcolorbox"])
 
 MACROS_STRUCTURAL = frozenset(
     [
