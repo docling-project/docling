@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from bisect import bisect_left, bisect_right
 from typing import Optional
 
 from docling_core.types.doc import (
@@ -43,7 +44,11 @@ from PIL import Image as PILImage
 
 from docling.utils.chandra_utils import _add_html_fragment, _add_html_table
 from docling.utils.code_language import detect_code_language
-from docling.utils.markdown_math import _MATH, create_markdown_parser
+from docling.utils.markdown_math import (
+    _LiteralCodeScanner,
+    _MathScanner,
+    create_markdown_parser,
+)
 from docling.utils.vlm_utils import (
     link_adjacent_captions,
     normalize_section_header_levels,
@@ -60,26 +65,118 @@ _HTML_TAG_PATTERN = re.compile(
     r"</?(?:a|b|br|code|del|div|em|i|math|p|s|span|strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|u)(?=[\s/>])",
     re.IGNORECASE,
 )
-_LITERAL_INLINE_PATTERN = re.compile(
-    rf"{_MATH.pattern}|<code\b[^>]*>[\s\S]*?</code>",
-    re.IGNORECASE,
-)
-# Literal spans and code spans pass through; `\\` keeps `\\*` from unescaping.
-# A code span opens only at a full backtick run, read atomically in a lookahead:
-# a backtracking `(`+)` takes cubic time on a long unclosed run.
-_MARKDOWN_ESCAPE_PATTERN = re.compile(
-    rf"{_LITERAL_INLINE_PATTERN.pattern}"
-    r"|(?<!`)(?=(?P<ticks>`+))(?P=ticks)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
-    r"|\\(?P<escape>[*_])|\\\\",
-    re.IGNORECASE,
-)
+_BACKTICK_RUN_RE = re.compile(r"`+")
+_ESCAPE_CHAR_RE = re.compile(r"\\([*_])")
+
+
+class _BacktickCodeScanner:
+    """Cursor-based matcher for backtick inline code spans in O(n log n) time."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._runs: list[tuple[int, int]] | None = None
+        self._run_starts: list[int] = []
+        self._runs_by_len: dict[int, list[int]] = {}
+
+    def find_next(self, start: int = 0) -> tuple[int, int] | None:
+        """Return the first closed backtick code span at or after ``start``."""
+        if "`" not in self._text:
+            return None
+        if self._runs is None:
+            self._runs = []
+            for match in _BACKTICK_RUN_RE.finditer(self._text):
+                pos = match.start()
+                length = match.end() - pos
+                self._runs.append((pos, length))
+                self._run_starts.append(pos)
+                self._runs_by_len.setdefault(length, []).append(pos)
+        idx = bisect_left(self._run_starts, start)
+        while idx < len(self._runs):
+            pos, length = self._runs[idx]
+            positions = self._runs_by_len[length]
+            close_idx = bisect_right(positions, pos)
+            if close_idx < len(positions):
+                return (pos, positions[close_idx] + length)
+            idx += 1
+        return None
 
 
 def _unescape_markdown_literals(text: str) -> str:
-    r"""Turn the Markdown escapes `\*` and `\_` into literal characters."""
-    return _MARKDOWN_ESCAPE_PATTERN.sub(
-        lambda match: match.group("escape") or match.group(0), text
-    )
+    r"""Turn the Markdown escapes `\*` and `\_` into literal characters.
+
+    Resolves literal math, ``<code>``, backtick, and escape spans left to right
+    from the current cursor without backtracking across unclosed delimiters.
+    """
+    if "\\" not in text:
+        return text
+
+    math_scanner = _MathScanner(text)
+    code_scanner = _LiteralCodeScanner(text)
+    tick_scanner = _BacktickCodeScanner(text)
+    escape_matches = [
+        (m.start(), m.end(), m.group(1)) for m in _ESCAPE_CHAR_RE.finditer(text)
+    ]
+    escape_starts = [s for s, _e, _r in escape_matches]
+
+    next_math: tuple[int, int] | None = None
+    next_code: tuple[int, int] | None = None
+    next_tick: tuple[int, int] | None = None
+    next_escape: tuple[int, int, str] | None = None
+    math_done = False
+    code_done = False
+    tick_done = False
+    escape_done = False
+
+    parts: list[str] = []
+    cursor = 0
+    while True:
+        if not math_done and (next_math is None or next_math[0] < cursor):
+            found = math_scanner.find_next(cursor)
+            if found is None:
+                math_done = True
+                next_math = None
+            else:
+                next_math = found.span()
+        if not code_done and (next_code is None or next_code[0] < cursor):
+            next_code = code_scanner.find_next(cursor)
+            if next_code is None:
+                code_done = True
+        if not tick_done and (next_tick is None or next_tick[0] < cursor):
+            next_tick = tick_scanner.find_next(cursor)
+            if next_tick is None:
+                tick_done = True
+        if not escape_done and (next_escape is None or next_escape[0] < cursor):
+            idx = bisect_left(escape_starts, cursor)
+            if idx >= len(escape_matches):
+                escape_done = True
+                next_escape = None
+            else:
+                next_escape = escape_matches[idx]
+
+        candidates: list[tuple[int, int, int, str | None]] = []
+        if next_math is not None:
+            candidates.append((next_math[0], 0, next_math[1], None))
+        if next_code is not None:
+            candidates.append((next_code[0], 1, next_code[1], None))
+        if next_tick is not None:
+            candidates.append((next_tick[0], 2, next_tick[1], None))
+        if next_escape is not None:
+            candidates.append((next_escape[0], 3, next_escape[1], next_escape[2]))
+        if not candidates:
+            break
+
+        start, _priority, end, replacement = min(candidates)
+        if replacement is not None:
+            parts.append(text[cursor:start])
+            parts.append(replacement)
+        else:
+            parts.append(text[cursor:end])
+        cursor = end
+
+    if not parts:
+        return text
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def _markdown_inline_html(text: str) -> str:

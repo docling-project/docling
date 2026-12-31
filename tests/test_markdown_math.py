@@ -1,11 +1,16 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from docling.utils.markdown_math import create_markdown_parser
+from docling.utils.markdown_math import (
+    _MATH,
+    _iter_math_matches,
+    create_markdown_parser,
+)
 
 
 @pytest.mark.parametrize(
@@ -66,6 +71,10 @@ from docling.utils.markdown_math import create_markdown_parser
             r"$$a=1\\$$ and $$b=2\\\$$ and $c\\$",
             r'<math display="block">a=1\\</math> and $$b=2\$$ and <math>c\\</math>',
         ),
+        (
+            r"\(\) and $$$$",
+            r'<math></math> and <math display="block"></math>',
+        ),
     ],
 )
 def test_inline_math_preserves_native_text_syntax(source: str, expected: str) -> None:
@@ -105,3 +114,37 @@ def test_concurrent_conversions_keep_references_and_math_in_their_document() -> 
         f'<p><a href="https://example.com/{index}">name</a> and <math>x_{index}</math></p>\n'
         for index in range(32)
     ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        r"\$a$b$ and \\\$c$d$ and \\$e$ and $$a=1\\$$ and $$b=2\\\$$$",
+        r"Price $5-$10, $1$2$a$, and $x$² vs $a\n$b$ and $a\\\nb$",
+        r"Cite \[9\], \[Smith-Jones\], \[12-14\], and \[n-1\] and \(a\\\)b\) and \(\)",
+        r"$$$x$ and $a\$b$ and $a\\$ and $a\ b$ and \(a\\\\)",
+    ],
+)
+def test_linear_math_scanner_matches_reference_regex(source: str) -> None:
+    expected = [(match.span(), match.groups()) for match in _MATH.finditer(source)]
+    actual = [(match.span(), match.groups()) for match in _iter_math_matches(source)]
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fragment"),
+    [
+        (r"\(" * 10000, "("),
+        (r"\[" * 10000, "["),
+        ("<code>" * 8000, "<code>"),
+    ],
+)
+def test_unclosed_delimiters_parse_in_linear_time(
+    source: str, expected_fragment: str
+) -> None:
+    parser = create_markdown_parser(inline_only=True)
+    start = time.perf_counter()
+    rendered = parser.convert(source)
+    elapsed = time.perf_counter() - start
+    assert expected_fragment in rendered
+    assert elapsed < 2.0

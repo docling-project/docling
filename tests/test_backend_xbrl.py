@@ -11,6 +11,7 @@ and Retrieval (EDGAR) system.
 import os
 import shutil
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -28,6 +29,7 @@ from docling.datamodel.base_models import ConversionStatus, DocumentStream, Inpu
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.document_converter import DocumentConverter, XBRLFormatOption
 from docling.exceptions import DocumentLoadError, OperationNotAllowed
+from docling.utils.xbrl_utils import _strip_xml_prolog, is_ixbrl
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -646,3 +648,39 @@ def test_xbrl_web_cache_maps_url_inside_cache_dir(tmp_path):
         cache_dir / "https" / "example.com" / "taxonomy" / "common" / "types.xsd"
     )
     assert web_cache.refused == []
+
+
+@pytest.mark.parametrize(
+    ("head", "expected_ixbrl"),
+    [
+        (
+            b"<!-- c --><?pi xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'?>"
+            b"<!doctype html>"
+            b"<html xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'>",
+            True,
+        ),
+        (
+            b"<!-- unclosed <?pi?><html xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'>",
+            True,
+        ),
+        (
+            b"<!-- <!--nested--> --><html xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'>",
+            True,
+        ),
+        (
+            b"<!-- <html xmlns:ix='http://www.xbrl.org/2013/inlineXBRL'> --><html>",
+            False,
+        ),
+    ],
+)
+def test_is_ixbrl_strips_prolog_constructs(head: bytes, expected_ixbrl: bool):
+    assert is_ixbrl(head) is expected_ixbrl
+
+
+@pytest.mark.parametrize("token", [b"<!--", b"<?", b"<!DOCTYPE"])
+def test_strip_xml_prolog_runs_in_linear_time_on_unclosed_tokens(token: bytes):
+    head = token * 16000
+    start = time.perf_counter()
+    assert _strip_xml_prolog(head) == head
+    assert not is_ixbrl(head)
+    assert time.perf_counter() - start < 1.0
