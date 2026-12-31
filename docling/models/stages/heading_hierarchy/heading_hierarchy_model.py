@@ -28,13 +28,19 @@ produced by the PDF path defaults to ``level=1`` and the document hierarchy is f
    theirs: it takes the level of the numbered headings that share its style, or the upper of the
    two levels whose styles it falls between.
 
-Apart from promoting a confidently bookmark-matched list-item, the model only rewrites heading
-levels -- it never adds, removes or reorders items. The core
+With ``demote_unmatched_headings`` (off by default), a detected heading that matches no bookmark
+is demoted to plain text when the outline looks complete -- see
+:func:`_demote_unmatched_headings` for the completeness checks.
+
+Apart from promoting a confidently bookmark-matched list-item (which also takes the heading
+out of its list group, and splits the group around it) and the opt-in demotion above, the
+model only rewrites heading levels -- it never adds, removes or reorders items. The core
 (:meth:`HeadingHierarchyModel.assign_heading_levels`) works on a bare ``DoclingDocument`` so it
 can be reused outside the pipeline; the outline drives bookmark inference and the parsed pages
 drive the style fallback.
 """
 
+import logging
 import re
 import unicodedata
 from collections import Counter
@@ -43,8 +49,13 @@ from difflib import SequenceMatcher
 from statistics import median, median_low
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
-from docling_core.types.doc.document import ListItem, SectionHeaderItem
-from docling_core.types.doc.page import PdfTextCell, SegmentedPdfPage
+from docling_core.types.doc.document import (
+    ListGroup,
+    ListItem,
+    SectionHeaderItem,
+    TextItem,
+)
+from docling_core.types.doc.page import PdfTextCell, SegmentedPdfPage, TextCell
 
 from docling.datamodel.base_models import Page
 from docling.datamodel.document import ConversionResult
@@ -55,9 +66,12 @@ from docling.datamodel.pipeline_options import (
 from docling.models.stages.heading_hierarchy.numbering_lexicon import (
     KeywordLexicon,
     is_roman_numeral,
+    roman_value,
 )
 from docling.utils.font_style import parse_font_style, weight_class
 from docling.utils.pdf_outline import _PdfOutlineItem
+
+_log = logging.getLogger(__name__)
 
 _DEFAULT_FAMILY_ORDER = list(DEFAULT_NUMBERING_SCHEMES)
 _DEFAULT_LEXICON = KeywordLexicon()
@@ -131,13 +145,34 @@ def _parse_marker(
     return None
 
 
-def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
-    """Resolve single-letter Roman/alpha markers in place using document-wide evidence.
+def _ordinal(marker: _Marker) -> int | None:
+    """Position of a resolved Roman/alpha marker in its sequence (``C`` -> 3, ``IV`` -> 4)."""
+    if marker.token is None:
+        return None
+    if marker.family in ("roman_u", "roman_l"):
+        return roman_value(marker.token)
+    if marker.family in ("alpha_u", "alpha_l") and len(marker.token) == 1:
+        return ord(marker.token.lower()) - ord("a") + 1
+    return None
 
-    A lone ``I.`` is Roman when the document also contains unambiguous Roman markers
-    (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers (``B``, ``F``
-    ...). When evidence is absent or conflicting, ``I``/``i`` default to Roman (the common
-    legal case) and other letters to alpha.
+
+def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
+    """Resolve single-letter Roman/alpha markers in place, in document order.
+
+    The sequence decides first. The next unambiguous marker of the same case is checked
+    first: when it continues the letter's Roman value or its alphabet position, it
+    decides, so ``(h) -> (i) -> (ii)`` starts a Roman list at ``(i)`` and ``H. -> I. ->
+    J.`` stays alphabetic. Otherwise the previous marker decides: a ``V.`` right after
+    ``IV.`` continues the Roman numbering, and a ``C.`` right after ``B.`` continues the
+    alphabet, even when the document mixes Roman sections with lettered subsections
+    (``I. -> A. -> B. -> II.``). An ``I.`` after ``H.`` is not the ninth letter when it
+    opens a new list: ``A.`` comes right after it, or a numeral that does not continue the
+    Roman list before it. When the letter continues neither or both sequences
+    on either side, document-wide evidence
+    decides: a lone ``I.`` is Roman when the document also contains unambiguous Roman
+    markers (``II``, ``III`` ...) and alpha when it contains unambiguous alpha markers
+    (``B``, ``F`` ...). When that evidence is absent or conflicting, ``I``/``i`` default
+    to Roman (the common legal case) and other letters to alpha.
     """
 
     def _has(family: str) -> bool:
@@ -148,23 +183,76 @@ def _resolve_ambiguous(markers: list[_Marker | None]) -> None:
     upper_roman, upper_alpha = _has("roman_u"), _has("alpha_u")
     lower_roman, lower_alpha = _has("roman_l"), _has("alpha_l")
 
-    for m in markers:
-        if m is None or not m.ambiguous or m.token is None:
+    # For each index, the next unambiguous Roman/alpha marker after it, per case
+    # (upper, lower). One reverse pass keeps the look-ahead linear. The ambiguous
+    # markers are only resolved below, at their own index, so they never count here.
+    next_by_case: list[tuple[_Marker | None, _Marker | None]] = [(None, None)] * len(
+        markers
+    )
+    next_upper: _Marker | None = None
+    next_lower: _Marker | None = None
+    for index in range(len(markers) - 1, -1, -1):
+        next_by_case[index] = (next_upper, next_lower)
+        marker = markers[index]
+        if marker is not None and not marker.ambiguous and marker.token is not None:
+            if marker.token.isupper():
+                next_upper = marker
+            else:
+                next_lower = marker
+
+    # The ordinal of the latest marker of each family, in document order.
+    last: dict[str, int] = {}
+    for index, m in enumerate(markers):
+        if m is None:
             continue
-        upper = m.token.isupper()
-        has_roman = upper_roman if upper else lower_roman
-        has_alpha = upper_alpha if upper else lower_alpha
-        if has_roman and not has_alpha:
-            roman = True
-        elif has_alpha and not has_roman:
-            roman = False
-        else:
-            roman = m.token in ("I", "i")
-        if roman:
-            m.family = "roman_u" if upper else "roman_l"
-        else:
-            m.family = "alpha_u" if upper else "alpha_l"
-        m.ambiguous = False
+        if m.ambiguous and m.token is not None:
+            upper = m.token.isupper()
+            roman_family = "roman_u" if upper else "roman_l"
+            alpha_family = "alpha_u" if upper else "alpha_l"
+            roman_ordinal = roman_value(m.token)
+            alpha_value = ord(m.token.lower()) - ord("a") + 1
+            following = next_by_case[index][0 if upper else 1]
+            following_ordinal = _ordinal(following) if following else None
+            followed_by_roman = (
+                following is not None
+                and following.family == roman_family
+                and following_ordinal == roman_ordinal + 1
+            )
+            followed_by_alpha = (
+                following is not None
+                and following.family == alpha_family
+                and following_ordinal == alpha_value + 1
+            )
+            continues_roman = last.get(roman_family) == roman_ordinal - 1
+            continues_alpha = last.get(alpha_family) == alpha_value - 1
+            if m.token in ("I", "i") and following is not None and following_ordinal:
+                opens_letters = (
+                    following_ordinal == 1 and following is markers[index + 1]
+                )
+                opens_numerals = (
+                    following.family == roman_family
+                    and following_ordinal <= last.get(roman_family, following_ordinal)
+                )
+                if opens_letters or opens_numerals:
+                    continues_alpha = False
+            if followed_by_roman != followed_by_alpha:
+                roman = followed_by_roman
+            elif continues_roman != continues_alpha:
+                roman = continues_roman
+            else:
+                has_roman = upper_roman if upper else lower_roman
+                has_alpha = upper_alpha if upper else lower_alpha
+                if has_roman and not has_alpha:
+                    roman = True
+                elif has_alpha and not has_roman:
+                    roman = False
+                else:
+                    roman = m.token in ("I", "i")
+            m.family = roman_family if roman else alpha_family
+            m.ambiguous = False
+        ordinal = _ordinal(m)
+        if ordinal is not None:
+            last[m.family] = ordinal
 
 
 def _family_rank(family: str, order: list[str]) -> int:
@@ -258,6 +346,28 @@ def _is_all_caps(text: str) -> bool:
     return len(letters) >= 4 and all(char.isupper() for char in letters)
 
 
+def _heading_cells(
+    item: SectionHeaderItem, parsed_pages: dict[int, SegmentedPdfPage]
+) -> list[TextCell]:
+    """The parsed PDF cells with text that overlap the heading's first provenance box."""
+    if not item.prov:
+        return []
+    prov = item.prov[0]
+    parsed = parsed_pages.get(prov.page_no)
+    if parsed is None:
+        return []
+
+    page_height = parsed.dimension.height
+    hbox = prov.bbox.to_top_left_origin(page_height)
+    return [
+        cell
+        for cell in parsed.textline_cells
+        if cell.text
+        and cell.text.strip()
+        and hbox.overlaps(cell.rect.to_bounding_box().to_top_left_origin(page_height))
+    ]
+
+
 def _heading_style(
     item: SectionHeaderItem,
     parsed_pages: dict[int, SegmentedPdfPage],
@@ -270,25 +380,11 @@ def _heading_style(
     output, the pypdfium2 backend, or names that carry no recognizable styling -- contribute
     their size but leave the heading at the regular weight, so the ranking degrades to font size.
     """
-    if not item.prov:
-        return None
-    prov = item.prov[0]
-    parsed = parsed_pages.get(prov.page_no)
-    if parsed is None:
-        return None
-
-    page_height = parsed.dimension.height
-    hbox = prov.bbox.to_top_left_origin(page_height)
     heights: list[float] = []
     weights: Counter[int] = Counter()
     styled_chars = 0
     italic_chars = 0
-    for cell in parsed.textline_cells:
-        if not cell.text or not cell.text.strip():
-            continue
-        cbox = cell.rect.to_bounding_box().to_top_left_origin(page_height)
-        if not hbox.overlaps(cbox):
-            continue
+    for cell in _heading_cells(item, parsed_pages):
         heights.append(cell.rect.height)
 
         if not options.use_font_style or not isinstance(cell, PdfTextCell):
@@ -487,6 +583,52 @@ def _item_page_and_top(
     return prov.page_no, None
 
 
+def _promote_list_item(
+    document: DoclingDocument, item: ListItem, level: int
+) -> SectionHeaderItem:
+    """Replace a mis-classified list-item by a section header and return the header.
+
+    The header keeps the content and position of the list-item, and the number that PDF output
+    has in the marker ("2.") goes back into the text. When the list-item sits in a
+    list group, the header must not stay in it: a heading is not a child of a list. The list ends
+    before the header, the header takes the parent of the group, and the list-items that followed
+    it move to a new list group behind the header. A list group left without items is removed.
+    """
+    heading = SectionHeaderItem(
+        self_ref=item.self_ref,  # reassigned by the insert below
+        parent=item.parent,
+        content_layer=item.content_layer,
+        prov=item.prov,
+        orig=item.orig,
+        text=f"{item.marker} {item.text}".strip() if item.enumerated else item.text,
+        formatting=item.formatting,
+        hyperlink=item.hyperlink,
+        level=level,
+    )
+    group = item.parent.resolve(document) if item.parent is not None else None
+    if not isinstance(group, ListGroup):
+        document.replace_item(new_item=heading, old_item=item)
+        return heading
+
+    position = group.children.index(item.get_ref())
+    trailing = group.children[position + 1 :]
+    document.insert_item_after_sibling(new_item=heading, sibling=group)
+    if trailing:
+        tail = document.insert_list_group(
+            sibling=heading,
+            name=group.name,
+            content_layer=group.content_layer,
+            after=True,
+        )
+        tail.children = trailing
+        for ref in trailing:
+            ref.resolve(document).parent = tail.get_ref()
+        group.children = group.children[: position + 1]
+    # One call: each one walks the whole document. A first item leaves the group empty.
+    document.delete_items(node_items=[item, group] if position == 0 else [item])
+    return heading
+
+
 def _infer_from_bookmarks(
     document: DoclingDocument,
     outline: list[_PdfOutlineItem],
@@ -496,8 +638,9 @@ def _infer_from_bookmarks(
     """Match the PDF outline to detected headings/list-items and return authoritative levels.
 
     Returns ``id(item) -> level`` for every confidently matched heading (existing or promoted).
-    A matched list-item is promoted to a ``SectionHeaderItem`` in place. The mapping is keyed by
-    object identity so it survives the ``texts`` reshuffling that promotion causes.
+    A matched list-item is promoted to a ``SectionHeaderItem`` in place (see
+    :func:`_promote_list_item`). The mapping is keyed by object identity so it survives the
+    ``texts`` reshuffling that promotion causes.
     """
     candidates: list[SectionHeaderItem | ListItem] = [
         item
@@ -554,23 +697,230 @@ def _infer_from_bookmarks(
     for item, raw_level in matches:
         level = level_map[raw_level]
         if isinstance(item, ListItem):
-            # Promote a mis-classified list-item: same content/position, now a heading.
-            heading = SectionHeaderItem(
-                self_ref=item.self_ref,  # reassigned by replace_item's insert
-                parent=item.parent,
-                content_layer=item.content_layer,
-                prov=item.prov,
-                orig=item.orig,
-                text=item.text,
-                formatting=item.formatting,
-                hyperlink=item.hyperlink,
-                level=level,
-            )
-            document.replace_item(new_item=heading, old_item=item)
+            heading = _promote_list_item(document, item, level)
             result[id(heading)] = level
         else:
             result[id(item)] = level
     return result
+
+
+# Unnumbered headings that documents commonly leave out of their bookmarks. They are never demoted.
+_STANDARD_HEADING = re.compile(
+    r"^(abstract|keywords|acknowledge?ments?|references|bibliography|appendix|appendices)\b",
+    re.IGNORECASE,
+)
+
+# Share of the detected headings that must match a bookmark for the outline to count as complete.
+_COMPLETE_MATCH_SHARE = 0.5
+
+# Subset-embedded fonts are prefixed with six uppercase letters and a plus (PDF 32000-1 9.6.4).
+_FONT_SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
+
+
+# A word set with letter spacing, such as ``A B S T R A C T``: three or more single letters.
+_LETTER_SPACED = re.compile(r"^\s*(?:[^\W\d_]\s+){2,}[^\W\d_]\s*$")
+
+# The section number at the start of a heading or bookmark title: ``4``, ``4.``, ``2.1``, ``IV.``,
+# ``A.``.
+_SECTION_NUMBER = re.compile(
+    r"^\s*\(?(\d+(?:\.\d+)*|[IVXLC]+(?=[.)\s])|[A-Z](?=[.)]))[.)]?(?=\s|$)"
+)
+
+
+def _is_standard_heading(text: str, lexicon: KeywordLexicon = _DEFAULT_LEXICON) -> bool:
+    unspaced = re.sub(r"\s+", "", text) if _LETTER_SPACED.match(text) else text
+    return any(
+        _STANDARD_HEADING.match(_norm(variant))
+        for variant in (text, _strip_marker(text, lexicon), unspaced)
+    )
+
+
+def _section_number(text: str) -> str | None:
+    match = _SECTION_NUMBER.match(text or "")
+    return match.group(1).upper() if match else None
+
+
+def _title_key(text: str, lexicon: KeywordLexicon) -> str:
+    """The normalized title without its number, as the bookmark matcher compares it."""
+    return _norm(_strip_marker(text, lexicon)) or _norm(text)
+
+
+def _body_size(parsed_pages: dict[int, SegmentedPdfPage]) -> float | None:
+    """The median text-line height of the document, weighted by characters.
+
+    Cell heights follow the glyphs on the line (descenders, superscripts), so body lines spread
+    over a range of heights; the weighted median is a stabler body-size proxy than the mode.
+    """
+    weighted = sorted(
+        (cell.rect.height, len(text))
+        for parsed in parsed_pages.values()
+        for cell in parsed.textline_cells
+        if (text := (cell.text or "").strip())
+    )
+    total = sum(chars for _, chars in weighted)
+    seen = 0
+    for height, chars in weighted:
+        seen += chars
+        if 2 * seen >= total:
+            return height
+    return None
+
+
+def _face(cell: TextCell) -> str | None:
+    """The font face of a digital cell (its font name without the subset tag), else None."""
+    if not isinstance(cell, PdfTextCell):
+        return None
+    name = _FONT_SUBSET_PREFIX.sub("", cell.font_name.lstrip("/"), count=1)
+    return name if name and name != "null" else cell.font_key or None
+
+
+def _main_face(cells: list[TextCell]) -> str | None:
+    """The font face that carries most characters of ``cells``."""
+    chars: Counter[str] = Counter()
+    for cell in cells:
+        face = _face(cell)
+        if face is not None:
+            chars[face] += len(cell.text.strip())
+    return chars.most_common(1)[0][0] if chars else None
+
+
+def _share_a_heading_style(
+    headings: list[SectionHeaderItem],
+    parsed_pages: dict[int, SegmentedPdfPage],
+    options: HeadingHierarchyOptions,
+) -> bool:
+    """Whether two or more of ``headings`` share a heading-like style.
+
+    A style is heading-like when it is larger than the body text, bold, or set in a font face
+    other than the body face. The face check catches bold and italic fonts whose names carry no
+    readable style, such as the TeX fonts ``CMBX10`` and ``CMTI10``. A family of unmatched
+    headings in such a style means that the outline omits a level (often the deepest one), so
+    those headings are real and the outline is not complete. A heading without a font name (OCR
+    text, the pypdfium2 backend) counts as heading-like, because its weight is unknown.
+    """
+    body_size = _body_size(parsed_pages)
+    if body_size is None:
+        return True  # no evidence either way: treat the outline as incomplete
+    body_face = _main_face(
+        [cell for parsed in parsed_pages.values() for cell in parsed.textline_cells]
+    )
+    # Weight is read from the font names even when the style fallback ranks by size only.
+    style_options = options.model_copy(update={"use_font_style": True})
+    keys: list[tuple[float, str | None, bool]] = []
+    for heading in headings:
+        style = _heading_style(heading, parsed_pages, style_options)
+        if style is None:
+            continue
+        face = _main_face(_heading_cells(heading, parsed_pages))
+        larger = style.size > body_size * (1 + options.style_size_tolerance)
+        bold = style.weight_cls > 0
+        if larger or bold or face is None or face != body_face:
+            keys.append((style.size, face, bold))
+    clusters = _cluster_sizes(
+        {size for size, _, _ in keys}, options.style_size_tolerance
+    )
+    counts = Counter((clusters[size], face, bold) for size, face, bold in keys)
+    return any(count >= 2 for count in counts.values())
+
+
+def _outline_looks_complete(
+    headings: list[SectionHeaderItem],
+    unmatched: list[SectionHeaderItem],
+    demotable: list[SectionHeaderItem],
+    outline: list[_PdfOutlineItem],
+    parsed_pages: dict[int, SegmentedPdfPage],
+    options: HeadingHierarchyOptions,
+) -> bool:
+    """Whether the outline appears to list every real heading of the document.
+
+    All of these must hold: the outline has more than one level (a flat outline usually lists only
+    the top level); every detected dotted-numbered heading (``2.1 ...``) matches a bookmark; at
+    least half of the detected headings match a bookmark; and no two of the headings that would be
+    demoted share a heading-like style.
+    """
+    if not parsed_pages:
+        return False
+    if len({bm.level for bm in outline if (bm.title or "").strip()}) < 2:
+        return False
+    if any(_DOTTED.match(heading.text.strip()) for heading in unmatched):
+        return False
+    if len(headings) - len(unmatched) < _COMPLETE_MATCH_SHARE * len(headings):
+        return False
+    return not _share_a_heading_style(demotable, parsed_pages, options)
+
+
+def _demote_unmatched_headings(
+    document: DoclingDocument,
+    matched: set[int],
+    outline: list[_PdfOutlineItem],
+    parsed_pages: dict[int, SegmentedPdfPage],
+    options: HeadingHierarchyOptions,
+    lexicon: KeywordLexicon,
+) -> int:
+    """Demote headings that match no bookmark to text, when the outline looks complete.
+
+    ``matched`` holds the ``id`` of every bookmark-matched heading. Standard unnumbered headings
+    (Abstract, References, ...) and headings with children are kept. A heading also counts as
+    matched when its section number or its title belongs to a bookmark that matched no heading:
+    the bookmark title can differ from the printed one (for example, unresolved LaTeX references
+    in hyperref bookmarks), or the bookmark can point to another page. Returns the number of
+    demoted headings.
+    """
+    headings = [item for item in document.texts if isinstance(item, SectionHeaderItem)]
+    matched_numbers = {
+        _section_number(heading.text) for heading in headings if id(heading) in matched
+    }
+    free_numbers = {
+        number
+        for bm in outline
+        if (number := _section_number(bm.title or "")) is not None
+        and number not in matched_numbers
+    }
+    # The matcher skips a bookmark that points to another page, but the outline still lists
+    # the heading: count the bookmarks of each title that matched no heading.
+    free_titles = Counter(_title_key(bm.title or "", lexicon) for bm in outline)
+    free_titles.subtract(
+        _title_key(heading.text, lexicon)
+        for heading in headings
+        if id(heading) in matched
+    )
+    unmatched = [
+        heading
+        for heading in headings
+        if id(heading) not in matched
+        and _section_number(heading.text) not in free_numbers
+        and free_titles[_title_key(heading.text, lexicon)] <= 0
+    ]
+    demotable = [
+        heading
+        for heading in unmatched
+        if not heading.children and not _is_standard_heading(heading.text, lexicon)
+    ]
+    if not demotable or not _outline_looks_complete(
+        headings, unmatched, demotable, outline, parsed_pages, options
+    ):
+        return 0
+
+    for heading in demotable:
+        text_item = TextItem(
+            label=DocItemLabel.TEXT,
+            self_ref=heading.self_ref,  # reassigned by the insert
+            parent=heading.parent,
+            content_layer=heading.content_layer,
+            meta=heading.meta,
+            prov=heading.prov,
+            source=heading.source,
+            comments=heading.comments,
+            orig=heading.orig,
+            text=heading.text,
+            formatting=heading.formatting,
+            hyperlink=heading.hyperlink,
+        )
+        document.insert_item_after_sibling(new_item=text_item, sibling=heading)
+    # One deletion for all headings: each call re-indexes the whole document.
+    document.delete_items(node_items=list(demotable))
+    _log.debug("Demoted %d headings that match no bookmark.", len(demotable))
+    return len(demotable)
 
 
 class HeadingHierarchyModel:
@@ -593,13 +943,23 @@ class HeadingHierarchyModel:
 
         The pipeline releases the parsed pages before assembly to save memory, but the style
         signal reads the text lines of the headings during assembly. Only the text lines that
-        overlap a section header, or a list item that a bookmark can promote, are kept.
+        overlap a section header, or a list item that a bookmark can promote, are kept. With
+        ``demote_unmatched_headings``, all text lines are kept, because its style check compares
+        the headings with the body text.
         """
         parsed = page.parsed_page
         layout = page.predictions.layout
-        if not (self.options.enabled and self.options.use_style) or (
-            parsed is None or layout is None
-        ):
+        if not self.options.enabled or parsed is None:
+            return None
+        if self.options.demote_unmatched_headings and self.options.use_bookmarks:
+            return SegmentedPdfPage(
+                dimension=parsed.dimension,
+                char_cells=[],
+                word_cells=[],
+                textline_cells=list(parsed.textline_cells),
+                has_lines=bool(parsed.textline_cells),
+            )
+        if not self.options.use_style or layout is None:
             return None
         height = parsed.dimension.height
         boxes = [
@@ -629,7 +989,7 @@ class HeadingHierarchyModel:
             return document
 
         parsed_pages: dict[int, SegmentedPdfPage] = {}
-        if self.options.use_style:
+        if self.options.use_style or self.options.demote_unmatched_headings:
             parsed_pages = {
                 page.page_no: page.parsed_page
                 for page in conv_res.pages
@@ -653,19 +1013,30 @@ class HeadingHierarchyModel:
         """Assign heading levels in place from the configured signals.
 
         Precedence: bookmarks (when confidently matched) > numbering > style. The bookmark pass
-        may promote a mis-classified list-item to a heading. Style levels are placed on the
-        numbering scale, so an unnumbered heading lands beside or below the numbered headings
-        according to its style. Headings with no applicable signal keep their existing level.
-        ``parsed_pages`` (page number -> parsed page) is only needed for the style fallback;
-        ``outline`` (PDF bookmarks) for bookmark inference.
+        may promote a mis-classified list-item to a heading and, with
+        ``demote_unmatched_headings``, demote headings that a complete outline does not list.
+        Style levels are placed on the numbering scale, so an unnumbered heading lands beside or
+        below the numbered headings according to its style. Headings with no applicable signal
+        keep their existing level. ``parsed_pages`` (page number -> parsed page) is only needed
+        for the style fallback and the demotion; ``outline`` (PDF bookmarks) for bookmark
+        inference.
         """
-        # Bookmark pass first: it may promote list-items, changing the set of headings, so it
-        # has to run before the heading list is collected.
+        # Bookmark pass first: it may promote list-items and demote headings, changing the set
+        # of headings, so it has to run before the heading list is collected.
         bookmark_levels: dict[int, int] = {}
         if self.options.use_bookmarks and outline:
             bookmark_levels = _infer_from_bookmarks(
                 document, outline, self.options, self._lexicon
             )
+            if self.options.demote_unmatched_headings and bookmark_levels:
+                _demote_unmatched_headings(
+                    document,
+                    matched=set(bookmark_levels),
+                    outline=outline,
+                    parsed_pages=parsed_pages or {},
+                    options=self.options,
+                    lexicon=self._lexicon,
+                )
 
         headings = [
             item for item in document.texts if isinstance(item, SectionHeaderItem)
