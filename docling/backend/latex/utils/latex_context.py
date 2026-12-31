@@ -249,6 +249,17 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("href", "[{{")],
         prepend=True,
     )
+    # \phantom reserves the space of its argument without printing it, so the
+    # argument must not stay in the body and be read as text.
+    db.add_context_category(
+        "docling-phantom",
+        macros=[
+            MacroSpec("phantom", "{"),
+            MacroSpec("hphantom", "{"),
+            MacroSpec("vphantom", "{"),
+        ],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",
