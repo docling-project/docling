@@ -58,10 +58,12 @@ try:
     from arelle import (
         Cntlr,
         PackageManager as _ArellePackageManager,
+        XbrlConst,
         XmlUtil,
     )
     from arelle.ModelDocument import Type
     from arelle.ModelDtsObject import ModelConcept
+    from arelle.ModelInstanceObject import ModelContext
     from arelle.ModelXbrl import ModelXbrl
 
     from docling.backend.xml.xbrl_web_cache import FetchPolicyWebCache
@@ -178,6 +180,29 @@ def _warn_unresolved_facts(model: ModelXbrl) -> None:
         )
 
 
+def _period_text(context: ModelContext | None) -> str:
+    """Keep the dates or timestamps declared in a numeric fact's context."""
+    if context is None or context.period is None:
+        return ""
+
+    # Use Arelle's parsed dates to guard against incomplete contexts, but render
+    # the source values. The date accessors drop times and offsets and can move
+    # an explicit midnight instant or end date back a day.
+    period = context.period
+    if context.isInstantPeriod and context.instantDate is not None:
+        return XmlUtil.childText(period, XbrlConst.xbrli, "instant") or ""
+    if (
+        context.isStartEndPeriod
+        and context.startDatetime is not None
+        and context.endDate is not None
+    ):
+        start = XmlUtil.childText(period, XbrlConst.xbrli, "startDate")
+        end = XmlUtil.childText(period, XbrlConst.xbrli, "endDate")
+        if start and end:
+            return f"{start} - {end}"
+    return ""
+
+
 class XBRLDocumentBackend(DeclarativeDocumentBackend):
     """Backend to parse XBRL and iXBRL (inline XBRL) documents.
 
@@ -197,6 +222,9 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
       When the facts cannot be read, the report converts as HTML only.
 
     In both cases, the taxonomy can be supplied via `XBRLBackendOptions.taxonomy`.
+
+    Period cells keep the dates and times from each numeric fact's context.
+    For example, `2025-01-01T00:00:00Z` and `2025-01-01` remain distinct.
 
     Refer to https://www.xbrl.org for more details on XBRL. In particular, refer to
     https://www.xbrl.org/Specification/taxonomy-package/REC-2016-04-19/taxonomy-package-REC-2016-04-19.html
@@ -600,25 +628,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 doc = DoclingDocument.concatenate(docs=(doc, html_doc))
 
             if fact.concept.isNumeric and fact.localName and fact.value:
-                # period
-                # Arelle adjusts date-only instants and end dates by one day
-                # (they denote the end of that day); `instantDate`/`endDate`
-                # report the dates as declared in the instance contexts.
-                # The properties are `date | None`, so guard against a
-                # malformed context producing a literal "None" in the cell.
-                period_text = ""
-                if fact.context is not None:
-                    if (
-                        fact.context.isInstantPeriod
-                        and fact.context.instantDate is not None
-                    ):
-                        period_text = str(fact.context.instantDate)
-                    elif (
-                        fact.context.isStartEndPeriod
-                        and fact.context.startDatetime is not None
-                        and fact.context.endDate is not None
-                    ):
-                        period_text = f"{fact.context.startDatetime.date()} - {fact.context.endDate}"
+                period_text = _period_text(fact.context)
 
                 # unit
                 unit_text = ""
