@@ -79,6 +79,7 @@ from docling.datamodel.base_models import (
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import DocumentLimits
 from docling.exceptions import DocumentLoadError
+from docling.utils.email_input import email_mime
 from docling.utils.mediawiki_input import is_wikitext_name, probe_mediawiki_input
 from docling.utils.pdf_outline import _PdfOutlineItem
 from docling.utils.profiling import ProfilingItem
@@ -1087,7 +1088,7 @@ class _DocumentConversionInput(BaseModel):
         if not mime or mime.lower() == "application/octet-stream":
             if detected_afp := _DocumentConversionInput._detect_afp(content):
                 mime = detected_afp
-        mime = mime or _DocumentConversionInput._detect_html_xhtml(content)
+        mime = mime or email_mime(content, obj_ext) or self._detect_html_xhtml(content)
         mime = mime or _DocumentConversionInput._detect_latex(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_calendar(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_csv(content)
