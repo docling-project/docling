@@ -417,6 +417,12 @@ def _format_excel_date(value: Any, fmt: str) -> str:
         return str(value)
     twelve_hour = "am/pm" in tokens
     dt = datetime.combine(date(1900, 1, 1), value) if isinstance(value, time) else value
+    # Excel rounds to whole seconds before rendering even the minute and date.
+    if isinstance(dt, datetime) and dt.microsecond >= 500_000:
+        try:
+            dt += timedelta(microseconds=1_000_000 - dt.microsecond)
+        except OverflowError:
+            return str(value)  # Rounding past the end of year 9999.
     rendered: list[str] = []
     token_index = 0
     for part in parts:
