@@ -55,6 +55,7 @@ try:  # pragma: no cover - import-time guard
         LatexSpecialsNode,
         LatexWalker,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -715,6 +716,11 @@ class TextHelperMixin:
             elif isinstance(node, LatexEnvironmentNode):
                 if node.envname in ["equation", "align", "gather"]:
                     text_parts.append(node.latex_verbatim())
+                elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+                    code = self._extract_verbatim_content(
+                        node.latex_verbatim(), node.envname
+                    )
+                    text_parts.append(f"\n{code}\n")
                 else:
                     text_parts.append(self._nodes_to_text(node.nodelist))
             idx += 1 + consumed_following
