@@ -8,7 +8,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from functools import cmp_to_key
-from itertools import islice, takewhile
+from itertools import dropwhile, islice, takewhile
 from typing import ClassVar, Dict, Iterable, List, Literal, Set, Tuple
 
 from docling_core.types.doc.base import BoundingBox, CoordOrigin, Size
@@ -430,8 +430,13 @@ def _is_graphic(element: PageElement) -> bool:
 
 
 def _graphic_run(elements: Iterable[PageElement]) -> List[PageElement]:
-    """The unbroken run of graphics `elements` opens with."""
-    return list(takewhile(_is_graphic, elements))
+    """
+    The unbroken run of graphics `elements` opens with, after any captions
+    at its start. Side-by-side graphics are read before their captions, so
+    the second caption has the first caption between it and the graphics.
+    """
+    rest = dropwhile(lambda element: element.label == DocItemLabel.CAPTION, elements)
+    return list(takewhile(_is_graphic, rest))
 
 
 def _shortest_box_gap(lhs: PageElement, rhs: PageElement) -> float:
@@ -1258,8 +1263,9 @@ class ReadingOrderPredictor:
         nearest first.
 
         A caption only reaches the graphics in an unbroken run on either side
-        of it, ranked by the gap each leaves on the page rather than by
-        position in the run: the nearer graphic is not always the one above.
+        of it, past any adjacent captions, ranked by the gap each leaves on
+        the page rather than by position in the run: the nearer graphic is not
+        always the one above.
         Equal gaps go to the preceding graphic.
         """
         # Reversed once for the whole page, so that each caption can scan back
