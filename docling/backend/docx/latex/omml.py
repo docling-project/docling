@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import logging
 from itertools import groupby
-from typing import Any, Iterator
+from typing import Any, Final, Iterator
+from unicodedata import decomposition
 
 import lxml.etree as ET
 from lxml.etree import _Element
@@ -57,8 +58,22 @@ from docling.backend.docx.latex.latex_dict import (
 )
 
 OMML_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+_BORDER_BOX_HIDE_TAGS: Final[tuple[str, ...]] = (
+    "hideTop",
+    "hideBot",
+    "hideLeft",
+    "hideRight",
+)
 
 _log = logging.getLogger(__name__)
+
+
+def _is_omml_on(elm: _Element | None) -> bool:
+    """Return whether an OOXML CT_OnOff property element is turned on."""
+    if elm is None:
+        return False
+    val = elm.get(f"{OMML_NS}val")
+    return val is None or val.lower() in {"1", "true", "on"}
 
 
 def load(stream: Any) -> Iterator[str]:
@@ -434,6 +449,30 @@ class oMath2Latex(Tag2Method):
             return pr.text + (latex_s % (c_dict["e"],))
         else:
             return pr.text + latex_s
+
+    def do_borderbox(self, elm: _Element) -> str:
+        """Process border box element (boxed formula).
+
+        Emits ``\\boxed{...}`` when at least one border side is visible, or
+        returns the inner expression directly when all four sides are hidden
+        (as Word emits for strike-through or borderless containers).
+
+        Args:
+            elm: XML element containing border box.
+
+        Returns:
+            LaTeX string for the boxed or unboxed expression.
+        """
+        c_dict = self.process_children_dict(elm, include=("e",))
+        base = c_dict.get("e", "")
+        if not base.strip():
+            return base
+        pr_elm = elm.find(f"{OMML_NS}borderBoxPr")
+        if pr_elm is not None and all(
+            _is_omml_on(pr_elm.find(f"{OMML_NS}{tag}")) for tag in _BORDER_BOX_HIDE_TAGS
+        ):
+            return base
+        return rf"\boxed{{{base}}}"
 
     def do_d(self, elm: _Element) -> str:
         """Process delimiter element.
@@ -855,6 +894,11 @@ class oMath2Latex(Tag2Method):
         if s in self._MATH_CHAR_MAP:
             return self._MATH_CHAR_MAP[s]
 
+        # pylatexenc does not know the mathematical italic Greek letters, so
+        # encode the plain letter: 𝛿 as δ.
+        if "\U0001d6e2" <= s <= "\U0001d71b":
+            s = chr(int(decomposition(s).split()[1], 16))
+
         out_latex_str = self.u.unicode_to_latex(s)
 
         if (
@@ -903,6 +947,7 @@ class oMath2Latex(Tag2Method):
         "acc": do_acc,
         "r": do_r,
         "bar": do_bar,
+        "borderBox": do_borderbox,
         "sSub": do_ssub,
         "sSup": do_ssup,
         "sSubSup": do_ssubsup,

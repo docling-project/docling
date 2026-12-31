@@ -41,6 +41,9 @@ and retains the decoder error as its cause.
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
 
+HTML tables support omitted end tags for `<thead>`, `<tbody>`, `<tfoot>`, and
+`<colgroup>` at table group boundaries.
+
 In Markdown prose, inline HTML `<br>` tags become hard line breaks in paragraphs,
 headings, and list items. Code spans, code blocks, and escaped tags stay literal.
 The document representation keeps heading line breaks; Markdown export normalizes

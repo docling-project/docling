@@ -24,7 +24,9 @@ from docling.backend.latex.utils.latex_context import (
     LATEX_CONTEXT_DB,
     add_named_verbatim_specs,
     named_verbatim_environments,
+    strip_latex_comments,
 )
+from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
@@ -96,6 +98,7 @@ class LatexDocumentBackend(
         self._custom_macro_num_args: dict[str, int] = {}
         self._custom_macro_opt_defaults: dict[str, str] = {}
         self._active_macro_expansions: set[str] = set()
+        self._declared_units: dict[str, str] = {}
         self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
@@ -140,6 +143,7 @@ class LatexDocumentBackend(
     def _do_parse_and_process(self, doc: DoclingDocument) -> DoclingDocument:
         import concurrent.futures
 
+        self._declared_units = declared_units(strip_latex_comments(self.latex_text))
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
 
         # Extract preamble: everything before \begin{document}
@@ -157,14 +161,16 @@ class LatexDocumentBackend(
 
         parser_context = LATEX_CONTEXT_DB.filter_context()
         add_named_verbatim_specs(parser_context, self._named_verbatim)
-        zero_arg_macros = [
+        # A siunitx name that the document defines can take fewer arguments. The
+        # expansion then reads them from the nodes that follow.
+        source_macros = [
             MacroSpec(name, "")
             for name, count in self._custom_macro_num_args.items()
-            if count == 0
+            if count == 0 or name in SIUNITX_MACROS
         ]
-        if zero_arg_macros:
+        if source_macros:
             parser_context.add_context_category(
-                "docling-source-macros", macros=zero_arg_macros, prepend=True
+                "docling-source-macros", macros=source_macros, prepend=True
             )
         walker = LatexWalker(
             preprocessed_text, tolerant_parsing=True, latex_context=parser_context
