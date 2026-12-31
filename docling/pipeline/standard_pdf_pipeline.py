@@ -1198,6 +1198,7 @@ class StandardPdfPipeline(ConvertPipeline):
                     elements.extend(p.assembled.elements)
                     headers.extend(p.assembled.headers)
                     body.extend(p.assembled.body)
+            self.assemble_model.restore_compound_hyphens(elements)
             conv_res.assembled = AssembledUnit(
                 elements=elements, headers=headers, body=body
             )

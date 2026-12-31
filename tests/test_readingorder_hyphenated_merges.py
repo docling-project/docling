@@ -81,3 +81,29 @@ def test_merge_elements_dehyphenates_lowercase_continuations(
 
     assert item.text == expected
     assert item.orig == expected
+
+
+@pytest.mark.parametrize(
+    ("prefix", "continuation", "expected"),
+    [
+        ("a well-", "developed plan", "a well-developed plan"),
+        ("a Well-", "developed plan", "a Well-developed plan"),
+        ("algo-", "rithms", "algorithms"),
+    ],
+)
+def test_merge_elements_keeps_the_hyphen_of_a_known_compound(
+    prefix: str, continuation: str, expected: str
+) -> None:
+    item = _list_item(prefix)
+    model = ReadingOrderModel(ReadingOrderOptions())
+
+    model._merge_elements(
+        _element(1, prefix),
+        _element(2, continuation),
+        item,
+        page_height=100,
+        compounds=frozenset({("well", "developed")}),
+    )
+
+    assert item.text == expected
+    assert item.orig == expected
