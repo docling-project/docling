@@ -38,8 +38,14 @@ unless the backend's `encoding` option is set. If the bytes are not valid in the
 BOM-detected encoding, conversion fails with an error that names the encoding
 and retains the decoder error as its cause.
 
+For XML format detection, Docling reads a UTF-16 byte-order mark in either
+byte order. The XML backend receives the original bytes.
+
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
+
+HTML tables support omitted end tags for `<thead>`, `<tbody>`, `<tfoot>`, and
+`<colgroup>` at table group boundaries.
 
 In Markdown prose, inline HTML `<br>` tags become hard line breaks in paragraphs,
 headings, and list items. Code spans, code blocks, and escaped tags stay literal.

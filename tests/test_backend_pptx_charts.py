@@ -593,3 +593,29 @@ def test_chart_title_becomes_the_caption(tmp_path: Path, linked: bool):
     doc = get_converter().convert(path).document
     assert len(doc.pictures) == 1
     assert doc.pictures[0].caption_text(doc) == "Sales 2026"
+
+
+def test_chart_title_maps_symbol_font_characters(tmp_path: Path):
+    """A Symbol-font character in a chart title is output as its Unicode symbol."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    prs, plot = _single_plot_deck("barChart")
+    chart = plot.getparent().getparent()
+    title = etree.Element(qn("c:title"))
+    rich = etree.SubElement(etree.SubElement(title, qn("c:tx")), qn("c:rich"))
+    etree.SubElement(rich, qn("a:bodyPr"))
+    paragraph = etree.SubElement(rich, qn("a:p"))
+    plain_run = etree.SubElement(paragraph, qn("a:r"))
+    etree.SubElement(plain_run, qn("a:t")).text = "Angle "
+    symbol_run = etree.SubElement(paragraph, qn("a:r"))
+    run_props = etree.SubElement(symbol_run, qn("a:rPr"))
+    etree.SubElement(run_props, qn("a:sym")).set("typeface", "Symbol")
+    etree.SubElement(symbol_run, qn("a:t")).text = "\uf061"
+    chart.insert(0, title)
+    path = tmp_path / "chart_title_symbol.pptx"
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    assert len(doc.pictures) == 1
+    assert doc.pictures[0].caption_text(doc) == "Angle \N{GREEK SMALL LETTER ALPHA}"

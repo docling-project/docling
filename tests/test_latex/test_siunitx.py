@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: The Docling Contributors
+# SPDX-License-Identifier: MIT
+
+import time
+from io import BytesIO
+
+import pytest
+from docling_core.types.doc import ContentLayer, DoclingDocument
+
+from docling.backend.latex.utils.siunitx import declared_units
+from docling.backend.latex_backend import LatexDocumentBackend
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.document import InputDocument
+
+
+def _convert(body: str, preamble: str = "") -> DoclingDocument:
+    source = (
+        "\\documentclass{article}\n"
+        f"{preamble}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(source),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(source))
+    return backend.convert()
+
+
+def _body_text(body: str, preamble: str = "") -> str:
+    texts = []
+    for item in _convert(body, preamble).texts:
+        if item.content_layer == ContentLayer.BODY:
+            texts.append(item.text)
+    return "\n".join(texts)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (r"\SI{5}{\milli\gram}", "5 mg"),
+        (r"\qty{5}{\gram}", "5 g"),
+        (r"\SI{4}{kg}", "4 kg"),
+        (r"\SI[per-mode=symbol]{5}{\metre\per\second}", "5 m/s"),
+        (r"\SI{5 \pm 1}{\percent}", "5 ± 1 %"),
+        (r"\SIrange{1}{2}{\metre}", "1 m to 2 m"),
+        (r"\qtylist{1;2;3}{\second}", "1 s, 2 s and 3 s"),
+        (r"\SIlist{1;2}{\metre}", "1 m and 2 m"),
+        (r"\SI{5}{\milli\barn}", "5 mb"),
+        (r"\SI{5}{\um}", "5 µm"),
+        (r"\qty{2}{V_{pp}}", "2 V_pp"),
+        (r"\si{\kilo\gram\metre\per\second\squared}", "kg m/s^2"),
+        (r"\unit{\per\cubic\centi\metre}", "/cm^3"),
+        (r"\unit{\metre\tothe{4}}", "m^4"),
+        (r"\unit[detect-all]{\metre}", "m"),
+        (r"\qty{2}{\bar}", "2 bar"),
+        (r"\SI{5}{\text{kg}}", "5 kg"),
+        (r"\SI{5}{\mathrm{m}^{2}/s}", "5 m^2/s"),
+        (r"\textbf{\SI{5}{\milli\gram}}", "5 mg"),
+        (r"a \SI{5}{$\mu$m} gap", r"a 5 $\mu$m gap"),
+    ],
+)
+def test_siunitx_macros_keep_the_unit(body: str, expected: str):
+    assert _body_text(body) == expected
+
+
+def test_siunitx_units_stay_in_table_cells():
+    doc = _convert(
+        r"\begin{tabular}{ll} A & \SI{5}{\milli\gram} \\ "
+        r"B & \SI{5}{\gram} \\ \end{tabular}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["A", "5 mg", "B", "5 g"]
+
+
+@pytest.mark.parametrize(
+    ("preamble", "body", "expected"),
+    [
+        (
+            r"\newcommand{\speed}[1]{\SI{#1}{\metre\per\second}}",
+            r"At \speed{3}.",
+            "At 3 m/s.",
+        ),
+        (
+            r"\newcommand{\kms}{\kilo\metre\per\second}",
+            r"At \SI{3}{\kms}.",
+            "At 3 km/s.",
+        ),
+        (r"\DeclareSIUnit\molar{M}", r"\SI{3}{\milli\molar}", "3 mM"),
+        (r"\DeclareSIUnit[x=y]{\kmh}{\kilo\metre\per\hour}", r"\SI{3}{\kmh}", "3 km/h"),
+        (
+            r"\DeclareSIUnit\cells{\text{cells}}",
+            r"\SI{3}{\cells\per\metre}",
+            "3 cells/m",
+        ),
+        ("", r"\SI{3}{\milli\molar}", "3 mmolar"),
+        (r"% \DeclareSIUnit\metre{X}", r"\SI{3}{\metre}", "3 m"),
+    ],
+)
+def test_siunitx_with_document_macros(preamble: str, body: str, expected: str):
+    assert _body_text(body, preamble) == expected
+
+
+@pytest.mark.parametrize(
+    ("preamble", "body", "expected"),
+    [
+        (
+            r"\newcommand{\SI}{Supporting Info}",
+            r"See \SI, page 2.",
+            "See Supporting Info, page 2.",
+        ),
+        (r"\newcommand{\qty}[1]{(#1)}", r"Two \qty{ab} apples", "Two (ab) apples"),
+        (r"\newcommand{\qty}[1]{(#1)}", r"A \qty{ab}{cd} end", "A (ab)cd end"),
+        (r"\newcommand{\SI}[3]{#1-#2-#3}", r"A \SI{a}{b}{c} end", "A a-b-c end"),
+        ("", r"See the \SI [12] here", "See the [12] here"),
+        ("", r"A \unit[5]{kg} mass", "A 5 kg mass"),
+    ],
+)
+def test_siunitx_names_used_by_other_packages_lose_no_text(
+    preamble: str, body: str, expected: str
+):
+    assert _body_text(body, preamble) == expected
+
+
+def test_unit_declaration_search_is_fast_on_long_whitespace():
+    source = "\\DeclareSIUnit" + " " * 50_000 + "x"
+    start = time.perf_counter()
+    assert declared_units(source) == {}
+    assert time.perf_counter() - start < 1
