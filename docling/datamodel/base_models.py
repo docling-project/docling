@@ -181,7 +181,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.JSON_DOCLING: ["json"],
     InputFormat.AUDIO: ["wav", "mp3", "m4a", "aac", "ogg", "flac"],
     InputFormat.VIDEO: ["mp4", "avi", "mov", "mkv", "webm"],
-    InputFormat.VTT: ["vtt"],
+    InputFormat.VTT: ["vtt", "srt"],
     InputFormat.LATEX: ["tex", "latex"],
     InputFormat.EMAIL: ["eml", "msg"],
     InputFormat.EPUB: ["epub"],

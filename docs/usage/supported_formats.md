@@ -27,7 +27,7 @@ Below you can find a listing of all supported input and output formats.
 | PNG, JPEG, TIFF, BMP, WEBP | Image formats |
 | WAV, MP3, M4A, AAC, OGG, FLAC | Audio formats (requires `audio` or `asr` extra — see [Processing audio and video](processing_audio_media.md)) |
 | MP4, AVI, MOV, MKV, WEBM | Video formats — audio track is extracted and transcribed (requires `audio` or `asr` extra, and `ffmpeg`) |
-| WebVTT | Web Video Text Tracks format for displaying timed text |
+| WebVTT, SubRip | Timed text: WebVTT (`.vtt`) and SubRip (`.srt`) subtitles |
 | BoxNote | Box Notes collaborative note format |
 | Email | MIME (`.eml`) and Outlook (`.msg`) email messages; attachment names can optionally be listed via `EmailBackendOptions` |
 | AFP | IBM Advanced Function Presentation / MO:DCA |
@@ -37,6 +37,10 @@ For Markdown, CSV, and AsciiDoc, a byte-order mark (BOM) selects the text encodi
 unless the backend's `encoding` option is set. If the bytes are not valid in the
 BOM-detected encoding, conversion fails with an error that names the encoding
 and retains the decoder error as its cause.
+
+A SubRip (`.srt`) cue starts at its timing line, so a missing or extra blank
+line loses no text. A line that holds only a number right before a timing line
+is read as the cue number, also when it is the last line of the cue before it.
 
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
