@@ -106,7 +106,9 @@ class FakeOpenAiApi:
         chunks = self.stream_chunks or [self.completion]
         return [{"content": piece} for piece in chunks]
 
-    async def _sse(self, model: str | None) -> AsyncIterator[bytes]:
+    async def _sse(
+        self, model: str | None, include_usage: bool
+    ) -> AsyncIterator[bytes]:
         """Emit the OpenAI streaming delta format, terminated by [DONE]."""
         for line in self.stream_preamble:
             yield f"{line}\n\n".encode()
@@ -133,17 +135,18 @@ class FakeOpenAiApi:
                 "choices": [choice],
             }
             yield f"data: {json.dumps(event)}\n\n".encode()
+        final: dict[str, Any] = {
+            "id": "chatcmpl-fake-1",
+            "model": model,
+            "created": 1_700_000_000,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": self.finish_reason}],
+        }
+        yield f"data: {json.dumps(final)}\n\n".encode()
+        # As on OpenAI, usage comes in an extra chunk, and only on request.
         usage = self._usage()
-        if usage is not None:
-            final = {
-                "id": "chatcmpl-fake-1",
-                "model": model,
-                "created": 1_700_000_000,
-                "choices": [
-                    {"index": 0, "delta": {}, "finish_reason": self.finish_reason}
-                ],
-                "usage": json.loads(usage.model_dump_json()),
-            }
+        if include_usage and usage is not None:
+            final["choices"] = []
+            final["usage"] = json.loads(usage.model_dump_json())
             yield f"data: {json.dumps(final)}\n\n".encode()
         yield b"data: [DONE]\n\n"
 
@@ -164,8 +167,10 @@ class FakeOpenAiApi:
                     status_code=self.fail_status,
                 )
             if payload.get("stream"):
+                options = payload.get("stream_options") or {}
                 return StreamingResponse(
-                    self._sse(model), media_type="text/event-stream"
+                    self._sse(model, bool(options.get("include_usage"))),
+                    media_type="text/event-stream",
                 )
             return JSONResponse(self._completion_response(model))
 

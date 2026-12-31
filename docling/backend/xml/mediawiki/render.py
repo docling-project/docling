@@ -77,6 +77,41 @@ _HIDDEN_TAGS = frozenset(
     {"categorytree", "includeonly", "references", "script", "style", "templatedata"}
 )
 _LINK_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "mailto", "tel"})
+# Range words of Template:Convert, mapped to the text shown between two values.
+_CONVERT_RANGES = {
+    "-": "\u2013",
+    "\u2013": "\u2013",
+    "to": " to ",
+    "to(-)": " to ",
+    "to about": " to about ",
+    "and": " and ",
+    "and(-)": " and ",
+    "or": " or ",
+    ",": ", ",
+    ", and": ", and ",
+    ", or": ", or ",
+    "by": " by ",
+    "by(x)": " by ",
+    "x": " \u00d7 ",
+    "\u00d7": " \u00d7 ",
+    "xx": " \u00d7 ",
+    "*": "\u00d7",
+    "/": " / ",
+    "+": " + ",
+    "+/-": " ± ",
+    "±": " ± ",
+}
+# Smaller units that may follow a unit, as in {{convert|6|ft|2|in|m}}.
+_CONVERT_SUBUNITS = {
+    "ch": frozenset({"ft", "li", "yd"}),
+    "chain": frozenset({"ft", "li", "yd"}),
+    "foot": frozenset({"in"}),
+    "ft": frozenset({"in"}),
+    "lb": frozenset({"oz"}),
+    "mi": frozenset({"ch", "chain", "ft", "furlong", "yd"}),
+    "st": frozenset({"lb"}),
+    "yd": frozenset({"ft"}),
+}
 _MAGIC_WORDS = (
     "__NOTOC__",
     "__FORCETOC__",
@@ -258,6 +293,29 @@ def _is_infobox(name: str) -> bool:
     )
 
 
+def _convert_input(values: Sequence[str]) -> str:
+    """Return the measurement given to a convert template, without converting it.
+
+    The positional parameters start with a value, or with several values joined
+    by range words, followed by the input unit and any smaller unit pairs.
+    """
+    pieces = list(values[:1])
+    index = 1
+    while index + 1 < len(values) and values[index] in _CONVERT_RANGES:
+        pieces += [_CONVERT_RANGES[values[index]], values[index + 1]]
+        index += 2
+    if index < len(values):
+        unit = values[index]
+        pieces += [" ", unit]
+        while index + 2 < len(values) and values[index + 2] in _CONVERT_SUBUNITS.get(
+            unit, ()
+        ):
+            unit = values[index + 2]
+            pieces += [" ", values[index + 1], " ", unit]
+            index += 2
+    return "".join(pieces).strip()
+
+
 def _is_block(node: Syntax) -> bool:
     if isinstance(node.start, tokens.TemplateOpen):
         return _is_infobox(_template_name(node)) or _template_name(node) in {
@@ -282,7 +340,16 @@ def _is_block(node: Syntax) -> bool:
 
 def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
     line: list[Node] = []
+    # Text after a block on the same source line, as in `[[File:a.png]] text`,
+    # does not start a source line, so its leading space is not the indent that
+    # marks preformatted text.
+    after_block = False
     for node in nodes:
+        if isinstance(node, tokens.Text) and after_block and not line:
+            first, newline, rest = node["text"].partition("\n")
+            node = tokens.Text(text=first.lstrip(" \t") + newline + rest)
+            if not node["text"]:
+                continue
         if (
             isinstance(node, Syntax)
             and _is_block(node)
@@ -296,6 +363,7 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
                 yield line
                 line = []
             yield node
+            after_block = True
         elif isinstance(node, tokens.Text) and "\n" in node["text"]:
             first, *rest = node["text"].split("\n")
             if first:
@@ -303,10 +371,16 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
             for text in rest:
                 yield line
                 line = [tokens.Text(text=text)] if text else []
+            after_block = False
         else:
             line.append(node)
     if line:
         yield line
+
+
+# A numbered template parameter key such as "3": a positive ASCII integer of
+# at most 9 digits, so int() stays cheap on hostile input.
+_SLOT_KEY_RE = re.compile(r"[1-9][0-9]{0,8}")
 
 
 def _link(href: str, label: str, *, allow_relative: bool) -> str:
@@ -317,6 +391,11 @@ def _link(href: str, label: str, *, allow_relative: bool) -> str:
     if scheme not in _LINK_SCHEMES and (scheme or not allow_relative):
         return label
     return f'<a href="{escape(href, quote=True)}">{label}</a>'
+
+
+def _has_visible_content(part: str) -> bool:
+    """Whether a rendered part shows text or a picture."""
+    return bool(re.sub(r"<[^>]*>", "", part).strip() or "<img" in part)
 
 
 class _Renderer:
@@ -468,7 +547,8 @@ class _Renderer:
                 if references:
                     output.extend(["<h2>References</h2>", references])
         # Retain a heading only if its section or one of its subsections has
-        # visible content. Delay emission so chains of empty headings vanish.
+        # visible content, which is text or a picture. Delay emission so
+        # chains of empty headings vanish.
         result: list[str] = []
         pending: list[tuple[int, str]] = []
         pending_markup: list[str] = []
@@ -481,7 +561,7 @@ class _Renderer:
                     pending.pop()
                 pending.append((level, part))
             else:
-                if pending and not re.sub(r"<[^>]*>", "", part).strip():
+                if pending and not _has_visible_content(part):
                     pending_markup.append(part)
                     continue
                 result.extend(text for _, text in pending)
@@ -616,14 +696,7 @@ class _Renderer:
             if len(keys) > 1:
                 key = _plain(keys[0]).strip()
                 value = self.inlines(part[len(keys[0]) + 1 :]).strip()
-                # Bound key length before int() so a huge numeric key cannot hit
-                # Python's integer string digit limit or be treated as an index.
-                if (
-                    key.isascii()
-                    and key.isdigit()
-                    and not key.startswith("0")
-                    and len(key) <= 9
-                ):
+                if _SLOT_KEY_RE.fullmatch(key):
                     numbered[int(key)] = value
                 else:
                     named.append((key, value))
@@ -641,7 +714,12 @@ class _Renderer:
                 label = escape(key.strip().replace("_", " "), quote=False)
                 rows.append(f"<tr><th>{label}</th><td>{value}</td></tr>")
             return "<table>" + "".join(rows) + "</table>" if rows else ""
-        if name in {"lang", "transl", "transliteration", "in lang"}:
+        if name in {"transl", "transliteration"}:
+            # {{transl|lang|text}} or {{transl|lang|scheme|text}}. As in
+            # Wikipedia's Module:Lang, the text is parameter 3 when it is set,
+            # otherwise parameter 2; parameter 2 is then the scheme (ALA, ISO).
+            return numbered.get(3) or numbered.get(2, "")
+        if name in {"lang", "in lang"}:
             return numbered.get(2, "")
         if name.startswith("lang-") or name in {
             "small",
@@ -654,7 +732,11 @@ class _Renderer:
         if name in {"ubl", "unbulleted list", "plainlist", "hlist"}:
             return "; ".join(value for _, value in sorted(numbered.items()) if value)
         if name in {"convert", "cvt"}:
-            return " ".join(value for index in (1, 2) if (value := numbered.get(index)))
+            # The measurement ends at the first parameter that is not set.
+            values: list[str] = []
+            while (value := numbered.get(len(values) + 1)) is not None:
+                values.append(value)
+            return _convert_input(values)
         if name in {
             "birth date",
             "birth date and age",
