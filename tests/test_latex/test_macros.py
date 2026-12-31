@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -655,7 +655,7 @@ def test_debug_macro_extraction():
     from io import BytesIO
 
     from docling.backend.latex_backend import LatexDocumentBackend
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling.datamodel.document import InputDocument
 
     latex_content = b"""\\documentclass{article}
@@ -1369,3 +1369,31 @@ def test_latex_timeout_stops_the_parse_thread(monkeypatch):
     for thread in new_threads:
         thread.join(timeout=3)
     assert not any(thread.is_alive() for thread in new_threads)
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        rb"\let\oldsection\section",
+        rb"\let\bld=\textbf",
+        rb"\let \oldcite = \cite",
+        rb"\let\oldcite\cite\renewcommand{\cite}[1]{\oldcite{#1}}",
+        rb"\let\proof\relax",
+        rb"\let\bgroup={",
+    ],
+)
+def test_latex_let_does_not_take_the_next_command(definition: bytes):
+    """\\let reads two names, so the document after it stays as it is."""
+    source = (
+        rb"\documentclass{article}\title{Title}\pagestyle{plain}" + b"\n"
+        rb"%s\begin{document}\maketitle" + b"\n"
+        rb"\section{Intro}Text with \textbf{bold}.\end{document}"
+    )
+    exports = []
+    for preamble in (definition + b"\n", b""):
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source % preamble))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert "plain" not in exports[1]
+    assert exports[0] == exports[1]
