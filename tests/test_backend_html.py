@@ -3717,7 +3717,7 @@ def test_task_list_item_keeps_nested_content_list_item():
         ),
         (
             "<ul><li><p><label><input type='checkbox'> Yes</label></p></li></ul>",
-            "- [ ] Yes",
+            "- \n  - [ ] Yes",
         ),
         # Another field in the label keeps its own item.
         (
@@ -3736,6 +3736,49 @@ def test_checkbox_label_text_is_emitted_once(body, expected):
     )
 
     assert in_doc._backend.convert().export_to_markdown() == expected
+
+
+def test_checkbox_label_keeps_number_of_ordered_list_item():
+    html = "<ol><li><p><label><input type='checkbox'> A</label></p></li><li>B</li></ol>"
+    stream = BytesIO(f"<html><body>{html}</body></html>".encode())
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="ordered_list.html",
+    )
+
+    markdown = in_doc._backend.convert().export_to_markdown()
+    assert markdown == "1. \n   - [ ] A\n\n2. B"
+
+
+def test_checkbox_label_with_nested_list_keeps_list_item():
+    # The label holds the only text of the first item. The item must stay: it is
+    # the parent of the checkbox and the nested list, and it counts in the order.
+    html = (
+        "<ol start='3'>"
+        "<li><label><input type='checkbox'> A</label><ul><li>x</li></ul></li>"
+        "<li>B</li></ol>"
+    )
+    stream = BytesIO(f"<html><body>{html}</body></html>".encode())
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="nested_list.html",
+    )
+    doc = in_doc._backend.convert()
+
+    ordered, nested = doc.groups
+    first, second = (ref.resolve(doc) for ref in ordered.children)
+    assert (first.label, first.text, first.marker) == (DocItemLabel.LIST_ITEM, "", "3.")
+    assert (second.text, second.marker) == ("B", "4.")
+
+    checkbox, sublist = (ref.resolve(doc) for ref in first.children)
+    assert (checkbox.label, checkbox.text) == (DocItemLabel.CHECKBOX_UNSELECTED, "A")
+    assert sublist is nested
+    assert [ref.resolve(doc).text for ref in nested.children] == ["x"]
+    assert [item.text for item in doc.texts].count("A") == 1
 
 
 @pytest.mark.parametrize(
@@ -3764,6 +3807,31 @@ def test_checkbox_label_text_is_emitted_once(body, expected):
             "<a href='https://example.com/terms'>terms</a></label>",
             "- [ ] I accept the terms\n\n"
             "I accept the [terms](https://example.com/terms)",
+        ),
+        # No item is emitted for an input in a custom checkbox either.
+        (
+            "<label><span class='checkbox'><input type='checkbox'></span> Yes</label>",
+            "- [ ] \n\nYes",
+        ),
+        # The checkbox item of a paragraph has no link.
+        (
+            "<p><a href='https://example.com/a'>"
+            "<label><input type='checkbox'> Yes</label></a></p>",
+            "[Yes](https://example.com/a)\n\n- [ ] Yes",
+        ),
+        # The label is away from its input: it is the text of another block.
+        (
+            "<input type='checkbox' id='a'><h2><label for='a'>Yes</label></h2>",
+            "## Yes",
+        ),
+        (
+            "<footer><input type='checkbox' id='a'></footer><label for='a'>Yes</label>",
+            "Yes",
+        ),
+        (
+            "<ol><li><label for='a'>Yes</label></li><li>B</li></ol>"
+            "<input type='checkbox' id='a'>",
+            "1. Yes\n2. B\n\n- [ ] Yes",
         ),
         # The label of a text field is not on a checkbox item.
         (
