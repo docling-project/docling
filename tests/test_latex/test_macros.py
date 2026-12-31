@@ -749,6 +749,30 @@ Go \href[pdfnewwindow=true]{https://example.com/my_page#top}{there} now.
     ]
 
 
+def test_latex_href_unescapes_url():
+    """An escaped character in the URL of \\href loses its backslash, as in the PDF."""
+    latex_content = rb"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\href{https://example.com/a\%20b\_c?x=1\&y=2\#top}{one}
+and \href{https://example.com/\~me}{two}
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "[one](https://example.com/a%20b_c?x=1&y=2#top) "
+        "and [two](https://example.com/~me)"
+    ]
+
+
 def test_latex_textcolor_macro():
     """Test \\textcolor{color}{text} extracts the text content and ignores the color."""
     latex_content = rb"""
@@ -1371,6 +1395,37 @@ def test_latex_timeout_stops_the_parse_thread(monkeypatch):
     assert not any(thread.is_alive() for thread in new_threads)
 
 
+def test_line_break_keeps_the_words_apart():
+    """A ``\\\\`` with no space around it must not join the words on each side."""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\section{Attention Is\\\\All You Need}
+    First\\\\Second
+
+    Third\\\\[1.5ex]Fourth
+
+    Fifth\\\\*Sixth
+    \\begin{figure}\\caption{Left panel\\\\right panel}\\end{figure}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    texts = [t.text for t in doc.texts]
+    assert "Attention Is All You Need" in texts
+    assert "First Second" in texts
+    assert "Third Fourth" in texts
+    assert "Fifth Sixth" in texts
+    assert "Left panel right panel" in texts
+
+
 @pytest.mark.parametrize(
     "definition",
     [
@@ -1397,3 +1452,49 @@ def test_latex_let_does_not_take_the_next_command(definition: bytes):
 
     assert "plain" not in exports[1]
     assert exports[0] == exports[1]
+
+
+def test_latex_alias_of_macro_with_argument():
+    """An alias of a macro reads its argument like the macro itself."""
+    body = (
+        rb"\sect{Intro}" + b"\n"
+        rb"Bold \tbf{one}, chained \chain{two}, math $\bb{R}$." + b"\n\n"
+        rb"\begin{tabular}{ll}A & \tbf{88.0} \\ B & 1 \\ \end{tabular}"
+    )
+    aliases = (
+        rb"\newcommand{\tbf}{\textbf}\newcommand{\chain}{\tbf}"
+        rb"\newcommand{\bb}{\mathbb}\def\sect{\section}"
+    )
+    plain = (
+        body.replace(rb"\tbf", rb"\textbf")
+        .replace(rb"\chain", rb"\textbf")
+        .replace(rb"\bb", rb"\mathbb")
+        .replace(rb"\sect{", rb"\section{")
+    )
+
+    exports = []
+    for preamble, content in ((aliases, body), (b"", plain)):
+        source = (
+            rb"\documentclass{article}" + preamble + b"\n"
+            rb"\begin{document}" + b"\n" + content + b"\n" + rb"\end{document}"
+        )
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert exports[0] == exports[1]
+
+
+def test_latex_alias_in_verbatim_is_kept():
+    """Source code that shows an alias is not changed."""
+    source = (
+        rb"\documentclass{article}\newcommand{\tbf}{\textbf}\begin{document}"
+        rb"Write \verb|\tbf{a}| for \tbf{b}." + b"\n"
+        rb"\begin{verbatim}" + b"\n" + rb"\tbf{code}" + b"\n" + rb"\end{verbatim}"
+        rb"\end{document}"
+    )
+    stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+    text = DocumentConverter().convert(stream).document.export_to_markdown()
+
+    assert r"\tbf{a}" in text and r"\tbf{code}" in text
+    assert "for b." in text

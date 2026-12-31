@@ -6,8 +6,8 @@
 Contract:
 
 * Each nonempty fn under table-wrap/table-wrap-foot, directly or in an immediate
-  fn-group, becomes exactly one FOOTNOTE TextItem whose parent is the table,
-  and the table references it from TableItem.footnotes in source order.
+  fn-group, becomes exactly one FOOTNOTE TextItem. The table or its picture
+  owns the note and references it in source order.
 * Each note is an empty FOOTNOTE item whose children are inline FOOTNOTE/FORMULA
   runs, also for a single plain, styled, or linked run. The runs keep the source
   whitespace between them, so their texts concatenate to the note text.
@@ -24,6 +24,7 @@ from docling_core.transforms.chunker import HierarchicalChunker
 from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
+    FloatingItem,
     GroupLabel,
     NodeItem,
     TableItem,
@@ -71,7 +72,7 @@ def _table_wrap(
     """
 
 
-def _footnotes(doc: DoclingDocument, table: TableItem) -> list[TextItem]:
+def _footnotes(doc: DoclingDocument, table: FloatingItem) -> list[TextItem]:
     items = [ref.resolve(doc) for ref in table.footnotes]
     for item in items:
         assert isinstance(item, TextItem)
@@ -96,7 +97,7 @@ def _note_text(doc: DoclingDocument, item: TextItem) -> str:
     return "".join(r.text for r in _runs(doc, item))
 
 
-def _assert_wrapper(table: TableItem, item: TextItem) -> None:
+def _assert_wrapper(table: FloatingItem, item: TextItem) -> None:
     assert item.label == DocItemLabel.FOOTNOTE
     assert item.text == ""
     assert item.parent is not None
@@ -140,6 +141,37 @@ def test_simple_table_footnote_is_one_wrapper_owned_by_table():
     assert [t.text for t in _all_footnote_texts(doc) if t.text] == [
         "Values are means of three runs."
     ]
+
+
+def test_image_table_keeps_direct_and_grouped_footnotes() -> None:
+    doc = _convert(
+        """
+        <table-wrap id="t1">
+          <label>Table 1</label>
+          <caption><p>Study groups.</p></caption>
+          <graphic xlink:href="groups.png"/>
+          <table-wrap-foot>
+            <fn><p>Counts include controls.</p></fn>
+            <fn-group><fn><p>Adjusted for <italic>age</italic>.</p></fn></fn-group>
+          </table-wrap-foot>
+        </table-wrap>
+        <p>After table.</p>
+        """
+    )
+
+    assert not doc.tables
+    (picture,) = doc.pictures
+    notes = _footnotes(doc, picture)
+    assert [_note_text(doc, note) for note in notes] == [
+        "Counts include controls.",
+        "Adjusted for age.",
+    ]
+    for note in notes:
+        _assert_wrapper(picture, note)
+    md = doc.export_to_markdown(traverse_pictures=True)
+    _assert_ordered(
+        md, "Study groups.", "Counts include", "Adjusted for *age*.", "After table."
+    )
 
 
 def test_grouped_table_notes_preserve_rich_content_and_exports(tmp_path: Path) -> None:

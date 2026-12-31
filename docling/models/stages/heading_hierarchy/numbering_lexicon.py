@@ -42,6 +42,7 @@ _ENUMERATOR_ONLY = frozenset({"division", "subdivision"})
 _ROMAN_RE = re.compile(
     r"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", re.IGNORECASE
 )
+_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 # What may follow a keyword. An abbreviation carries its dot ("art."), so the enumerator may
 # follow it without a space ("Art.5").
@@ -62,10 +63,22 @@ _ENUMERATOR = re.compile(
 _CITATION = re.compile(r"\s+[a-z]-\d", re.IGNORECASE)
 # A keyword ends where its tail can start; a keyword with a dot of its own needs no boundary.
 _BOUNDARY = r"(?=\s|$|[.:\u2013\u2014-])"
+_STRIP_ENUMERATOR = re.compile(
+    _GAP + r"([^\s.,:;)\]\u2013\u2014-]+)(?=\s|$|[.,:;)\]\u2013\u2014-])", re.IGNORECASE
+)
 
 
 def is_roman_numeral(token: str) -> bool:
     return bool(token) and _ROMAN_RE.fullmatch(token) is not None
+
+
+def roman_value(token: str) -> int:
+    """Value of a valid Roman numeral (``iv`` -> 4), case-insensitive."""
+    values = [_ROMAN_VALUES[char] for char in token.lower()]
+    return sum(
+        -value if value < following else value
+        for value, following in zip(values, [*values[1:], 0])
+    )
 
 
 def _nfc(text: str) -> str:
@@ -111,17 +124,17 @@ class KeywordLexicon:
             _nfc(word).lower() for word in number_words
         }
         self._leading_marker = re.compile(
-            r"^\s*(?:(?:"
-            + "|".join(
-                _word_pattern(word) + (r"\b" if word[-1].isalnum() else "")
-                for word, _ in entries
-            )
-            + r")[\s.:]*[0-9ivxlcdm]*"
-            r"|§+\s*[0-9.]+"
-            r"|\(?[0-9]+(?:\.[0-9]+)*[.)\]]?"
-            r"|\(?[A-Za-z]{1,2}(?:[.)\]]|(?=\s*[:\-\u2013\u2014]))"
-            r")[\s.:)\-\u2013\u2014]*",
-            re.IGNORECASE,
+            r"^\s*(?:"
+            r"§+\s*[0-9.]+"
+            r"|\(?\d+(?:\.\d+)+(?=[\s.)\]]|[:\-\u2013\u2014](?=\s|$)|$)"
+            r"|\(?\d+(?:\s*(?:\.(?!\d)|[)\]]|[:\-\u2013\u2014](?=\s|$)))"
+            # A bare number can be a section number ("1 API"), but four digits are a year.
+            r"|\d{1,3}(?=\s)"
+            r")[\s.:)\-\u2013\u2014]*"
+        )
+        self._leading_letter = re.compile(
+            r"^\(?\s*([A-Za-z]+)\s*(?:\.|[)\]]|[:\-\u2013\u2014](?=\s|$))"
+            r"[\s.:)\-\u2013\u2014]*"
         )
 
     def family(self, text: str) -> str | None:
@@ -156,7 +169,23 @@ class KeywordLexicon:
         in NFD (decomposed accents) must strip the same marker as its NFC twin.
         The result feeds matching only; the heading text itself is never rewritten.
         """
-        return self._leading_marker.sub("", _nfc(text or ""), count=1)
+        s = _nfc(text or "").strip()
+        if self.family(s) is not None:
+            kw = self._keyword.match(s)
+            if kw is None:
+                return s
+            end = kw.end()
+            m = _STRIP_ENUMERATOR.match(s, end)
+            if m is not None and self._is_enumerator(m.group(1), with_words=True):
+                end = m.end()
+            return re.sub(r"^[\s.:)\-\u2013\u2014]+", "", s[end:], count=1)
+        letter = self._leading_letter.match(s)
+        if letter is not None:
+            token = letter.group(1)
+            if len(token) == 1 or is_roman_numeral(token):
+                return s[letter.end() :]
+            return s
+        return self._leading_marker.sub("", s, count=1)
 
     def _is_enumerator(self, token: str, with_words: bool = False) -> bool:
         """True for a number, a single letter or a valid Roman numeral.
