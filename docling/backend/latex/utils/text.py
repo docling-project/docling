@@ -99,8 +99,9 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _custom_macro_opt_defaults: dict[str, str]
         _declared_units: dict[str, str]
-        _numrange_defined: bool
+        _numrange_names: set[str]
         _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
@@ -328,46 +329,79 @@ class TextHelperMixin:
             return name
         return text
 
-    def _numrange_text(self, siblings: list, start: int) -> tuple[str, int]:
-        r"""Read \numrange[options]{low}{high} only after checking source macros.
+    def _numrange_nodes(
+        self, node: LatexMacroNode, siblings: list, start: int
+    ) -> tuple[list, int] | None:
+        r"""Read \numrange[options]{low}{high} after checking source definitions.
 
         Registering two arguments globally would swallow the next group when
         a nested macro or input file uses a one-argument definition instead.
         """
-        if self._numrange_defined:
-            return "", 0
+        if (
+            node.macroname not in self._numrange_names
+            or "numrange" in self._custom_macros
+        ):
+            return None
         index = start
         options = self._parse_optional_call(siblings, start)
         if options is not None:
             _, end, rest = options
             if rest.strip():
-                return "", 0
+                return None
             index = end + 1
 
-        endpoints = []
+        groups = []
         while index < len(siblings):
-            node = siblings[index]
+            arg = siblings[index]
             index += 1
-            if isinstance(node, LatexCommentNode) or (
-                isinstance(node, LatexCharsNode) and not node.chars.strip()
+            if isinstance(arg, LatexCommentNode) or (
+                isinstance(arg, LatexCharsNode) and not arg.chars.strip()
             ):
                 continue
-            # Leave incomplete or non-numeric groups to the normal text handler.
-            if not isinstance(node, LatexGroupNode) or not node.nodelist:
+            if not isinstance(arg, LatexGroupNode) or not arg.nodelist:
+                return None
+            # A tolerant parse may end the group at its last child, without a "}".
+            last = arg.nodelist[-1]
+            if last.pos + last.len >= arg.pos + arg.len:
+                return None
+            if not self._is_text_only_group(arg):
+                return None
+            groups.append(arg)
+            if len(groups) == 2:
                 break
-            if len(node.nodelist) != 1 or not isinstance(
-                node.nodelist[0], LatexCharsNode
+        if len(groups) != 2:
+            return None
+
+        low, high = (self._numrange_endpoint(group) for group in groups)
+        if low is None or high is None:
+            return None
+        return [low, LatexCharsNode(chars=" to "), high], index - start
+
+    def _numrange_endpoint(
+        self, group: LatexGroupNode
+    ) -> LatexGroupNode | LatexCharsNode | None:
+        source = group.latex_verbatim()
+        # Leave nested ranges and references to the ordinary text handlers.
+        for name in re.findall(r"\\([A-Za-z@]+)", source):
+            if (
+                name in self._numrange_names
+                or name in MACROS_CITATION
+                or name in MACROS_PARAGRAPH_BREAK
+                or name in ("url", "href", "index", "linebreak")
             ):
-                break
-            value = node.nodelist[0].chars.strip()
-            if not node.latex_verbatim().endswith("}") or not any(
-                c.isdigit() for c in value
-            ):
-                break
-            endpoints.append(value)
-            if len(endpoints) == 2:
-                return " to ".join(endpoints), index - start
-        return "", 0
+                return None
+        # Reading an optional macro argument can modify its character nodes.
+        # Parse it separately so a failed match leaves the original intact.
+        if self._custom_macro_opt_defaults and "[" in source:
+            value = self._parse_latex_fragment_to_text(source)
+        else:
+            value = self._nodes_to_text([group])
+        if not any(c.isdigit() for c in value):
+            return None
+        # Keep inline formulas as formula items in the document.
+        if self._contains_math(group.nodelist):
+            return group
+        return LatexCharsNode(chars=value)
 
     def _quantity_text(self, node: LatexMacroNode) -> str:
         """Return the numbers and unit of a siunitx macro.
@@ -563,7 +597,7 @@ class TextHelperMixin:
                     flush_fn,
                 )
             elif isinstance(node, LatexMacroNode):
-                inline_args = self._inline_math_argument_nodes(node)
+                inline_args, consumed = self._inline_macro_nodes(node, nodes, index + 1)
                 if inline_args is not None:
                     self._append_inline_nodes(
                         inline_args,
@@ -587,6 +621,13 @@ class TextHelperMixin:
                         index + 1,
                     )
             index += 1 + consumed
+
+    def _inline_macro_nodes(
+        self, node: LatexMacroNode, siblings: list, start: int
+    ) -> tuple[list | None, int]:
+        if result := self._numrange_nodes(node, siblings, start):
+            return result
+        return self._inline_math_argument_nodes(node), 0
 
     def _inline_math_argument_nodes(self, node: LatexMacroNode) -> list | None:
         if node.macroname not in (
@@ -682,6 +723,9 @@ class TextHelperMixin:
         ``siblings[next_index:]`` are the nodes after ``node``. A custom macro reads
         its arguments from them without a copy of the list.
         """
+        if result := self._numrange_nodes(node, siblings, next_index):
+            nodes, consumed = result
+            return self._nodes_to_text(nodes), consumed
         consumed = 0
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
@@ -721,8 +765,6 @@ class TextHelperMixin:
                 self._parse_custom_macro_expansion(node.macroname, expansion),
                 consumed,
             )
-        if node.macroname == "numrange":
-            return self._numrange_text(siblings, next_index)
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []

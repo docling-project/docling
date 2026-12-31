@@ -24,7 +24,7 @@ from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB, VERBATIM_PATTERN
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
@@ -97,6 +97,7 @@ class LatexDocumentBackend(
         self._custom_macro_opt_defaults: dict[str, str] = {}
         self._active_macro_expansions: set[str] = set()
         self._declared_units: dict[str, str] = {}
+        self._numrange_names: set[str] = set()
         self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
@@ -143,13 +144,26 @@ class LatexDocumentBackend(
         source = _strip_latex_comments(self.latex_text)
         self._declared_units = declared_units(source)
         # Some definitions are not expanded by the backend. Leave their calls alone.
-        self._numrange_defined = "numrange" in source and bool(
+        numrange_defined = "numrange" in source and bool(
             re.search(
                 r"\\(?:[egx]?def|DeclareRobustCommand\*?)\s*(?:\{\s*)?\\numrange(?![A-Za-z@])",
-                source,
+                re.sub(VERBATIM_PATTERN, "", source, flags=re.DOTALL),
             )
         )
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
+
+        self._numrange_names.clear()
+        if not numrange_defined:
+            self._numrange_names.add("numrange")
+            # A zero-argument alias takes its two groups at the call site.
+            for name, body in self._custom_macros.items():
+                target = body.strip()
+                if (
+                    self._custom_macro_num_args[name] == 0
+                    and target.startswith("\\")
+                    and target[1:] in self._numrange_names
+                ):
+                    self._numrange_names.add(name)
 
         # Extract preamble: everything before \begin{document}
         preamble_match = re.search(
@@ -432,7 +446,9 @@ class LatexDocumentBackend(
                         text_buffer.append(text)
 
                 elif isinstance(node, LatexMacroNode):
-                    inline_args = self._inline_math_argument_nodes(node)
+                    inline_args, consumed_following = self._inline_macro_nodes(
+                        node, nodes, idx + 1
+                    )
                     if inline_args is not None:
                         self._append_inline_nodes(
                             inline_args,

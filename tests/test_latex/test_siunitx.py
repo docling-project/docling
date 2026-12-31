@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import ContentLayer, DoclingDocument
+from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
 
 from docling.backend.latex.utils.siunitx import declared_units
 from docling.backend.latex_backend import LatexDocumentBackend
@@ -75,6 +75,13 @@ def test_siunitx_macros_keep_the_unit(body: str, expected: str):
         ("\\numrange{8}%\n  {16} threads", "8 to 16 threads"),
         (r"\numrange{}{4} and \numrange{5}{}", "4 and 5"),
         (r"\numrange{1} left", "1 left"),
+        (r"\numrange{1}", "1"),
+        (r"\numrange{10}{\textbf{30}}", "10 to 30"),
+        (r"\numrange{10}{\textbf{30}", "1030"),
+        (r"\numrange[opt]extra{1}{2}", "[opt]extra12"),
+        (r"\numrange{A}{B}", "AB"),
+        (r"\numrange{1}{\cite{Ref2}}", r"1\cite{Ref2}"),
+        (r"\numrange{\ensuremath{}}{3}", "3"),
         (r"\numrange{1e-5}{1e-3}", "1e-5 to 1e-3"),
     ],
 )
@@ -86,6 +93,51 @@ def test_numrange_in_a_table_cell():
     doc = _convert(r"\begin{tabular}{ll}A & \numrange{16}{32}\\\end{tabular}")
     assert doc.tables[0].data.table_cells[1].text == "16 to 32"
     assert "16 to 32" in doc.export_to_markdown()
+
+
+def test_numrange_preserves_an_optional_argument_on_fallback():
+    preamble = r"\newcommand{\valueA}[1][8]{#1}"
+    assert _body_text(r"\numrange{\valueA[42]}{A}", preamble) == "42A"
+
+
+def test_numrange_with_a_macro_endpoint_in_text():
+    assert _body_text(r"\numrange{\lo}{30}", r"\newcommand{\lo}{10}") == "10 to 30"
+
+
+def test_numrange_with_a_macro_endpoint_in_a_table():
+    preamble = r"\newcommand{\lo}{10}"
+    value = r"\numrange{\lo}{30}"
+    doc = _convert(r"\begin{tabular}{ll}A & " + value + r"\\\end{tabular}", preamble)
+    assert doc.tables[0].data.table_cells[1].text == "10 to 30"
+    assert "10 to 30" in doc.export_to_markdown()
+
+
+def test_numrange_alias():
+    preamble = r"\newcommand{\nr}{\numrange}"
+    assert _body_text(r"\nr{1}{2} and \nr[round-mode=places]{3}{4}", preamble) == (
+        "1 to 2 and 3 to 4"
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "low", "high"),
+    [
+        (r"\numrange{$10$}{$30$}", "10", "30"),
+        (r"\textbf{\numrange{$x_1$}{$x_2$}}", "x_1", "x_2"),
+    ],
+)
+def test_numrange_keeps_inline_formulas(body: str, low: str, high: str):
+    doc = _convert(body)
+    assert doc.export_to_markdown() == f"${low}$ to ${high}$"
+    assert [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA] == [
+        low,
+        high,
+    ]
+
+
+def test_numrange_leaves_a_following_section_alone():
+    doc = _convert(r"\numrange{1}{\section{2}}")
+    assert doc.export_to_markdown() == "1\n\n## 2"
 
 
 def test_numrange_defined_in_the_source_keeps_the_following_group():

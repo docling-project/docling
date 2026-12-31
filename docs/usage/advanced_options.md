@@ -771,6 +771,13 @@ and `<long-desc>` is not used for this description.
 Descriptions are retained even when image fetching is disabled. Default Markdown
 export includes them; use `blocked_meta_names={"description"}` to exclude them.
 
+### JATS tables published as images
+
+When a JATS `<table-wrap>` has a graphic but no table markup, Docling stores
+the table as a picture. The picture's `footnotes` list references direct and
+grouped `<fn>` notes from `<table-wrap-foot>` in source order. To include their
+text in Markdown, use `doc.export_to_markdown(traverse_pictures=True)`.
+
 ### Load local JATS figure images
 
 JATS figure images require both `fetch_images=True` and
