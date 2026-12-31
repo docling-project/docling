@@ -116,6 +116,8 @@ MACROS_IGNORED = frozenset(
         "DeclareMathSymbol",
         "setlength",
         "setcounter",
+        "addtocounter",
+        "stepcounter",
         "addtolength",
         "color",
         "definecolor",
@@ -239,6 +241,7 @@ MACROS_TEXT_SYMBOLS: dict[str, str] = {
     "textsection": "§",
     "textparagraph": "¶",
     "slash": "/",
+    "checkmark": "\N{CHECK MARK}",
     # A math symbol, but siunitx numbers use it in text: \qty{5 \pm 1}{\metre}.
     "pm": " ± ",
     "TeX": "TeX",
@@ -287,6 +290,9 @@ MACROS_SPACING = frozenset(
         "hskip",
         "vspace",
         "hspace",
+        "phantom",
+        "hphantom",
+        "vphantom",
         # "vspace*" / "hspace*" are intentionally omitted: pylatexenc parses
         # \vspace*{...} as macroname="vspace" (the * becomes an argument node),
         # so "vspace" above already covers the starred forms.
@@ -355,6 +361,8 @@ ENV_MATH = frozenset(
         "dmath",
         "dgroup",
         "darray",
+        "xalignat",
+        "xxalignat",
     ]
 )
 
@@ -381,6 +389,7 @@ TABLE_MACROS_RULE = frozenset(
 
 TABLE_MACROS_IGNORE = frozenset(
     [
+        "addlinespace",
         "rule",
         "vspace",
         "hspace",

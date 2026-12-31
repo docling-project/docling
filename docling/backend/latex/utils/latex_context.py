@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
@@ -13,6 +14,7 @@ from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
+        LatexCharsNode,
         LatexWalker,
         ParsingState,
         get_default_latex_context_db,
@@ -22,6 +24,7 @@ try:  # pragma: no cover - import-time guard
         MacroSpec,
         MacroStandardArgsParser,
         ParsedMacroArgs,
+        ParsedVerbatimArgs,
     )
 
     _PYLATEXENC_AVAILABLE = True
@@ -123,8 +126,48 @@ try:  # pragma: no cover - import-time guard
             )
             return args, pos, end - pos
 
+    class _CodeEnvironmentArgsParser(MacroStandardArgsParser):
+        """Read the body of a code environment as it is, as LaTeX does.
+
+        Parsed as LaTeX, a lone ``$`` or brace in the code hides the ``\\end``,
+        and the rest of the document is lost with it. The body becomes the
+        argument, as pylatexenc does for ``verbatim``.
+        """
+
+        def __init__(self, envname: str) -> None:
+            super().__init__("")
+            self._closing = f"\\end{{{envname}}}"
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = w.s.find(self._closing, pos)
+            # The preamble holds definitions, not code, for example
+            # \renewenvironment{py}{\begin{minted}{python}}{\end{minted}}
+            if end == -1 or pos < _document_start(w.s):
+                return super().parse_args(w, pos, parsing_state=parsing_state)
+            body = w.make_node(
+                LatexCharsNode,
+                parsing_state=parsing_state,
+                chars=w.s[pos:end],
+                pos=pos,
+                len=end - pos,
+            )
+            return ParsedVerbatimArgs(verbatim_chars_node=body), pos, end - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+
+@lru_cache(maxsize=1)
+def _document_start(source: str) -> int:
+    """Return the index of ``\\begin{document}``, or -1. One in a comment is not it."""
+    start = source.find(r"\begin{document}")
+    while start != -1 and re.search(
+        r"(?<!\\)%", source[source.rfind("\n", 0, start) + 1 : start]
+    ):
+        start = source.find(r"\begin{document}", start + 1)
+    return start
 
 
 def _skip_whitespace(source: str, index: int) -> int:
@@ -156,6 +199,7 @@ def _build_context_db() -> Any:
             MacroSpec("toprule", "["),
             MacroSpec("midrule", "["),
             MacroSpec("bottomrule", "["),
+            MacroSpec("addlinespace", "["),
             MacroSpec("cmidrule", _CmidruleArgsParser()),
             # Only rowcolor takes overhangs: a bracket after cellcolor is cell text.
             MacroSpec("cellcolor", "[{"),
@@ -163,6 +207,16 @@ def _build_context_db() -> Any:
             MacroSpec("rowcolors", "*[{{{"),
             MacroSpec("arrayrulecolor", "[{"),
             MacroSpec("doublerulesepcolor", "[{"),
+        ],
+        prepend=True,
+    )
+    # pylatexenc reads the body of verbatim as it is, but not that of the other
+    # environments that are converted to code.
+    db.add_context_category(
+        "docling-code",
+        environments=[
+            EnvironmentSpec(name, _CodeEnvironmentArgsParser(name))
+            for name in ("lstlisting", "minted")
         ],
         prepend=True,
     )
@@ -190,6 +244,13 @@ def _build_context_db() -> Any:
                 ("algorithmic", "["),
             )
         ],
+        prepend=True,
+    )
+    # pylatexenc does not know these counter macros, so their arguments would be
+    # read as text.
+    db.add_context_category(
+        "docling-counters",
+        macros=[MacroSpec("addtocounter", "{{"), MacroSpec("stepcounter", "{")],
         prepend=True,
     )
     # Register the label argument and consume the optional no-link star
@@ -242,6 +303,17 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("href", "[{{")],
         prepend=True,
     )
+    # \phantom reserves the space of its argument without printing it, so the
+    # argument must not stay in the body and be read as text.
+    db.add_context_category(
+        "docling-phantom",
+        macros=[
+            MacroSpec("phantom", "{"),
+            MacroSpec("hphantom", "{"),
+            MacroSpec("vphantom", "{"),
+        ],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",
@@ -269,6 +341,12 @@ def _build_context_db() -> Any:
         macros=[MacroSpec("let", _LetArgsParser())],
         prepend=True,
     )
+    # pylatexenc does not know \ding{code}, so the code would be read as text.
+    db.add_context_category(
+        "docling-pifont",
+        macros=[MacroSpec("ding", "{")],
+        prepend=True,
+    )
     # pylatexenc does not know siunitx, so the numbers and units would stay in the
     # body, where the unit macros give no text.
     db.add_context_category(
@@ -283,3 +361,26 @@ def _build_context_db() -> Any:
 
 
 LATEX_CONTEXT_DB: Any = _build_context_db()
+
+# Source code in the document. Its macros are text, so they are not expanded.
+VERBATIM_PATTERN = (
+    r"\\begin\{(verbatim\*?|lstlisting|minted)\}.*?\\end\{\1\}"
+    r"|\\verb\*?([^A-Za-z*\s])[^\n]*?\2"
+)
+
+
+def alias_target(
+    body: str, custom_macros: dict[str, str], aliases: dict[str, str]
+) -> str | None:
+    """Return the macro that a definition renames, if it takes an argument.
+
+    The parser reads the argument of ``\\textbf`` only behind the macro itself, so
+    an alias such as ``\\newcommand{\\tbf}{\\textbf}`` is replaced before parsing.
+    """
+    if not re.fullmatch(r"\\[A-Za-z@]+", body):
+        return None
+    name = body[1:]
+    if name in custom_macros:
+        return aliases.get(name)
+    spec = LATEX_CONTEXT_DB.get_macro_spec(name)
+    return body if spec and "{" in spec.args_parser.argspec else None
