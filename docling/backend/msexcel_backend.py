@@ -561,6 +561,9 @@ _RICH_DATA_NAMESPACES: Final = {
     "wi": _NS_WEB_IMAGE,
 }
 _R_ID: Final = f"{{{_NS_REL}}}id"
+_THREADED_COMMENT_REL_TYPE: Final = (
+    "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment"
+)
 
 # Workbook parts that every kind of image in a cell needs, by the last segment
 # of their relationship type: the namespace part differs between Excel versions.
@@ -1457,9 +1460,9 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         # Last used row of each sheet that a chart range reads, by sheet title
         self._chart_sheet_rows: dict[str, int] = {}
 
-        # Images placed in cells, by `vm` index, and the worksheet parts, by
-        # sheet name. Both stay empty for a workbook without such images.
+        # Images placed in cells, by `vm` index (empty when a workbook has none).
         self._rich_value_images: dict[int, ExcelCellImage] = {}
+        # Worksheet archive member paths by sheet name, from workbook rels.
         self._sheet_parts: dict[str, str] = {}
         # Images placed in cells, by archive member, so that an image used in
         # several cells is decoded once.
@@ -1493,6 +1496,9 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                     )
             if reader is not None:
                 self.workbook = reader.wb
+                self._sheet_parts = {
+                    sheet.name: rel.target for sheet, rel in reader.parser.find_sheets()
+                }
                 self._read_rich_value_images(reader)
 
             self.valid = self.workbook is not None
@@ -1556,6 +1562,26 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                     _log.warning("Skipping file with unsafe ZIP paths")
                     return {}
 
+                # Resolve threaded-comment XML parts from the sheet's .rels file:
+                # Excel numbers threadedComment<N>.xml independently of tab order.
+                sheet_part = self._sheet_parts.get(sheet_name)
+                if sheet_part is None:
+                    return {}
+                rels_path = get_rels_path(sheet_part)
+                if rels_path not in zip_file.NameToInfo:
+                    return {}
+                threaded_files = list(
+                    dict.fromkeys(
+                        rel.target
+                        for rel in get_dependents(zip_file, rels_path)
+                        if rel.Type == _THREADED_COMMENT_REL_TYPE
+                        and rel.TargetMode != "External"
+                        and rel.target
+                    )
+                )
+                if not threaded_files:
+                    return {}
+
                 person_map: dict[str, str] = {}
                 try:
                     person_xml = read_member(
@@ -1572,69 +1598,62 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
                 except Exception as e:
                     _log.debug(f"Could not parse person.xml: {e}")
 
-                sheet_num = next(
-                    (
-                        i
-                        for i, ws in enumerate(self.workbook.worksheets, 1)
-                        if ws.title == sheet_name
-                    ),
-                    None,
-                )
-                if sheet_num is None:
-                    return {}
+                for threaded_file in threaded_files:
+                    try:
+                        threaded_xml = read_member(
+                            zip_file, threaded_file, self._archive_limits.max_file_bytes
+                        )
+                        threaded_tree = etree.fromstring(
+                            threaded_xml, parser=_SAFE_XML_PARSER
+                        )
 
-                threaded_file = f"xl/threadedComments/threadedComment{sheet_num}.xml"
-                try:
-                    threaded_xml = read_member(
-                        zip_file, threaded_file, self._archive_limits.max_file_bytes
-                    )
-                    threaded_tree = etree.fromstring(
-                        threaded_xml, parser=_SAFE_XML_PARSER
-                    )
+                        for comment in threaded_tree.findall(
+                            ".//tc:threadedComment", namespaces=ns
+                        ):
+                            cell_ref = comment.get("ref")
+                            text_elem = comment.find("tc:text", namespaces=ns)
 
-                    for comment in threaded_tree.findall(
-                        ".//tc:threadedComment", namespaces=ns
-                    ):
-                        cell_ref = comment.get("ref")
-                        text_elem = comment.find("tc:text", namespaces=ns)
-
-                        if cell_ref and text_elem is not None:
-                            text = text_elem.text or ""
-                            author = person_map.get(comment.get("personId"), "Unknown")
-
-                            timestamp = None
-                            if timestamp_str := comment.get("dT"):
-                                try:
-                                    # Normalize timestamp for Python 3.10 compatibility
-                                    # xlsx uses fractional seconds with variable precision
-                                    normalized = timestamp_str.replace("Z", "+00:00")
-                                    if "." in normalized and "+" in normalized:
-                                        parts = normalized.split(".")
-                                        frac_and_tz = parts[1].split("+")
-                                        frac = frac_and_tz[0].ljust(6, "0")[:6]
-                                        normalized = (
-                                            f"{parts[0]}.{frac}+{frac_and_tz[1]}"
-                                        )
-                                    elif "." in normalized:
-                                        parts = normalized.split(".")
-                                        frac = parts[1].ljust(6, "0")[:6]
-                                        normalized = f"{parts[0]}.{frac}"
-                                    timestamp = datetime.fromisoformat(normalized)
-                                except Exception as e:
-                                    _log.debug(
-                                        f"Could not parse timestamp '{timestamp_str}': {e}"
-                                    )
-
-                            threaded_comments.setdefault(cell_ref, []).append(
-                                (
-                                    comment.get("id"),
-                                    comment.get("parentId"),
-                                    (author, text, timestamp),
+                            if cell_ref and text_elem is not None:
+                                text = text_elem.text or ""
+                                author = person_map.get(
+                                    comment.get("personId"), "Unknown"
                                 )
-                            )
 
-                except Exception as e:
-                    _log.debug(f"Could not parse {threaded_file}: {e}")
+                                timestamp = None
+                                if timestamp_str := comment.get("dT"):
+                                    try:
+                                        # Normalize timestamp for Python 3.10 compatibility
+                                        # xlsx uses fractional seconds with variable precision
+                                        normalized = timestamp_str.replace(
+                                            "Z", "+00:00"
+                                        )
+                                        if "." in normalized and "+" in normalized:
+                                            parts = normalized.split(".")
+                                            frac_and_tz = parts[1].split("+")
+                                            frac = frac_and_tz[0].ljust(6, "0")[:6]
+                                            normalized = (
+                                                f"{parts[0]}.{frac}+{frac_and_tz[1]}"
+                                            )
+                                        elif "." in normalized:
+                                            parts = normalized.split(".")
+                                            frac = parts[1].ljust(6, "0")[:6]
+                                            normalized = f"{parts[0]}.{frac}"
+                                        timestamp = datetime.fromisoformat(normalized)
+                                    except Exception as e:
+                                        _log.debug(
+                                            f"Could not parse timestamp '{timestamp_str}': {e}"
+                                        )
+
+                                threaded_comments.setdefault(cell_ref, []).append(
+                                    (
+                                        comment.get("id"),
+                                        comment.get("parentId"),
+                                        (author, text, timestamp),
+                                    )
+                                )
+
+                    except Exception as e:
+                        _log.debug(f"Could not parse {threaded_file}: {e}")
 
         except Exception as e:
             _log.debug(f"Could not parse threaded comments: {e}")
@@ -2600,10 +2619,6 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         except Exception as exc:
             _log.warning("Could not read the images in cells: %s", exc)
             return
-        if self._rich_value_images:
-            self._sheet_parts = {
-                sheet.name: rel.target for sheet, rel in reader.parser.find_sheets()
-            }
 
     def _find_cell_images(
         self, sheet: Worksheet
