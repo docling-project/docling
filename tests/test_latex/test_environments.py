@@ -520,4 +520,54 @@ def test_latex_algorithmic_prefixed_text_is_kept():
 
     codes = [item for item in doc.texts if isinstance(item, CodeItem)]
     assert len(codes) == 1
-    assert codes[0].text == "Require: [a] {b}\nEnsure: data\nreturn [x] + y"
+    # A group prints its content: the braces of ``{b}`` are grouping, not text.
+    assert codes[0].text == "Require: [a] b\nEnsure: data\nreturn [x] + y"
+
+
+def _algorithmic_code(body: str, preamble: str = "") -> str:
+    latex_content = (
+        "\\documentclass{article}\n" + preamble + "\\begin{document}\n"
+        "\\begin{algorithmic}\n" + body + "\n\\end{algorithmic}\n\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    return codes[0].text
+
+
+def test_latex_algorithmic_formula_is_one_unit():
+    """Test an environment end inside a formula does not end a block"""
+    body = "\\State $x = \\begin{cases} 1 & a \\\\ 2 & b \\end{cases}$"
+    assert (
+        _algorithmic_code(body) == "$x = \\begin{cases} 1 & a \\\\ 2 & b \\end{cases}$"
+    )
+
+
+def test_latex_algorithmic_statement_macros_are_resolved():
+    """Test a custom macro, a citation and a colour macro read as text"""
+    body = "\\State run \\algo{} with \\cite{k} and \\textcolor{red}{fast}"
+    assert (
+        _algorithmic_code(body, preamble="\\newcommand{\\algo}{Adam}\n")
+        == "run Adam with [k] and fast"
+    )
+
+
+def test_latex_algorithmic_procedure_and_call():
+    """Test a procedure prints as a call and a Call reads like a function"""
+    body = "\\Procedure{Euclid}{$a,b$}\n\\State \\Call{Test}{$x$}\n\\EndProcedure"
+    assert _algorithmic_code(body) == (
+        "procedure Euclid($a,b$)\n    Test($x$)\nend procedure"
+    )
+
+
+def test_latex_algorithmic_multiline_braced_comment():
+    """Test a braced comment that continues on a second line keeps its text"""
+    body = "\\State x\n\\Comment{first line\nsecond line}"
+    assert _algorithmic_code(body) == "x \u25b7 first line second line"
