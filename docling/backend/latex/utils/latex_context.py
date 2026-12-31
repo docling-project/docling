@@ -131,8 +131,8 @@ try:  # pragma: no cover - import-time guard
         and ``\\`` are plain characters in it. The options and the language are
         consumed here so they do not remain as text.
 
-        In the argument of another macro, such as ``\\footnote``, the source must
-        escape ``%``, ``#`` and braces. That backslash is not part of the code.
+        Only in the argument of another macro, such as ``\\footnote``, the source
+        escapes special characters. That backslash is not part of the code.
         """
 
         def __init__(self, has_language: bool = False) -> None:
@@ -155,10 +155,13 @@ try:  # pragma: no cover - import-time guard
             code_end = _inline_code_end(w.s, start)
             if code_end is None:
                 return ParsedMacroArgs(), pos, 0
+            chars = w.s[start + 1 : code_end]
+            if _is_in_braces(w.s, pos):
+                chars = _ESCAPED_CODE_CHAR.sub(r"\1", chars)
             code = w.make_node(
                 LatexCharsNode,
                 parsing_state=parsing_state,
-                chars=re.sub(r"\\([%#{}])", r"\1", w.s[start + 1 : code_end]),
+                chars=chars,
                 pos=start + 1,
                 len=code_end - start - 1,
             )
@@ -168,9 +171,14 @@ try:  # pragma: no cover - import-time guard
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
 
+INLINE_CODE_MACRO = re.compile(r"\\(?:lstinline|mintinline|Verb)(?![A-Za-z])")
 # A brace, or an escaped character to skip.
 _BRACE = re.compile(r"\\.|[{}]")
-# Longest inline code that is read. It bounds the search for a missing end.
+# A special character with the backslash it needs in the argument of another macro.
+# pandoc escapes all of these in the inline code it writes.
+_ESCAPED_CODE_CHAR = re.compile(r"\\([\\{}%#&~_^])")
+# Longest inline code that is read. It bounds the search for a missing end, and for
+# the brace that opens an argument around the code.
 _MAX_INLINE_CODE_CHARS = 1000
 
 
@@ -178,6 +186,14 @@ def _skip_whitespace(source: str, index: int) -> int:
     while index < len(source) and source[index] in " \t\r\n":
         index += 1
     return index
+
+
+def _is_in_braces(source: str, index: int) -> bool:
+    """Return whether a brace that opens shortly before ``index`` is still open."""
+    depth = 0
+    for brace in _BRACE.finditer(source, max(0, index - _MAX_INLINE_CODE_CHARS), index):
+        depth = max(0, depth + {"{": 1, "}": -1}.get(brace.group(), 0))
+    return depth > 0
 
 
 def _inline_code_end(source: str, start: int) -> int | None:

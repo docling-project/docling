@@ -38,7 +38,10 @@ from docling.backend.latex.constants import (
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    INLINE_CODE_MACRO,
+    LATEX_CONTEXT_DB,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
@@ -1178,6 +1181,9 @@ class MacroHandlerMixin:
         for idx in range(len(arg_values), 0, -1):
             placeholder = f"#{idx}"
             value = arg_values[idx - 1]
+            if INLINE_CODE_MACRO.search(value):
+                # Braces tell the parser that the code is escaped for an argument.
+                value = f"{{{value}}}"
             length = len(expansion) + expansion.count(placeholder) * (
                 len(value) - len(placeholder)
             )

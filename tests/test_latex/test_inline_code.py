@@ -38,8 +38,16 @@ def _convert(body: str) -> DoclingDocument:
         (r"If \lstinline|x % 2| is 0, stop.", "If x % 2 is 0, stop."),
         (r"Print \lstinline|$HOME| first. Stop.", "Print $HOME first. Stop."),
         (r"Open \lstinline|C:\temp\new| now.", "Open C:\\temp\\new now."),
-        # In the argument of another macro, these characters are escaped.
+        # A backslash is part of the code, except in the argument of another macro,
+        # where special characters are escaped. pandoc writes all code like this.
+        (r"\textbf{Match} \lstinline!a\{3\}! now.", r"Match a\{3\} now."),
         (r"\textbf{Set \lstinline!\{a: 5\%\}! now.}", "Set {a: 5%} now."),
+        (r"\textbf{Run \lstinline!C:\\new\_a \&\& b\^2!.}", r"Run C:\new_a && b^2."),
+        (
+            r"\newcommand{\passthrough}[1]{#1}"
+            r"Run \passthrough{\lstinline@echo $HOME \% \_a@}. Stop.",
+            r"Run echo $HOME % _a. Stop.",
+        ),
         # Without an end, the source is read as before.
         ("The \\lstinline|x is open.\n\nNext | one.", "The |x is open. Next | one."),
         (r"The \lstinline macro.", "The macro."),
