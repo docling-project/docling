@@ -474,6 +474,23 @@ class oMath2Latex(Tag2Method):
             return base
         return rf"\boxed{{{base}}}"
 
+    def do_phant(self, elm: _Element) -> str:
+        """Process phantom element.
+
+        A phantom changes the spacing of its base. The base is visible unless
+        ``m:show`` is off, so Word also uses phantoms to smash visible content.
+
+        Args:
+            elm: XML element containing phantom.
+
+        Returns:
+            LaTeX string for the visible base, or an empty string if it is hidden.
+        """
+        show = elm.find(f"{OMML_NS}phantPr/{OMML_NS}show")
+        if show is not None and not _is_omml_on(show):
+            return ""
+        return self.process_children(elm, include=("e",))
+
     def do_d(self, elm: _Element) -> str:
         """Process delimiter element.
 
@@ -948,6 +965,7 @@ class oMath2Latex(Tag2Method):
         "r": do_r,
         "bar": do_bar,
         "borderBox": do_borderbox,
+        "phant": do_phant,
         "sSub": do_ssub,
         "sSup": do_ssup,
         "sSubSup": do_ssubsup,

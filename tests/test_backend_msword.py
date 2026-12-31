@@ -3655,6 +3655,48 @@ def test_inline_border_box_equation_keeps_order_and_export(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("properties", "expected"),
+    [
+        pytest.param("", r"\sqrt{y}+1", id="no-properties"),
+        pytest.param(
+            '<m:phantPr><m:zeroDesc m:val="1"/></m:phantPr>',
+            r"\sqrt{y}+1",
+            id="smashed-descender",
+        ),
+        pytest.param(
+            '<m:phantPr><m:show m:val="1"/></m:phantPr>',
+            r"\sqrt{y}+1",
+            id="show-on",
+        ),
+        pytest.param(
+            '<m:phantPr><m:show m:val="0"/></m:phantPr>',
+            r"\sqrt{}+1",
+            id="show-off",
+        ),
+    ],
+)
+def test_equation_phantom_keeps_visible_base(tmp_path, properties: str, expected: str):
+    """A phantom keeps its base unless ``m:show`` is off."""
+    omath_para = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        '<m:oMath><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/>'
+        f"<m:e><m:phant>{properties}<m:e><m:r><m:t>y</m:t></m:r></m:e></m:phant></m:e>"
+        "</m:rad><m:r><m:t>+1</m:t></m:r></m:oMath>"
+        "</m:oMathPara>"
+    )
+    docx_path = tmp_path / "equation_phantom.docx"
+    document = Document()
+    document.add_paragraph()._p.append(parse_xml(omath_para))
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+
+
 def test_symbol_font_case_and_whitespace_resilience(tmp_path):
     """Symbol font detection handles case and whitespace variations defensively."""
     docx_path = tmp_path / "symbol_font_casing.docx"
