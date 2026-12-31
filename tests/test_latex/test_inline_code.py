@@ -32,6 +32,8 @@ def _convert(body: str) -> DoclingDocument:
         (r"Set \lstinline[language=C]!x = 1! now.", "Set x = 1 now."),
         (r"Set \lstinline{f({a: 1})} now.", "Set f({a: 1}) now."),
         (r"Set \Verb|x = 1| now.", "Set x = 1 now."),
+        (r"Set \Verb*|x = 1| now.", "Set x = 1 now."),
+        (r"Set \Verb*[fontsize=\small]|x = 1| now.", "Set x = 1 now."),
         (r"Set \mintinline{python}{x = 1} now.", "Set x = 1 now."),
         (r"Set \mintinline[breaklines]{sh}|x = 1| now.", "Set x = 1 now."),
         # % and $ do not start a comment or a formula in code.

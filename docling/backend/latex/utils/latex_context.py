@@ -166,15 +166,20 @@ try:  # pragma: no cover - import-time guard
         escapes special characters. That backslash is not part of the code.
         """
 
-        def __init__(self, has_language: bool = False) -> None:
+        def __init__(
+            self, has_language: bool = False, allows_star: bool = False
+        ) -> None:
             super().__init__("{")
             self._has_language = has_language
+            self._allows_star = allows_star
 
         def parse_args(
             self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
         ) -> tuple[ParsedMacroArgs, int, int]:
             end = pos
-            options = w.get_latex_maybe_optional_arg(pos, parsing_state=parsing_state)
+            if self._allows_star and w.s.startswith("*", end):
+                end += 1
+            options = w.get_latex_maybe_optional_arg(end, parsing_state=parsing_state)
             if options is not None:
                 end = options[1] + options[2]
             if self._has_language:
@@ -231,7 +236,11 @@ def _skip_whitespace(source: str, index: int) -> int:
 
 
 def _is_in_braces(source: str, index: int) -> bool:
-    """Return whether a brace that opens shortly before ``index`` is still open."""
+    """Return whether a brace that opens shortly before ``index`` is still open.
+
+    A brace in earlier inline code counts too, so after ``\\verb|{|`` a macro at the
+    top level is read as if it were in an argument.
+    """
     depth = 0
     for brace in _BRACE.finditer(source, max(0, index - _MAX_INLINE_CODE_CHARS), index):
         depth = max(0, depth + {"{": 1, "}": -1}.get(brace.group(), 0))
@@ -425,7 +434,7 @@ def _build_context_db() -> Any:
         "docling-inline-code",
         macros=[
             MacroSpec("lstinline", _InlineCodeArgsParser()),
-            MacroSpec("Verb", _InlineCodeArgsParser()),
+            MacroSpec("Verb", _InlineCodeArgsParser(allows_star=True)),
             MacroSpec("mintinline", _InlineCodeArgsParser(has_language=True)),
         ],
         prepend=True,
