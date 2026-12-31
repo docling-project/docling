@@ -13,6 +13,7 @@ from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
     from pylatexenc.latexwalker import (
+        LatexCharsNode,
         LatexWalker,
         ParsingState,
         get_default_latex_context_db,
@@ -123,14 +124,81 @@ try:  # pragma: no cover - import-time guard
             )
             return args, pos, end - pos
 
+    class _InlineCodeArgsParser(MacroStandardArgsParser):
+        """Read ``\\lstinline[options]|code|`` or ``\\mintinline{language}{code}``.
+
+        The code is kept as written, like the argument of ``\\verb``: ``%``, ``$``
+        and ``\\`` are plain characters in it. The options and the language are
+        consumed here so they do not remain as text.
+
+        In the argument of another macro, such as ``\\footnote``, the source must
+        escape ``%``, ``#`` and braces. That backslash is not part of the code.
+        """
+
+        def __init__(self, has_language: bool = False) -> None:
+            super().__init__("{")
+            self._has_language = has_language
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = pos
+            options = w.get_latex_maybe_optional_arg(pos, parsing_state=parsing_state)
+            if options is not None:
+                end = options[1] + options[2]
+            if self._has_language:
+                language_end = _inline_code_end(w.s, _skip_whitespace(w.s, end))
+                if language_end is None:
+                    return ParsedMacroArgs(), pos, 0
+                end = language_end + 1
+            start = _skip_whitespace(w.s, end)
+            code_end = _inline_code_end(w.s, start)
+            if code_end is None:
+                return ParsedMacroArgs(), pos, 0
+            code = w.make_node(
+                LatexCharsNode,
+                parsing_state=parsing_state,
+                chars=re.sub(r"\\([%#{}])", r"\1", w.s[start + 1 : code_end]),
+                pos=start + 1,
+                len=code_end - start - 1,
+            )
+            args = ParsedMacroArgs(argspec="{", argnlist=[code])
+            return args, pos, code_end + 1 - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+# A brace, or an escaped character to skip.
+_BRACE = re.compile(r"\\.|[{}]")
+# Longest inline code that is read. It bounds the search for a missing end.
+_MAX_INLINE_CODE_CHARS = 1000
 
 
 def _skip_whitespace(source: str, index: int) -> int:
     while index < len(source) and source[index] in " \t\r\n":
         index += 1
     return index
+
+
+def _inline_code_end(source: str, start: int) -> int | None:
+    """Return the index of the character that ends the inline code at ``start``.
+
+    The code is in braces, or between two equal characters on one line.
+    """
+    opening = source[start : start + 1]
+    if not opening or opening.isalnum() or opening in "\\}":
+        return None
+    limit = start + _MAX_INLINE_CODE_CHARS
+    if opening != "{":
+        line_end = source.find("\n", start, limit)
+        end = source.find(opening, start + 1, limit if line_end < 0 else line_end)
+        return None if end < 0 else end
+    depth = 0
+    for brace in _BRACE.finditer(source, start, limit):
+        depth += {"{": 1, "}": -1}.get(brace.group(), 0)
+        if depth == 0:
+            return brace.start()
+    return None
 
 
 def _build_context_db() -> Any:
@@ -261,6 +329,17 @@ def _build_context_db() -> Any:
             MacroSpec("newacronym", "*[{{{"),
             MacroSpec("newglossaryentry", "*{{"),
             *[MacroSpec(name, "[{") for name in MACROS_GLOSSARY_FIELDS],
+        ],
+        prepend=True,
+    )
+    # pylatexenc knows \verb, but not these macros. Their code would be parsed as
+    # LaTeX, where a % drops the rest of the line and a $ starts a formula.
+    db.add_context_category(
+        "docling-inline-code",
+        macros=[
+            MacroSpec("lstinline", _InlineCodeArgsParser()),
+            MacroSpec("Verb", _InlineCodeArgsParser()),
+            MacroSpec("mintinline", _InlineCodeArgsParser(has_language=True)),
         ],
         prepend=True,
     )
