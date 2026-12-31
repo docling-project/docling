@@ -754,3 +754,56 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
         "user0",
         "0",
     ]
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        (
+            b"id,'label',note\r\n1,\"rock,pop\",ok\r\n",
+            ["id", "'label'", "note", "1", "rock,pop", "ok"],
+        ),
+        (
+            b"id;'label';note\n1;\"rock;pop\";ok\n",
+            ["id", "'label'", "note", "1", "rock;pop", "ok"],
+        ),
+        (
+            b"id, 'label', note\n1, \"rock,pop\", ok\n",
+            ["id", "'label'", "note", "1", "rock,pop", "ok"],
+        ),
+        (
+            b"id,'label',note\n1,\"multi\nline\",ok\n",
+            ["id", "'label'", "note", "1", "multi\nline", "ok"],
+        ),
+        (
+            b"id,'label',note\n1,'rock,pop',ok\n",
+            ["id", "label", "note", "1", "rock,pop", "ok"],
+        ),
+        (
+            b"""'id','label','note'\n'1','a,"b,c"','ok'\n""",
+            ["id", "label", "note", "1", 'a,"b,c"', "ok"],
+        ),
+    ],
+    ids=[
+        "double-quoted-comma",
+        "double-quoted-semicolon",
+        "spaces-before-quotes",
+        "double-quoted-newline",
+        "consistent-single-quotes",
+        "double-quotes-inside-single-quoted-field",
+    ],
+)
+def test_data_rows_determine_quote_character(
+    payload: bytes, expected: list[str]
+) -> None:
+    doc = (
+        get_converter()
+        .convert(
+            DocumentStream(name="sample.csv", stream=BytesIO(payload)),
+            raises_on_error=True,
+        )
+        .document
+    )
+    table = doc.tables[0].data
+    assert table.num_cols == len(expected) // 2
+    assert [cell.text for cell in table.table_cells] == expected

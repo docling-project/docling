@@ -180,6 +180,75 @@ def _count_outside_brackets(line: str, char: str) -> int:
     return count
 
 
+def _quoted_data_fields(sample: str, dialect: type[csv.Dialect]) -> Set[str]:
+    """Return the quote characters that enclose complete fields after the header."""
+    quotes: Set[str] = set()
+    delimiter = dialect.delimiter
+    i = 0
+    n = len(sample)
+    record = 0
+    at_start = True
+
+    while i < n:
+        char = sample[i]
+        if at_start and dialect.skipinitialspace and char == " ":
+            i += 1
+            continue
+        if at_start and char in ("'", '"'):
+            quote = char
+            i += 1
+            closed = False
+            while i < n:
+                if sample[i] == quote:
+                    if i + 1 < n and sample[i + 1] == quote:
+                        i += 2
+                        continue
+                    closed = True
+                    i += 1
+                    break
+                i += 1
+            at_start = False
+            if not closed:
+                break
+            if record > 0 and (
+                i == n or sample[i] == delimiter or sample[i] in ("\r", "\n")
+            ):
+                quotes.add(quote)
+            continue
+        if char == delimiter:
+            at_start = True
+        elif char in ("\r", "\n"):
+            if char == "\r" and i + 1 < n and sample[i + 1] == "\n":
+                i += 1
+            record += 1
+            at_start = True
+        else:
+            at_start = False
+        i += 1
+    return quotes
+
+
+def _resolve_quote_character(
+    dialect: type[csv.Dialect], read_sample: Callable[[], str]
+) -> type[csv.Dialect]:
+    """Use double quotes when the data rows show that header apostrophes are literal."""
+    if dialect.quotechar != "'":
+        return dialect
+    sample = read_sample()
+    if '"' not in sample or _quoted_data_fields(sample, dialect) != {'"'}:
+        return dialect
+    attrs = {
+        "delimiter": dialect.delimiter,
+        "skipinitialspace": dialect.skipinitialspace,
+        "quotechar": '"',
+        "quoting": dialect.quoting,
+        "doublequote": dialect.doublequote,
+        "escapechar": dialect.escapechar,
+        "lineterminator": dialect.lineterminator,
+    }
+    return cast(type[csv.Dialect], type("_DoubleQuotedDialect", (csv.Dialect,), attrs))
+
+
 class CsvDocumentBackend(DeclarativeDocumentBackend):
     content: StringIO
 
@@ -260,6 +329,7 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
                 dialect = _sep_dialect(sep)
             else:
                 dialect = _sniff_dialect(head, read_sample)
+                dialect = _resolve_quote_character(dialect, read_sample)
             _log.info(f'Parsing CSV with delimiter: "{dialect.delimiter}"')
         except csv.Error as e:
             # Fall back to comma (e.g. single-column or insufficient data to detect).
