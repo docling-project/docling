@@ -239,6 +239,8 @@ MACROS_TEXT_SYMBOLS: dict[str, str] = {
     "textsection": "§",
     "textparagraph": "¶",
     "slash": "/",
+    # A math symbol, but siunitx numbers use it in text: \qty{5 \pm 1}{\metre}.
+    "pm": " ± ",
     "TeX": "TeX",
     "LaTeX": "LaTeX",
     "LaTeXe": "LaTeX2e",
@@ -349,6 +351,7 @@ ENV_MATH = frozenset(
         "alignat",
         "displaymath",
         "eqnarray",
+        "IEEEeqnarray",
         "dmath",
         "dgroup",
         "darray",
