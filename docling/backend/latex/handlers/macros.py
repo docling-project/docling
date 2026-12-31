@@ -255,6 +255,8 @@ class MacroHandlerMixin:
         _expansion_budget: MacroExpansionBudget
         labels: dict[str, bool]
 
+        def _numrange_text(self, siblings: list, start: int) -> tuple[str, int]: ...
+
         def _process_nodes(
             self,
             nodes: Any,
@@ -720,13 +722,8 @@ class MacroHandlerMixin:
         char_text = self._char_macro_to_text(node)
         if char_text is not None:
             text_buffer.append(char_text)
-        elif node.macroname in MACROS_INLINE_VERBATIM:
-            if node.macroname == "~":
-                text_buffer.append(" ")
-            else:
-                text_buffer.append(node.macroname)
-        elif node.macroname == " ":
-            text_buffer.append(" ")
+        elif node.macroname in MACROS_INLINE_VERBATIM or node.macroname == " ":
+            text_buffer.append(" " if node.macroname == "~" else node.macroname)
         elif node.macroname in MACROS_TEXT_FORMATTING:
             formatted_text = self._extract_macro_arg(node)
             if formatted_text:
@@ -734,28 +731,24 @@ class MacroHandlerMixin:
         elif node.macroname == "ensuremath":
             self._append_ensuremath(node, text_buffer)
         elif node.macroname in self._custom_macros:
-            expansion, consumed = self._expand_custom_macro_invocation(
+            expanded, consumed = self._expand_custom_macro_invocation(
                 node, siblings, next_index
             )
-            if expansion:
-                _log.debug(
-                    f"Expanding custom macro \\{node.macroname} -> '{expansion}'"
-                )
+            if expanded:
+                _log.debug(f"Expanding custom macro \\{node.macroname} -> '{expanded}'")
                 if self._append_custom_math_expansion(
-                    expansion,
-                    doc,
-                    parent,
-                    formatting,
-                    text_label,
-                    text_buffer,
-                    flush_fn,
+                    expanded, doc, parent, formatting, text_label, text_buffer, flush_fn
                 ):
                     if node.latex_verbatim()[-1].isspace():
                         text_buffer.append(" ")
                     return consumed
                 text_buffer.append(
-                    self._parse_custom_macro_expansion(node.macroname, expansion)
+                    self._parse_custom_macro_expansion(node.macroname, expanded)
                 )
+            return consumed
+        elif node.macroname == "numrange":
+            text, consumed = self._numrange_text(siblings, next_index)
+            text_buffer.append(text)
             return consumed
         elif node.macroname in MACROS_CITATION:
             citation = self._citation_text(node)

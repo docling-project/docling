@@ -49,6 +49,7 @@ try:  # pragma: no cover - import-time guard
     from pylatexenc.latex2text import LatexNodes2Text
     from pylatexenc.latexwalker import (
         LatexCharsNode,
+        LatexCommentNode,
         LatexEnvironmentNode,
         LatexGroupNode,
         LatexMacroNode,
@@ -99,6 +100,7 @@ class TextHelperMixin:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
         _declared_units: dict[str, str]
+        _numrange_defined: bool
         _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
@@ -110,6 +112,9 @@ class TextHelperMixin:
             formatting: Any = ...,
             text_label: Any = ...,
         ) -> None: ...
+        def _parse_optional_call(
+            self, siblings: list, next_index: int
+        ) -> tuple[str, int, str] | None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _href_link_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
@@ -322,6 +327,47 @@ class TextHelperMixin:
         if not text and name in ("~", "^"):
             return name
         return text
+
+    def _numrange_text(self, siblings: list, start: int) -> tuple[str, int]:
+        r"""Read \numrange[options]{low}{high} only after checking source macros.
+
+        Registering two arguments globally would swallow the next group when
+        a nested macro or input file uses a one-argument definition instead.
+        """
+        if self._numrange_defined:
+            return "", 0
+        index = start
+        options = self._parse_optional_call(siblings, start)
+        if options is not None:
+            _, end, rest = options
+            if rest.strip():
+                return "", 0
+            index = end + 1
+
+        endpoints = []
+        while index < len(siblings):
+            node = siblings[index]
+            index += 1
+            if isinstance(node, LatexCommentNode) or (
+                isinstance(node, LatexCharsNode) and not node.chars.strip()
+            ):
+                continue
+            # Leave incomplete or non-numeric groups to the normal text handler.
+            if not isinstance(node, LatexGroupNode) or not node.nodelist:
+                break
+            if len(node.nodelist) != 1 or not isinstance(
+                node.nodelist[0], LatexCharsNode
+            ):
+                break
+            value = node.nodelist[0].chars.strip()
+            if not node.latex_verbatim().endswith("}") or not any(
+                c.isdigit() for c in value
+            ):
+                break
+            endpoints.append(value)
+            if len(endpoints) == 2:
+                return " to ".join(endpoints), index - start
+        return "", 0
 
     def _quantity_text(self, node: LatexMacroNode) -> str:
         """Return the numbers and unit of a siunitx macro.
@@ -675,6 +721,8 @@ class TextHelperMixin:
                 self._parse_custom_macro_expansion(node.macroname, expansion),
                 consumed,
             )
+        if node.macroname == "numrange":
+            return self._numrange_text(siblings, next_index)
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []

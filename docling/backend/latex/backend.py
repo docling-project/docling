@@ -140,7 +140,15 @@ class LatexDocumentBackend(
     def _do_parse_and_process(self, doc: DoclingDocument) -> DoclingDocument:
         import concurrent.futures
 
-        self._declared_units = declared_units(_strip_latex_comments(self.latex_text))
+        source = _strip_latex_comments(self.latex_text)
+        self._declared_units = declared_units(source)
+        # Some definitions are not expanded by the backend. Leave their calls alone.
+        self._numrange_defined = "numrange" in source and bool(
+            re.search(
+                r"\\(?:[egx]?def|DeclareRobustCommand\*?)\s*(?:\{\s*)?\\numrange(?![A-Za-z@])",
+                source,
+            )
+        )
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
 
         # Extract preamble: everything before \begin{document}
