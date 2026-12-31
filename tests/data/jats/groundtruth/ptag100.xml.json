@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "name": "ptag100",
   "origin": {
     "mimetype": "application/xml",
@@ -1434,7 +1434,7 @@
     {
       "self_ref": "#/groups/44",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1454,7 +1454,7 @@
     {
       "self_ref": "#/groups/45",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1486,7 +1486,7 @@
     {
       "self_ref": "#/groups/46",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1506,7 +1506,7 @@
     {
       "self_ref": "#/groups/47",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1526,7 +1526,7 @@
     {
       "self_ref": "#/groups/48",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1546,7 +1546,7 @@
     {
       "self_ref": "#/groups/49",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1584,7 +1584,7 @@
     {
       "self_ref": "#/groups/50",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [
         {
@@ -1832,6 +1832,43 @@
       "content_layer": "body",
       "name": "group",
       "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/53",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/517"
+        },
+        {
+          "$ref": "#/texts/518"
+        },
+        {
+          "$ref": "#/texts/519"
+        }
+      ],
+      "content_layer": "furniture",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/54",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/520"
+        },
+        {
+          "$ref": "#/texts/521"
+        }
+      ],
+      "content_layer": "furniture",
+      "name": "group",
+      "label": "inline"
     }
   ],
   "texts": [
@@ -1860,7 +1897,73 @@
           "$ref": "#/texts/398"
         },
         {
+          "$ref": "#/texts/402"
+        },
+        {
+          "$ref": "#/texts/403"
+        },
+        {
+          "$ref": "#/groups/44"
+        },
+        {
+          "$ref": "#/texts/407"
+        },
+        {
+          "$ref": "#/texts/408"
+        },
+        {
+          "$ref": "#/texts/409"
+        },
+        {
+          "$ref": "#/groups/45"
+        },
+        {
+          "$ref": "#/texts/417"
+        },
+        {
+          "$ref": "#/groups/46"
+        },
+        {
+          "$ref": "#/texts/421"
+        },
+        {
+          "$ref": "#/groups/47"
+        },
+        {
+          "$ref": "#/texts/425"
+        },
+        {
+          "$ref": "#/groups/48"
+        },
+        {
+          "$ref": "#/texts/429"
+        },
+        {
+          "$ref": "#/groups/49"
+        },
+        {
+          "$ref": "#/texts/439"
+        },
+        {
+          "$ref": "#/texts/440"
+        },
+        {
+          "$ref": "#/texts/441"
+        },
+        {
+          "$ref": "#/groups/50"
+        },
+        {
           "$ref": "#/texts/457"
+        },
+        {
+          "$ref": "#/texts/516"
+        },
+        {
+          "$ref": "#/groups/53"
+        },
+        {
+          "$ref": "#/groups/54"
         }
       ],
       "content_layer": "body",
@@ -1935,8 +2038,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "1.",
-      "text": "1.",
+      "orig": "1. Introduction",
+      "text": "1. Introduction",
       "level": 1
     },
     {
@@ -2018,8 +2121,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.",
-      "text": "2.",
+      "orig": "2. Analysis of the system",
+      "text": "2. Analysis of the system",
       "level": 1
     },
     {
@@ -2041,8 +2144,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.1.",
-      "text": "2.1.",
+      "orig": "2.1. Basic formulations: Hamiltonian and invariant",
+      "text": "2.1. Basic formulations: Hamiltonian and invariant",
       "level": 2
     },
     {
@@ -2082,8 +2185,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.1.1.",
-      "text": "2.1.1.",
+      "orig": "2.1.1. Setup of the Hamiltonian",
+      "text": "2.1.1. Setup of the Hamiltonian",
       "level": 3
     },
     {
@@ -2532,8 +2635,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.1.2.",
-      "text": "2.1.2.",
+      "orig": "2.1.2. Formulation of the invariant operator",
+      "text": "2.1.2. Formulation of the invariant operator",
       "level": 3
     },
     {
@@ -3290,8 +3393,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.1.3.",
-      "text": "2.1.3.",
+      "orig": "2.1.3. Solving the eigenvalue equation",
+      "text": "2.1.3. Solving the eigenvalue equation",
       "level": 3
     },
     {
@@ -4520,8 +4623,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.2.",
-      "text": "2.2.",
+      "orig": "2.2. The NUFA method",
+      "text": "2.2. The NUFA method",
       "level": 2
     },
     {
@@ -5387,8 +5490,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.3.",
-      "text": "2.3.",
+      "orig": "2.3. Wave functions",
+      "text": "2.3. Wave functions",
       "level": 2
     },
     {
@@ -5497,8 +5600,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.3.1.",
-      "text": "2.3.1.",
+      "orig": "2.3.1. Eigenfunctions of the invariant operator",
+      "text": "2.3.1. Eigenfunctions of the invariant operator",
       "level": 3
     },
     {
@@ -6701,8 +6804,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "2.3.2.",
-      "text": "2.3.2.",
+      "orig": "2.3.2. Quantum phases and the Schrödinger solutions",
+      "text": "2.3.2. Quantum phases and the Schrödinger solutions",
       "level": 3
     },
     {
@@ -7009,8 +7112,8 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
-      "orig": "3.",
-      "text": "3.",
+      "orig": "3. Conclusion",
+      "text": "3. Conclusion",
       "level": 1
     },
     {
@@ -7093,63 +7196,6 @@
       "children": [
         {
           "$ref": "#/groups/43"
-        },
-        {
-          "$ref": "#/texts/402"
-        },
-        {
-          "$ref": "#/texts/403"
-        },
-        {
-          "$ref": "#/groups/44"
-        },
-        {
-          "$ref": "#/texts/407"
-        },
-        {
-          "$ref": "#/texts/408"
-        },
-        {
-          "$ref": "#/texts/409"
-        },
-        {
-          "$ref": "#/groups/45"
-        },
-        {
-          "$ref": "#/texts/417"
-        },
-        {
-          "$ref": "#/groups/46"
-        },
-        {
-          "$ref": "#/texts/421"
-        },
-        {
-          "$ref": "#/groups/47"
-        },
-        {
-          "$ref": "#/texts/425"
-        },
-        {
-          "$ref": "#/groups/48"
-        },
-        {
-          "$ref": "#/texts/429"
-        },
-        {
-          "$ref": "#/groups/49"
-        },
-        {
-          "$ref": "#/texts/439"
-        },
-        {
-          "$ref": "#/texts/440"
-        },
-        {
-          "$ref": "#/texts/441"
-        },
-        {
-          "$ref": "#/groups/50"
         }
       ],
       "content_layer": "body",
@@ -7205,7 +7251,7 @@
     {
       "self_ref": "#/texts/402",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7217,7 +7263,7 @@
     {
       "self_ref": "#/texts/403",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7265,7 +7311,7 @@
     {
       "self_ref": "#/texts/407",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7277,7 +7323,7 @@
     {
       "self_ref": "#/texts/408",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7289,7 +7335,7 @@
     {
       "self_ref": "#/texts/409",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7392,7 +7438,7 @@
     {
       "self_ref": "#/texts/417",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7440,7 +7486,7 @@
     {
       "self_ref": "#/texts/421",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7488,7 +7534,7 @@
     {
       "self_ref": "#/texts/425",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7536,7 +7582,7 @@
     {
       "self_ref": "#/texts/429",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7656,7 +7702,7 @@
     {
       "self_ref": "#/texts/439",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7668,7 +7714,7 @@
     {
       "self_ref": "#/texts/440",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -7680,7 +7726,7 @@
     {
       "self_ref": "#/texts/441",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/texts/0"
       },
       "children": [],
       "content_layer": "body",
@@ -8696,6 +8742,86 @@
       "text": "ALICE Collaboration, Eur. Phys. J. C. 84, 813 (2024).",
       "enumerated": false,
       "marker": ""
+    },
+    {
+      "self_ref": "#/texts/516",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "© The Author(s) 2026. Published by Oxford University Press on behalf of the Physical Society of Japan.",
+      "text": "© The Author(s) 2026. Published by Oxford University Press on behalf of the Physical Society of Japan."
+    },
+    {
+      "self_ref": "#/texts/517",
+      "parent": {
+        "$ref": "#/groups/53"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "This is an Open Access article distributed under the terms of the Creative Commons Attribution License (",
+      "text": "This is an Open Access article distributed under the terms of the Creative Commons Attribution License ("
+    },
+    {
+      "self_ref": "#/texts/518",
+      "parent": {
+        "$ref": "#/groups/53"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "https://creativecommons.org/licenses/by/4.0/",
+      "hyperlink": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "self_ref": "#/texts/519",
+      "parent": {
+        "$ref": "#/groups/53"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "), which permits unrestricted reuse, distribution, and reproduction in any medium, provided the original work is properly cited.",
+      "text": "), which permits unrestricted reuse, distribution, and reproduction in any medium, provided the original work is properly cited."
+    },
+    {
+      "self_ref": "#/texts/520",
+      "parent": {
+        "$ref": "#/groups/54"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "Funded by SCOAP",
+      "text": "Funded by SCOAP"
+    },
+    {
+      "self_ref": "#/texts/521",
+      "parent": {
+        "$ref": "#/groups/54"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "text",
+      "prov": [],
+      "orig": "3",
+      "text": "3",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "super"
+      }
     }
   ],
   "pictures": [],

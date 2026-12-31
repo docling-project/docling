@@ -14,7 +14,9 @@ Adapted from https://github.com/xiilei/dwml/blob/master/dwml/omml.py on 23/01/20
 from __future__ import annotations
 
 import logging
-from typing import Any, Iterator
+from itertools import groupby
+from typing import Any, Final, Iterator
+from unicodedata import decomposition
 
 import lxml.etree as ET
 from lxml.etree import _Element
@@ -56,8 +58,22 @@ from docling.backend.docx.latex.latex_dict import (
 )
 
 OMML_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+_BORDER_BOX_HIDE_TAGS: Final[tuple[str, ...]] = (
+    "hideTop",
+    "hideBot",
+    "hideLeft",
+    "hideRight",
+)
 
 _log = logging.getLogger(__name__)
+
+
+def _is_omml_on(elm: _Element | None) -> bool:
+    """Return whether an OOXML CT_OnOff property element is turned on."""
+    if elm is None:
+        return False
+    val = elm.get(f"{OMML_NS}val")
+    return val is None or val.lower() in {"1", "true", "on"}
 
 
 def load(stream: Any) -> Iterator[str]:
@@ -86,6 +102,30 @@ def load_string(string: str) -> Iterator[str]:
     root = ET.fromstring(string)
     for omath in root.findall(OMML_NS + "oMath"):
         yield str(oMath2Latex(omath))
+
+
+def _unwrap_ensuremath(text: str) -> str:
+    """Strip \\ensuremath{...} wrappers while keeping balanced inner braces."""
+    prefix = "\\ensuremath{"
+    prefix_len = len(prefix)
+    while (start := text.find(prefix)) >= 0:
+        depth = 1
+        idx = start + prefix_len
+        while depth > 0 and idx < len(text):
+            ch = text[idx]
+            if ch == "\\":
+                idx += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            idx += 1
+        if depth != 0:
+            break
+        inner = text[start + prefix_len : idx - 1]
+        text = f"{text[:start]} {inner} {text[idx:]}"
+    return text
 
 
 def escape_latex(strs: str) -> str:
@@ -239,7 +279,7 @@ class Pr(Tag2Method):
         Args:
             elm: XML element containing properties.
         """
-        self.__val_tags = ("chr", "pos", "begChr", "endChr", "type")
+        self.__val_tags = ("chr", "pos", "begChr", "endChr", "sepChr", "type")
         self.__innerdict = {}
         self.text = self.process_children(elm)
 
@@ -295,6 +335,7 @@ class Pr(Tag2Method):
         "pos": do_common,
         "begChr": do_common,
         "endChr": do_common,
+        "sepChr": do_common,
         "type": do_common,
     }
 
@@ -344,6 +385,23 @@ class oMath2Latex(Tag2Method):
         else:
             return None
 
+    @staticmethod
+    def _get_properties(c_dict: dict[str, Any], stag: str) -> Pr:
+        """Return the processed properties child, or empty properties if it is absent.
+
+        The OMML schema declares property elements such as `m:dPr` as optional.
+        Empty properties return None for every property, so the defaults apply.
+
+        Args:
+            c_dict: Processed children of the element.
+            stag: Simplified tag name of the properties element.
+
+        Returns:
+            The properties of the element.
+        """
+        pr = c_dict.get(stag)
+        return pr if pr is not None else Pr(ET.Element(stag))
+
     @property
     def latex(self) -> str:
         """Get the LaTeX representation.
@@ -364,7 +422,9 @@ class oMath2Latex(Tag2Method):
         """
         c_dict = self.process_children_dict(elm)
         latex_s = get_val(
-            c_dict["accPr"].chr, default=CHR_DEFAULT["ACC_VAL"], store=CHR
+            self._get_properties(c_dict, "accPr").chr,
+            default=CHR_DEFAULT["ACC_VAL"],
+            store=CHR,
         )
         # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
         if "%s" in latex_s:
@@ -382,7 +442,7 @@ class oMath2Latex(Tag2Method):
             LaTeX string with bar applied.
         """
         c_dict = self.process_children_dict(elm)
-        pr = c_dict["barPr"]
+        pr = self._get_properties(c_dict, "barPr")
         latex_s = get_val(pr.pos, default=POS_DEFAULT["BAR_VAL"], store=POS)
         # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
         if "%s" in latex_s:
@@ -390,8 +450,36 @@ class oMath2Latex(Tag2Method):
         else:
             return pr.text + latex_s
 
+    def do_borderbox(self, elm: _Element) -> str:
+        """Process border box element (boxed formula).
+
+        Emits ``\\boxed{...}`` when at least one border side is visible, or
+        returns the inner expression directly when all four sides are hidden
+        (as Word emits for strike-through or borderless containers).
+
+        Args:
+            elm: XML element containing border box.
+
+        Returns:
+            LaTeX string for the boxed or unboxed expression.
+        """
+        c_dict = self.process_children_dict(elm, include=("e",))
+        base = c_dict.get("e", "")
+        if not base.strip():
+            return base
+        pr_elm = elm.find(f"{OMML_NS}borderBoxPr")
+        if pr_elm is not None and all(
+            _is_omml_on(pr_elm.find(f"{OMML_NS}{tag}")) for tag in _BORDER_BOX_HIDE_TAGS
+        ):
+            return base
+        return rf"\boxed{{{base}}}"
+
     def do_d(self, elm: _Element) -> str:
         """Process delimiter element.
+
+        A delimiter holds one or more elements (``m:e``). The separator
+        character (``m:sepChr``, ``|`` by default) goes between them, as in
+        ``(a|b)`` or ``{x|x>0}``.
 
         Args:
             elm: XML element containing delimiter.
@@ -399,17 +487,20 @@ class oMath2Latex(Tag2Method):
         Returns:
             LaTeX string with delimiters applied.
         """
-        c_dict = self.process_children_dict(elm)
-        pr = c_dict["dPr"]
+        children = list(self.process_children_list(elm))
+        pr = self._get_properties({stag: t for stag, t, _ in children}, "dPr")
         null = D_DEFAULT["null"]
 
         s_val = get_val(pr.begChr, default=D_DEFAULT["left"], store=T)
         e_val = get_val(pr.endChr, default=D_DEFAULT["right"], store=T)
+        sep_val = get_val(pr.sepChr, default=D_DEFAULT["sep"], store=T)
         delim = pr.text + (
             D
             % {
                 "left": null if not s_val else escape_latex(s_val),
-                "text": c_dict["e"],
+                "text": escape_latex(sep_val).join(
+                    t for stag, t, _ in children if stag == "e"
+                ),
                 "right": null if not e_val else escape_latex(e_val),
             }
         )
@@ -601,7 +692,7 @@ class oMath2Latex(Tag2Method):
             LaTeX string with group character applied.
         """
         c_dict = self.process_children_dict(elm)
-        pr = c_dict["groupChrPr"]
+        pr = self._get_properties(c_dict, "groupChrPr")
         latex_s = get_val(pr.chr, default=CHR_DEFAULT["GROUPCHR_VAL"], store=CHR)
         # If latex_s contains %s, format it; otherwise return as-is (unmapped character)
         if "%s" in latex_s:
@@ -764,6 +855,33 @@ class oMath2Latex(Tag2Method):
         "\u2212": "-",  # MINUS SIGN → minus
         "\u005e": "^",  # CIRCUMFLEX → superscript operator
         "\u00d7": "\\times ",  # MULTIPLICATION SIGN → natively output \times
+        "←": r" \leftarrow ",
+        "↑": r" \uparrow ",
+        "→": r" \rightarrow ",
+        "↓": r" \downarrow ",
+        "¬": r" \neg ",
+        "·": r" \cdot ",
+        "÷": r" \div ",
+        "µ": r" \mu ",
+        "¹": "^{1}",
+        "²": "^{2}",
+        "³": "^{3}",
+        "¼": r"\frac{1}{4}",
+        "½": r"\frac{1}{2}",
+        "¾": r"\frac{3}{4}",
+        "℃": r"{}^{\circ}\mathrm{C}",
+        "\u2044": "/",  # FRACTION SLASH
+        "•": r" \bullet ",
+        "◦": r" \circ ",
+        "◯": r" \bigcirc ",
+        "℧": r" \mho ",
+        "§": r" \S ",
+        "¶": r" \P ",
+        "¥": r" \yen ",
+        # pylatexenc has math macros for these letters, but without \ensuremath
+        "ɛ": r" \varepsilon ",
+        "\u03d2": r" \Upsilon ",  # GREEK UPSILON WITH HOOK SYMBOL
+        "ΐ": r" \acute{\ddot{\iota}} ",
     }
 
     def process_unicode(self, s: str) -> str:
@@ -780,7 +898,21 @@ class oMath2Latex(Tag2Method):
         if s in self._MATH_CHAR_MAP:
             return self._MATH_CHAR_MAP[s]
 
+        # pylatexenc does not know the mathematical italic Greek letters, so
+        # encode the plain letter: 𝛿 as δ.
+        if "\U0001d6e2" <= s <= "\U0001d71b":
+            s = chr(int(decomposition(s).split()[1], 16))
+
         out_latex_str = self.u.unicode_to_latex(s)
+
+        # pylatexenc puts math symbols in \ensuremath. Its other macros for letters
+        # (\cyre, \"a, \ss) only work in text mode, so keep those letters.
+        if (
+            s.isalpha()
+            and out_latex_str.startswith("{\\")
+            and not out_latex_str.startswith("{\\ensuremath")
+        ):
+            return s
 
         if (
             s.startswith("{") is False
@@ -791,8 +923,7 @@ class oMath2Latex(Tag2Method):
             out_latex_str = f" {out_latex_str[1:-1]} "
 
         if "ensuremath" in out_latex_str:
-            out_latex_str = out_latex_str.replace("\\ensuremath{", " ")
-            out_latex_str = out_latex_str.replace("}", " ")
+            out_latex_str = _unwrap_ensuremath(out_latex_str)
 
         if out_latex_str.strip().startswith("\\text"):
             out_latex_str = f" \\text{{{out_latex_str}}} "
@@ -808,41 +939,28 @@ class oMath2Latex(Tag2Method):
         Returns:
             LaTeX string with text properly escaped and formatted.
         """
-        _str = []
-        _base_str = []
-        found_text = elm.findtext(f"./{OMML_NS}t")
-        if found_text:
-            for s in found_text:
-                out_latex_str = self.process_unicode(s)
-                _str.append(out_latex_str)
-                _base_str.append(s)
+        found_text = elm.findtext(f"./{OMML_NS}t") or ""
+        generated_braces = [brace for brace in "{}" if brace not in found_text]
+        parts = []
+        # Explicit math mappings already contain LaTeX syntax. Escape only
+        # the remaining spans so generated superscripts and braces stay active.
+        for is_mapped, characters in groupby(
+            found_text, key=lambda char: char in self._MATH_CHAR_MAP
+        ):
+            latex = BLANK.join(map(self.process_unicode, characters))
+            if not is_mapped:
+                latex = escape_latex(latex)
+                for brace in generated_braces:
+                    latex = latex.replace(f"\\{brace}", brace)
+            parts.append(latex)
 
-        proc_str = escape_latex(BLANK.join(_str))
-        base_proc_str = BLANK.join(_base_str)
-
-        if "{" not in base_proc_str and "\\{" in proc_str:
-            proc_str = proc_str.replace("\\{", "{")
-
-        if "}" not in base_proc_str and "\\}" in proc_str:
-            proc_str = proc_str.replace("\\}", "}")
-
-        # Undo escaping of characters that process_unicode intentionally
-        # mapped to math operators (e.g. U+005E caret → ^).  escape_latex
-        # treats them as text-mode specials, but inside <m:r> they are math.
-        for orig, mapped in self._MATH_CHAR_MAP.items():
-            if (
-                mapped in CHARS
-                and orig in (found_text or "")
-                and f"\\{mapped}" in proc_str
-            ):
-                proc_str = proc_str.replace(f"\\{mapped}", mapped)
-
-        return proc_str
+        return BLANK.join(parts)
 
     tag2meth = {
         "acc": do_acc,
         "r": do_r,
         "bar": do_bar,
+        "borderBox": do_borderbox,
         "sSub": do_ssub,
         "sSup": do_ssup,
         "sSubSup": do_ssubsup,

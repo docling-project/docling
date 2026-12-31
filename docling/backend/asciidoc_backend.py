@@ -24,10 +24,17 @@ from docling_core.types.doc import (
     TableData,
     TextItem,
 )
-from pydantic import AnyUrl, TypeAdapter
+from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
+from docling.backend.utils.table_spans import (
+    MAX_COLSPAN,
+    MAX_ROWSPAN,
+    clamp_span,
+    table_width,
+)
 from docling.datamodel.backend_options import AsciiDocBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
@@ -43,11 +50,32 @@ _log = logging.getLogger(__name__)
 # to an identical line is a comment.
 _LINE_COMMENT_RE = re.compile(r"^//(?!/)")
 _COMMENT_BLOCK_DELIMITER_RE = re.compile(r"/{4,}")
+# A line of four or more hyphens opens a listing block and one of four or more
+# dots opens a literal block: the count is a minimum, so "-----" opens a listing
+# just as "----" does.
+_VERBATIM_DELIMITER_RE = re.compile(r"-{4,}|\.{4,}")
+# Only a hyphen run introduces a listing, i.e. a block that takes a
+# "[source,lang]" attribute.
+_LISTING_DELIMITER_RE = re.compile(r"-{4,}")
+# A two-line section title, as Asciidoctor's `setext_section_title?` reads it:
+# a line that holds a letter or digit and does not start with ".", underlined
+# by a run of one character whose length differs from the title by less than 2.
+# Only the hyphen underline (level 1, i.e. "== Title") is read here, because a
+# hyphen run would otherwise open a listing block.
+_SETEXT_TITLE_RE = re.compile(r"(?!\.).*[^\W_].*")
+_SETEXT_LEVEL1_UNDERLINE_RE = re.compile(r"-+")
+# Block metadata (an attribute or anchor line, or a comment) may sit between a
+# block boundary and the section title it applies to.
+_BLOCK_METADATA_RE = re.compile(r"\[.*\]|//.*")
 # The "start" attribute of an ordered list, e.g. "[start=4]" or
 # "[loweralpha,start=4]", sets the number of its first item.
 _LIST_START_ATTR_RE = re.compile(
     r'^\[(?:[^\]]*,)?\s*start\s*=\s*"?(\d+)"?\s*(?:,[^\]]*)?\]$'
 )
+_TABLE_COLS_ATTR_RE: Final = re.compile(
+    r"""[\[,]\s*cols\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\]\s]+))"""
+)
+_COLUMN_SPEC_REPEAT_RE: Final = re.compile(r"(\d+)\*")
 
 # Cell format specifier that may precede a "|" delimiter, e.g. "^.^h" in
 # "^.^h|Header": span (3*, 2+, .2+, 2.3+), alignment (<, ^, >, .^), style
@@ -55,6 +83,17 @@ _LIST_START_ATTR_RE = re.compile(
 # "+" or "*", and either number may be omitted, so ".2+" is a rowspan on its
 # own. Requiring at least one of the two keeps a bare "+" from matching.
 _CELL_SPEC: Final = r"(?:(?:\d+(?:\.\d+)?|\.\d+)[*+])*[<^>]?(?:\.[<^>])?[adehlms]?"
+# The span part of a cell specifier: "2+" spans two columns, ".3+" three rows,
+# "2.3+" both. A "*" factor duplicates the cell instead and is not a span.
+_CELL_SPAN_RE: Final = re.compile(r"(?P<col>\d+)?(?:\.(?P<row>\d+))?\+")
+# The duplication factor of a cell specifier: "3*" writes the cell three times.
+# Asciidoctor takes one span or one factor per cell and keeps "2*3+" as text;
+# Docling drops it as a specifier, as it did before the factor was read.
+_CELL_REPEAT_RE: Final = re.compile(r"(?P<repeat>\d+)\*(?![\d.])")
+# The copies of one table that "*" factors add beyond the cells as written. A
+# factor makes at most one copy for each column of the table, and the factors
+# that do not fit into this limit write their cell once.
+_MAX_TABLE_CELL_COPIES: Final = 100_000
 # An ordered marker with a letter has one letter only ("a.", "B."), so a line
 # that starts with an abbreviation such as "Dr." or "Fig." stays text.
 _LIST_ITEM_PATTERN: Final = r"^(\s*)(\*+|-|\.+|\d+\.|[a-zA-Z]\.)\s+(.*)"
@@ -68,8 +107,6 @@ _URL_START: Final = r"""(?<![^\s>()\[\];"'])"""
 # escaped, so an unclosed "[" ends the scan at the next one, not at the end of
 # the line, and a line with many of them still converts in linear time.
 _LINK_ATTRS: Final = r"(?:[^\[\]\\]|\\.)*"
-# A link target is a URL, or a relative path such as "docs/install.html".
-_LINK_TARGET: Final = TypeAdapter(AnyUrl | Path)
 
 # Links, then inline formatting marks. Links come first so that the "_" and
 # "*" in a URL are not read as formatting marks. The link forms follow
@@ -107,6 +144,16 @@ class _InlineRun:
 class _LiteralBlock:
     text: str
     language: str | None = None  # set for [source,lang] listing blocks
+
+
+@dataclass
+class _TableCellSource:
+    """One table cell as written: its text, spans and duplication factor."""
+
+    text: str
+    col_span: int = 1
+    row_span: int = 1
+    repeat: int = 1
 
 
 @dataclass(frozen=True)
@@ -242,10 +289,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         in_delimited_table = False
 
         text_data: list[str] = []
-        table_data: list[list[str]] = []
+        table_data: list[list[_TableCellSource]] = []
         caption_data: list[str] = []
         last_list_item: ListItem | None = None
         list_continuation = False
+        item_text_open = False
         # The marker kind of the list group at each level ("." for ordered,
         # "*" or "-" for bullets), for the list being parsed. Reset when a new
         # list starts, so a level that holds a section header is never mistaken
@@ -256,6 +304,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         # not start at 1, by the reference of its group.
         pending_list_start: int | None = None
         next_list_numbers: dict[str, int] = {}
+        pending_table_cols: int | None = None
+        table_cols: int | None = None
 
         parents: dict[int, Union[GroupItem, None]] = {}
         indents: dict[int, Union[GroupItem, None]] = {}
@@ -279,11 +329,17 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         parents=parents,
                     )
                 )
+                # A comment is markup and does not end the text of a list item.
+                item_text_open = item_text_open and isinstance(block, _CommentBlock)
                 continue
 
             line = block
             stripped_line = line.strip()
-            if in_delimited_table and self._continue_table(table_data, line):
+            # A line right below a list item is more of its text, not a paragraph.
+            item_text_open = item_text_open and self._wrap_item(last_list_item, line)
+            if item_text_open or (
+                in_delimited_table and self._continue_table(table_data, line)
+            ):
                 continue
 
             in_list, last_list_item, list_continuation = self._close_list_if_needed(
@@ -298,19 +354,21 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Block attributes and anchors (e.g. "[cols=\"2,1\"]", "[NOTE]",
             # "[[some-id]]") are metadata that applies to the block that
             # follows; they are never body content, so skip them.
-            if (
-                re.match(r"^\[\[.+\]\]$", stripped_line)
-                or re.match(r"^\[[^\[\]]+\]$", stripped_line)
-                or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
-            ):
+            if self._is_block_metadata(stripped_line):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
                     int(start_match.group(1)) if start_match else pending_list_start
+                )
+                pending_table_cols = (
+                    self._table_column_count(stripped_line) or pending_table_cols
                 )
                 continue
 
             list_start, pending_list_start = self._take_list_start(
                 line, pending_list_start
+            )
+            block_table_cols, pending_table_cols = self._take_list_start(
+                line, pending_table_cols
             )
 
             # Title
@@ -413,6 +471,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     parent=list_parent,
                 )
                 list_continuation = False
+                item_text_open = True
 
             elif in_list and stripped_line == "+":
                 list_continuation = True
@@ -422,19 +481,25 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             elif line.strip() == "|===":  # start or end of table
                 if in_table:
                     self._add_table_if_nonempty(
-                        doc, table_data, caption_data, self._get_current_parent(parents)
+                        doc,
+                        table_data,
+                        caption_data,
+                        self._get_current_parent(parents),
+                        table_cols,
                     )
                     caption_data = []
                     in_table = False
                     in_delimited_table = False
                     table_data = []
+                    table_cols = None
                 else:
                     in_table = True
                     in_delimited_table = True
+                    table_cols = block_table_cols
 
             elif self._is_table_line(line):  # within a table
                 in_table = True
-                table_data.append(self._parse_table_line(line))
+                table_data.append(self._parse_table_cells(line))
 
             elif in_table and not self._is_table_line(line):  # end of table
                 self._add_table_if_nonempty(
@@ -493,7 +558,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         if in_table:
             # An unclosed table still consumes its pending caption below.
             self._add_table_if_nonempty(
-                doc, table_data, caption_data, self._get_current_parent(parents)
+                doc,
+                table_data,
+                caption_data,
+                self._get_current_parent(parents),
+                table_cols,
             )
         elif caption_data:
             # A block title never followed by a floating element must still
@@ -530,6 +599,25 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if lines[j].strip() == delimiter:
                 return True
         return False
+
+    @staticmethod
+    def _is_setext_section_title(lines: list[str], i: int) -> bool:
+        """Do `lines[i]` and `lines[i + 1]` form a hyphen-underlined section title?
+
+        Asciidoctor tests for a section title only where a block starts, so the
+        title line must follow the start of input, a blank line, or block
+        metadata, and must not be metadata itself.
+        """
+        title = lines[i].rstrip()
+        underline = lines[i + 1].rstrip()
+        previous = lines[i - 1].strip() if i > 0 else ""
+        return (
+            (previous == "" or _BLOCK_METADATA_RE.fullmatch(previous) is not None)
+            and _BLOCK_METADATA_RE.fullmatch(title.strip()) is None
+            and _SETEXT_TITLE_RE.fullmatch(title) is not None
+            and _SETEXT_LEVEL1_UNDERLINE_RE.fullmatch(underline) is not None
+            and abs(len(title) - len(underline)) < 2
+        )
 
     @staticmethod
     def _is_line_comment(line: str) -> bool:
@@ -609,9 +697,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     yield comment
                 continue
 
-            if stripped in {"....", "----"}:
+            if _VERBATIM_DELIMITER_RE.fullmatch(stripped):
                 # "...." is a literal block; "----" a listing block. A
-                # "[source,lang]" attribute consumed just before a "----"
+                # "[source,lang]" attribute consumed just before a listing
                 # labels the listing's language.
                 block_data = []
                 block_delimiter = stripped
@@ -630,18 +718,31 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             if stripped in cls._CONTENT_BLOCK_DELIMITERS:
                 if cls._has_matching_closer(lines, i, stripped):
                     open_content_blocks.append(stripped)
-                else:
-                    # Stray delimiter (no closer): break the paragraph, do not
-                    # render as text. The line must be consumed either way;
-                    # leaving `i` on it loops over the same line forever.
-                    yield ""
+                # A delimiter, with or without a closer, ends the paragraph or
+                # list item text above it and is not text itself. The line must
+                # be consumed either way; leaving `i` on it loops forever.
+                yield ""
                 i += 1
                 continue
 
+            if (
+                not open_content_blocks
+                and i + 1 < n
+                and cls._is_setext_section_title(lines, i)
+            ):
+                # Emit the title in its one-line form for the header parser.
+                yield f"== {stripped}"
+                i += 2
+                continue
+
             source_attr = cls._SOURCE_ATTR_RE.match(stripped)
-            if source_attr is not None and i + 1 < n and lines[i + 1].strip() == "----":
+            if (
+                source_attr is not None
+                and i + 1 < n
+                and _LISTING_DELIMITER_RE.fullmatch(lines[i + 1].strip())
+            ):
                 block_data = []
-                block_delimiter = "----"
+                block_delimiter = lines[i + 1].strip()
                 block_language = source_attr.group(1)
                 i += 2
                 continue
@@ -837,6 +938,34 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             level -= 1
         return False, None, False
 
+    @staticmethod
+    def _is_block_metadata(stripped_line: str) -> bool:
+        """Check for a block anchor, block attributes or an attribute entry."""
+        return bool(
+            re.match(r"^\[\[.+\]\]$", stripped_line)
+            or re.match(r"^\[[^\[\]]+\]$", stripped_line)
+            or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
+        )
+
+    @classmethod
+    def _wrap_item(cls, item: ListItem | None, line: str) -> bool:
+        """Add a line right below a list item to its text, if it is more of it."""
+        stripped_line = line.strip()
+        if (
+            item is None
+            or stripped_line in {"", "+"}
+            or cls._is_block_metadata(stripped_line)
+            or cls._is_list_item(line)
+            or cls._is_title(line)
+            or cls._is_section_header(line)
+            or cls._is_table_line(line)
+            or cls._is_picture(line)
+            or cls._is_caption(line)
+        ):
+            return False
+        item.text = item.orig = cls._join_lines([item.text, stripped_line])
+        return True
+
     @classmethod
     def _match_list_kind(
         cls,
@@ -921,7 +1050,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         text = "".join(run.text for run in runs).strip()
         targets = {run.hyperlink for run in runs if run.text.strip()}
         if len(targets) == 1 and (target := targets.pop()) is not None:
-            return text, _LINK_TARGET.validate_python(target)
+            return text, parse_hyperlink(target)
         return text, None
 
     @staticmethod
@@ -984,9 +1113,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         )
         group = doc.add_inline_group(parent=parent)
         for run in trimmed:
-            hyperlink = (
-                _LINK_TARGET.validate_python(run.hyperlink) if run.hyperlink else None
-            )
+            hyperlink = parse_hyperlink(run.hyperlink) if run.hyperlink else None
             if run.code:
                 doc.add_code(text=run.text, parent=group, hyperlink=hyperlink)
             else:
@@ -1192,38 +1319,72 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return re.match(rf"^{_CELL_SPEC}\|", line) is not None
 
     @classmethod
-    def _continue_table(cls, table_data: list[list[str]], line: str) -> bool:
-        """Consume a line between |=== delimiters that is not a row.
+    def _continue_table(
+        cls, table_data: list[list[_TableCellSource]], line: str
+    ) -> bool:
+        """Consume a blank, wrapped or indented row line in a table, else return False.
 
-        A blank line only separates rows, and a line without a leading "|"
-        continues the cell above it. Returns False for any other line.
+        Wrapped text continues the cell above it, and each "|" in it opens a cell.
         """
         stripped = line.strip()
         if stripped == "|===" or cls._is_table_line(line):
             return False
-        if stripped and not table_data:
+        if cls._is_table_line(stripped):
+            table_data.append(cls._parse_table_cells(stripped))
+        elif stripped and not table_data:
             return False
-        if stripped:
-            table_data[-1][-1] = f"{table_data[-1][-1]} {stripped}".lstrip()
+        elif stripped:
+            head, *cells = cls._parse_table_cells(f"| {stripped}")
+            table_data[-1][-1].text = f"{table_data[-1][-1].text} {head.text}".strip()
+            table_data[-1].extend(cells)
         return True
 
     @staticmethod
-    def _parse_table_line(line):
-        # Drop cell specifiers glued to a "|" (e.g. "^.^h"); anchored to
-        # whitespace so content ending in a style letter (e.g. "Eth") survives.
-        line = re.sub(rf"(^|\s){_CELL_SPEC}(?=\|)", r"\1", line)
-        # Split on unescaped "|" and remove the leading empty string from the
-        # first "|"; a "\|" is a pipe in the cell text and loses its backslash.
-        cells = re.split(r"(?<!\\)\|", line)[1:]
-        # Strip whitespace from each cell (empty cells become empty strings)
-        return [cell.replace("\\|", "|").strip() for cell in cells]
+    def _parse_table_cells(line: str) -> list[_TableCellSource]:
+        """Split a table line into its cells, reading each cell's spans.
+
+        A specifier glued to a "|" (e.g. "^.^h", "2+") belongs to the cell that
+        "|" opens. It is anchored to whitespace, so content ending in a style
+        letter (e.g. "Eth") survives. A "\\|" is a pipe in the cell text and
+        loses its backslash.
+        """
+        pipes = [match.start() for match in re.finditer(r"(?<!\\)\|", line)]
+        specs: list[str] = []
+        texts: list[str] = []
+        for index, pipe in enumerate(pipes):
+            start = pipes[index - 1] + 1 if index else 0
+            segment = line[start:pipe]
+            anchor = r"(?:^|\s)" if index == 0 else r"\s"
+            match = re.search(rf"{anchor}({_CELL_SPEC})$", segment)
+            spec = match.group(1) if match else ""
+            specs.append(spec)
+            if index:
+                texts.append(segment[: len(segment) - len(spec)])
+        if pipes:
+            texts.append(line[pipes[-1] + 1 :])
+
+        cells = []
+        for spec, text in zip(specs, texts):
+            span = _CELL_SPAN_RE.match(spec)
+            repeat = _CELL_REPEAT_RE.match(spec)
+            cols, rows = (span.group("col"), span.group("row")) if span else ("", "")
+            cells.append(
+                _TableCellSource(
+                    text=text.replace("\\|", "|").strip(),
+                    col_span=clamp_span(int(cols or 1), MAX_COLSPAN),
+                    row_span=clamp_span(int(rows or 1), MAX_ROWSPAN),
+                    repeat=int(repeat.group("repeat")) if repeat else 1,
+                )
+            )
+        return cells
 
     @staticmethod
     def _add_table_if_nonempty(
         doc: DoclingDocument,
-        table_data: list[list[str]],
+        table_data: list[list[_TableCellSource]],
         caption_data: list[str],
         parent: NodeItem | None,
+        num_cols: int | None = None,
     ) -> None:
         if not table_data:
             return
@@ -1238,39 +1399,139 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 parent=parent,
             )
 
-        data = AsciiDocBackend._populate_table_as_grid(table_data)
+        data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
         doc.add_table(data=data, parent=parent, caption=caption)
 
     @staticmethod
-    def _populate_table_as_grid(table_data):
-        num_rows = len(table_data)
+    def _table_column_count(attribute_line: str) -> int | None:
+        match = _TABLE_COLS_ATTR_RE.search(attribute_line)
+        if match is None:
+            return None
+        value = next(group for group in match.groups() if group is not None)
+        records = value.replace(" ", "")
+        if not records:
+            return None
+        if records.isdigit():
+            return int(records) or None
+        count = 0
+        for record in records.split("," if "," in records else ";"):
+            repeat = _COLUMN_SPEC_REPEAT_RE.match(record)
+            count += int(repeat.group(1)) if repeat else 1
+        return count or None
 
-        # Adjust the table data into a grid format
-        num_cols = max((len(row) for row in table_data), default=0)
+    @staticmethod
+    def _group_table_rows(
+        table_data: list[list[_TableCellSource]],
+        num_cols: int | None = None,
+    ) -> list[list[_TableCellSource]]:
+        """Group the cells of a table into its rows.
 
-        data = TableData(num_rows=num_rows, num_cols=num_cols, table_cells=[])
-        for row_idx, row in enumerate(table_data):
-            # Pad rows with empty strings to match column count
-            # grid.append(row + [''] * (max_cols - len(row)))
+        Asciidoctor takes the column count from the first line of the table and
+        fills each row with that many columns, so a row may be written on
+        several lines (one cell per line is common). A line that holds a whole
+        row on its own stays one row, also when it is wider. Columns that a
+        rowspan from a row above covers count as filled. A cell with a "3*"
+        factor counts as three cells, expanded only here so that a line
+        continuing its text applies to every copy. A factor makes at most one
+        copy for each column of the table (see ``_MAX_TABLE_CELL_COPIES``).
+        """
+        if not table_data:
+            return []
+        copy_limit = clamp_span(
+            num_cols or sum(cell.col_span * cell.repeat for cell in table_data[0]),
+            MAX_COLSPAN,
+        )
+        copies_left = _MAX_TABLE_CELL_COPIES
+        expanded: list[list[_TableCellSource]] = []
+        for line in table_data:
+            line_cells: list[_TableCellSource] = []
+            for cell in line:
+                repeat = min(cell.repeat, copy_limit)
+                repeat = repeat if repeat - 1 <= copies_left else 1
+                copies_left -= repeat - 1
+                line_cells.extend(replace(cell, repeat=1) for _ in range(repeat))
+            expanded.append(line_cells)
+        num_cols = num_cols or sum(cell.col_span for cell in expanded[0])
+        rows: list[list[_TableCellSource]] = []
+        # The columns that rowspans from rows above cover in the current row,
+        # and the columns that they stop covering, by row.
+        covered = 0
+        freed: dict[int, int] = {}
+        row: list[_TableCellSource] = []
+        width = 0
 
-            for col_idx, text in enumerate(row):
-                row_span = 1
-                col_span = 1
+        def close_row() -> None:
+            nonlocal row, width, covered
+            for cell in row:
+                if cell.row_span > 1:
+                    covered += cell.col_span
+                    end = len(rows) + cell.row_span
+                    freed[end] = freed.get(end, 0) + cell.col_span
+            rows.append(row)
+            covered -= freed.pop(len(rows), 0)
+            row, width = [], 0
 
-                cell = TableCell(
-                    text=text,
-                    row_span=row_span,
-                    col_span=col_span,
-                    start_row_offset_idx=row_idx,
-                    end_row_offset_idx=row_idx + row_span,
-                    start_col_offset_idx=col_idx,
-                    end_col_offset_idx=col_idx + col_span,
-                    column_header=row_idx == 0,
-                    row_header=False,
+        for line_cells in expanded:
+            needed = num_cols - covered
+            if not row and sum(cell.col_span for cell in line_cells) >= needed:
+                row = list(line_cells)
+                close_row()
+                continue
+            for cell in line_cells:
+                row.append(cell)
+                width += cell.col_span
+                if width >= num_cols - covered:
+                    close_row()
+        if row:
+            close_row()
+        return rows
+
+    @classmethod
+    def _populate_table_as_grid(
+        cls,
+        table_data: list[list[_TableCellSource]],
+        num_cols: int | None = None,
+    ) -> TableData:
+        """Place each cell on the grid, with its spans.
+
+        A cell takes the first column of its row that no cell to its left and
+        no rowspan from a row above already covers. A rowspan is cut at the
+        last row of the table, and a colspan at its last column.
+        """
+        rows = cls._group_table_rows(table_data, num_cols)
+        num_rows = len(rows)
+        width = table_width(
+            [[(source.col_span, source.row_span) for source in row] for row in rows]
+        )
+        # The row, exclusive, until which a cell placed so far covers a column.
+        covered_until: dict[int, int] = {}
+        cells: list[TableCell] = []
+        for row_idx, row in enumerate(rows):
+            col_idx = 0
+            for source in row:
+                while covered_until.get(col_idx, 0) > row_idx:
+                    col_idx += 1
+                row_span = clamp_span(source.row_span, num_rows - row_idx)
+                col_span = clamp_span(source.col_span, width - col_idx)
+                for c in range(col_idx, col_idx + col_span):
+                    covered_until[c] = max(covered_until.get(c, 0), row_idx + row_span)
+                cells.append(
+                    TableCell(
+                        text=source.text,
+                        row_span=row_span,
+                        col_span=col_span,
+                        start_row_offset_idx=row_idx,
+                        end_row_offset_idx=row_idx + row_span,
+                        start_col_offset_idx=col_idx,
+                        end_col_offset_idx=col_idx + col_span,
+                        column_header=row_idx == 0,
+                        row_header=False,
+                    )
                 )
-                data.table_cells.append(cell)
+                col_idx += col_span
 
-        return data
+        num_cols = max((cell.end_col_offset_idx for cell in cells), default=0)
+        return TableData(num_rows=num_rows, num_cols=num_cols, table_cells=cells)
 
     #   =========   Pictures
     @staticmethod

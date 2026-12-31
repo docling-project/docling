@@ -20,13 +20,26 @@ from docling_core.types.doc import (
     PictureClassificationLabel,
     PictureItem,
     RichTableCell,
+    TableCell,
     TableItem,
     TextItem,
 )
 from docling_core.types.doc.document import DEFAULT_CONTENT_LAYERS
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.pivot import PivotSource
 from openpyxl.comments import Comment
+from openpyxl.pivot.cache import (
+    CacheDefinition,
+    CacheField,
+    CacheSource,
+    SharedItems,
+    WorksheetSource,
+)
+from openpyxl.pivot.fields import Number, Text
+from openpyxl.pivot.record import Record, RecordList
+from openpyxl.pivot.table import Location, TableDefinition
+from openpyxl.styles.numbers import BUILTIN_FORMATS
 from openpyxl.worksheet.merge import MergedCellRange
 from PIL import Image
 
@@ -39,9 +52,10 @@ from docling.backend.msexcel_backend import (
     _order_comment_thread,
 )
 from docling.datamodel.backend_options import MsExcelBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter, ExcelFormatOption
+from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -799,6 +813,175 @@ def _rewrite_sheet_xml(
             target.writestr(name, data)
 
 
+def _save_pivot_workbook(path: Path, *, with_pivot: bool = True) -> None:
+    """Save three sheets: source data, a summary with a chart, and a note.
+
+    With a pivot table, the summary is its output and the chart is a PivotChart.
+    """
+    workbook = Workbook()
+    data = workbook.active
+    data.title = "Data"
+    rows = [("East", 10), ("West", 20), ("East", 30)]
+    for row in [("Region", "Sales"), *rows]:
+        data.append(row)
+    summary = workbook.create_sheet("Summary")
+    for row in [("Row Labels", "Sum of Sales"), ("East", 40), ("West", 20)]:
+        summary.append(row)
+    workbook.create_sheet("Notes")["A1"] = "A note"
+
+    chart = BarChart()
+    chart.add_data(
+        Reference(summary, min_col=2, min_row=1, max_row=3), titles_from_data=True
+    )
+    chart.set_categories(Reference(summary, min_col=1, min_row=2, max_row=3))
+    summary.add_chart(chart, "D1")
+
+    if with_pivot:
+        chart.pivotSource = PivotSource(name="[pivot.xlsx]Summary!Pivot", fmtId=0)
+        cache = CacheDefinition(
+            cacheSource=CacheSource(
+                type="worksheet",
+                worksheetSource=WorksheetSource(ref="A1:B4", sheet="Data"),
+            ),
+            cacheFields=[
+                CacheField(name=name, sharedItems=SharedItems())
+                for name in ("Region", "Sales")
+            ],
+        )
+        cache.records = RecordList(
+            r=[Record(_fields=[Text(v=text), Number(v=value)]) for text, value in rows]
+        )
+        pivot = TableDefinition(
+            name="Pivot",
+            cacheId=1,
+            dataCaption="Values",
+            location=Location(
+                ref="A1:B3", firstHeaderRow=1, firstDataRow=1, firstDataCol=1
+            ),
+        )
+        pivot.cache = cache
+        summary.add_pivot(pivot)
+    workbook.save(path)
+
+
+def _drop_member(path: Path, member: str) -> None:
+    with zipfile.ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    del parts[member]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+
+@pytest.fixture
+def opened_members(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the name of each archive member that is opened."""
+    names: list[str] = []
+    open_member = zipfile.ZipFile.open
+
+    def recording_open(self, name, *args, **kwargs):
+        names.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", recording_open)
+    return names
+
+
+@pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+def test_pivot_caches_are_not_read(
+    tmp_path: Path, opened_members: list[str], as_stream: bool
+) -> None:
+    """The copy of the source data behind a pivot table is never read."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    plain_path = tmp_path / "plain" / "pivot.xlsx"
+    plain_path.parent.mkdir()
+    _save_pivot_workbook(plain_path, with_pivot=False)
+
+    opened_members.clear()
+    source = (
+        DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+        if as_stream
+        else path
+    )
+    doc = get_converter().convert(source).document
+
+    assert "xl/worksheets/sheet3.xml" in opened_members
+    assert [name for name in opened_members if "pivotCache" in name] == []
+
+    # The cells and the PivotChart are the same as without a pivot table.
+    plain = get_converter().convert(plain_path).document
+    assert [table.data for table in doc.tables] == [
+        table.data for table in plain.tables
+    ]
+    assert doc.export_to_markdown() == plain.export_to_markdown()
+    [chart] = doc.pictures
+    assert chart.meta is not None and chart.meta.tabular_chart is not None
+    assert [cell.text for cell in chart.meta.tabular_chart.chart_data.table_cells] == [
+        "",
+        "Sum of Sales",
+        "East",
+        "40",
+        "West",
+        "20",
+    ]
+
+
+def test_skipped_pivot_caches_do_not_affect_other_openpyxl_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workbook that other code loads during a conversion keeps its caches."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    open_member = zipfile.ZipFile.open
+    record_counts: list[int] = []
+
+    def open_with_concurrent_load(self, name, *args, **kwargs):
+        # The backend opens this part while its reader is in use.
+        if name == "xl/worksheets/sheet2.xml" and not record_counts:
+            record_counts.append(0)
+            [pivot] = load_workbook(path)["Summary"]._pivots
+            record_counts[0] = len(pivot.cache.records.r)
+        return open_member(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_with_concurrent_load)
+    backend, _ = _load_backend_sheet(path)
+
+    assert record_counts == [3]
+    [pivot] = backend.workbook["Summary"]._pivots
+    assert pivot.cache is None
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "xl/pivotCache/pivotCacheDefinition1.xml",
+        "xl/pivotCache/pivotCacheRecords1.xml",
+    ],
+)
+def test_missing_pivot_cache_part_does_not_stop_the_conversion(
+    tmp_path: Path, member: str
+) -> None:
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, member)
+
+    doc = get_converter().convert(path).document
+
+    assert [table.data.num_rows for table in doc.tables] == [4, 3, 1]
+    assert len(doc.pictures) == 1
+
+
+def test_invalid_pivot_table_is_still_rejected(tmp_path: Path) -> None:
+    """Only the caches are skipped: a missing pivot table part is an error."""
+    path = tmp_path / "pivot.xlsx"
+    _save_pivot_workbook(path)
+    _drop_member(path, "xl/pivotTables/pivotTable1.xml")
+
+    with pytest.raises(DocumentLoadError):
+        _load_backend_sheet(path)
+
+
 def test_whole_sheet_merged_range_is_clipped_to_data(tmp_path: Path) -> None:
     workbook = Workbook()
     sheet = workbook.active
@@ -1019,6 +1202,55 @@ def test_hyperlink_range_is_clipped_to_data(tmp_path: Path) -> None:
         if any(cell.text == "Docs" for cell in table.data.table_cells)
     ]
     assert (docs_table.num_rows, docs_table.num_cols) == (3, 2)
+
+
+def _number_sheet(rows: int, cols: int) -> Workbook:
+    workbook = Workbook()
+    sheet = workbook.active
+    for row in range(1, rows + 1):
+        for col in range(1, cols + 1):
+            sheet.cell(row, col, row * col)
+    return workbook
+
+
+def test_row_merged_across_the_sheet_keeps_the_data_width(tmp_path: Path) -> None:
+    # The merged range covers all 16,384 columns of the row, but only 30
+    # columns hold data. The table used to have one cell for each column.
+    workbook = _number_sheet(50, 30)
+    sheet = workbook.active
+    sheet.merge_cells("A10:XFD10")
+    sheet["A10"] = "Section"
+    file_path = tmp_path / "merged-row.xlsx"
+    workbook.save(file_path)
+
+    doc = DocumentConverter().convert(file_path).document
+
+    [table] = [item.data for item in doc.tables]
+    assert (table.num_rows, table.num_cols) == (50, 30)
+    [section] = [cell for cell in table.table_cells if cell.text == "Section"]
+    assert (section.start_col_offset_idx, section.col_span) == (0, 30)
+
+
+def test_long_row_next_to_a_narrow_table_is_split(tmp_path: Path) -> None:
+    # A hyperlink range sets its target as the value of each empty cell, so
+    # the link row holds 10,000 values next to 600 rows of 30 values. One
+    # table for the bounding box of these cells would have 6,000,000 cells.
+    workbook = _number_sheet(600, 30)
+    sheet = workbook.active
+    for col in range(1, 31):
+        sheet.cell(10, col).value = None
+    sheet["A10"].hyperlink = "https://example.com/"
+    file_path = tmp_path / "hyperlink-row.xlsx"
+    workbook.save(file_path)
+    _rewrite_sheet_xml(file_path, 'ref="A10" r:id', 'ref="A10:NTP10" r:id')
+
+    doc = DocumentConverter().convert(file_path).document
+
+    tables = [item.data for item in doc.tables]
+    assert sum(table.num_rows * table.num_cols for table in tables) < 100_000
+    assert (tables[0].num_cols, tables[-1].num_cols) == (30, 30)
+    texts = [cell.text for table in tables for cell in table.table_cells]
+    assert sum(1 for text in texts if text) == 599 * 30 + 10_000
 
 
 def test_split_leading_section_label_helper() -> None:
@@ -1318,6 +1550,115 @@ def test_images_placed_in_cells(documents) -> None:
     assert cells[(1, 3)].text == "#N/A"
 
 
+def _image_cells(doc: DoclingDocument) -> dict[str, TableCell]:
+    """Return the "logo" cell of the first table, by the "name" of its row."""
+    return {row[0].text: row[1] for row in doc.tables[0].data.grid[1:]}
+
+
+def _cell_picture(doc: DoclingDocument, cell: TableCell) -> PictureItem:
+    """Return the picture of an image cell."""
+    assert isinstance(cell, RichTableCell)
+    picture = cell.ref.resolve(doc)
+    assert isinstance(picture, PictureItem)
+    return picture
+
+
+def _assert_image_cell(
+    doc: DoclingDocument,
+    cell: TableCell,
+    color: tuple[int, int, int],
+    alt_text: str | None,
+) -> None:
+    """Assert that a cell holds a picture of one color with the alternative text."""
+    picture = _cell_picture(doc, cell)
+    image = picture.get_image(doc)
+    assert image is not None
+    assert image.convert("RGB").getpixel((0, 0)) == color
+    if alt_text is None:
+        assert picture.meta is None
+    else:
+        assert picture.meta is not None
+        assert picture.meta.description is not None
+        assert picture.meta.description.text == alt_text
+
+
+def test_images_from_the_image_function(documents) -> None:
+    """Test that images from the IMAGE() function become pictures in table cells.
+
+    Excel stores such an image with the _webimage structure, and the workbook has
+    no richValueRel part. An IMAGE() cell without a stored image keeps its text.
+    """
+    doc = next(doc for path, doc in documents if path.stem == "xlsx_11_image_function")
+
+    cells = _image_cells(doc)
+    _assert_image_cell(doc, cells["red"], (255, 0, 0), "A red square")
+    _assert_image_cell(doc, cells["green"], (0, 128, 0), None)
+    assert not isinstance(cells["lost"], RichTableCell)
+    assert cells["lost"].text == "#VALUE!"
+    assert len(doc.pictures) == 2
+
+
+def test_image_function_next_to_an_image_placed_in_a_cell(documents) -> None:
+    """Test that both kinds of images in cells are read from one workbook."""
+    doc = next(
+        doc
+        for path, doc in documents
+        if path.stem == "xlsx_12_image_function_and_place_in_cell"
+    )
+
+    cells = _image_cells(doc)
+    _assert_image_cell(doc, cells["placed"], (255, 255, 0), "A yellow square")
+    _assert_image_cell(doc, cells["function"], (0, 0, 255), "A blue square")
+
+
+def _convert_with_replaced_member(
+    tmp_path: Path, member: str, data: bytes
+) -> DoclingDocument:
+    """Convert the workbook with both kinds of images, with one member replaced."""
+    source = next(
+        item
+        for item in get_excel_paths()
+        if item.stem == "xlsx_12_image_function_and_place_in_cell"
+    )
+    file_path = tmp_path / source.name
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(file_path, "w") as dst:
+        for info in src.infolist():
+            dst.writestr(
+                info, data if info.filename == member else src.read(info.filename)
+            )
+    return get_converter().convert(file_path).document
+
+
+def test_oversized_image_keeps_the_other_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that an image over the size limit of Pillow loses only its own data."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    oversized = BytesIO()
+    Image.new("RGB", (64, 64), "blue").save(oversized, format="PNG")
+    doc = _convert_with_replaced_member(
+        tmp_path, "xl/media/image2.png", oversized.getvalue()
+    )
+
+    cells = _image_cells(doc)
+    _assert_image_cell(doc, cells["placed"], (255, 255, 0), "A yellow square")
+    assert _cell_picture(doc, cells["function"]).image is None
+
+
+def test_truncated_image_keeps_the_other_images(tmp_path: Path) -> None:
+    """Test that an image that fails while it decodes loses only its own data."""
+    image = BytesIO()
+    Image.new("RGB", (64, 64), "blue").save(image, format="PNG")
+    png = image.getvalue()
+    doc = _convert_with_replaced_member(
+        tmp_path, "xl/media/image2.png", png[: len(png) // 2]
+    )
+
+    cells = _image_cells(doc)
+    _assert_image_cell(doc, cells["placed"], (255, 255, 0), "A yellow square")
+    assert _cell_picture(doc, cells["function"]).image is None
+
+
 def test_image_placed_in_a_singleton_cell() -> None:
     """Test that a lone image cell becomes a picture with treat_singleton_as_text."""
     path = next(
@@ -1423,6 +1764,15 @@ def test_format_excel_value_matches_excel_display() -> None:
         (time(0, 7), "hh:mm am/pm", "12:07 am"),
         (time(0, 7), "hh:mm AM/PM", "12:07 AM"),
         (time(13, 30), "h:mm", "13:30"),
+        (time(12, 0, 59, 600_000), "h:mm", "12:01"),
+        (time(11, 59, 59, 600_000), "h:mm:ss AM/PM", "12:00:00 PM"),
+        (time(23, 59, 59, 600_000), "hh:mm:ss", "00:00:00"),
+        (
+            datetime(2024, 12, 31, 23, 59, 59, 600_000),
+            "yyyy-mm-dd hh:mm:ss",
+            "2025-01-01 00:00:00",
+        ),
+        (datetime(2024, 12, 31, 23, 59, 59, 600_000), "yyyy-mm-dd", "2025-01-01"),
         (datetime(2025, 2, 1), "d-mmm-yy", "1-Feb-25"),
         (datetime(2025, 2, 1), "mmmmm", "F"),
         (datetime(2025, 3, 1), "mmmmm d", "M 1"),
@@ -1437,23 +1787,145 @@ def test_format_excel_value_matches_excel_display() -> None:
         (-5, '"$"#,##0.00', "-$5.00"),
         (0.125, "0%", "13%"),
         (-0.125, "0%", "-13%"),
+        (-0.004, '"$"0.00', "$0.00"),
         (0.0125, "0.00%", "1.25%"),
         (12.5, '"$"#,##0', "$13"),
         (-12.5, '"$"#,##0', "-$13"),
         (1234.565, '"$"#,##0.00', "$1,234.57"),
         (0, '"$"0;("$"0);"-"', "-"),
         (0, '"$"0;("$"0);', ""),
+        # Keep quoted and escaped question marks in zero sections.
+        (0, '0;[Red]-0;"Pending?"', "Pending?"),
+        (0, r"0;-0;\?", "?"),
+        (0, r"0;-0;\ ", ""),
         (12.5, '0.00"$"', "12.50$"),
+        # Currencies other than $: quoted symbols and [$<symbol>-<locale>] tags.
+        (1234.5, '"€"#,##0.00', "€1,234.50"),
+        (1234.5, '"£"#,##0.00', "£1,234.50"),
+        (-1234.5, '"£"#,##0.00', "-£1,234.50"),
+        (1234.5, '#,##0.00 "€"', "1,234.50 €"),
+        (1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
+        (1234.5, "#,##0.00 [$€-407]", "1,234.50 €"),
+        (1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        (1234.5, "[$¥-411]#,##0", "¥1,235"),
+        # Accounting formats: the * fill becomes one space, _x padding is
+        # dropped, and the zero section is its literal text.
+        (
+            1234.5,
+            '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
+            "$ 1,234.50",
+        ),
+        (
+            -1234.5,
+            '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
+            "$ (1,234.50)",
+        ),
+        (0, '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)', "$ -"),
+        (1234.5, '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)', "$ 1,235"),
+        (
+            1234.5,
+            '_-[$€-407]* #,##0.00_-;-[$€-407]* #,##0.00_-;_-[$€-407]* "-"??_-;_-@_-',
+            "€ 1,234.50",
+        ),
+        (
+            -1234.5,
+            '_-[$€-407]* #,##0.00_-;-[$€-407]* #,##0.00_-;_-[$€-407]* "-"??_-;_-@_-',
+            "-€ 1,234.50",
+        ),
+        # openpyxl reports built-in 44 without its section separators.
+        (
+            1234.5,
+            '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)',
+            "$ 1,234.50",
+        ),
+        (
+            -1234.5,
+            '_("$"* #,##0.00_)_("$"* \\(#,##0.00\\)_("$"* "-"??_)_(@_)',
+            "$ (1,234.50)",
+        ),
+        # Text beside the number: currency codes, currency signs with letters, units.
+        (5000, r"[$AED]\ #,##0.00", "AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00", "-AED 5,000.00"),
+        (-5000, r"[$AED]\ #,##0.00_);\([$AED]\ #,##0.00\)", "(AED 5,000.00)"),
+        (
+            1234.5,
+            r'_-"R$"\ * #,##0.00_-;\-"R$"\ * #,##0.00_-;_-"R$"\ * "-"??_-;_-@_-',
+            "R$ 1,234.50",
+        ),
+        (1234.5, r'#,##0.00\ "zł"', "1,234.50 zł"),
+        (1234.5, r"#,##0.00\ [$kr.-406]", "1,234.50 kr."),
+        (1234.5, '"Rs."#,##0.00', "Rs.1,234.50"),
+        (5000, '"$"#,##0.00" USD"', "$5,000.00 USD"),
+        (250, '0" mg"', "250 mg"),
+        (12.5, r"0.0\x", "12.5x"),
+        (100, '0" m2"', "100 m2"),
+        (5, '"<"0', "<5"),
+        (1.5, r'"kg"\ 0.00\ ', "kg 1.50"),
+        (-3, '0" left";0" over"', "3 over"),
+        (1.5, '+0.0" pts";-0.0" pts"', "+1.5 pts"),
+        (-0.4, '0" kg"', "0 kg"),
+        # Only a percent sign that is not a literal scales the value.
+        (0.045, '0.0%" p.a."', "4.5% p.a."),
+        (4.5, '0.0"%"', "4.5%"),
         # Unsupported formats retain the value instead of dropping format semantics.
-        (timedelta(days=1, hours=2, minutes=7), "[h]:mm:ss", "1 day, 2:07:00"),
+        # Excel shows ##### for a negative duration in the 1900 date system.
+        (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
+        (timedelta(seconds=5, milliseconds=250), "[mm]:ss.00", "0:00:05.250000"),
+        (time(12, 0, 59, 600_000), "h:mm:ss.0", "12:00:59.600000"),
+        (datetime.max, "yyyy-mm-dd hh:mm:ss", "9999-12-31 23:59:59.999999"),
         (datetime(2025, 2, 1), "[$-409]mmmm d, yyyy", "2025-02-01 00:00:00"),
         (0.125, "[>=1]0%;0.0%", "0.125"),
         (12.5, '"$"0.##', "12.5"),
         (12.5, '"$0"0.00', "12.5"),
+        (12.5, '0.0"0 kg"', "12.5"),
+        (12.5, '"AED" 0.0#', "12.5"),
+        # Only the color, which is not in the text, marks the value as negative.
+        (-5000, "[$AED] #,##0.00;[Red][$AED] #,##0.00", "-5000"),
+        # Longer than Office accepts.
+        (12.5, '"' + "k" * 255 + '"0', "12.5"),
+        (12.5, '"' + "k" * 255 + '"', "12.5"),
+        (12.5, '"$"0.0?', "12.5"),
+        (12.5, '"$"€0.00', "12.5"),
+        # Accounting without a currency sign or percent (built-in 43) stays raw.
+        (1234.5, '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', "1234.5"),
     ],
 )
 def test_excel_number_format_tokens_and_sections(
     value, number_format, expected
+) -> None:
+    assert _format_excel_value(value, number_format) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "number_format", "expected"),
+    [
+        # The bracketed unit is the whole duration, so hours do not roll over.
+        (timedelta(hours=26, minutes=30), "[h]:mm:ss", "26:30:00"),
+        (timedelta(hours=26, minutes=30), "[hh]:mm:ss", "26:30:00"),
+        (timedelta(hours=1, minutes=5), "[hh]:mm", "01:05"),
+        (timedelta(hours=250), "[h]", "250"),
+        # Without seconds in the format, they are not shown.
+        (timedelta(minutes=90, seconds=40), "[h]:mm", "1:30"),
+        (timedelta(minutes=90), "[h]:m", "1:30"),
+        (timedelta(minutes=2, seconds=5), "[mm]:ss", "02:05"),
+        (timedelta(minutes=2, seconds=5), "[m]:s", "2:5"),
+        (timedelta(hours=1, minutes=1, seconds=1), "[ss]", "3661"),
+        (timedelta(0), "[h]:mm:ss", "0:00:00"),
+        # Rounded to whole seconds before the units are split.
+        (timedelta(minutes=59, seconds=59, milliseconds=500), "[h]:mm:ss", "1:00:00"),
+        (timedelta(seconds=59, milliseconds=499), "[m]:ss", "0:59"),
+        # Quoted and escaped literals are kept.
+        (timedelta(hours=26, minutes=30), '[h]" h "mm" min"', "26 h 30 min"),
+        (timedelta(hours=26, minutes=30), "[h]\\hmm", "26h30"),
+        # Anything else keeps str(value).
+        (timedelta(hours=1), "[h]:ss", "1:00:00"),
+        (timedelta(hours=1), "mm:[h]", "1:00:00"),
+        (timedelta(hours=1), "[h]:mm;@", "1:00:00"),
+        (timedelta(hours=1), "[Red][h]:mm", "1:00:00"),
+    ],
+)
+def test_excel_elapsed_time_formats(
+    value: timedelta, number_format: str, expected: str
 ) -> None:
     assert _format_excel_value(value, number_format) == expected
 
@@ -1464,6 +1936,9 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
     rows = [
         ("Date", datetime(2025, 2, 1), "mm-dd-yy", "2025-02-01"),
         ("Minutes", time(0, 7, 45), "mm:ss", "07:45"),
+        ("Clock round down", 43_259.4 / 86_400, "h:mm:ss", "12:00:59"),
+        ("Clock minute carry", 43_259.6 / 86_400, "h:mm:ss", "12:01:00"),
+        ("Elapsed minute carry", 43_259.6 / 86_400, "[h]:mm:ss", "12:01:00"),
         ("Afternoon", time(13, 30), "h:mm AM/PM", "1:30 PM"),
         ("Lowercase afternoon", time(13, 30), "h:mm am/pm", "1:30 pm"),
         ("Month initial", datetime(2025, 2, 1), "mmmmm", "F"),
@@ -1471,7 +1946,14 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         ("Negative", -5, '"$"#,##0.00_);\\("$"#,##0.00\\)', "($5.00)"),
         ("Percent", 0.125, "0%", "13%"),
         ("Currency", 12.5, "[$$-409]#,##0", "$13"),
-        ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "1 day, 2:07:00"),
+        ("Euro", 1234.5, "[$€-407] #,##0.00", "€ 1,234.50"),
+        ("Rupee", 1234.5, "[$₹-4009] #,##0.00", "₹ 1,234.50"),
+        ("Accounting", -1234.5, BUILTIN_FORMATS[44], "$ (1,234.50)"),
+        ("Dirham", 5000, "[$AED] #,##0.00", "AED 5,000.00"),
+        ("Dollar", 5000, "[$USD] #,##0.00", "USD 5,000.00"),
+        ("Dose", 250, '0" mg"', "250 mg"),
+        ("Duration", timedelta(hours=26, minutes=7), "[h]:mm:ss", "26:07:00"),
+        ("Minutes total", timedelta(minutes=2, seconds=5), "[mm]:ss", "02:05"),
     ]
     sheet.append(["Format", "Value"])
     for row_index, (label, value, number_format, _) in enumerate(rows, start=2):

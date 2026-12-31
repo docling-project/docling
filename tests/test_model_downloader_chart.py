@@ -37,6 +37,7 @@ def test_chart_download_uses_requested_checkpoint(
         with_tableformer=False,
         with_code_formula=False,
         with_picture_classifier=False,
+        with_form_field_classifier=False,
         with_rapidocr=False,
         **{download_option: True},
     )

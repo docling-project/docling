@@ -8,9 +8,8 @@ patent applications since 2001.
 The original files can be found in https://bulkdata.uspto.gov.
 
 Security Note:
-    This module uses defusedxml.sax.make_parser() with security settings to protect
-    against XML External Entity (XXE) attacks and entity expansion attacks (Billion
-    Laughs/CWE-776). The parser is configured with:
+    This module parses the XML formats with defusedxml.sax.make_parser(), which
+    creates an expat SAX parser. The parser is configured with:
 
     - feature_external_ges: False (blocks external general entity resolution)
     - feature_external_pes: False (blocks external parameter entity resolution)
@@ -23,20 +22,22 @@ Security Note:
        they are never resolved or fetched due to feature_external_ges=False and
        feature_external_pes=False. This prevents XXE attacks.
 
-    2. Billion Laughs Mitigation: defusedxml's built-in entity expansion limits
-       (MAX_ENTITY_EXPANSION=10,000) prevent exponential entity expansion from
-       causing memory exhaustion. While not completely blocking entity expansion,
-       this limit prevents the worst-case denial-of-service scenarios.
+    2. Entity Expansion: With forbid_entities=False, defusedxml does not limit the
+       expansion of internal entities. The limit comes from expat: expat 2.4.0 and
+       later stop the parse with an error when the entity expansion is too large
+       compared to the input (billion laughs protection). The text that expat
+       accepts can still be millions of characters, reported in many small chunks.
+       The SAX handlers collect these chunks in a list and join them once, so the
+       processing time is linear in the size of the text.
 
     3. NDATA Entities: USPTO files use NDATA entities for image references
        (e.g., <!ENTITY img SYSTEM "file.tif" NDATA TIF>). These are unparsed
        entities that don't expand inline and aren't fetched due to the external
        entity resolution being disabled.
 
-    This configuration balances security with USPTO format compatibility. The key
-    insight is that defusedxml distinguishes between entity declaration (allowed)
-    and entity resolution/fetched (blocked), providing protection while allowing
-    the required DTD structure.
+    USPTO entity references such as ISO 8879 Greek letters (e.g., &sgr;) are not
+    declared in the document, because the external DTD is not loaded. The parser
+    reports them as skipped entities and the handlers map them to Unicode text.
 """
 
 from __future__ import annotations
@@ -45,10 +46,13 @@ import html
 import logging
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum, unique
 from io import BytesIO, StringIO
+from itertools import pairwise
 from pathlib import Path
-from typing import Final
+from typing import Final, TypeAlias
 from xml.sax import SAXParseException
 from xml.sax.handler import ContentHandler, feature_external_ges, feature_external_pes
 from xml.sax.xmlreader import AttributesImpl
@@ -58,8 +62,12 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    Formatting,
+    RichTableCell,
+    Script,
     TableCell,
     TableData,
+    TableItem,
     TextItem,
 )
 from docling_core.types.doc.document import LevelNumber
@@ -67,6 +75,7 @@ from pydantic import NonNegativeInt
 from typing_extensions import Self, TypedDict, override
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.utils.table_spans import clamp_span
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
@@ -74,7 +83,7 @@ from docling.exceptions import DocumentLoadError
 _BS4_AVAILABLE: bool = False
 _BS4_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
-    from bs4 import BeautifulSoup, Tag
+    from bs4 import BeautifulSoup, NavigableString, Tag
     from defusedxml.common import DefusedXmlException
     from defusedxml.sax import make_parser
 
@@ -89,16 +98,55 @@ _INSTALL_HINT = (
 
 _log = logging.getLogger(__name__)
 
+
+class _TextBuffer:
+    """Collect the character data of a SAX stream in linear time.
+
+    A SAX parser can report the text of one element in many small chunks, for
+    example one chunk for each character or entity reference. Appending each chunk
+    to a `str` attribute copies the whole text every time. This buffer keeps the
+    chunks in a list and joins them only when the text is read.
+    """
+
+    def __init__(self) -> None:
+        self._chunks: list[str] = []
+        self._has_content: bool = False
+
+    def append(self, chunk: str) -> None:
+        """Add a chunk of text at the end of the buffer."""
+        self._chunks.append(chunk)
+        if not self._has_content and chunk.strip():
+            self._has_content = True
+
+    @property
+    def has_content(self) -> bool:
+        """Whether the buffer has a character that is not whitespace."""
+        return self._has_content
+
+    def getvalue(self) -> str:
+        """Return the text in the buffer."""
+        if len(self._chunks) > 1:
+            self._chunks = ["".join(self._chunks)]
+        return self._chunks[0] if self._chunks else ""
+
+    def clear(self) -> None:
+        """Remove all the text from the buffer."""
+        self._chunks = []
+        self._has_content = False
+
+
 XML_DECLARATION: Final[str] = '<?xml version="1.0" encoding="UTF-8"?>'
 
-_TABLE_START: Final[re.Pattern[str]] = re.compile(r"^<table ", re.MULTILINE)
+_TABLE_START: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t]*(<table)(?=[ \t\r\n>])", re.MULTILINE
+)
 _TABLE_END: Final[str] = "</table>"
 
 
 def _extract_raw_tables(content: str) -> list[str]:
     """Extract the raw ``<table>`` elements that start at the beginning of a line.
 
-    Each table spans from a line-leading ``<table `` to the first following
+    Allow indentation and XML whitespace before attributes. Stop at the first following
     ``</table>``. The search runs in linear time: once no closing tag is left, no
     further table can be completed, so the scan stops instead of rescanning the
     remaining content for every unterminated opening tag.
@@ -112,7 +160,7 @@ def _extract_raw_tables(content: str) -> list[str]:
     tables: list[str] = []
     pos = 0
     for match in _TABLE_START.finditer(content):
-        start = match.start()
+        start = match.start(1)
         if start < pos:
             continue
         end = content.find(_TABLE_END, match.end())
@@ -122,6 +170,37 @@ def _extract_raw_tables(content: str) -> list[str]:
         tables.append(content[start:pos])
 
     return tables
+
+
+def _add_tables(doc: DoclingDocument, content: str) -> None:
+    """Parse the tables of a patent and put them in the placeholder tables.
+
+    Args:
+        doc: The document with one empty placeholder table for each table.
+        content: The patent XML content.
+    """
+    raw_tables = _extract_raw_tables(content)
+    parsed_tables: list[tuple[XmlTable, TableData]] = []
+    _log.debug(f"Found {len(raw_tables)} tables to be parsed with XmlTable.")
+    for table in raw_tables:
+        table_parser = XmlTable(XML_DECLARATION + "\n" + table)
+        try:
+            table_data = table_parser.parse()
+            if table_data:
+                parsed_tables.append((table_parser, table_data))
+        except Exception as exc_table:
+            _log.error(f"Error in parsing USPTO tables: {exc_table}")
+    if len(parsed_tables) != len(doc.tables):
+        _log.error(
+            f"Number of referenced ({len(doc.tables)}) and parsed "
+            f"({len(parsed_tables)}) tables differ."
+        )
+    else:
+        for item, (table_parser, table_data) in zip(
+            doc.tables, parsed_tables, strict=True
+        ):
+            item.data = table_data
+            table_parser.add_rich_cells(doc, item)
 
 
 @unique
@@ -288,25 +367,7 @@ class PatentUsptoIce(PatentUspto):
 
         doc = self.handler.doc
         if doc:
-            raw_tables = _extract_raw_tables(patent_content)
-            parsed_tables: list[TableData] = []
-            _log.debug(f"Found {len(raw_tables)} tables to be parsed with XmlTable.")
-            for table in raw_tables:
-                table_parser = XmlTable(XML_DECLARATION + "\n" + table)
-                try:
-                    table_data = table_parser.parse()
-                    if table_data:
-                        parsed_tables.append(table_data)
-                except Exception as exc_table:
-                    _log.error(f"Error in parsing USPTO tables: {exc_table}")
-            if len(parsed_tables) != len(doc.tables):
-                _log.error(
-                    f"Number of referenced ({len(doc.tables)}) and parsed "
-                    f"({len(parsed_tables)}) tables differ."
-                )
-            else:
-                for idx, item in enumerate(parsed_tables):
-                    doc.tables[idx].data = item
+            _add_tables(doc, patent_content)
 
         return doc
 
@@ -355,10 +416,10 @@ class PatentUsptoIce(PatentUspto):
             self.parents: dict[LevelNumber, DocItem | None] = {1: None}
             # Content to retain for the current patent
             self.property: list[str]
-            self.claim: str
+            self.claim: _TextBuffer
             self.claims: list[str]
-            self.abstract: str
-            self.text: str
+            self.abstract: _TextBuffer
+            self.text = _TextBuffer()
             self._clean_data()
             # To handle mathematical styling
             self.style_html = HtmlEntity()
@@ -376,7 +437,7 @@ class PatentUsptoIce(PatentUspto):
                 self.GRANT_DOC_ELEMENT,
             ):
                 self.doc = DoclingDocument(name="file")
-                self.text = ""
+                self.text.clear()
             self._start_registered_elements(tag, attributes)
 
         @override
@@ -409,9 +470,9 @@ class PatentUsptoIce(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(unescaped, elm_val)
+                            self.text.append(self._apply_style(unescaped, elm_val))
                     else:
-                        self.text += unescaped
+                        self.text.append(unescaped)
 
         @override
         def endElement(self, tag):
@@ -448,9 +509,9 @@ class PatentUsptoIce(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(content, elm_val)
+                            self.text.append(self._apply_style(content, elm_val))
                     else:
-                        self.text += content
+                        self.text.append(content)
 
         def _start_registered_elements(
             self, tag: str, attributes: AttributesImpl
@@ -462,10 +523,10 @@ class PatentUsptoIce(PatentUspto):
                     tag == self.Element.CLAIM_TEXT.value
                     and self.property
                     and self.property[-1] == tag
-                    and self.text.strip()
+                    and self.text.has_content
                 ):
-                    self.claim += " " + self.text.strip()
-                    self.text = ""
+                    self.claim.append(" " + self.text.getvalue().strip())
+                    self.text.clear()
                 elif tag == self.Element.HEADING.value:
                     level_attr: str = attributes.get("level", "")
                     new_level: int = int(level_attr) if level_attr.isnumeric() else 1
@@ -479,7 +540,21 @@ class PatentUsptoIce(PatentUspto):
         def _end_registered_element(self, tag: str) -> None:
             if tag in [item.value for item in self.Element] and self.property:
                 current_tag = self.property.pop()
-                self._add_property(current_tag, self.text.strip())
+                # read the text only if an element uses it, to keep linear time
+                text = ""
+                if (
+                    self.doc
+                    and self.text.has_content
+                    and current_tag
+                    in (
+                        self.Element.TITLE.value,
+                        self.Element.CLAIM_TEXT.value,
+                        self.Element.PARAGRAPH.value,
+                        self.Element.HEADING.value,
+                    )
+                ):
+                    text = self.text.getvalue().strip()
+                self._add_property(current_tag, text)
 
         def _add_property(self, name: str, text: str) -> None:
             if not name or not self.doc:
@@ -492,10 +567,10 @@ class PatentUsptoIce(PatentUspto):
                         text=text,
                     )
                     self.level += 1
-                self.text = ""
+                self.text.clear()
 
             elif name == self.Element.ABSTRACT.value:
-                if self.abstract:
+                if self.abstract.has_content:
                     heading_text = PatentHeading.ABSTRACT.value
                     heading_level = (
                         PatentHeading.ABSTRACT.level
@@ -509,19 +584,19 @@ class PatentUsptoIce(PatentUspto):
                     )
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
-                        text=self.abstract,
+                        text=self.abstract.getvalue(),
                         parent=abstract_item,
                     )
 
             elif name == self.Element.CLAIM_TEXT.value:
                 text = re.sub("\\s+", " ", text).strip()
                 if text:
-                    self.claim += " " + text
-                self.text = ""
+                    self.claim.append(" " + text)
+                self.text.clear()
 
-            elif name == self.Element.CLAIM.value and self.claim:
-                self.claims.append(self.claim.strip())
-                self.claim = ""
+            elif name == self.Element.CLAIM.value and self.claim.has_content:
+                self.claims.append(self.claim.getvalue().strip())
+                self.claim.clear()
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
@@ -544,16 +619,16 @@ class PatentUsptoIce(PatentUspto):
                 # remove blank spaces added in paragraphs
                 text = re.sub("\\s+", " ", text)
                 if self.Element.ABSTRACT.value in self.property:
-                    self.abstract = (
-                        (self.abstract + " " + text) if self.abstract else text
-                    )
+                    if self.abstract.has_content:
+                        self.abstract.append(" ")
+                    self.abstract.append(text)
                 else:
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
                         text=text,
                         parent=self.parents[self.level],
                     )
-                self.text = ""
+                self.text.clear()
 
             elif name == self.Element.HEADING.value and text:
                 self.parents[self.level + 1] = self.doc.add_heading(
@@ -562,7 +637,7 @@ class PatentUsptoIce(PatentUspto):
                     parent=self.parents[self.level],
                 )
                 self.level += 1
-                self.text = ""
+                self.text.clear()
 
             elif name == self.Element.TABLE.value:
                 # set an empty table as placeholder
@@ -596,9 +671,9 @@ class PatentUsptoIce(PatentUspto):
         def _clean_data(self) -> None:
             """Reset the variables from stream data."""
             self.property = []
-            self.claim = ""
+            self.claim = _TextBuffer()
             self.claims = []
-            self.abstract = ""
+            self.abstract = _TextBuffer()
 
 
 class PatentUsptoGrantV2(PatentUspto):
@@ -638,25 +713,7 @@ class PatentUsptoGrantV2(PatentUspto):
 
         doc = self.handler.doc
         if doc:
-            raw_tables = _extract_raw_tables(patent_content)
-            parsed_tables: list[TableData] = []
-            _log.debug(f"Found {len(raw_tables)} tables to be parsed with XmlTable.")
-            for table in raw_tables:
-                table_parser = XmlTable(XML_DECLARATION + "\n" + table)
-                try:
-                    table_data = table_parser.parse()
-                    if table_data:
-                        parsed_tables.append(table_data)
-                except Exception as exc_table:
-                    _log.error(f"Error in parsing USPTO tables: {exc_table}")
-            if len(parsed_tables) != len(doc.tables):
-                _log.error(
-                    f"Number of referenced ({len(doc.tables)}) and parsed "
-                    f"({len(parsed_tables)}) tables differ."
-                )
-            else:
-                for idx, item in enumerate(parsed_tables):
-                    doc.tables[idx].data = item
+            _add_tables(doc, patent_content)
 
         return doc
 
@@ -706,10 +763,11 @@ class PatentUsptoGrantV2(PatentUspto):
             self.parents: dict[LevelNumber, DocItem | None] = {1: None}
             # Content to retain for the current patent
             self.property: list[str]
-            self.claim: str
+            self.claim: _TextBuffer
             self.claims: list[str]
-            self.paragraph: str
-            self.abstract: str
+            self.paragraph: _TextBuffer
+            self.abstract: _TextBuffer
+            self.text = _TextBuffer()
             self._clean_data()
             # To handle mathematical styling
             self.style_html = HtmlEntity()
@@ -724,7 +782,7 @@ class PatentUsptoGrantV2(PatentUspto):
             """
             if tag == self.GRANT_DOC_ELEMENT:
                 self.doc = DoclingDocument(name="file")
-                self.text = ""
+                self.text.clear()
             self._start_registered_elements(tag, attributes)
 
         @override
@@ -757,9 +815,9 @@ class PatentUsptoGrantV2(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(unescaped, elm_val)
+                            self.text.append(self._apply_style(unescaped, elm_val))
                     else:
-                        self.text += unescaped
+                        self.text.append(unescaped)
 
         @override
         def endElement(self, tag):
@@ -793,9 +851,9 @@ class PatentUsptoGrantV2(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(content, elm_val)
+                            self.text.append(self._apply_style(content, elm_val))
                     else:
-                        self.text += content
+                        self.text.append(content)
 
         def _start_registered_elements(
             self, tag: str, attributes: AttributesImpl
@@ -817,14 +875,18 @@ class PatentUsptoGrantV2(PatentUspto):
         def _end_registered_element(self, tag: str) -> None:
             if tag in [elm.value for elm in self.Element] and self.property:
                 current_tag = self.property.pop()
-                self._add_property(current_tag, self.text)
+                # read the text only if an element uses it, to keep linear time
+                text = ""
+                if self.doc and current_tag == self.Element.PDAT.value:
+                    text = self.text.getvalue()
+                self._add_property(current_tag, text)
 
         def _add_property(self, name: str, text: str) -> None:
             if not name or not self.doc:
                 return
             if name == self.Element.PDAT.value and text:
                 if not self.property:
-                    self.text = ""
+                    self.text.clear()
                     return
 
                 wrapper = self.property[-1]
@@ -839,10 +901,10 @@ class PatentUsptoGrantV2(PatentUspto):
                     self.level += 1
 
                 elif self.Element.ABSTRACT.value in self.property:
-                    self.abstract += text
+                    self.abstract.append(text)
 
                 elif self.Element.CLAIM.value in self.property:
-                    self.claim += text
+                    self.claim.append(text)
 
                 # Paragraph text not in claims or abstract
                 elif (
@@ -850,7 +912,7 @@ class PatentUsptoGrantV2(PatentUspto):
                     and self.Element.CLAIM.value not in self.property
                     and self.Element.ABSTRACT.value not in self.property
                 ):
-                    self.paragraph += text
+                    self.paragraph.append(text)
 
                 # headers except claims statement
                 elif (
@@ -865,11 +927,11 @@ class PatentUsptoGrantV2(PatentUspto):
                     )
                     self.level += 1
 
-                self.text = ""
+                self.text.clear()
 
-            elif name == self.Element.CLAIM.value and self.claim.strip():
-                self.claims.append(self.claim.strip())
-                self.claim = ""
+            elif name == self.Element.CLAIM.value and self.claim.has_content:
+                self.claims.append(self.claim.getvalue().strip())
+                self.claim.clear()
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
@@ -888,8 +950,8 @@ class PatentUsptoGrantV2(PatentUspto):
                         label=DocItemLabel.PARAGRAPH, text=text, parent=claims_item
                     )
 
-            elif name == self.Element.ABSTRACT.value and self.abstract.strip():
-                abstract = self.abstract.strip()
+            elif name == self.Element.ABSTRACT.value and self.abstract.has_content:
+                abstract = self.abstract.getvalue().strip()
                 heading_text = PatentHeading.ABSTRACT.value
                 heading_level = (
                     PatentHeading.ABSTRACT.level
@@ -906,7 +968,7 @@ class PatentUsptoGrantV2(PatentUspto):
                 )
 
             elif name == self.Element.PARAGRAPH.value:
-                paragraph = self.paragraph.strip()
+                paragraph = self.paragraph.getvalue().strip()
                 if paragraph and self.Element.CLAIM.value not in self.property:
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
@@ -915,8 +977,8 @@ class PatentUsptoGrantV2(PatentUspto):
                     )
                 elif self.Element.CLAIM.value in self.property:
                     # we may need a space after a paragraph in claim text
-                    self.claim += " "
-                self.paragraph = ""
+                    self.claim.append(" ")
+                self.paragraph.clear()
 
             elif name == self.Element.TABLE.value:
                 # set an empty table as placeholder
@@ -951,12 +1013,12 @@ class PatentUsptoGrantV2(PatentUspto):
 
         def _clean_data(self) -> None:
             """Reset the variables from stream data."""
-            self.text = ""
+            self.text.clear()
             self.property = []
-            self.claim = ""
+            self.claim = _TextBuffer()
             self.claims = []
-            self.paragraph = ""
-            self.abstract = ""
+            self.paragraph = _TextBuffer()
+            self.abstract = _TextBuffer()
 
 
 class PatentUsptoGrantAps(PatentUspto):
@@ -983,6 +1045,7 @@ class PatentUsptoGrantAps(PatentUspto):
         DOC_NUMBER = "WKU"
         TITLE = "TTL"
         PARAGRAPH = "PAR"
+        PARAGRAPH_0 = "PA0"
         PARAGRAPH_1 = "PA1"
         PARAGRAPH_2 = "PA2"
         PARAGRAPH_3 = "PA3"
@@ -1097,9 +1160,11 @@ class PatentUsptoGrantAps(PatentUspto):
             field
             in (
                 self.Field.PARAGRAPH.value,
+                self.Field.PARAGRAPH_0.value,
                 self.Field.PARAGRAPH_1.value,
                 self.Field.PARAGRAPH_2.value,
                 self.Field.PARAGRAPH_3.value,
+                self.Field.TEXT.value,
             )
             and section == self.Section.CLAIMS.value
         ):
@@ -1130,9 +1195,11 @@ class PatentUsptoGrantAps(PatentUspto):
 
         elif field in (
             self.Field.PARAGRAPH.value,
+            self.Field.PARAGRAPH_0.value,
             self.Field.PARAGRAPH_1.value,
             self.Field.PARAGRAPH_2.value,
             self.Field.PARAGRAPH_3.value,
+            self.Field.TEXT.value,
         ) and section in (
             self.Section.SUMMARY.value,
             self.Section.DETAILS.value,
@@ -1212,25 +1279,7 @@ class PatentUsptoAppV1(PatentUspto):
 
         doc = self.handler.doc
         if doc:
-            raw_tables = _extract_raw_tables(patent_content)
-            parsed_tables: list[TableData] = []
-            _log.debug(f"Found {len(raw_tables)} tables to be parsed with XmlTable.")
-            for table in raw_tables:
-                table_parser = XmlTable(XML_DECLARATION + "\n" + table)
-                try:
-                    table_data = table_parser.parse()
-                    if table_data:
-                        parsed_tables.append(table_data)
-                except Exception as exc_table:
-                    _log.error(f"Error in parsing USPTO tables: {exc_table}")
-            if len(parsed_tables) != len(doc.tables):
-                _log.error(
-                    f"Number of referenced ({len(doc.tables)}) and parsed "
-                    f"({len(parsed_tables)}) tables differ."
-                )
-            else:
-                for idx, item in enumerate(parsed_tables):
-                    doc.tables[idx].data = item
+            _add_tables(doc, patent_content)
 
         return doc
 
@@ -1280,10 +1329,10 @@ class PatentUsptoAppV1(PatentUspto):
             self.parents: dict[LevelNumber, DocItem | None] = {1: None}
             # Content to retain for the current patent
             self.property: list[str]
-            self.claim: str
+            self.claim: _TextBuffer
             self.claims: list[str]
-            self.abstract: str
-            self.text: str
+            self.abstract: _TextBuffer
+            self.text = _TextBuffer()
             self._clean_data()
             # To handle mathematical styling
             self.style_html = HtmlEntity()
@@ -1298,7 +1347,7 @@ class PatentUsptoAppV1(PatentUspto):
             """
             if tag == self.APP_DOC_ELEMENT:
                 self.doc = DoclingDocument(name="file")
-                self.text = ""
+                self.text.clear()
             self._start_registered_elements(tag, attributes)
 
         @override
@@ -1331,9 +1380,9 @@ class PatentUsptoAppV1(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(unescaped, elm_val)
+                            self.text.append(self._apply_style(unescaped, elm_val))
                     else:
-                        self.text += unescaped
+                        self.text.append(unescaped)
 
         @override
         def endElement(self, tag):
@@ -1367,9 +1416,9 @@ class PatentUsptoAppV1(PatentUspto):
                         parent_val = self.property[-2]
                         parent = self.Element(parent_val)
                         if parent.is_text:
-                            self.text += self._apply_style(content, elm_val)
+                            self.text.append(self._apply_style(content, elm_val))
                     else:
-                        self.text += content
+                        self.text.append(content)
 
         def _start_registered_elements(
             self, tag: str, attributes: AttributesImpl
@@ -1381,10 +1430,10 @@ class PatentUsptoAppV1(PatentUspto):
                     tag == self.Element.CLAIM_TEXT.value
                     and self.property
                     and self.property[-1] == tag
-                    and self.text.strip()
+                    and self.text.has_content
                 ):
-                    self.claim += " " + self.text.strip("\n")
-                    self.text = ""
+                    self.claim.append(" " + self.text.getvalue().strip("\n"))
+                    self.text.clear()
                 elif tag == self.Element.HEADING.value:
                     level_attr: str = attributes.get("lvl", "")
                     new_level: int = int(level_attr) if level_attr.isnumeric() else 1
@@ -1398,7 +1447,16 @@ class PatentUsptoAppV1(PatentUspto):
         def _end_registered_element(self, tag: str) -> None:
             if tag in [elm.value for elm in self.Element] and self.property:
                 current_tag = self.property.pop()
-                self._add_property(current_tag, self.text)
+                # read the text only if an element uses it, to keep linear time
+                text = ""
+                if self.doc and current_tag in (
+                    self.Element.TITLE.value,
+                    self.Element.CLAIM_TEXT.value,
+                    self.Element.PARAGRAPH.value,
+                    self.Element.HEADING.value,
+                ):
+                    text = self.text.getvalue()
+                self._add_property(current_tag, text)
 
         def _add_property(self, name: str, text: str) -> None:
             if not name or not self.doc:
@@ -1413,9 +1471,9 @@ class PatentUsptoAppV1(PatentUspto):
                         text=title,
                     )
                     self.level += 1
-                self.text = ""
+                self.text.clear()
             elif name == self.Element.ABSTRACT.value:
-                abstract = self.abstract.strip()
+                abstract = self.abstract.getvalue().strip()
                 if abstract:
                     heading_text = PatentHeading.ABSTRACT.value
                     heading_level = (
@@ -1430,21 +1488,21 @@ class PatentUsptoAppV1(PatentUspto):
                     )
                     self.doc.add_text(
                         label=DocItemLabel.PARAGRAPH,
-                        text=self.abstract,
+                        text=self.abstract.getvalue(),
                         parent=abstract_item,
                     )
-                    self.abstract = ""
-                self.text = ""
+                    self.abstract.clear()
+                self.text.clear()
             elif name == self.Element.CLAIM_TEXT.value:
                 if text:
-                    self.claim += self.text.strip("\n")
-                self.text = ""
+                    self.claim.append(text.strip("\n"))
+                self.text.clear()
 
             elif name == self.Element.CLAIM.value:
-                claim = self.claim.strip()
+                claim = self.claim.getvalue().strip()
                 if claim:
                     self.claims.append(claim)
-                self.claim = ""
+                self.claim.clear()
 
             elif name == self.Element.CLAIMS.value and self.claims:
                 heading_text = PatentHeading.CLAIMS.value
@@ -1468,7 +1526,7 @@ class PatentUsptoAppV1(PatentUspto):
                 self.Element.HEADING.value,
             ):
                 if text and self.Element.ABSTRACT.value in self.property:
-                    self.abstract = (self.abstract + text) if self.abstract else text
+                    self.abstract.append(text)
                 elif text.strip():
                     text = re.sub("\\s+", " ", text).strip()
                     if name == self.Element.HEADING.value:
@@ -1484,7 +1542,7 @@ class PatentUsptoAppV1(PatentUspto):
                             text=text,
                             parent=self.parents[self.level],
                         )
-                self.text = ""
+                self.text.clear()
 
             elif name == self.Element.TABLE.value:
                 # set an empty table as placeholder
@@ -1518,10 +1576,37 @@ class PatentUsptoAppV1(PatentUspto):
         def _clean_data(self):
             """Reset the variables from stream data."""
             self.property = []
-            self.abstract = ""
-            self.claim = ""
+            self.abstract = _TextBuffer()
+            self.claim = _TextBuffer()
             self.claims = []
-            self.text = ""
+            self.text.clear()
+
+
+# Script elements of the ICE, application v1 and grant v2.5 formats.
+_TABLE_SUPERSCRIPTS: Final[frozenset[str]] = frozenset({"sup", "superscript", "SP"})
+_TABLE_SUBSCRIPTS: Final[frozenset[str]] = frozenset({"sub", "subscript", "SB"})
+
+# Text runs of a table entry: the text and its script.
+_ScriptRuns: TypeAlias = list[tuple[str, Script]]
+
+
+# Digits to read from a column number or a number of rows.
+_MAX_DIGITS: Final[int] = 9
+
+
+@dataclass
+class _RowSpan:
+    """A table cell that also covers some of the next rows."""
+
+    cells: list[TableCell]
+    columns: range
+    last_row: int
+
+    def extend(self) -> None:
+        """Extend the cell to the next row."""
+        for cell in self.cells:
+            cell.row_span += 1
+            cell.end_row_offset_idx += 1
 
 
 class XmlTable:
@@ -1559,6 +1644,8 @@ class XmlTable:
         self.nbr_messages = 0
         self.empty_text = ""
         self._soup = BeautifulSoup(input, features="xml")
+        # script runs of the rich cells, by cell index in the table data
+        self._cell_runs: dict[int, _ScriptRuns] = {}
 
     def _create_tg_range(self, tgs: list[ColInfo]) -> dict[int, ColInfoType]:
         """Create a unified range along the table groups.
@@ -1656,6 +1743,102 @@ class XmlTable:
 
         return ncols_max
 
+    @staticmethod
+    def _get_number(entry: Tag, attribute: str) -> int | None:
+        """Get the value of an attribute of a table entry if it is a number."""
+        value = entry.get(attribute)
+        if not isinstance(value, str) or not value.isdecimal():
+            return None
+        # more digits are out of range in any table, and int() can refuse them
+        return int(value.lstrip("0")[:_MAX_DIGITS] or "0")
+
+    def _place_entries(
+        self,
+        entries: list[Tag],
+        colnames: dict[str, int],
+        cell_offst: list[int],
+        covered: Iterable[int],
+    ) -> list[range] | None:
+        """Get the table columns of the entries of a row, as the CALS attributes say.
+
+        Args:
+            entries: The table entry elements of the row.
+            colnames: The columns (from 1) of the table group by name.
+            cell_offst: The table column where each column of the group starts.
+            covered: The table columns that cells from the rows above cover.
+
+        Returns:
+            The table columns of each entry, or None if the entries do not fit in
+            the columns that are not covered.
+        """
+        ncols = len(cell_offst) - 1
+        used = set(covered)
+        free = {
+            icol for icol in range(1, ncols + 1) if cell_offst[icol - 1] not in used
+        }
+        places: list[range] = []
+        next_col = 1
+        for entry in entries:
+            first, single, last = (
+                colnames.get(str(entry.get(name, "")))
+                for name in ("namest", "colname", "nameend")
+            )
+            while next_col <= ncols and next_col not in free:
+                next_col += 1
+
+            start = self._get_number(entry, "namest")
+            if start is None:
+                start = first or single
+            if start is None or start not in free:
+                start = next_col
+            last_number = self._get_number(entry, "nameend")
+            end = max(start, last_number or last or start)
+            if end > ncols:
+                return None
+            columns = range(start, end + 1)
+            if not free.issuperset(columns):
+                return None
+            free.difference_update(columns)
+            next_col = end + 1
+            stop = cell_offst[end]
+            if last_number is not None:
+                stop = cell_offst[end - 1] + 1
+            places.append(range(cell_offst[start - 1], stop))
+        return places
+
+    def _get_empty_cells(
+        self,
+        filled: set[int],
+        ncols: int,
+        i_row: int,
+        is_header: bool,
+    ) -> list[TableCell]:
+        """Get empty cells for the columns of a row that have no cell.
+
+        Args:
+            filled: The columns that have a cell, also from the rows above.
+            ncols: The number of columns of the table.
+            i_row: The row index.
+            is_header: Whether the row belongs to the table header.
+
+        Returns:
+            The empty cells.
+        """
+        return [
+            TableCell(
+                column_header=is_header,
+                text=self.empty_text,
+                start_row_offset_idx=i_row,
+                end_row_offset_idx=i_row + 1,
+                row_span=1,
+                start_col_offset_idx=icol,
+                end_col_offset_idx=icol + 1,
+                col_span=1,
+            )
+            for icol in range(ncols)
+            if icol not in filled
+        ]
+
     def _parse_table(self, table: Tag) -> TableData:
         """Parse the content of a table tag.
 
@@ -1665,6 +1848,7 @@ class XmlTable:
         Returns:
             A docling table object.
         """
+        self._cell_runs = {}
         tgs_align: list[XmlTable.ColInfo] = []
         tg_secs = table("tgroup")
         if tg_secs:
@@ -1711,106 +1895,193 @@ class XmlTable:
                 if not isinstance(tg_sec, Tag):
                     continue
                 tg_range = tgs_range[itg]
+                cell_offst = tg_range["cell_offst"]
+                ncols = len(cell_offst) - 1
+                colnames: dict[str, int] = {}
+                for icol, col in enumerate(tgs_align[itg]["colinfo"][:ncols]):
+                    if col["colname"]:
+                        colnames.setdefault(col["colname"], icol + 1)
+                # the cells from the rows above, by the table columns they cover
+                row_spans: dict[int, _RowSpan] = {}
+                row_parent: Tag | None = None
                 row_secs = tg_sec(["row", "tr"])
 
                 if row_secs:
-                    for row_sec in row_secs:
+                    for i_row, row_sec in enumerate(row_secs):
                         if not isinstance(row_sec, Tag):
                             continue
-                        entry_secs = row_sec(["entry", "td"])
+                        entry_secs = [
+                            entry
+                            for entry in row_sec(["entry", "td"])
+                            if isinstance(entry, Tag)
+                        ]
                         is_header: bool = (
                             row_sec.parent is not None
                             and row_sec.parent.name == "thead"
                         )
+                        # a cell does not span from the header into the body
+                        if row_sec.parent is not row_parent:
+                            row_parent = row_sec.parent
+                            row_spans = {}
+                        new_spans: list[_RowSpan] = []
 
-                        ncols = 0
                         local_row: list[TableCell] = []
+                        local_runs: dict[int, _ScriptRuns] = {}
                         is_row_empty = True
                         if entry_secs:
-                            wrong_nbr_cols = False
-                            for ientry, entry_sec in enumerate(entry_secs):
-                                if not isinstance(entry_sec, Tag):
-                                    continue
+                            row_spans = {
+                                icol: span
+                                for icol, span in row_spans.items()
+                                if span.last_row >= i_row
+                            }
+                            places = self._place_entries(
+                                entry_secs, colnames, cell_offst, row_spans
+                            )
+                            if places is None:
+                                # wrong markup must not remove text: ignore it
+                                row_spans = {}
+                                places = [
+                                    range(*stops) for stops in pairwise(cell_offst)
+                                ][: len(entry_secs)]
+                            if len(entry_secs) > ncols:
+                                # keep empty text, not to introduce noise
+                                places = []
+                                is_row_empty = not row_sec.get_text(strip=True)
+                                self.nbr_messages += 1
+                                if self.nbr_messages <= self.max_nbr_messages:
+                                    _log.debug("USPTO table has # entries != # columns")
+
+                            for entry_sec, columns in zip(entry_secs, places):
                                 text = entry_sec.get_text().strip()
-
-                                # start-end
-                                namest = entry_sec.get("namest")
-                                nameend = entry_sec.get("nameend")
-                                start = (
-                                    int(namest)
-                                    if isinstance(namest, str) and namest.isnumeric()
-                                    else ientry + 1
-                                )
-                                if isinstance(nameend, str) and nameend.isnumeric():
-                                    end = int(nameend)
-                                    shift = 0
-                                else:
-                                    end = ientry + 2
-                                    shift = 1
-
-                                n_offst = len(tg_range["cell_offst"])
-                                if start < 1 or start > n_offst or end > n_offst:
-                                    wrong_nbr_cols = True
-                                    self.nbr_messages += 1
-                                    if self.nbr_messages <= self.max_nbr_messages:
-                                        _log.debug(
-                                            "USPTO table has # entries != # columns"
-                                        )
-                                    break
-
-                                range_ = [
-                                    tg_range["cell_offst"][start - 1],
-                                    tg_range["cell_offst"][end - 1] - shift,
-                                ]
+                                runs = self._get_script_runs(entry_sec)
 
                                 # add row and replicate cell if needed
                                 cell_text = text if text else self.empty_text
                                 if cell_text != self.empty_text:
                                     is_row_empty = False
-                                for irep in range(range_[0], range_[1] + 1):
-                                    ncols += 1
-                                    local_row.append(
-                                        TableCell(
-                                            column_header=is_header,
-                                            text=cell_text,
-                                            start_row_offset_idx=i_row_global,
-                                            end_row_offset_idx=i_row_global + 1,
-                                            row_span=1,
-                                            start_col_offset_idx=range_[0],
-                                            end_col_offset_idx=range_[1] + 1,
-                                            col_span=range_[1] - range_[0] + 1,
-                                        )
-                                    )
-
-                            if wrong_nbr_cols:
-                                # keep empty text, not to introduce noise
-                                local_row = []
-                                ncols = 0
-
-                            # add empty cell up to ncols_max
-                            for irep in range(ncols, ncols_max):
-                                local_row.append(
+                                cells = [
                                     TableCell(
                                         column_header=is_header,
-                                        text=self.empty_text,
+                                        text=cell_text,
                                         start_row_offset_idx=i_row_global,
                                         end_row_offset_idx=i_row_global + 1,
                                         row_span=1,
-                                        start_col_offset_idx=irep,
-                                        end_col_offset_idx=irep + 1,
-                                        col_span=1,
+                                        start_col_offset_idx=columns.start,
+                                        end_col_offset_idx=columns.stop,
+                                        col_span=len(columns),
+                                    )
+                                    for _ in columns
+                                ]
+                                local_row += cells
+                                # a rich cell cannot share its group, so only
+                                # the last copy (the one in the grid) is rich
+                                if runs:
+                                    local_runs[len(local_row) - 1] = runs
+
+                                rows = clamp_span(
+                                    (self._get_number(entry_sec, "morerows") or 0) + 1,
+                                    len(row_secs) - i_row,
+                                )
+                                new_spans.append(
+                                    _RowSpan(
+                                        cells=cells,
+                                        columns=columns,
+                                        last_row=i_row + rows - 1,
                                     )
                                 )
+
+                            filled = set(row_spans).union(*places)
+                            local_row += self._get_empty_cells(
+                                filled, ncols_max, i_row_global, is_header
+                            )
                         # do not add empty rows
                         if not is_row_empty:
+                            for icell, cell_runs in local_runs.items():
+                                self._cell_runs[len(table_data) + icell] = cell_runs
                             table_data.extend(local_row)
                             i_row_global += 1
+                            for icol, span in row_spans.items():
+                                if icol == span.columns.start:
+                                    span.extend()
+                        for span in new_spans:
+                            if span.last_row > i_row:
+                                row_spans.update(dict.fromkeys(span.columns, span))
 
         dl_table = TableData(
             num_rows=i_row_global, num_cols=ncols_max, table_cells=table_data
         )
 
         return dl_table
+
+    @staticmethod
+    def _get_script_runs(entry: Tag) -> _ScriptRuns | None:
+        """Split the text of a table entry into runs of the same script.
+
+        Args:
+            entry: The table entry element.
+
+        Returns:
+            The text runs and their script, or None if the entry has no
+            superscript or subscript text.
+        """
+        runs: _ScriptRuns = []
+        for string in entry.strings:
+            if not isinstance(string, NavigableString):
+                continue
+            script = Script.BASELINE
+            for parent in string.parents:
+                if parent is entry:
+                    break
+                if parent.name in _TABLE_SUPERSCRIPTS:
+                    script = Script.SUPER
+                    break
+                if parent.name in _TABLE_SUBSCRIPTS:
+                    script = Script.SUB
+                    break
+            if runs and runs[-1][1] == script:
+                runs[-1] = (runs[-1][0] + str(string), script)
+            else:
+                runs.append((str(string), script))
+
+        # strip the runs as the cell text is stripped
+        while runs and not runs[0][0].strip():
+            runs.pop(0)
+        while runs and not runs[-1][0].strip():
+            runs.pop()
+        if not runs or all(script == Script.BASELINE for _, script in runs):
+            return None
+        runs[0] = (runs[0][0].lstrip(), runs[0][1])
+        runs[-1] = (runs[-1][0].rstrip(), runs[-1][1])
+
+        return runs
+
+    def add_rich_cells(self, doc: DoclingDocument, table: TableItem) -> None:
+        """Change the cells with superscript or subscript text to rich cells.
+
+        Each rich cell refers to an inline group under the table. The inline
+        group has one text item for each run, with the script of the run.
+
+        Call this method once, after `parse`, with the table item whose data is
+        the `TableData` that `parse` returned. The cells are found by their
+        index in that data.
+
+        Args:
+            doc: The document that holds the table.
+            table: The table item with the data from `parse`.
+        """
+        for idx, runs in self._cell_runs.items():
+            group = doc.add_inline_group(parent=table)
+            for text, script in runs:
+                doc.add_text(
+                    label=DocItemLabel.TEXT,
+                    text=text,
+                    parent=group,
+                    formatting=Formatting(script=script),
+                )
+            cell = table.data.table_cells[idx]
+            table.data.table_cells[idx] = RichTableCell(
+                **cell.model_dump(), ref=group.get_ref()
+            )
 
     def parse(self) -> TableData | None:
         """Parse the first table from an xml content.
@@ -1921,7 +2192,8 @@ class HtmlEntity:
                 "e": "&#119890;",
                 "f": "&#119891;",
                 "g": "&#119892;",
-                "h": "&#119893;",
+                # U+1D455 is unassigned: the italic small h is U+210E.
+                "h": "&#8462;",
                 "i": "&#119894;",
                 "j": "&#119895;",
                 "k": "&#119896;",
