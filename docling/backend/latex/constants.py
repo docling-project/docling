@@ -126,6 +126,8 @@ MACROS_IGNORED = frozenset(
         "DeclareMathSymbol",
         "setlength",
         "setcounter",
+        "addtocounter",
+        "stepcounter",
         "addtolength",
         "color",
         "definecolor",
@@ -347,6 +349,8 @@ ENV_MATH = frozenset(
         "dmath",
         "dgroup",
         "darray",
+        "xalignat",
+        "xxalignat",
     ]
 )
 
