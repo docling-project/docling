@@ -963,8 +963,6 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
         method_name = method.upper()
         max_retries = self._http_retries if retries is None else retries
         for attempt in range(max_retries + 1):
-            if attempt > 0:
-                self._rewind_upload_files(files)
             try:
                 response = await async_client.request(
                     method=method_name,

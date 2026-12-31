@@ -1032,31 +1032,6 @@ class _BaseDoclingServiceClient:
             detail=str(exc),
         ) from exc
 
-    @staticmethod
-    def _rewind_upload_files(files: Any) -> None:
-        """Reset seekable streams in ``files`` so retried uploads send the full payload."""
-        if files is None:
-            return
-        if isinstance(files, Mapping):
-            entries: Iterable[Any] = files.values()
-        elif isinstance(files, Sequence) and not isinstance(
-            files, (str, bytes, bytearray)
-        ):
-            entries = (
-                item[1] for item in files if isinstance(item, tuple) and len(item) >= 2
-            )
-        else:
-            return
-        for entry in entries:
-            stream = entry[1] if isinstance(entry, tuple) and len(entry) >= 2 else entry
-            seek = getattr(stream, "seek", None)
-            if not callable(seek):
-                continue
-            seekable = getattr(stream, "seekable", None)
-            if callable(seekable) and not seekable():
-                continue
-            seek(0)
-
     def _retry_after_delay_seconds(self, response: httpx.Response) -> float | None:
         retry_after_header = response.headers.get("Retry-After")
         if retry_after_header is None:
@@ -3142,8 +3117,6 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         method_name = method.upper()
         max_retries = self._http_retries if retries is None else retries
         for attempt in range(max_retries + 1):
-            if attempt > 0:
-                self._rewind_upload_files(files)
             try:
                 response = self._http_client.request(
                     method=method_name,
