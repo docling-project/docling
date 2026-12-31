@@ -165,6 +165,24 @@ def test_addlinespace_without_optional_argument():
     assert cells == ["ID", "Count", "1", "2"]
 
 
+def test_addlinespace_in_custom_macro_preserves_cell_text() -> None:
+    doc = _convert_latex(
+        rb"""\documentclass{article}
+\usepackage{booktabs}
+\newcommand{\sep}{\addlinespace[2pt]}
+\begin{document}
+\begin{tabular}{rr}
+ID & Count \\
+\sep 1 & 2 \\
+\sep {[5]} & 6
+\end{tabular}
+\end{document}"""
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["ID", "Count", "1", "2", "[5]", "6"]
+
+
 @pytest.mark.parametrize(
     "row",
     [
