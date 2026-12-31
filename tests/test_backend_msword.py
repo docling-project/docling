@@ -3560,6 +3560,101 @@ def test_equation_delimiter_keeps_every_element(
     ]
 
 
+@pytest.mark.parametrize(
+    ("border_box_xml", "expected"),
+    [
+        pytest.param(
+            "<m:borderBox><m:e><m:r><m:t>E=mc^2</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{E=mc^2}",
+            id="default-box",
+        ),
+        pytest.param(
+            '<m:borderBox><m:borderBoxPr><m:hideTop m:val="0"/></m:borderBoxPr>'
+            "<m:e><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>"
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e></m:borderBox>",
+            r"\boxed{\frac{a}{b}}",
+            id="nested-fraction",
+        ),
+        pytest.param(
+            '<m:borderBox><m:borderBoxPr><m:hideTop m:val="1"/></m:borderBoxPr>'
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            r"\boxed{x+1}",
+            id="partial-hidden-sides",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            '<m:hideTop m:val="1"/><m:hideBot m:val="1"/>'
+            '<m:hideLeft m:val="1"/><m:hideRight m:val="1"/>'
+            '<m:strikeBLTR m:val="1"/></m:borderBoxPr>'
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="all-sides-hidden-explicit",
+        ),
+        pytest.param(
+            "<m:borderBox><m:borderBoxPr>"
+            "<m:hideTop/><m:hideBot/><m:hideLeft/><m:hideRight/>"
+            "</m:borderBoxPr>"
+            "<m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:borderBox>",
+            "x+1",
+            id="all-sides-hidden-implicit-on",
+        ),
+        pytest.param(
+            "<m:r><m:t>a+</m:t></m:r><m:borderBox><m:e/></m:borderBox>",
+            "a+",
+            id="empty-border-box",
+        ),
+    ],
+)
+def test_equation_border_box_preserves_formula(
+    tmp_path, border_box_xml: str, expected: str
+):
+    """A boxed formula keeps its expression as \\boxed{...} unless all sides are hidden."""
+    omath_para = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<m:oMath>{border_box_xml}</m:oMath>"
+        "</m:oMathPara>"
+    )
+    docx_path = tmp_path / "equation_border_box.docx"
+    document = Document()
+    document.add_paragraph()._p.append(parse_xml(omath_para))
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    assert [(item.label, item.text) for item in doc.texts] == [
+        (DocItemLabel.FORMULA, expected)
+    ]
+    assert expected in doc.export_to_markdown()
+
+
+def test_inline_border_box_equation_keeps_order_and_export(tmp_path):
+    """An inline boxed equation stays in paragraph order instead of vanishing."""
+    document = Document()
+    paragraph = document.add_paragraph("Result: ")
+    paragraph._p.append(
+        parse_xml(
+            '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<m:borderBox><m:e><m:r><m:t>x=42</m:t></m:r></m:e></m:borderBox>"
+            "</m:oMath>"
+        )
+    )
+    paragraph.add_run(" holds.")
+
+    doc = _convert_built(document, tmp_path)
+
+    assert [(item.label, item.text.strip()) for item in doc.texts] == [
+        (DocItemLabel.TEXT, "Result:"),
+        (DocItemLabel.FORMULA, r"\boxed{x=42}"),
+        (DocItemLabel.TEXT, "holds."),
+    ]
+    markdown = doc.export_to_markdown()
+    assert (
+        markdown.index("Result:")
+        < markdown.index(r"\boxed{x=42}")
+        < markdown.index("holds.")
+    )
+
+
 def test_symbol_font_case_and_whitespace_resilience(tmp_path):
     """Symbol font detection handles case and whitespace variations defensively."""
     docx_path = tmp_path / "symbol_font_casing.docx"
