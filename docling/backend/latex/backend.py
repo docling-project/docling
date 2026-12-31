@@ -22,6 +22,7 @@ from docling.backend.latex.handlers.macros import (
 )
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
+from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
@@ -92,6 +93,8 @@ class LatexDocumentBackend(
             self._source_dir = Path(self.options.source_uri).parent
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
+        # Macros to replace in the source before it is parsed, over all files.
+        self._source_shortcuts: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
         self._custom_macro_opt_defaults: dict[str, str] = {}
         self._active_macro_expansions: set[str] = set()
@@ -114,7 +117,7 @@ class LatexDocumentBackend(
         self._tikz_futures: list[concurrent.futures.Future] = []
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
-        self.latex_text = decode_latex_content(self.path_or_stream)
+        self.latex_text = drop_false_branches(decode_latex_content(self.path_or_stream))
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -157,9 +160,9 @@ class LatexDocumentBackend(
         else:
             self.latex_preamble = ""
 
-        def parse() -> list:
+        def parse(text: str) -> list:
             walker = LatexWalker(
-                preprocessed_text,
+                text,
                 tolerant_parsing=True,
                 latex_context=self._parser_context(),
             )
@@ -167,10 +170,22 @@ class LatexDocumentBackend(
             return nodes
 
         try:
-            nodes = parse()
+            nodes = parse(preprocessed_text)
             self._extract_custom_macros(nodes)
-            if self._load_input_macros(nodes):
-                nodes = parse()
+            main_macros = set(self._custom_macros)
+            reparse = self._load_input_macros(nodes)
+            input_shortcuts = {
+                name: target
+                for name, target in self._source_shortcuts.items()
+                if name not in main_macros
+            }
+            if input_shortcuts:
+                # An input file renames a macro, such as \tbf for \textbf.
+                self._source_shortcuts = input_shortcuts
+                preprocessed_text = self._preprocess_custom_macros(self.latex_text)
+                reparse = True
+            if reparse:
+                nodes = parse(preprocessed_text)
         except Exception as e:
             _log.warning(f"LaTeX parsing failed: {e}. Using fallback text extraction.")
             doc.add_text(label=DocItemLabel.TEXT, text=self.latex_text)
@@ -246,7 +261,7 @@ class LatexDocumentBackend(
             masked_spans = self._masked_macro_spans
             try:
                 content = self._preprocess_custom_macros(
-                    decode_latex_content(input_path)
+                    drop_false_branches(decode_latex_content(input_path))
                 )
             finally:
                 self._masked_macro_spans = masked_spans

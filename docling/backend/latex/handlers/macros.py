@@ -37,7 +37,11 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    VERBATIM_PATTERN,
+    alias_target,
+)
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
@@ -57,6 +61,7 @@ try:  # pragma: no cover - import-time guard
         LatexWalker,
         LatexWalkerParseError,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -239,6 +244,7 @@ class MacroHandlerMixin:
         _source_dir: Path | None
         _input_stack: set[str]
         _custom_macros: dict[str, str]
+        _source_shortcuts: dict[str, str]
         _custom_macro_num_args: dict[str, int]
         _custom_macro_opt_defaults: dict[str, str]
         _active_macro_expansions: set[str]
@@ -265,7 +271,8 @@ class MacroHandlerMixin:
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
         self._masked_macro_spans = self._macro_definition_spans(latex_text)
-        shortcuts: dict[str, str] = {}
+        # A file can use the shortcuts of the files read before it.
+        shortcuts = dict(self._source_shortcuts)
         environment_alias = re.compile(r"\\(?:begin|end)\{[^{}]+\}|\$\$")
         fuzz_assignment = re.compile(
             r"\\[vh]fuzz\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
@@ -277,9 +284,12 @@ class MacroHandlerMixin:
                 names = "|".join(
                     re.escape(name) for name in sorted(shortcuts, key=len, reverse=True)
                 )
-                pattern = re.compile(r"\\(?:" + names + r")(?![A-Za-z@])")
+                pattern = re.compile(
+                    VERBATIM_PATTERN + r"|\\(?:" + names + r")(?![A-Za-z@])", re.DOTALL
+                )
                 segment = pattern.sub(
-                    lambda match: shortcuts[match.group()[1:]], segment
+                    lambda match: shortcuts.get(match.group()[1:], match.group()),
+                    segment,
                 )
             return fuzz_assignment.sub("", segment)
 
@@ -310,15 +320,18 @@ class MacroHandlerMixin:
                 self._custom_macro_opt_defaults.pop(match.group(1), None)
             for name, expansion in self._custom_macros.items():
                 body = expansion.strip()
-                if self._custom_macro_num_args.get(
-                    name
-                ) == 0 and environment_alias.fullmatch(body):
+                if self._custom_macro_num_args.get(name) != 0:
+                    shortcuts.pop(name, None)
+                elif environment_alias.fullmatch(body):
                     shortcuts[name] = body
+                elif target := alias_target(body, self._custom_macros, shortcuts):
+                    shortcuts[name] = target
                 else:
                     shortcuts.pop(name, None)
             pieces.append(re.sub(r"[^\n]", " ", definition))
             cursor = end
         pieces.append(replace(latex_text[cursor:]))
+        self._source_shortcuts = shortcuts
         return "".join(pieces)
 
     @staticmethod
@@ -1009,6 +1022,8 @@ class MacroHandlerMixin:
         url_arg = args[-2]
         # Taken verbatim: characters such as _ and # are not markup in a URL.
         url = url_arg.latex_verbatim().strip("{} ") if url_arg is not None else ""
+        # hyperref drops the backslash of an escaped character: \% opens as %.
+        url = re.sub(r"\\([%#&_~])", r"\1", url)
         text = self._extract_macro_arg(node)
         if url and text:
             return f"[{text}]({url})"
@@ -1206,6 +1221,8 @@ class MacroHandlerMixin:
             elif isinstance(node, LatexEnvironmentNode):
                 if node.envname in ["equation", "align", "gather"]:
                     text_parts.append(node.latex_verbatim())
+                elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+                    text_parts.append(f"\n{self._nodes_to_text([node])}\n")
                 else:
                     text_parts.append(
                         self._custom_expansion_nodes_to_text(node.nodelist or [])
