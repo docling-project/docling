@@ -5,10 +5,13 @@
 
 import re
 
-# Quantity macros and how many braced arguments they take.
+# Quantity and numeric macros and how many braced arguments they take.
 SIUNITX_MACROS = {
     "si": 1,
     "unit": 1,
+    "num": 1,
+    "numlist": 1,
+    "numrange": 2,
     "SI": 2,
     "qty": 2,
     "SIlist": 2,
@@ -17,7 +20,8 @@ SIUNITX_MACROS = {
     "qtyrange": 3,
 }
 
-SIUNITX_LIST_MACROS = frozenset(("SIlist", "qtylist"))
+SIUNITX_LIST_MACROS = frozenset(("SIlist", "qtylist", "numlist"))
+SIUNITX_NUMBER_MACROS = frozenset(("num", "numlist", "numrange"))
 
 _PREFIXES = {
     "atto": "a",
