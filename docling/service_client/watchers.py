@@ -40,11 +40,12 @@ def is_terminal_task_status(status: TaskStatusResponse) -> bool:
 def _poll_sleep_duration(
     poll_started: float, poll_interval: float, deadline: float
 ) -> float:
-    elapsed = time.monotonic() - poll_started
-    remaining = deadline - time.monotonic()
+    now = time.monotonic()
+    elapsed = now - poll_started
+    remaining = deadline - now
     if remaining <= 0:
         return 0.0
-    return max(0.0, min(poll_interval, remaining) - elapsed)
+    return min(max(0.0, poll_interval - elapsed), remaining)
 
 
 def _process_ws_envelope(
