@@ -133,14 +133,16 @@ class _TextBuffer:
 
 XML_DECLARATION: Final[str] = '<?xml version="1.0" encoding="UTF-8"?>'
 
-_TABLE_START: Final[re.Pattern[str]] = re.compile(r"^<table ", re.MULTILINE)
+_TABLE_START: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t]*(<table)(?=[ \t\r\n>])", re.MULTILINE
+)
 _TABLE_END: Final[str] = "</table>"
 
 
 def _extract_raw_tables(content: str) -> list[str]:
     """Extract the raw ``<table>`` elements that start at the beginning of a line.
 
-    Each table spans from a line-leading ``<table `` to the first following
+    Allow indentation and XML whitespace before attributes. Stop at the first following
     ``</table>``. The search runs in linear time: once no closing tag is left, no
     further table can be completed, so the scan stops instead of rescanning the
     remaining content for every unterminated opening tag.
@@ -154,7 +156,7 @@ def _extract_raw_tables(content: str) -> list[str]:
     tables: list[str] = []
     pos = 0
     for match in _TABLE_START.finditer(content):
-        start = match.start()
+        start = match.start(1)
         if start < pos:
             continue
         end = content.find(_TABLE_END, match.end())

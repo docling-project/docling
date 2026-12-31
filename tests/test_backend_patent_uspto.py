@@ -378,6 +378,28 @@ def test_table_cell_scripts_after_dropped_and_cleared_rows() -> None:
     }
 
 
+@pytest.mark.parametrize("opening", [b"    <table ", b"\t<table\n", b"<table\t"])
+def test_patent_table_survives_xml_indentation(opening: bytes) -> None:
+    """Whitespace before the table or its attributes must not erase the grid."""
+    source = (DATA_PATH / "ipa20180000016.xml").read_bytes()
+    indented = source.replace(b"\n<table ", b"\n" + opening, 1)
+    converter = DocumentConverter(allowed_formats=[InputFormat.XML_USPTO])
+    original = converter.convert(DATA_PATH / "ipa20180000016.xml").document
+    doc = converter.convert(
+        DocumentStream(name="indented.xml", stream=BytesIO(indented))
+    ).document
+    assert len(doc.tables) == 1
+    table = doc.tables[0].data
+    assert table == original.tables[0].data
+    assert any(cell.text == "Fluorescent material" for cell in table.table_cells)
+    assert "Fluorescent material" in doc.export_to_markdown()
+
+
+def test_extract_raw_tables_matches_only_complete_tag_names() -> None:
+    content = "  <tables>\n  <table-info>ignore</table-info>\n  <table>a</table>\n<table>b</table>"
+    assert _extract_raw_tables(content) == ["<table>a</table>", "<table>b</table>"]
+
+
 def test_extract_raw_tables_matches_line_leading_tables():
     """Tables start at a line-leading ``<table `` and end at the next ``</table>``."""
     content = (
