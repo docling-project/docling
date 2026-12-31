@@ -34,6 +34,11 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.siunitx import (
+    SIUNITX_LIST_MACROS,
+    SIUNITX_MACROS,
+    unit_to_text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -91,6 +96,7 @@ class TextHelperMixin:
     if TYPE_CHECKING:
         _custom_macros: dict[str, str]
         _custom_macro_num_args: dict[str, int]
+        _declared_units: dict[str, str]
         _active_macro_expansions: set[str]
         _list_item_lines: dict[str, InlineGroup]
 
@@ -276,16 +282,18 @@ class TextHelperMixin:
         return LatexNodes2Text().nodelist_to_text([node])
 
     def _char_macro_to_text(self, node: LatexMacroNode) -> str | None:
-        """Return the Unicode text of an accent, letter, symbol or separator macro.
+        """Return the text of an accent, letter, symbol, separator or siunitx macro.
 
-        ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß`` and
-        ``\\S`` gives ``§``.
+        ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß``,
+        ``\\S`` gives ``§`` and ``\\qty{5}{\\gram}`` gives ``5 g``.
         ``None`` means the node is not one of these: another macro, or a name
         the document redefines.
         """
         name = node.macroname
         if name in self._custom_macros:
             return None
+        if name in SIUNITX_MACROS:
+            return self._quantity_text(node)
         if name in MACROS_PARAGRAPH_BREAK:
             return "\n\n"
         if name in MACROS_WORD_SEPARATOR:
@@ -308,6 +316,44 @@ class TextHelperMixin:
         if not text and name in ("~", "^"):
             return name
         return text
+
+    def _quantity_text(self, node: LatexMacroNode) -> str:
+        """Return the numbers and unit of a siunitx macro.
+
+        ``\\SI{5}{\\milli\\gram}`` gives ``5 mg`` and
+        ``\\SIrange{1}{2}{\\metre}`` gives ``1 m to 2 m``.
+        ``\\SIlist{1;2;3}{\\metre}`` gives ``1 m, 2 m and 3 m``.
+        """
+        if not node.nodeargd or not node.nodeargd.argnlist:
+            return ""
+        options, *braced_args = node.nodeargd.argnlist
+        if len(braced_args) < SIUNITX_MACROS[node.macroname]:
+            return self._nodes_to_text(braced_args)
+
+        *number_args, unit_arg = braced_args
+        numbers = [self._nodes_to_text([arg]) for arg in number_args]
+        # In the older units package, \unit[5]{kg} holds the number in brackets.
+        # A siunitx option starts with a letter, as in [per-mode=symbol].
+        if node.macroname == "unit" and options is not None:
+            option_text = self._nodes_to_text(options.nodelist)
+            if not option_text[:1].isalpha():
+                numbers.append(option_text)
+
+        unit_source = unit_arg.latex_verbatim()
+        if "$" in unit_source:
+            unit = self._nodes_to_text([unit_arg])
+        else:
+            unit = unit_to_text(self._expand_macros(unit_source), self._declared_units)
+
+        if not numbers:
+            return unit
+        is_list = node.macroname in SIUNITX_LIST_MACROS
+        if is_list:
+            numbers = numbers[0].split(";")
+        quantities = [f"{number.strip()} {unit}".strip() for number in numbers]
+        if is_list and len(quantities) > 1:
+            return ", ".join(quantities[:-1]) + " and " + quantities[-1]
+        return " to ".join(quantities)
 
     def _accent_custom_macro_arg(self, name: str, arg) -> str:
         """Apply accent ``name`` to an argument that uses document macros.
