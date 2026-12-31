@@ -367,6 +367,11 @@ def _lines(nodes: Sequence[Node]) -> Iterator[list[Node] | Syntax]:
         yield line
 
 
+# A numbered template parameter key such as "3": a positive ASCII integer of
+# at most 9 digits, so int() stays cheap on hostile input.
+_SLOT_KEY_RE = re.compile(r"[1-9][0-9]{0,8}")
+
+
 def _link(href: str, label: str, *, allow_relative: bool) -> str:
     try:
         scheme = urlsplit(href).scheme
@@ -665,6 +670,10 @@ class _Renderer:
         parts = _split(node.children, tokens.TemplateParamSeparator)
         positional: list[str] = []
         named: list[tuple[str, str]] = []
+        # MediaWiki parameter numbers: unnamed parameters take 1, 2, 3, ... and
+        # an explicit "3=" binds to slot 3 without moving that count.
+        slots: dict[int, str] = {}
+        next_slot = 1
         for part in parts[1:]:
             keys = _split(part, tokens.TemplateParamEquals)
             if len(keys) > 1:
@@ -672,10 +681,15 @@ class _Renderer:
                 value = self.inlines(part[len(keys[0]) + 1 :]).strip()
                 if key.isdecimal():
                     positional.append(value)
-                else:
+                if _SLOT_KEY_RE.fullmatch(key):
+                    slots[int(key)] = value
+                elif not key.isdecimal():
                     named.append((key, value))
             else:
-                positional.append(self.inlines(part).strip())
+                value = self.inlines(part).strip()
+                positional.append(value)
+                slots[next_slot] = value
+                next_slot += 1
         if _is_infobox(name):
             rows = []
             for key, value in named:
@@ -687,7 +701,12 @@ class _Renderer:
                 label = escape(key.strip().replace("_", " "), quote=False)
                 rows.append(f"<tr><th>{label}</th><td>{value}</td></tr>")
             return "<table>" + "".join(rows) + "</table>" if rows else ""
-        if name in {"lang", "transl", "transliteration", "in lang"}:
+        if name in {"transl", "transliteration"}:
+            # {{transl|lang|text}} or {{transl|lang|scheme|text}}. As in
+            # Wikipedia's Module:Lang, the text is parameter 3 when it is set,
+            # otherwise parameter 2; parameter 2 is then the scheme (ALA, ISO).
+            return slots.get(3) or slots.get(2, "")
+        if name in {"lang", "in lang"}:
             return positional[1] if len(positional) > 1 else ""
         if name.startswith("lang-") or name in {
             "small",
