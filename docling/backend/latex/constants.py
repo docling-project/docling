@@ -281,6 +281,9 @@ MACROS_SPACING = frozenset(
         "hskip",
         "vspace",
         "hspace",
+        "phantom",
+        "hphantom",
+        "vphantom",
         # "vspace*" / "hspace*" are intentionally omitted: pylatexenc parses
         # \vspace*{...} as macroname="vspace" (the * becomes an argument node),
         # so "vspace" above already covers the starred forms.
@@ -377,6 +380,7 @@ TABLE_MACROS_RULE = frozenset(
 
 TABLE_MACROS_IGNORE = frozenset(
     [
+        "addlinespace",
         "rule",
         "vspace",
         "hspace",

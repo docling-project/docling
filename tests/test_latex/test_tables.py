@@ -12,7 +12,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel, RichT
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.backend.utils.table_spans import MAX_COLSPAN
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -119,6 +119,52 @@ def test_table_rule_arguments_are_not_cell_text(rule: bytes):
         assert leftover not in joined
 
 
+def test_addlinespace_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace[2pt]
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
+
+
+def test_addlinespace_without_optional_argument():
+    tex = rb"""\documentclass{article}
+    \usepackage{booktabs}
+    \begin{document}
+    \begin{tabular}{rr}
+    ID & Count \\
+    \addlinespace
+    1 & 2 \\
+    \end{tabular}
+    \end{document}"""
+
+    source = DocumentStream(
+        name="table.tex",
+        stream=BytesIO(tex),
+    )
+
+    doc = DocumentConverter().convert(source).document
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+
+    assert cells == ["ID", "Count", "1", "2"]
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -142,6 +188,30 @@ def test_table_color_arguments_are_not_cell_text(row: bytes):
 
     cells = [cell.text for cell in doc.tables[0].data.table_cells]
     assert cells == ["Model", "Top-1", "Ours", "79.3"]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (rb"\phantom{0}9.1", "9.1"),
+        (rb"9.1\phantom{0}", "9.1"),
+        (rb"5\phantom{$^{*}$}", "5"),
+        (rb"\textbf{\phantom{0}9.1}", "9.1"),
+        (rb"\zero9.1", "9.1"),
+        (rb"\hphantom{0}9.1\vphantom{X}", "9.1"),
+    ],
+)
+def test_phantom_arguments_are_not_read(body: bytes, expected: str):
+    doc = _convert_latex(
+        rb"\documentclass{article}\newcommand{\zero}{\phantom{0}}\begin{document}"
+        + body
+        + rb"\begin{tabular}{ll}"
+        + body
+        + rb" & x\end{tabular}\end{document}"
+    )
+
+    assert doc.texts[-1].text == expected
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [expected, "x"]
 
 
 def test_table_cell_keeps_brackets_after_cellcolor():

@@ -47,11 +47,14 @@ from docling.backend.latex.utils.latex_context import (
     LATEX_CONTEXT_DB,
     SOURCE_TOKEN,
     add_named_verbatim_specs,
+    alias_target,
+    is_environment_shortcut,
     latex_group_end,
+    macro_definition_spans,
     named_verbatim_environments,
     optional_argument_default,
     raw_code_end,
-    simple_declaration_end,
+    resolve_alias,
     skip_latex_space,
     strip_latex_comments,
 )
@@ -74,6 +77,7 @@ try:  # pragma: no cover - import-time guard
         LatexWalker,
         LatexWalkerParseError,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -82,10 +86,6 @@ _log = logging.getLogger(__name__)
 _DEFINITION = re.compile(
     r"\\(?:def|edef|gdef|xdef)\s*\\([A-Za-z@]+)\s*((?:#[1-9]){0,9})\s*\{(.*)\}",
     re.DOTALL,
-)
-_ENVIRONMENT_TAG = re.compile(r"\\(?:begin|end)\s*\{[^\s{}\\]+\}")
-_ENVIRONMENT_SHORTCUT = re.compile(
-    r"(?:\\left\s*(?:\\[{}]|\S)\s*)?" + _ENVIRONMENT_TAG.pattern
 )
 _FUZZ_ASSIGNMENT = re.compile(
     r"\\[vh]fuzz\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
@@ -256,15 +256,18 @@ class MacroHandlerMixin:
 
     def _preprocess_custom_macros(self, latex_text: str) -> str:
         """Expand legacy shortcuts without changing macro definitions."""
-        self._masked_macro_spans = self._macro_definition_spans(
+        self._masked_macro_spans = macro_definition_spans(
             latex_text, self._named_verbatim
         )
         shortcuts: set[str] = set()
+        aliases: dict[str, str] = {}
         pieces: list[str] = []
         cursor = 0
         for start, end in self._masked_macro_spans:
             pieces.append(
-                self._replace_latex_shortcuts(latex_text[cursor:start], shortcuts)
+                self._replace_latex_shortcuts(
+                    latex_text[cursor:start], shortcuts, aliases
+                )
             )
             definition = latex_text[start:end]
             name = None
@@ -281,54 +284,49 @@ class MacroHandlerMixin:
                         name, optional = registered
             elif match := _DEFINITION.fullmatch(definition):
                 name, parameters, body = match.groups()
+                shortcuts.discard(name)
                 count = len(parameters) // 2
                 if parameters == "".join(f"#{i}" for i in range(1, count + 1)):
                     expansion = strip_latex_comments(body)
-                    if count == 0 or self._is_environment_shortcut(expansion):
+                    if count == 0 or is_environment_shortcut(expansion):
                         self._custom_macros[name] = expansion
                         self._custom_macro_num_args[name] = count
                         self._custom_macro_opt_defaults.pop(name, None)
                     else:
-                        shortcuts.discard(name)
                         name = None
                 else:
-                    shortcuts.discard(name)
                     name = None
             if name is not None:
+                aliases.pop(name, None)
+                target = alias_target(self._custom_macros[name])
+                if target is not None and self._custom_macro_num_args[name] == 0:
+                    aliases[name] = target
                 if (
                     not optional
                     and 0 <= self._custom_macro_num_args[name] <= 9
-                    and self._is_environment_shortcut(self._custom_macros[name])
+                    and is_environment_shortcut(self._custom_macros[name])
                 ):
                     shortcuts.add(name)
                 else:
                     shortcuts.discard(name)
             pieces.append(re.sub(r"[^\n]", " ", definition))
             cursor = end
-        pieces.append(self._replace_latex_shortcuts(latex_text[cursor:], shortcuts))
+        pieces.append(
+            self._replace_latex_shortcuts(latex_text[cursor:], shortcuts, aliases)
+        )
         return "".join(pieces)
 
-    @staticmethod
-    def _is_environment_shortcut(expansion: str) -> bool:
-        body = expansion.strip()
-        if body == "$$":
-            return True
-        boundary = _ENVIRONMENT_SHORTCUT.match(body)
-        return (
-            boundary is not None
-            and _ENVIRONMENT_TAG.search(body, boundary.end()) is None
-        )
-
-    def _replace_latex_shortcuts(self, source: str, shortcuts: set[str]) -> str:
-        """Expand one layer of environment shortcuts in ordinary LaTeX source."""
-        if not shortcuts and r"\hfuzz" not in source and r"\vfuzz" not in source:
+    def _replace_latex_shortcuts(
+        self, source: str, shortcuts: set[str], aliases: dict[str, str]
+    ) -> str:
+        """Expand environment shortcuts and macro aliases in ordinary LaTeX source."""
+        if not (shortcuts or aliases) and "fuzz" not in source:
             return source
-        cursor = 0
+        cursor = index = 0
         pieces: list[str] = []
-        for token in SOURCE_TOKEN.finditer(source):
+        while token := SOURCE_TOKEN.search(source, index):
             start = token.start()
-            if start < cursor:
-                continue
+            index = token.end()
             raw_end = (
                 token.end()
                 if token[0].startswith("%")
@@ -337,18 +335,24 @@ class MacroHandlerMixin:
             if raw_end is not None:
                 pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:start]))
                 pieces.append(source[start:raw_end])
-                cursor = raw_end
+                cursor = index = raw_end
             elif (
-                token[0][1:] in shortcuts and not self._expansion_budget.is_exhausted()
-            ):
-                expanded = self._expand_environment_shortcut(
-                    source, token.end(), token[0][1:]
+                name := resolve_alias(
+                    token[0][1:], aliases, shortcuts, self._custom_macros
                 )
+            ) is not None and not self._expansion_budget.is_exhausted():
+                expanded = None
+                if name in shortcuts:
+                    expanded = self._expand_environment_shortcut(
+                        source, token.end(), name
+                    )
+                elif self._expansion_budget.spend(len(name) + 1):
+                    expanded = f"\\{name}", token.end()
                 if expanded is not None:
                     expansion, end = expanded
                     pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:start]))
                     pieces.append(expansion)
-                    cursor = end
+                    cursor = index = end
         pieces.append(_FUZZ_ASSIGNMENT.sub("", source[cursor:]))
         return "".join(pieces)
 
@@ -375,83 +379,6 @@ class MacroHandlerMixin:
         if not budget.spend(len(expansion)):
             return None
         return expansion.strip(), cursor
-
-    @staticmethod
-    def _macro_definition_spans(
-        text: str, named_verbatim: set[str]
-    ) -> list[tuple[int, int]]:
-        """Find balanced definitions that may contain legacy shortcut names."""
-        pattern = re.compile(
-            r"\\(?P<command>newcommand|renewcommand|providecommand|"
-            r"newenvironment|renewenvironment|provideenvironment|"
-            r"newtheoremstyle|newtheorem|newlength|newcounter|"
-            r"newif|def|edef|gdef|xdef)\b"
-        )
-
-        spans: list[tuple[int, int]] = []
-        index = 0
-        while index < len(text):
-            if text[index] == "%":
-                newline = text.find("\n", index)
-                index = len(text) if newline < 0 else newline + 1
-                continue
-            if text[index] != "\\":
-                index += 1
-                continue
-            if index + 1 < len(text) and text[index + 1] in "\\%":
-                index += 2
-                continue
-            code_end = raw_code_end(text, index, named_verbatim)
-            if code_end is not None:
-                index = code_end
-                continue
-            match = pattern.match(text, index)
-            if match is None:
-                index += 1
-                continue
-            cursor = match.end()
-            command = match.group("command")
-            if command in {"newif", "newlength", "newcounter", "newtheoremstyle"}:
-                end = simple_declaration_end(text, command, cursor)
-                if end is not None:
-                    spans.append((match.start(), end))
-                index = end if end is not None else match.end()
-                continue
-            if command in MACROS_NEWCOMMAND | MACROS_NEWENVIRONMENT | {"newtheorem"}:
-                cursor = skip_latex_space(text, cursor)
-                if cursor < len(text) and text[cursor] == "*":
-                    cursor += 1
-                cursor = skip_latex_space(text, cursor)
-                if cursor < len(text) and text[cursor] == "{":
-                    cursor = latex_group_end(text, cursor, "{", "}") or len(text)
-                elif cursor < len(text) and text[cursor] == "\\":
-                    cursor += 1
-                    while cursor < len(text) and text[cursor].isalpha():
-                        cursor += 1
-                option_count = 2 if command != "newtheorem" else 1
-                for _ in range(option_count):
-                    cursor = skip_latex_space(text, cursor)
-                    if cursor < len(text) and text[cursor] == "[":
-                        cursor = latex_group_end(text, cursor, "[", "]") or len(text)
-            else:
-                while cursor < len(text) and text[cursor] != "{":
-                    cursor += 1
-            cursor = skip_latex_space(text, cursor)
-            if cursor < len(text) and text[cursor] == "{":
-                end = latex_group_end(text, cursor, "{", "}") or len(text)
-                if command in MACROS_NEWENVIRONMENT:
-                    second = skip_latex_space(text, end)
-                    if second < len(text) and text[second] == "{":
-                        end = latex_group_end(text, second, "{", "}") or len(text)
-                elif command == "newtheorem":
-                    second = skip_latex_space(text, end)
-                    if second < len(text) and text[second] == "[":
-                        end = latex_group_end(text, second, "[", "]") or len(text)
-                spans.append((match.start(), end))
-                index = end
-            else:
-                index = match.end()
-        return spans
 
     def _extract_custom_macros(self, nodes, depth: int = 0):
         if nodes is None or depth > 10:
@@ -1263,6 +1190,8 @@ class MacroHandlerMixin:
             elif isinstance(node, LatexEnvironmentNode):
                 if node.envname in ["equation", "align", "gather"]:
                     text_parts.append(node.latex_verbatim())
+                elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+                    text_parts.append(f"\n{self._nodes_to_text([node])}\n")
                 else:
                     text_parts.append(
                         self._custom_expansion_nodes_to_text(node.nodelist or [])

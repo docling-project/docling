@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 from docling.backend.latex.constants import (
@@ -131,8 +132,48 @@ try:  # pragma: no cover - import-time guard
             )
             return args, pos, end - pos
 
+    class _CodeEnvironmentArgsParser(MacroStandardArgsParser):
+        """Read the body of a code environment as it is, as LaTeX does.
+
+        Parsed as LaTeX, a lone ``$`` or brace in the code hides the ``\\end``,
+        and the rest of the document is lost with it. The body becomes the
+        argument, as pylatexenc does for ``verbatim``.
+        """
+
+        def __init__(self, envname: str) -> None:
+            super().__init__("")
+            self._closing = f"\\end{{{envname}}}"
+
+        def parse_args(
+            self, w: LatexWalker, pos: int, parsing_state: ParsingState | None = None
+        ) -> tuple[ParsedMacroArgs, int, int]:
+            end = w.s.find(self._closing, pos)
+            # The preamble holds definitions, not code, for example
+            # \renewenvironment{py}{\begin{minted}{python}}{\end{minted}}
+            if end == -1 or pos < _document_start(w.s):
+                return super().parse_args(w, pos, parsing_state=parsing_state)
+            body = w.make_node(
+                LatexCharsNode,
+                parsing_state=parsing_state,
+                chars=w.s[pos:end],
+                pos=pos,
+                len=end - pos,
+            )
+            return ParsedVerbatimArgs(verbatim_chars_node=body), pos, end - pos
+
 except ImportError:  # pragma: no cover - import-time guard
     _PYLATEXENC_AVAILABLE = False
+
+
+@lru_cache(maxsize=1)
+def _document_start(source: str) -> int:
+    """Return the index of ``\\begin{document}``, or -1. One in a comment is not it."""
+    start = source.find(r"\begin{document}")
+    while start != -1 and re.search(
+        r"(?<!\\)%", source[source.rfind("\n", 0, start) + 1 : start]
+    ):
+        start = source.find(r"\begin{document}", start + 1)
+    return start
 
 
 SOURCE_TOKEN = re.compile(r"\\(?:[A-Za-z@]+|[^A-Za-z@\r\n])|%[^\r\n]*")
@@ -140,6 +181,10 @@ _BEGIN_ENVIRONMENT = re.compile(r"\\begin\s*\{\s*([^\s\\{}]+)\s*\}")
 _VERBATIM_DECLARATION = re.compile(
     r"\\DefineVerbatimEnvironment\*?\s*\{\s*([A-Za-z][A-Za-z0-9*@_-]{0,127})\s*\}"
     r"\s*\{\s*(?:BVerbatim|LVerbatim|Verbatim)\s*\}"
+)
+# A percent sign in a URL does not start a comment. Only the same line matters.
+_LITERAL_URL = re.compile(
+    r"\\(?:url|nolinkurl|href\s*(?:\[[^\[\]\n]*\])?)\s*\{[^{}\n]*\}"
 )
 _BUILTIN_VERBATIM = {"verbatim", "verbatim*", "lstlisting", "minted"}
 
@@ -149,7 +194,7 @@ def _verbatim_closing_pattern(name: str) -> re.Pattern[str]:
 
 
 def raw_code_end(text: str, start: int, named_verbatim: set[str]) -> int | None:
-    """Return the end of code beginning at this token, if it is literal code."""
+    """Return the end of the code or URL at this token, if its text is literal."""
     if text.startswith(r"\verb", start):
         cursor = start + len(r"\verb")
         if cursor < len(text) and text[cursor] == "*":
@@ -160,6 +205,9 @@ def raw_code_end(text: str, start: int, named_verbatim: set[str]) -> int | None:
             end = text.find(text[cursor], cursor + 1)
             if end >= 0:
                 return end + 1
+    url = _LITERAL_URL.match(text, start)
+    if url is not None:
+        return url.end()
     match = _BEGIN_ENVIRONMENT.match(text, start)
     if match is None:
         return None
@@ -181,9 +229,8 @@ def named_verbatim_environments(text: str) -> set[str]:
     """Read literal FancyVerb declarations outside comments and code."""
     names: set[str] = set()
     cursor = 0
-    for token in SOURCE_TOKEN.finditer(text):
-        if token.start() < cursor:
-            continue
+    while token := SOURCE_TOKEN.search(text, cursor):
+        cursor = token.end()
         if token[0] == r"\DefineVerbatimEnvironment":
             declaration = _VERBATIM_DECLARATION.match(text, token.start())
             if declaration is not None:
@@ -194,7 +241,7 @@ def named_verbatim_environments(text: str) -> set[str]:
                 if text[options : options + 1] == "{":
                     cursor = latex_group_end(text, options, "{", "}") or len(text)
         else:
-            cursor = raw_code_end(text, token.start(), names) or token.end()
+            cursor = raw_code_end(text, token.start(), names) or cursor
     return names
 
 
@@ -305,6 +352,83 @@ def simple_declaration_end(text: str, command: str, cursor: int) -> int | None:
         if optional < len(text) and text[optional] == "[":
             cursor = latex_group_end(text, optional, "[", "]") or len(text)
     return cursor
+
+
+def macro_definition_spans(
+    text: str, named_verbatim: set[str]
+) -> list[tuple[int, int]]:
+    """Find balanced definitions that may contain legacy shortcut names."""
+    pattern = re.compile(
+        r"\\(?P<command>newcommand|renewcommand|providecommand|"
+        r"newenvironment|renewenvironment|provideenvironment|"
+        r"newtheoremstyle|newtheorem|newlength|newcounter|"
+        r"newif|def|edef|gdef|xdef)\b"
+    )
+
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "%":
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline + 1
+            continue
+        if text[index] != "\\":
+            index += 1
+            continue
+        if index + 1 < len(text) and text[index + 1] in "\\%":
+            index += 2
+            continue
+        code_end = raw_code_end(text, index, named_verbatim)
+        if code_end is not None:
+            index = code_end
+            continue
+        match = pattern.match(text, index)
+        if match is None:
+            index += 1
+            continue
+        cursor = match.end()
+        command = match.group("command")
+        if command in {"newif", "newlength", "newcounter", "newtheoremstyle"}:
+            end = simple_declaration_end(text, command, cursor)
+            if end is not None:
+                spans.append((match.start(), end))
+            index = end if end is not None else match.end()
+            continue
+        if command in MACROS_NEWCOMMAND | MACROS_NEWENVIRONMENT | {"newtheorem"}:
+            cursor = skip_latex_space(text, cursor)
+            if cursor < len(text) and text[cursor] == "*":
+                cursor += 1
+            cursor = skip_latex_space(text, cursor)
+            if cursor < len(text) and text[cursor] == "{":
+                cursor = latex_group_end(text, cursor, "{", "}") or len(text)
+            elif cursor < len(text) and text[cursor] == "\\":
+                cursor += 1
+                while cursor < len(text) and text[cursor].isalpha():
+                    cursor += 1
+            option_count = 2 if command != "newtheorem" else 1
+            for _ in range(option_count):
+                cursor = skip_latex_space(text, cursor)
+                if cursor < len(text) and text[cursor] == "[":
+                    cursor = latex_group_end(text, cursor, "[", "]") or len(text)
+        else:
+            while cursor < len(text) and text[cursor] != "{":
+                cursor += 1
+        cursor = skip_latex_space(text, cursor)
+        if cursor < len(text) and text[cursor] == "{":
+            end = latex_group_end(text, cursor, "{", "}") or len(text)
+            if command in MACROS_NEWENVIRONMENT:
+                second = skip_latex_space(text, end)
+                if second < len(text) and text[second] == "{":
+                    end = latex_group_end(text, second, "{", "}") or len(text)
+            elif command == "newtheorem":
+                second = skip_latex_space(text, end)
+                if second < len(text) and text[second] == "[":
+                    end = latex_group_end(text, second, "[", "]") or len(text)
+            spans.append((match.start(), end))
+            index = end
+        else:
+            index = match.end()
+    return spans
 
 
 if _PYLATEXENC_AVAILABLE:
@@ -431,6 +555,7 @@ def _build_context_db() -> Any:
             MacroSpec("toprule", "["),
             MacroSpec("midrule", "["),
             MacroSpec("bottomrule", "["),
+            MacroSpec("addlinespace", "["),
             MacroSpec("cmidrule", _CmidruleArgsParser()),
             # Only rowcolor takes overhangs: a bracket after cellcolor is cell text.
             MacroSpec("cellcolor", "[{"),
@@ -438,6 +563,16 @@ def _build_context_db() -> Any:
             MacroSpec("rowcolors", "*[{{{"),
             MacroSpec("arrayrulecolor", "[{"),
             MacroSpec("doublerulesepcolor", "[{"),
+        ],
+        prepend=True,
+    )
+    # pylatexenc reads the body of verbatim as it is, but not that of the other
+    # environments that are converted to code.
+    db.add_context_category(
+        "docling-code",
+        environments=[
+            EnvironmentSpec(name, _CodeEnvironmentArgsParser(name))
+            for name in ("lstlisting", "minted")
         ],
         prepend=True,
     )
@@ -549,6 +684,17 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
+    # \phantom reserves the space of its argument without printing it, so the
+    # argument must not stay in the body and be read as text.
+    db.add_context_category(
+        "docling-phantom",
+        macros=[
+            MacroSpec("phantom", "{"),
+            MacroSpec("hphantom", "{"),
+            MacroSpec("vphantom", "{"),
+        ],
+        prepend=True,
+    )
     # Consume \tabularnewline's optional star and length so they do not enter cells.
     db.add_context_category(
         "docling-tabularnewline",
@@ -590,3 +736,53 @@ def _build_context_db() -> Any:
 
 
 LATEX_CONTEXT_DB: Any = _build_context_db()
+
+_ENVIRONMENT_TAG = re.compile(r"\\(?:begin|end)\s*\{[^\s{}\\]+\}")
+_ENVIRONMENT_SHORTCUT = re.compile(
+    r"(?:\\left\s*(?:\\[{}]|\S)\s*)?" + _ENVIRONMENT_TAG.pattern
+)
+_ALIAS_BODY = re.compile(r"\\([A-Za-z@]+)")
+_MAX_ALIAS_STEPS = 10
+
+
+def is_environment_shortcut(expansion: str) -> bool:
+    body = expansion.strip()
+    if body == "$$":
+        return True
+    boundary = _ENVIRONMENT_SHORTCUT.match(body)
+    return (
+        boundary is not None and _ENVIRONMENT_TAG.search(body, boundary.end()) is None
+    )
+
+
+def alias_target(expansion: str) -> str | None:
+    """Return the macro that a definition such as ``\\newcommand{\\tbf}{\\textbf}`` renames."""
+    match = _ALIAS_BODY.fullmatch(expansion.strip())
+    return match[1] if match else None
+
+
+def resolve_alias(
+    name: str,
+    aliases: dict[str, str],
+    shortcuts: set[str],
+    custom_macros: dict[str, str],
+) -> str | None:
+    """Return the macro to read in place of ``name``, if it must be replaced.
+
+    The parser reads the argument of ``\\textbf`` only behind the macro itself, so
+    an alias is replaced before parsing if its target takes an argument.
+    """
+    if name in shortcuts:
+        return name
+    if name not in aliases:
+        return None
+    for _ in range(_MAX_ALIAS_STEPS):
+        name = aliases[name]
+        if name not in aliases:
+            break
+    if name in shortcuts:
+        return name
+    if name in custom_macros:
+        return None
+    spec = LATEX_CONTEXT_DB.get_macro_spec(name)
+    return name if spec and "{" in spec.args_parser.argspec else None

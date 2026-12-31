@@ -496,3 +496,31 @@ def test_custom_macro_arguments_with_inline_math():
     assert "A and B" in markdown
     assert "$x$" in markdown
     assert "#1" not in markdown
+
+
+@pytest.mark.parametrize(
+    ("preamble", "body", "expected"),
+    [
+        (
+            r"\newcommand{\tbf}{\textbf}",
+            r"See \href{https://example.com/a%20b}{link} and \tbf{bold}.",
+            "See [link](https://example.com/a%20b) and bold.",
+        ),
+        (
+            r"\newcommand{\link}{\href}",
+            r"See \link{https://example.com/a%20b}{link}.",
+            "See [link](https://example.com/a%20b).",
+        ),
+        (
+            r"\newcommand{\outer}{\inner}\newcommand{\inner}{\textbf}",
+            r"See \outer{bold}.",
+            "See bold.",
+        ),
+    ],
+)
+def test_macro_alias_reads_its_argument(preamble: str, body: str, expected: str):
+    source = (
+        rf"\documentclass{{article}}{preamble}\begin{{document}}{body}\end{{document}}"
+    )
+
+    assert _convert(source).export_to_markdown() == expected
