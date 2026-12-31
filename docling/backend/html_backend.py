@@ -278,6 +278,9 @@ _PARA_BREAKERS = {
     "td",
 }
 
+# HTML table row-group elements that wrap <tr> children.
+_TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
+
 # Elements whose end tag may be omitted, mapped to (ancestors that a new
 # element implicitly closes, ancestors that stop the search).
 _IMPLIED_END_TAGS: Final = {
@@ -286,11 +289,12 @@ _IMPLIED_END_TAGS: Final = {
     "dd": ({"dt", "dd"}, {"dl"}),
     "td": ({"td", "th"}, {"tr", "table"}),
     "th": ({"td", "th"}, {"tr", "table"}),
-    "tr": ({"tr", "td", "th"}, {"table", "thead", "tbody", "tfoot"}),
+    "tr": ({"tr", "td", "th", "colgroup"}, {"table"} | _TABLE_SECTION_TAGS),
+    "colgroup": ({"colgroup"}, {"table"}),
+    **dict.fromkeys(
+        _TABLE_SECTION_TAGS, (_TABLE_SECTION_TAGS | {"colgroup"}, {"table"})
+    ),
 }
-
-# HTML table row-group elements that wrap <tr> children.
-_TABLE_SECTION_TAGS: Final = frozenset({"thead", "tbody", "tfoot"})
 
 _LIST_TAGS: Final = frozenset({"ul", "ol", "dl"})
 _LIST_AND_TABLE_TAGS: Final = _LIST_TAGS | frozenset({"table"})
@@ -2115,16 +2119,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
             _flush_para_if_empty()
 
-            siblings = list(parent.children)
-            try:
-                idx = siblings.index(p)
-            except ValueError:
-                # p might have been removed
-                continue
-
+            # Insert next to p itself: bs4 compares tags by content, so a search
+            # with list.index() can match an earlier empty <p>.
+            for n in new_nodes:
+                p.insert_before(n)
             p.extract()
-            for n in reversed(new_nodes):
-                parent.insert(idx, n)
 
     def _resolve_relative_path(self, loc: str, *, decode_url_path: bool = False) -> str:
         if self._mhtml_resources is not None:

@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, GroupLabel
 
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.backend_options import LatexBackendOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.document import ConversionResult, DoclingDocument, InputDocument
 from docling.document_converter import DocumentConverter
 
@@ -655,7 +655,7 @@ def test_debug_macro_extraction():
     from io import BytesIO
 
     from docling.backend.latex_backend import LatexDocumentBackend
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling.datamodel.document import InputDocument
 
     latex_content = b"""\\documentclass{article}
@@ -746,6 +746,30 @@ Go \href[pdfnewwindow=true]{https://example.com/my_page#top}{there} now.
         (DocItemLabel.SECTION_HEADER, "About [us](https://example.com)"),
         (DocItemLabel.TEXT, "Go [there](https://example.com/my_page#top) now."),
         (DocItemLabel.LIST_ITEM, "See [the site](https://example.com) here"),
+    ]
+
+
+def test_latex_href_unescapes_url():
+    """An escaped character in the URL of \\href loses its backslash, as in the PDF."""
+    latex_content = rb"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\href{https://example.com/a\%20b\_c?x=1\&y=2\#top}{one}
+and \href{https://example.com/\~me}{two}
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "[one](https://example.com/a%20b_c?x=1&y=2#top) "
+        "and [two](https://example.com/~me)"
     ]
 
 
@@ -1369,3 +1393,77 @@ def test_latex_timeout_stops_the_parse_thread(monkeypatch):
     for thread in new_threads:
         thread.join(timeout=3)
     assert not any(thread.is_alive() for thread in new_threads)
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        rb"\let\oldsection\section",
+        rb"\let\bld=\textbf",
+        rb"\let \oldcite = \cite",
+        rb"\let\oldcite\cite\renewcommand{\cite}[1]{\oldcite{#1}}",
+        rb"\let\proof\relax",
+        rb"\let\bgroup={",
+    ],
+)
+def test_latex_let_does_not_take_the_next_command(definition: bytes):
+    """\\let reads two names, so the document after it stays as it is."""
+    source = (
+        rb"\documentclass{article}\title{Title}\pagestyle{plain}" + b"\n"
+        rb"%s\begin{document}\maketitle" + b"\n"
+        rb"\section{Intro}Text with \textbf{bold}.\end{document}"
+    )
+    exports = []
+    for preamble in (definition + b"\n", b""):
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source % preamble))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert "plain" not in exports[1]
+    assert exports[0] == exports[1]
+
+
+def test_latex_alias_of_macro_with_argument():
+    """An alias of a macro reads its argument like the macro itself."""
+    body = (
+        rb"\sect{Intro}" + b"\n"
+        rb"Bold \tbf{one}, chained \chain{two}, math $\bb{R}$." + b"\n\n"
+        rb"\begin{tabular}{ll}A & \tbf{88.0} \\ B & 1 \\ \end{tabular}"
+    )
+    aliases = (
+        rb"\newcommand{\tbf}{\textbf}\newcommand{\chain}{\tbf}"
+        rb"\newcommand{\bb}{\mathbb}\def\sect{\section}"
+    )
+    plain = (
+        body.replace(rb"\tbf", rb"\textbf")
+        .replace(rb"\chain", rb"\textbf")
+        .replace(rb"\bb", rb"\mathbb")
+        .replace(rb"\sect{", rb"\section{")
+    )
+
+    exports = []
+    for preamble, content in ((aliases, body), (b"", plain)):
+        source = (
+            rb"\documentclass{article}" + preamble + b"\n"
+            rb"\begin{document}" + b"\n" + content + b"\n" + rb"\end{document}"
+        )
+        stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+        doc = DocumentConverter().convert(stream).document
+        exports.append(doc.export_to_markdown())
+
+    assert exports[0] == exports[1]
+
+
+def test_latex_alias_in_verbatim_is_kept():
+    """Source code that shows an alias is not changed."""
+    source = (
+        rb"\documentclass{article}\newcommand{\tbf}{\textbf}\begin{document}"
+        rb"Write \verb|\tbf{a}| for \tbf{b}." + b"\n"
+        rb"\begin{verbatim}" + b"\n" + rb"\tbf{code}" + b"\n" + rb"\end{verbatim}"
+        rb"\end{document}"
+    )
+    stream = DocumentStream(name="main.tex", stream=BytesIO(source))
+    text = DocumentConverter().convert(stream).document.export_to_markdown()
+
+    assert r"\tbf{a}" in text and r"\tbf{code}" in text
+    assert "for b." in text
