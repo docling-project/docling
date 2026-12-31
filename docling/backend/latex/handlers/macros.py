@@ -37,6 +37,7 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.math import InlineFormula
+from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 from docling.backend.latex.utils.text import iter_child_nodelists
@@ -302,7 +303,7 @@ class MacroHandlerMixin:
         if not input_path.exists():
             return None
         try:
-            content = decode_latex_content(input_path)
+            content = drop_false_branches(decode_latex_content(input_path))
             sub_walker = LatexWalker(
                 content, tolerant_parsing=True, latex_context=self._latex_context
             )
@@ -1062,6 +1063,8 @@ class MacroHandlerMixin:
         url_arg = args[-2]
         # Taken verbatim: characters such as _ and # are not markup in a URL.
         url = url_arg.latex_verbatim().strip("{} ") if url_arg is not None else ""
+        # hyperref drops the backslash of an escaped character: \% opens as %.
+        url = re.sub(r"\\([%#&_~])", r"\1", url)
         text = self._extract_macro_arg(node)
         if url and text:
             return f"[{text}]({url})"
