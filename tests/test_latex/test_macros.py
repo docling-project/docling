@@ -749,6 +749,30 @@ Go \href[pdfnewwindow=true]{https://example.com/my_page#top}{there} now.
     ]
 
 
+def test_latex_href_unescapes_url():
+    """An escaped character in the URL of \\href loses its backslash, as in the PDF."""
+    latex_content = rb"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\href{https://example.com/a\%20b\_c?x=1\&y=2\#top}{one}
+and \href{https://example.com/\~me}{two}
+\end{document}
+"""
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    assert [t.text for t in doc.texts if t.content_layer == ContentLayer.BODY] == [
+        "[one](https://example.com/a%20b_c?x=1&y=2#top) "
+        "and [two](https://example.com/~me)"
+    ]
+
+
 def test_latex_textcolor_macro():
     """Test \\textcolor{color}{text} extracts the text content and ignores the color."""
     latex_content = rb"""
