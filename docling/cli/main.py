@@ -674,17 +674,13 @@ class _DiagramTableSerializer(MarkdownTableSerializer):
 
 
 def _save_markdown(
-    conv_res: ConversionResult, filename: Path, mode: ImageRefMode, native_first: bool
+    conv_res: ConversionResult,
+    filename: Path,
+    mode: ImageRefMode,
+    doclang_recovery: bool,
 ) -> None:
     document = conv_res.document
-    doclang_pdf = conv_res.input.format == InputFormat.PDF and (
-        native_first
-        or any(
-            page.predictions.vlm_response is not None
-            and "<doclang" in page.predictions.vlm_response.text
-            for page in conv_res.pages
-        )
-    )
+    doclang_pdf = doclang_recovery and conv_res.input.format == InputFormat.PDF
     if doclang_pdf and mode != ImageRefMode.REFERENCED:
         html = HTMLDocSerializer(
             doc=document, params=HTMLParams(image_mode=mode, prettify=False)
@@ -736,7 +732,7 @@ def export_documents(
     chunk_tokenizer: str = "sentence-transformers/all-MiniLM-L6-v2",
     debug_vlm_native_output: bool = False,
     output_file: Path | None = None,
-    native_first: bool = False,
+    doclang_recovery: bool = False,
 ) -> ExportSummary:
     """Export the conversion results and count the documents per outcome.
 
@@ -850,7 +846,7 @@ def export_documents(
             if export_md:
                 fname = output_file or output_dir / f"{doc_filename}.md"
                 _log.info(f"writing Markdown output to {fname}")
-                _save_markdown(conv_res, fname, image_export_mode, native_first)
+                _save_markdown(conv_res, fname, image_export_mode, doclang_recovery)
                 if _is_empty_output(fname):
                     error_message = (
                         "Markdown export produced empty output for "
@@ -1823,13 +1819,14 @@ def convert(  # noqa: C901
     parsed_doclang_tasks = (
         _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
     )
+    doclang_option = "--doclang-hybrid" if doclang_hybrid else "--doclang-tasks"
     if (
         parsed_doclang_tasks is not None or doclang_hybrid
     ) and pipeline != ProcessingPipeline.VLM:
         raise typer.BadParameter(
-            "--doclang-tasks needs a doclang --vlm-model, such as "
+            f"{doclang_option} needs a doclang --vlm-model, such as "
             "granite_docling_v2_2b.",
-            param_hint="--doclang-tasks",
+            param_hint=doclang_option,
         )
 
     if pipeline == ProcessingPipeline.ASR:
@@ -2327,7 +2324,7 @@ def convert(  # noqa: C901
                     raise typer.BadParameter(
                         f"--vlm-model {vlm_model} does not use the doclang format. "
                         "Use a doclang preset, such as granite_docling_v2_2b.",
-                        param_hint="--doclang-tasks",
+                        param_hint=doclang_option,
                     )
                 pipeline_options.vlm_options = VlmConvertOptions.from_preset(
                     vlm_model,
@@ -2508,7 +2505,7 @@ def convert(  # noqa: C901
                 chunk_max_tokens=chunk_max_tokens,
                 chunk_tokenizer=chunk_tokenizer,
                 debug_vlm_native_output=debug_vlm_native_output,
-                native_first=doclang_native_first,
+                doclang_recovery=doclang_hybrid or doclang_native_first,
                 output_file=output_file,
                 keep_source=keep_source,
             )

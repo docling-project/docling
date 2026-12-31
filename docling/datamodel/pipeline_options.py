@@ -1288,8 +1288,9 @@ class VlmConvertOptions(StagePresetMixin, VlmEngineOptionsMixin, BaseModel):
         if (
             self.doclang.tasks is not None or self.doclang.hybrid
         ) and self.model_spec.response_format != ResponseFormat.DOCLANG:
+            option = "doclang.hybrid" if self.doclang.hybrid else "doclang.tasks"
             raise ValueError(
-                "doclang.tasks needs a model with the doclang response format, "
+                f"{option} needs a model with the doclang response format, "
                 f"such as granite_docling_v2_2b; {self.model_spec.name} uses "
                 f"{self.model_spec.response_format.value}"
             )
