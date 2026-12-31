@@ -13,7 +13,7 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, 
 from docling_core.types.doc.document import Formatting, InlineGroup
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
-from docling.backend.latex.constants import MACROS_IGNORED
+from docling.backend.latex.constants import MACROS_IGNORED, MACROS_TEXT_FRACTION
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
 from docling.backend.latex.handlers.macros import (
@@ -157,12 +157,12 @@ class LatexDocumentBackend(
             self.latex_preamble = ""
 
         parser_context = LATEX_CONTEXT_DB.filter_context()
-        # A siunitx name that the document defines can take fewer arguments. The
-        # expansion then reads them from the nodes that follow.
+        # A siunitx or fraction name that the document defines can take fewer
+        # arguments. The expansion then reads them from the nodes that follow.
         source_macros = [
             MacroSpec(name, "")
             for name, count in self._custom_macro_num_args.items()
-            if count == 0 or name in SIUNITX_MACROS
+            if count == 0 or name in SIUNITX_MACROS or name in MACROS_TEXT_FRACTION
         ]
         if source_macros:
             parser_context.add_context_category(
