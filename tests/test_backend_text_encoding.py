@@ -298,3 +298,19 @@ def test_damaged_bom_document_reports_decode_error(
     for error in _both_routes_raise(fmt, suffix, raw, tmp_path):
         assert encoding in str(error)
         assert isinstance(error.__cause__, UnicodeDecodeError)
+
+
+@pytest.mark.parametrize("encoding", ["cp1251", "koi8-r"])
+@pytest.mark.parametrize("fmt, suffix, text", FORMATS)
+def test_non_western_single_byte_raises(fmt, suffix, text, encoding, tmp_path):
+    """Non-Western single-byte encodings decode to cp1252 mojibake and must fail."""
+    raw = text.replace(ACCENTED, CYRILLIC).encode(encoding)
+    for error in _both_routes_raise(fmt, suffix, raw, tmp_path):
+        assert "neither UTF-8 nor cp1252" in str(error)
+        assert "encoding" in str(error)
+
+
+def test_cp1251_csv_raises(tmp_path):
+    raw = "Товар;Цена\r\nСтол письменный;1500\r\nСтул офисный;700\r\n".encode("cp1251")  # noqa: RUF001
+    for error in _both_routes_raise(InputFormat.CSV, "csv", raw, tmp_path):
+        assert "neither UTF-8 nor cp1252" in str(error)

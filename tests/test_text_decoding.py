@@ -77,3 +77,33 @@ def test_other_encodings_still_read_the_mark_as_content() -> None:
 def test_unknown_encoding_is_reported() -> None:
     with pytest.raises(DocumentLoadError):
         decode_text(BytesIO(b"# Title\nHello"), encoding="not-a-codec")
+
+
+@pytest.mark.parametrize(
+    ("encoding", "sample"),
+    [
+        ("cp1251", "Товар;Цена\r\nСтол письменный;1500\r\nСтул офисный;700\r\n"),  # noqa: RUF001
+        ("koi8-r", "отчёт проверка"),
+        ("cp1253", "Δοκιμή κειμένου στα ελληνικά"),
+        ("cp1255", "שלום עולם בדיקה"),
+        ("cp1256", "مرحبا بالعالم اختبار"),
+    ],
+)
+def test_non_western_single_byte_without_encoding_raises(encoding, sample):
+    raw = sample.encode(encoding)
+    with pytest.raises(DocumentLoadError, match="neither UTF-8 nor cp1252"):
+        decode_text(BytesIO(raw))
+    assert decode_text(BytesIO(raw), encoding=encoding) == sample.replace("\r\n", "\n")
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        "É muito bom ir à praia no 1º dia.",
+        "Déjà vu à Paris, café et crème brûlée.",
+        "Große Straße und Übung für Öl.",
+        "Distance is 10 Å at 50 µ.",
+    ],
+)
+def test_western_cp1252_with_single_letter_non_ascii_words_allowed(sample):
+    assert decode_text(BytesIO(sample.encode("cp1252"))) == sample
