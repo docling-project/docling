@@ -5,6 +5,7 @@
 
 import logging
 import os
+import re
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -298,6 +299,135 @@ def test_table_cell_scripts_are_rich_cells(sup: str, sub: str) -> None:
         ],
     ]
     assert "ZnSO<sub>4</sub>" in doc.export_to_html()
+
+
+def _parse_table_rows(ncols: int, rows: str) -> TableData:
+    colspecs = "".join(
+        f'<colspec colname="col{i}" colwidth="50pt"/>' for i in range(1, ncols + 1)
+    )
+    return XmlTable(
+        f'<table><tgroup cols="{ncols}">{colspecs}{rows}</tgroup></table>'
+    ).parse()
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_table_row_span_keeps_the_next_rows_aligned(named: bool) -> None:
+    """The layout of table 1 in US20230125351A1, with and without column names."""
+    rows = (
+        '<thead><row><entry colname="col1">MODE</entry><entry colname="col2">SUB-MODE'
+        '</entry><entry colname="col3">FIGURE</entry></row></thead><tbody>'
+        '<row><entry colname="col1" morerows="1">PARK</entry>'
+        '<entry colname="col2">STORING</entry><entry colname="col3">2</entry></row>'
+        '<row><entry colname="col2">SETTING</entry><entry colname="col3">3</entry></row>'
+        '<row><entry colname="col1">EXIT</entry><entry colname="col2">USAGE</entry>'
+        '<entry colname="col3">4</entry></row></tbody>'
+    )
+    if not named:
+        rows = re.sub(r' colname="col\d"', "", rows)
+
+    data = _parse_table_rows(3, rows)
+
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["MODE", "SUB-MODE", "FIGURE"],
+        ["PARK", "STORING", "2"],
+        ["PARK", "SETTING", "3"],
+        ["EXIT", "USAGE", "4"],
+    ]
+    park = data.grid[1][0]
+    assert (park.row_span, park.start_row_offset_idx, park.end_row_offset_idx) == (
+        2,
+        1,
+        3,
+    )
+
+
+def test_table_row_span_in_header_with_named_column_spans() -> None:
+    data = _parse_table_rows(
+        4,
+        '<thead><row><entry colname="col1" morerows="1">Event</entry>'
+        '<entry namest="col2" nameend="col3">SGI</entry>'
+        '<entry colname="col4" morerows="5">Increase</entry></row>'
+        '<row><entry colname="col2">Avg</entry><entry colname="col3">SE</entry></row>'
+        "</thead><tbody><row><entry>a</entry><entry>1</entry><entry>2</entry>"
+        "<entry>3</entry></row></tbody>",
+    )
+
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["Event", "SGI", "SGI", "Increase"],
+        ["Event", "Avg", "SE", "Increase"],
+        ["a", "1", "2", "3"],
+    ]
+
+
+def test_table_row_span_over_a_dropped_empty_row() -> None:
+    data = _parse_table_rows(
+        2,
+        '<tbody><row><entry morerows="2">a</entry><entry>1</entry></row>'
+        "<row><entry/></row><row><entry>2</entry></row>"
+        "<row><entry>b</entry><entry>3</entry></row></tbody>",
+    )
+
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["a", "1"],
+        ["a", "2"],
+        ["b", "3"],
+    ]
+
+
+@pytest.mark.parametrize("morerows", ["99999999999", "9" * 5000])
+def test_table_row_span_is_limited_to_the_table(morerows: str) -> None:
+    data = _parse_table_rows(
+        2,
+        f'<tbody><row><entry morerows="{morerows}">a</entry><entry>1</entry></row>'
+        "<row><entry>2</entry></row></tbody>",
+    )
+
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["a", "1"],
+        ["a", "2"],
+    ]
+    assert data.grid[0][0].row_span == 2
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        pytest.param(
+            '<row><entry morerows="1">a</entry><entry>1</entry></row>'
+            "<row><entry>b</entry><entry>2</entry></row>",
+            [["a", "1"], ["b", "2"]],
+            id="full row below a row span",
+        ),
+        pytest.param(
+            '<row><entry colname="col2">1</entry>'
+            '<entry colname="col1" morerows="1">a</entry></row>'
+            "<row><entry>2</entry></row>",
+            [["a", "1"], ["a", "2"]],
+            id="names out of order",
+        ),
+        pytest.param(
+            '<row><entry morerows="\u00b2">a</entry><entry>1</entry></row>',
+            [["a", "1"]],
+            id="not a decimal number",
+        ),
+    ],
+)
+def test_table_with_irregular_rows_keeps_all_text(
+    rows: str, expected: list[list[str]]
+) -> None:
+    data = _parse_table_rows(2, f"<tbody>{rows}</tbody>")
+
+    assert [[cell.text for cell in row] for row in data.grid] == expected
+
+
+def test_table_entries_without_name_and_unnamed_colspec() -> None:
+    data = XmlTable(
+        '<table><tgroup cols="2"><colspec colname="a" colwidth="50pt"/>'
+        '<colspec colwidth="50pt"/><tbody><row><entry>X</entry><entry>Y</entry></row>'
+        "</tbody></tgroup></table>"
+    ).parse()
+
+    assert [[cell.text for cell in row] for row in data.grid] == [["X", "Y"]]
 
 
 def test_table_cell_script_runs_match_stripped_cell_text() -> None:
