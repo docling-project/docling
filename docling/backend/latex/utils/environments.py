@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
 from docling.backend.latex.context import MacroExpansionBudget
+from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
 
 
 def _skip_latex_space(text: str, cursor: int) -> int:
@@ -120,6 +121,52 @@ def _environment_code(code: str) -> str:
                 cursor = _latex_group_end(code, start, "{", "}")
         code = code[: match.start()] + r"\begin{itemize}" + code[cursor:]
     return re.sub(r"\\end\s*\{list\}", r"\\end{itemize}", code)
+
+
+# Layout settings print nothing, but the parser reads their arguments as text.
+_DIMEN = (
+    r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*"
+    r"(?:(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex|mu|filll|fill|fil)(?![A-Za-z])"
+    r"|\\[A-Za-z@]+)"
+)
+_LAYOUT_SETTING = re.compile(
+    r"\\fontsize\s*\{[^{}]*\}\s*\{[^{}]*\}"
+    r"|(?:\\advance\s*)?\\(?:parindent|parskip|parfillskip|itemsep|parsep|topsep"
+    r"|partopsep|leftskip|rightskip|baselineskip|lineskip|leftmargin|rightmargin"
+    r"|itemindent|labelsep|labelwidth|listparindent|hangindent|tabcolsep"
+    r"|arraycolsep|columnsep|columnseprule|arrayrulewidth|fboxsep|fboxrule"
+    r"|abovedisplayskip|belowdisplayskip|emergencystretch|linewidth|textwidth"
+    r"|hsize)(?![A-Za-z@])\s*(?:by\s*)?"
+    # After "=", a length can also be another register, as in \parindent=\z@.
+    rf"(?:=\s*(?:{_DIMEN}|-?\\[A-Za-z@]+)|{_DIMEN})"
+    rf"(?:\s*(?:plus|minus)\s*{_DIMEN})*"
+)
+_BEGIN_WITH_OPTIONS = re.compile(r"\\begin\s*\{([^{}]+)\}\s*(?=\[)")
+# Environments where text in brackets after \begin is printed.
+_PRINTS_BRACKETS = HANDLED_ENVIRONMENTS | {"center", "flushleft", "flushright"}
+_ENDS_WITH_COMMAND = re.compile(r"\\[A-Za-z@]+$")
+
+
+def _strip_layout(code: str) -> str:
+    """Remove layout settings from expanded begin or end code."""
+
+    def remove(match: re.Match) -> str:
+        # Keep a command name apart from the text that follows the setting.
+        return " " if _ENDS_WITH_COMMAND.search(match.string[: match.start()]) else ""
+
+    code = _LAYOUT_SETTING.sub(remove, code)
+    cursor = 0
+    while match := _BEGIN_WITH_OPTIONS.search(code, cursor):
+        cursor = match.end()
+        name = match.group(1)
+        # The parser reads the options of the environments that it knows.
+        if (
+            name.rstrip("*") not in _PRINTS_BRACKETS
+            and LATEX_CONTEXT_DB.get_environment_spec(name) is None
+        ):
+            end = _latex_group_end(code, cursor, "[", "]")
+            code = code[:cursor] + code[end:]
+    return code
 
 
 @dataclass
@@ -239,15 +286,17 @@ def expand_custom_environments(
             if uses and not uses.pop():
                 continue
             code = environment.end
-        # Keep a final command name apart from the text that follows it.
-        if re.search(r"\\[A-Za-z@]+$", code):
-            code += " "
         if not budget.spend(len(code)):
             break
         pieces.append(text[cursor : match.start()])
-        pieces.append(
+        # Nested environments are expanded first, so their options are not lost.
+        code = _strip_layout(
             expand_custom_environments(code, environments, budget, active | {name})
         )
+        # Keep a final command name apart from the text that follows it.
+        if _ENDS_WITH_COMMAND.search(code):
+            code += " "
+        pieces.append(code)
         cursor = end
     pieces.append(text[cursor:])
     return "".join(pieces)

@@ -647,6 +647,33 @@ def _custom_environment_markdown(definitions: str, body: str) -> str:
             r"\begin{note}Body.\end{note}",
             "Body.",
         ),
+        # Layout settings in a definition are not text.
+        (
+            r"\newenvironment{box}{\begin{tcolorbox}[colback=red!5,title=T]}"
+            r"{\end{tcolorbox}}",
+            r"\begin{box}Body.\end{box}",
+            "Body.",
+        ),
+        (
+            r"\newenvironment{box}{\begin{mdframed}[linewidth=1pt]}{\end{mdframed}}",
+            r"\begin{box}Body.\end{box}",
+            "Body.",
+        ),
+        (
+            r"\newenvironment{small2}{\fontsize{9}{10}\selectfont}{}",
+            r"\begin{small2}Body.\end{small2}",
+            "Body.",
+        ),
+        (
+            r"\newenvironment{tight}{\begin{itemize}\itemsep=0pt}{\end{itemize}}",
+            r"\begin{tight}\item a\end{tight}",
+            "- a",
+        ),
+        (
+            r"\newenvironment{wide}{\par\leftskip=1cm\rightskip 1cm}{\par}",
+            r"\begin{wide}Body.\end{wide}",
+            "Body.",
+        ),
         # A definition that calls itself must not loop.
         (
             r"\newenvironment{loop}{\begin{loop}}{\end{loop}}",
