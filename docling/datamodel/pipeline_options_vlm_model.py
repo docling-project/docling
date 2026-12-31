@@ -414,7 +414,9 @@ class ApiVlmOptions(BaseVlmOptions):
             description=(
                 "Additional query parameters to include in API requests. "
                 "Service-specific parameters for customizing API behavior "
-                "beyond standard options."
+                "beyond standard options. Streaming requests ask the server for "
+                "token usage; set `stream_options` to `None` if the server "
+                "rejects that field."
             )
         ),
     ] = {}
