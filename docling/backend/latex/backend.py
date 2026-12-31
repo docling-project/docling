@@ -16,11 +16,16 @@ from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.latex.constants import MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
-from docling.backend.latex.handlers.macros import MacroHandlerMixin
+from docling.backend.latex.handlers.macros import (
+    MacroHandlerMixin,
+    _strip_latex_comments,
+)
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
+from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
 from docling.backend.latex.utils.whitespace import collapse_source_layout_whitespace
@@ -39,6 +44,7 @@ try:  # pragma: no cover - import-time guard
         LatexGroupNode,
         LatexMacroNode,
         LatexMathNode,
+        LatexSpecialsNode,
         LatexWalker,
     )
     from pylatexenc.macrospec import MacroSpec
@@ -88,18 +94,26 @@ class LatexDocumentBackend(
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
+        self._custom_macro_opt_defaults: dict[str, str] = {}
+        self._active_macro_expansions: set[str] = set()
+        self._declared_units: dict[str, str] = {}
+        self._glossary_entries: dict[str, dict[str, str]] = {}
         self._metadata_handler = LatexMetadataHandler(self)
         self._masked_macro_spans: list[tuple[int, int]] = []
         self._suppress_image_path_caption = False
         self._input_stack: set[str] = set()
         # The line of a list item that starts with a formula, by item reference.
         self._list_item_lines: dict[str, InlineGroup] = {}
+        # Nesting level of the enumerate being read, and the number of the last
+        # item of the last enumerate, which enumitem's `resume` continues.
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
         self._tectonic_engine: TectonicEngine | None = None
         self._tikz_executor: concurrent.futures.ThreadPoolExecutor | None = None
         self._tikz_futures: list[concurrent.futures.Future] = []
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
-        self.latex_text = decode_latex_content(self.path_or_stream)
+        self.latex_text = drop_false_branches(decode_latex_content(self.path_or_stream))
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -126,6 +140,7 @@ class LatexDocumentBackend(
     def _do_parse_and_process(self, doc: DoclingDocument) -> DoclingDocument:
         import concurrent.futures
 
+        self._declared_units = declared_units(_strip_latex_comments(self.latex_text))
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
 
         # Extract preamble: everything before \begin{document}
@@ -142,14 +157,16 @@ class LatexDocumentBackend(
             self.latex_preamble = ""
 
         parser_context = LATEX_CONTEXT_DB.filter_context()
-        zero_arg_macros = [
+        # A siunitx name that the document defines can take fewer arguments. The
+        # expansion then reads them from the nodes that follow.
+        source_macros = [
             MacroSpec(name, "")
             for name, count in self._custom_macro_num_args.items()
-            if count == 0
+            if count == 0 or name in SIUNITX_MACROS
         ]
-        if zero_arg_macros:
+        if source_macros:
             parser_context.add_context_category(
-                "docling-source-macros", macros=zero_arg_macros, prepend=True
+                "docling-source-macros", macros=source_macros, prepend=True
             )
         walker = LatexWalker(
             preprocessed_text, tolerant_parsing=True, latex_context=parser_context
@@ -170,6 +187,7 @@ class LatexDocumentBackend(
 
         try:
             self._extract_custom_macros(nodes)
+            self._extract_glossary_entries(nodes)
             self._metadata_handler.process_preamble(nodes, doc)
 
             doc_node = self._find_document_env(nodes)
@@ -230,6 +248,8 @@ class LatexDocumentBackend(
         opts = cast(LatexBackendOptions, self.options)
         timeout = opts.parse_timeout
         self._expansion_budget = self._new_expansion_budget()
+        self._enumerate_depth = 0
+        self._enumerate_resume_value = 0
 
         if timeout is None:
             return self._normalize_document_text(self._do_parse_and_process(doc))
@@ -398,6 +418,10 @@ class LatexDocumentBackend(
 
                 elif isinstance(node, InlineFormula):
                     text_buffer.append(node)
+
+                elif isinstance(node, LatexSpecialsNode):
+                    if text := self._specials_to_text(node):
+                        text_buffer.append(text)
 
                 elif isinstance(node, LatexMacroNode):
                     inline_args = self._inline_math_argument_nodes(node)

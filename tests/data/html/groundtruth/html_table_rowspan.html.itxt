@@ -1,0 +1,41 @@
+item-0 at level 0: unspecified: group _root_
+  item-1 at level 1: title: Table rows covered by rowspans
+    item-2 at level 2: section_header: Control: a table without rowspans
+      item-3 at level 3: table with [2x2]
+    item-4 at level 2: section_header: Rows without cells covered by a rowspan
+      item-5 at level 3: section_header: Every cell of the first row spans two rows
+        item-6 at level 4: text: The empty row is covered by the rowspans, so it is a row of the table.
+        item-7 at level 4: table with [3x2]
+      item-8 at level 3: section_header: Only one cell of the first row spans two rows
+        item-9 at level 4: text: The empty row is covered by one  ... second column of that row stays empty.
+        item-10 at level 4: table with [3x2]
+      item-11 at level 3: section_header: A header row whose cells span two rows
+        item-12 at level 4: text: The header cells span the empty row, and the data row keeps its cells.
+        item-13 at level 4: table with [2x2]
+      item-14 at level 3: section_header: A rowspan that covers two empty rows
+        item-15 at level 4: table with [4x2]
+    item-16 at level 2: section_header: Rows without cells that nothing covers
+      item-17 at level 3: text: Leading, middle and trailing empty rows add no row to the table.
+      item-18 at level 3: table with [2x2]
+    item-19 at level 2: section_header: Row headers that share a row with the data rows
+      item-20 at level 3: section_header: Row headers after the last data row
+        item-21 at level 4: text: The grid has a row for the row header that follows the last data row.
+        item-22 at level 4: table with [2x1]
+      item-23 at level 3: section_header: A row header after an empty row
+        item-24 at level 4: table with [3x3]
+      item-25 at level 3: section_header: A row header that shifts the cells of the next rows
+        item-26 at level 4: table with [5x3]
+    item-27 at level 2: section_header: Cells that rowspans shift past the declared width
+      item-28 at level 3: section_header: Row headers and data cells that cover the same columns
+        item-29 at level 4: text: The table is wide enough for every cell, and no text is lost.
+        item-30 at level 4: table with [3x5]
+      item-31 at level 3: section_header: Rowspans that cover the columns past the declared width
+        item-32 at level 4: table with [3x5]
+    item-33 at level 2: section_header: Rowspans that reach the cells of other rows
+      item-34 at level 3: section_header: A data cell whose rowspan reaches a row header
+        item-35 at level 4: text: Each slot of the grid belongs to ... rst row, then x2 and x3 in that order.
+        item-36 at level 4: table with [2x3]
+      item-37 at level 3: section_header: Row headers with colspan that share a column
+        item-38 at level 4: text: Both headers declare two columns ... column that x2 holds. No text is lost.
+        item-39 at level 4: table with [3x2]
+        item-40 at level 4: text: Text after the last table.

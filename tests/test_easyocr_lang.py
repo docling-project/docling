@@ -238,6 +238,7 @@ def test_model_downloader_resolves_requested_easyocr_languages(
         with_tableformer=False,
         with_code_formula=False,
         with_picture_classifier=False,
+        with_form_field_classifier=False,
         with_rapidocr=False,
         with_easyocr=True,
         easyocr_languages=["iso:zh-Hans", "ja", "iso:zh-CN"],
@@ -266,6 +267,7 @@ def test_model_downloader_preserves_default_easyocr_models(
         with_tableformer=False,
         with_code_formula=False,
         with_picture_classifier=False,
+        with_form_field_classifier=False,
         with_rapidocr=False,
         with_easyocr=True,
     )
@@ -289,6 +291,7 @@ def test_model_downloader_validates_easyocr_languages_before_io(
             with_tableformer=False,
             with_code_formula=False,
             with_picture_classifier=False,
+            with_form_field_classifier=False,
             with_rapidocr=False,
             with_easyocr=True,
             easyocr_languages=["iso:xx"],
@@ -307,6 +310,7 @@ def test_model_downloader_requires_easyocr_for_languages(tmp_path: Path) -> None
             with_tableformer=False,
             with_code_formula=False,
             with_picture_classifier=False,
+            with_form_field_classifier=False,
             with_rapidocr=False,
             easyocr_languages=["ja"],
         )
