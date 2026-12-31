@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.3 20210610//EN" "JATS-archivearticle1-3.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:mml="http://www.w3.org/1998/Math/MathML" article-type="other">
+<front><article-meta><title-group><article-title>Flat document</article-title></title-group></article-meta></front>
+<body>
+<sec id="formatting"><title>Formatting</title>
+<p>All combinations: <sub>sub</sub>, <sup>sup</sup>, <strike>strike</strike>, <sub><strike>strike-sub</strike></sub>, <sup><strike>strike-sup</strike></sup>, <underline>underline</underline>, <underline><sub>underline-sub</sub></underline>, <underline><sup>underline-sup</sup></underline>, <underline><strike>underline-strike</strike></underline>, <underline><sub><strike>underline-strike-sub</strike></sub></underline>, <underline><sup><strike>underline-strike-sup</strike></sup></underline>, <italic>italic</italic>, <sub><italic>italic-sub</italic></sub>, <sup><italic>italic-sup</italic></sup>, <strike><italic>italic-strike</italic></strike>, <sub><strike><italic>italic-strike-sub</italic></strike></sub>, <sup><strike><italic>italic-strike-sup</italic></strike></sup>, <underline><italic>italic-underline</italic></underline>, <underline><sub><italic>italic-underline-sub</italic></sub></underline>, <underline><sup><italic>italic-underline-sup</italic></sup></underline>, <underline><strike><italic>italic-underline-strike</italic></strike></underline>, <underline><sub><strike><italic>italic-underline-strike-sub</italic></strike></sub></underline>, <underline><sup><strike><italic>italic-underline-strike-sup</italic></strike></sup></underline>, <bold>bold</bold>, <sub><bold>bold-sub</bold></sub>, <sup><bold>bold-sup</bold></sup>, <strike><bold>bold-strike</bold></strike>, <sub><strike><bold>bold-strike-sub</bold></strike></sub>, <sup><strike><bold>bold-strike-sup</bold></strike></sup>, <underline><bold>bold-underline</bold></underline>, <underline><sub><bold>bold-underline-sub</bold></sub></underline>, <underline><sup><bold>bold-underline-sup</bold></sup></underline>, <underline><strike><bold>bold-underline-strike</bold></strike></underline>, <underline><sub><strike><bold>bold-underline-strike-sub</bold></strike></sub></underline>, <underline><sup><strike><bold>bold-underline-strike-sup</bold></strike></sup></underline>, <italic><bold>bold-italic</bold></italic>, <sub><italic><bold>bold-italic-sub</bold></italic></sub>, <sup><italic><bold>bold-italic-sup</bold></italic></sup>, <strike><italic><bold>bold-italic-strike</bold></italic></strike>, <sub><strike><italic><bold>bold-italic-strike-sub</bold></italic></strike></sub>, <sup><strike><italic><bold>bold-italic-strike-sup</bold></italic></strike></sup>, <underline><italic><bold>bold-italic-underline</bold></italic></underline>, <underline><sub><italic><bold>bold-italic-underline-sub</bold></italic></sub></underline>, <underline><sup><italic><bold>bold-italic-underline-sup</bold></italic></sup></underline>, <underline><strike><italic><bold>bold-italic-underline-strike</bold></italic></strike></underline>, <underline><sub><strike><italic><bold>bold-italic-underline-strike-sub</bold></italic></strike></sub></underline>, <underline><sup><strike><italic><bold>bold-italic-underline-strike-sup</bold></italic></strike></sup></underline>.</p>
+<p>Inline: <bold>bold</bold> text, code <monospace>print(1)</monospace>, a formula <inline-formula><tex-math>a+b</tex-math></inline-formula>, an external <ext-link xlink:href="https://example.com/docs">link</ext-link> and a reference to <xref ref-type="sec" rid="lists">the lists</xref>.</p>
+<sec><title>Heading with <bold>bold</bold>, <italic>italic</italic>, <monospace>code</monospace>, <inline-formula><tex-math>x^{2}</tex-math></inline-formula> and <ext-link xlink:href="https://example.com/h">a link</ext-link></title>
+<sec><title>Third level with <strike>strike</strike> and H<sub>2</sub>O</title>
+<p>Text under the third level.</p>
+</sec>
+</sec>
+</sec>
+<sec id="lists"><title>Lists</title>
+<list list-type="bullet">
+<list-item><p>Level one with <bold>bold</bold> and <monospace>code</monospace></p>
+<list list-type="bullet">
+<list-item><p>Level two with <italic>italic</italic> and <inline-formula><tex-math>a+b</tex-math></inline-formula></p>
+<list list-type="bullet">
+<list-item><p>Level three with a <ext-link xlink:href="https://example.com/l">link</ext-link> and <underline>underline</underline></p>
+</list-item>
+</list>
+</list-item>
+<list-item><p>Level two again</p>
+</list-item>
+</list>
+</list-item>
+<list-item><p>Level one again</p>
+</list-item>
+</list>
+<list list-type="order">
+<list-item><label>1.</label><p>First with <strike>strike</strike></p>
+<list list-type="order">
+<list-item><label>1.</label><p>Nested with x<sup>2</sup></p>
+<list list-type="order">
+<list-item><label>1.</label><p>Third level with <xref ref-type="sec" rid="formatting">a reference</xref></p>
+</list-item>
+</list>
+</list-item>
+<list-item><label>2.</label><p>Nested second</p>
+</list-item>
+</list>
+</list-item>
+<list-item><label>2.</label><p>Second</p>
+</list-item>
+</list>
+</sec>
+<sec id="tables"><title>Tables</title>
+<table-wrap><table><thead><tr>
+<th>Feature</th><th>Example</th>
+</tr></thead><tbody>
+<tr><td>Formatting</td><td><bold>bold</bold> and <italic>italic</italic></td></tr>
+<tr><td>Code</td><td>call <monospace>x = 1</monospace></td></tr>
+<tr><td>Formula</td><td><inline-formula><tex-math>a+b</tex-math></inline-formula></td></tr>
+<tr><td>Link</td><td><ext-link xlink:href="https://example.com/t">link</ext-link></td></tr>
+<tr><td>Reference</td><td><xref ref-type="sec" rid="code">the code</xref></td></tr>
+<tr><td>Mixed</td><td><bold>b</bold> <monospace>c</monospace> <inline-formula><tex-math>d</tex-math></inline-formula> <ext-link xlink:href="https://example.com/e">e</ext-link></td></tr>
+</tbody></table></table-wrap>
+</sec>
+<sec id="code"><title>Code</title>
+<p>A code block:</p>
+<code language="python">def add(a, b):
+    return a + b</code>
+</sec>
+</body>
+</article>

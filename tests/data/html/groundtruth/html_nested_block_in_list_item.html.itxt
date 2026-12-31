@@ -1,47 +1,46 @@
 item-0 at level 0: unspecified: group _root_
-  item-1 at level 1: section: group header-1
-    item-2 at level 2: section_header: Ordered list with inline elements
-      item-3 at level 3: list: group ordered list
-        item-4 at level 4: list_item: Step 1 text
-          item-5 at level 5: picture
-          item-6 at level 5: list: group description list
-            item-7 at level 6: list_item: Note text
-        item-8 at level 4: list_item: Step 2 text
-          item-9 at level 5: picture
-          item-10 at level 5: list: group description list
-            item-11 at level 6: list_item: Note text
-        item-12 at level 4: list_item: Step 3 text
-        item-13 at level 4: list_item: Step 4 text
-    item-14 at level 2: section_header: Ordered list with paragraph blocks
-      item-15 at level 3: list: group ordered list
-        item-16 at level 4: list_item: 
-          item-17 at level 5: inline: group group
-            item-18 at level 6: text: Item with 
-            item-19 at level 6: text: bold 
-            item-20 at level 6: text: text First paragraph block Second paragraph block
-        item-21 at level 4: list_item: 
-          item-22 at level 5: inline: group group
-            item-23 at level 6: text: Another item in 
-            item-24 at level 6: code: python
-            item-25 at level 6: text:  language
-        item-26 at level 4: list_item: Final item
-    item-27 at level 2: section_header: Nested list in divs
-      item-28 at level 3: list: group list
-        item-29 at level 4: list_item: Step instruction text
-          item-30 at level 5: list: group list
-            item-31 at level 6: list_item: Nested detail 1
-            item-32 at level 6: list_item: Nested detail 2
-    item-33 at level 2: section_header: Paragraph between list items
-      item-34 at level 3: list: group list
-        item-35 at level 4: list_item: First item
-      item-36 at level 3: text: A paragraph placed directly inside the list.
-      item-37 at level 3: list: group list
-        item-38 at level 4: list_item: Second item
-      item-39 at level 3: text: After.
-    item-40 at level 2: section_header: List items without text
-      item-41 at level 3: list: group ordered list
-        item-42 at level 4: list_item: 
-          item-43 at level 5: table with [1x2]
-        item-44 at level 4: list_item: 
-          item-45 at level 5: picture
-        item-46 at level 4: list_item: Third item
+  item-1 at level 1: section_header: Ordered list with inline elements
+  item-2 at level 1: list: group ordered list
+    item-3 at level 2: list_item: Step 1 text
+      item-4 at level 3: picture
+      item-5 at level 3: list: group description list
+        item-6 at level 4: list_item: Note text
+    item-7 at level 2: list_item: Step 2 text
+      item-8 at level 3: picture
+      item-9 at level 3: list: group description list
+        item-10 at level 4: list_item: Note text
+    item-11 at level 2: list_item: Step 3 text
+    item-12 at level 2: list_item: Step 4 text
+  item-13 at level 1: section_header: Ordered list with paragraph blocks
+  item-14 at level 1: list: group ordered list
+    item-15 at level 2: list_item: 
+      item-16 at level 3: inline: group group
+        item-17 at level 4: text: Item with 
+        item-18 at level 4: text: bold
+        item-19 at level 4: text:  text First paragraph block Second paragraph block
+    item-20 at level 2: list_item: 
+      item-21 at level 3: inline: group group
+        item-22 at level 4: text: Another item in 
+        item-23 at level 4: code: python
+        item-24 at level 4: text:  language
+    item-25 at level 2: list_item: Final item
+  item-26 at level 1: section_header: Nested list in divs
+  item-27 at level 1: list: group list
+    item-28 at level 2: list_item: Step instruction text
+      item-29 at level 3: list: group list
+        item-30 at level 4: list_item: Nested detail 1
+        item-31 at level 4: list_item: Nested detail 2
+  item-32 at level 1: section_header: Paragraph between list items
+  item-33 at level 1: list: group list
+    item-34 at level 2: list_item: First item
+  item-35 at level 1: text: A paragraph placed directly inside the list.
+  item-36 at level 1: list: group list
+    item-37 at level 2: list_item: Second item
+  item-38 at level 1: text: After.
+  item-39 at level 1: section_header: List items without text
+  item-40 at level 1: list: group ordered list
+    item-41 at level 2: list_item: 
+      item-42 at level 3: table with [1x2]
+    item-43 at level 2: list_item: 
+      item-44 at level 3: picture
+    item-45 at level 2: list_item: Third item

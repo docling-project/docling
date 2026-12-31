@@ -22,6 +22,24 @@
       },
       {
         "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/groups/0"
+      },
+      {
+        "$ref": "#/groups/1"
+      },
+      {
+        "$ref": "#/groups/2"
+      },
+      {
+        "$ref": "#/groups/3"
+      },
+      {
+        "$ref": "#/groups/4"
+      },
+      {
+        "$ref": "#/groups/5"
       }
     ],
     "content_layer": "body",
@@ -32,7 +50,7 @@
     {
       "self_ref": "#/groups/0",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -64,7 +82,7 @@
     {
       "self_ref": "#/groups/1",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -96,7 +114,7 @@
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -128,7 +146,7 @@
     {
       "self_ref": "#/groups/3",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -160,7 +178,7 @@
     {
       "self_ref": "#/groups/4",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -201,7 +219,7 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/1"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -255,26 +273,7 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/0"
-        },
-        {
-          "$ref": "#/groups/1"
-        },
-        {
-          "$ref": "#/groups/2"
-        },
-        {
-          "$ref": "#/groups/3"
-        },
-        {
-          "$ref": "#/groups/4"
-        },
-        {
-          "$ref": "#/groups/5"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "title",
       "prov": [],
@@ -302,8 +301,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "bold (b) ",
-      "text": "bold (b) ",
+      "orig": "bold (b)",
+      "text": "bold (b)",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -321,8 +320,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "example and right next to it we have a ",
-      "text": "example and right next to it we have a "
+      "orig": " example and right next to it we have a ",
+      "text": " example and right next to it we have a "
     },
     {
       "self_ref": "#/texts/5",
@@ -364,8 +363,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "strong + bold mixed ",
-      "text": "strong + bold mixed ",
+      "orig": "strong + bold mixed",
+      "text": "strong + bold mixed",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -383,8 +382,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "looks similar but carries additional semantic meaning.",
-      "text": "looks similar but carries additional semantic meaning."
+      "orig": " looks similar but carries additional semantic meaning.",
+      "text": " looks similar but carries additional semantic meaning."
     },
     {
       "self_ref": "#/texts/9",
@@ -407,8 +406,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "italic (i) ",
-      "text": "italic (i) ",
+      "orig": "italic (i)",
+      "text": "italic (i)",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -426,8 +425,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "word and an ",
-      "text": "word and an "
+      "orig": " word and an ",
+      "text": " word and an "
     },
     {
       "self_ref": "#/texts/12",
@@ -438,8 +437,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "emphasis (em) ",
-      "text": "emphasis (em) ",
+      "orig": "emphasis (em)",
+      "text": "emphasis (em)",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -457,8 +456,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "example. Sometimes we combine them like ",
-      "text": "example. Sometimes we combine them like "
+      "orig": " example. Sometimes we combine them like ",
+      "text": " example. Sometimes we combine them like "
     },
     {
       "self_ref": "#/texts/14",
@@ -512,8 +511,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "strikethrough with s ",
-      "text": "strikethrough with s ",
+      "orig": "strikethrough with s",
+      "text": "strikethrough with s",
       "formatting": {
         "bold": false,
         "italic": false,
@@ -531,8 +530,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and ",
-      "text": "and "
+      "orig": " and ",
+      "text": " and "
     },
     {
       "self_ref": "#/texts/19",
@@ -753,8 +752,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "2 ",
-      "text": "2 ",
+      "orig": "2",
+      "text": "2",
       "formatting": {
         "bold": false,
         "italic": false,
@@ -772,8 +771,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "+ y",
-      "text": "+ y"
+      "orig": " + y",
+      "text": " + y"
     },
     {
       "self_ref": "#/texts/35",
@@ -784,8 +783,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "3 ",
-      "text": "3 ",
+      "orig": "3",
+      "text": "3",
       "formatting": {
         "bold": false,
         "italic": false,
@@ -803,8 +802,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "uses sup. They can also be combined: CO",
-      "text": "uses sup. They can also be combined: CO"
+      "orig": " uses sup. They can also be combined: CO",
+      "text": " uses sup. They can also be combined: CO"
     },
     {
       "self_ref": "#/texts/37",
@@ -939,8 +938,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "2 ",
-      "text": "2 ",
+      "orig": "2",
+      "text": "2",
       "formatting": {
         "bold": false,
         "italic": false,
@@ -958,8 +957,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "+ b",
-      "text": "+ b"
+      "orig": " + b",
+      "text": " + b"
     },
     {
       "self_ref": "#/texts/47",

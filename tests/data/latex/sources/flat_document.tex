@@ -1,0 +1,72 @@
+\documentclass{article}
+\usepackage[normalem]{ulem}
+\usepackage{listings}
+\usepackage{hyperref}
+\title{Flat document}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Formatting}\label{formatting}
+
+All combinations: \textsubscript{sub}, \textsuperscript{sup}, \sout{strike}, \sout{\textsubscript{strike-sub}}, \sout{\textsuperscript{strike-sup}}, \underline{underline}, \textsubscript{\underline{underline-sub}}, \textsuperscript{\underline{underline-sup}}, \sout{\underline{underline-strike}}, \sout{\textsubscript{\underline{underline-strike-sub}}}, \sout{\textsuperscript{\underline{underline-strike-sup}}}, \emph{italic}, \textit{\textsubscript{italic-sub}}, \textit{\textsuperscript{italic-sup}}, \textit{\sout{italic-strike}}, \textit{\sout{\textsubscript{italic-strike-sub}}}, \textit{\sout{\textsuperscript{italic-strike-sup}}}, \textit{\underline{italic-underline}}, \textit{\textsubscript{\underline{italic-underline-sub}}}, \textit{\textsuperscript{\underline{italic-underline-sup}}}, \textit{\sout{\underline{italic-underline-strike}}}, \textit{\sout{\textsubscript{\underline{italic-underline-strike-sub}}}}, \textit{\sout{\textsuperscript{\underline{italic-underline-strike-sup}}}}, \textbf{bold}, \textbf{\textsubscript{bold-sub}}, \textbf{\textsuperscript{bold-sup}}, \textbf{\sout{bold-strike}}, \textbf{\sout{\textsubscript{bold-strike-sub}}}, \textbf{\sout{\textsuperscript{bold-strike-sup}}}, \textbf{\underline{bold-underline}}, \textbf{\textsubscript{\underline{bold-underline-sub}}}, \textbf{\textsuperscript{\underline{bold-underline-sup}}}, \textbf{\sout{\underline{bold-underline-strike}}}, \textbf{\sout{\textsubscript{\underline{bold-underline-strike-sub}}}}, \textbf{\sout{\textsuperscript{\underline{bold-underline-strike-sup}}}}, \textbf{\textit{bold-italic}}, \textbf{\textit{\textsubscript{bold-italic-sub}}}, \textbf{\textit{\textsuperscript{bold-italic-sup}}}, \textbf{\textit{\sout{bold-italic-strike}}}, \textbf{\textit{\sout{\textsubscript{bold-italic-strike-sub}}}}, \textbf{\textit{\sout{\textsuperscript{bold-italic-strike-sup}}}}, \textbf{\textit{\underline{bold-italic-underline}}}, \textbf{\textit{\textsubscript{\underline{bold-italic-underline-sub}}}}, \textbf{\textit{\textsuperscript{\underline{bold-italic-underline-sup}}}}, \textbf{\textit{\sout{\underline{bold-italic-underline-strike}}}}, \textbf{\textit{\sout{\textsubscript{\underline{bold-italic-underline-strike-sub}}}}}, \textbf{\textit{\sout{\textsuperscript{\underline{bold-italic-underline-strike-sup}}}}}.
+
+Inline: \textbf{bold} text, code \texttt{print(1)}, a formula $a+b$, an external \href{https://example.com/docs}{link} and a reference to \hyperref[lists]{the lists}.
+
+\subsection{Heading with \textbf{bold}, \emph{italic}, \texttt{code}, $x^{2}$ and \href{https://example.com/h}{a link}}
+
+\subsubsection{Third level with \sout{strike} and H\textsubscript{2}O}
+
+Text under the third level.
+
+\section{Lists}\label{lists}
+
+\begin{itemize}
+  \item Level one with \textbf{bold} and \texttt{code}
+    \begin{itemize}
+      \item Level two with \emph{italic} and $a+b$
+        \begin{itemize}
+          \item Level three with a \href{https://example.com/l}{link} and \underline{underline}
+        \end{itemize}
+      \item Level two again
+    \end{itemize}
+  \item Level one again
+\end{itemize}
+
+\begin{enumerate}
+  \item[1.] First with \sout{strike}
+    \begin{enumerate}
+      \item[1.] Nested with x\textsuperscript{2}
+        \begin{enumerate}
+          \item[1.] Third level with \hyperref[formatting]{a reference}
+        \end{enumerate}
+      \item[2.] Nested second
+    \end{enumerate}
+  \item[2.] Second
+\end{enumerate}
+
+\section{Tables}\label{tables}
+
+\begin{tabular}{ll}
+\hline
+Feature & Example \\
+\hline
+Formatting & \textbf{bold} and \textit{italic} \\
+Code & call \texttt{x = 1} \\
+Formula & \(a+b\) \\
+Link & \href{https://example.com/t}{link} \\
+Reference & \hyperref[code]{the code} \\
+Mixed & \textbf{b} \texttt{c} \(d\) \href{https://example.com/e}{e} \\
+\hline
+\end{tabular}
+
+\section{Code}\label{code}
+
+A code block:
+
+\begin{lstlisting}[language=Python]
+def add(a, b):
+    return a + b
+\end{lstlisting}
+
+\end{document}

@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "main",
   "furniture": {
     "self_ref": "#/furniture",
@@ -31,7 +31,7 @@
         "$ref": "#/texts/5"
       },
       {
-        "$ref": "#/groups/0"
+        "$ref": "#/texts/6"
       },
       {
         "$ref": "#/texts/7"
@@ -55,7 +55,10 @@
         "$ref": "#/texts/13"
       },
       {
-        "$ref": "#/texts/14"
+        "$ref": "#/groups/0"
+      },
+      {
+        "$ref": "#/texts/19"
       },
       {
         "$ref": "#/texts/20"
@@ -64,130 +67,127 @@
         "$ref": "#/texts/21"
       },
       {
-        "$ref": "#/texts/22"
+        "$ref": "#/groups/1"
       },
       {
-        "$ref": "#/texts/23"
+        "$ref": "#/groups/2"
       },
       {
-        "$ref": "#/texts/27"
+        "$ref": "#/texts/30"
       },
       {
-        "$ref": "#/texts/33"
+        "$ref": "#/groups/3"
       },
       {
-        "$ref": "#/texts/34"
+        "$ref": "#/texts/42"
       },
       {
-        "$ref": "#/texts/46"
+        "$ref": "#/groups/4"
       },
       {
-        "$ref": "#/texts/47"
+        "$ref": "#/texts/50"
       },
       {
-        "$ref": "#/texts/55"
+        "$ref": "#/groups/5"
       },
       {
-        "$ref": "#/texts/56"
+        "$ref": "#/groups/6"
       },
       {
-        "$ref": "#/texts/64"
+        "$ref": "#/groups/7"
       },
       {
-        "$ref": "#/texts/76"
+        "$ref": "#/texts/96"
       },
       {
-        "$ref": "#/texts/104"
+        "$ref": "#/groups/8"
       },
       {
-        "$ref": "#/groups/9"
+        "$ref": "#/texts/103"
+      },
+      {
+        "$ref": "#/groups/10"
       },
       {
         "$ref": "#/texts/111"
       },
       {
-        "$ref": "#/texts/112"
+        "$ref": "#/groups/11"
       },
       {
-        "$ref": "#/texts/120"
+        "$ref": "#/groups/12"
       },
       {
-        "$ref": "#/texts/121"
+        "$ref": "#/texts/162"
       },
       {
-        "$ref": "#/texts/157"
+        "$ref": "#/groups/13"
       },
       {
-        "$ref": "#/texts/173"
+        "$ref": "#/texts/168"
       },
       {
-        "$ref": "#/texts/174"
+        "$ref": "#/groups/14"
+      },
+      {
+        "$ref": "#/texts/172"
+      },
+      {
+        "$ref": "#/groups/15"
+      },
+      {
+        "$ref": "#/groups/17"
       },
       {
         "$ref": "#/texts/180"
       },
       {
-        "$ref": "#/texts/181"
+        "$ref": "#/groups/18"
       },
       {
-        "$ref": "#/texts/185"
+        "$ref": "#/texts/184"
       },
       {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/19"
       },
       {
-        "$ref": "#/texts/190"
+        "$ref": "#/groups/20"
       },
       {
-        "$ref": "#/texts/194"
+        "$ref": "#/texts/213"
       },
       {
-        "$ref": "#/texts/195"
+        "$ref": "#/groups/21"
       },
       {
-        "$ref": "#/texts/199"
+        "$ref": "#/groups/23"
       },
       {
-        "$ref": "#/texts/200"
+        "$ref": "#/groups/24"
       },
       {
-        "$ref": "#/texts/214"
+        "$ref": "#/groups/25"
       },
       {
-        "$ref": "#/texts/230"
+        "$ref": "#/texts/303"
       },
       {
-        "$ref": "#/groups/22"
+        "$ref": "#/texts/304"
       },
       {
-        "$ref": "#/texts/239"
+        "$ref": "#/groups/26"
       },
       {
-        "$ref": "#/texts/259"
+        "$ref": "#/texts/308"
       },
       {
-        "$ref": "#/texts/301"
+        "$ref": "#/groups/27"
       },
       {
-        "$ref": "#/texts/323"
+        "$ref": "#/groups/28"
       },
       {
-        "$ref": "#/texts/324"
-      },
-      {
-        "$ref": "#/texts/325"
-      },
-      {
-        "$ref": "#/texts/329"
-      },
-      {
-        "$ref": "#/texts/330"
-      },
-      {
-        "$ref": "#/texts/331"
-      },
-      {
-        "$ref": "#/texts/332"
+        "$ref": "#/texts/315"
       }
     ],
     "content_layer": "body",
@@ -202,19 +202,8 @@
       },
       "children": [
         {
-          "$ref": "#/texts/6"
-        }
-      ],
-      "content_layer": "body",
-      "name": "metadata",
-      "label": "unspecified"
-    },
-    {
-      "self_ref": "#/groups/1",
-      "parent": {
-        "$ref": "#/texts/14"
-      },
-      "children": [
+          "$ref": "#/texts/14"
+        },
         {
           "$ref": "#/texts/15"
         },
@@ -226,9 +215,26 @@
         },
         {
           "$ref": "#/texts/18"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/22"
         },
         {
-          "$ref": "#/texts/19"
+          "$ref": "#/texts/23"
+        },
+        {
+          "$ref": "#/texts/24"
         }
       ],
       "content_layer": "body",
@@ -238,17 +244,23 @@
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/texts/23"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/24"
-        },
         {
           "$ref": "#/texts/25"
         },
         {
           "$ref": "#/texts/26"
+        },
+        {
+          "$ref": "#/texts/27"
+        },
+        {
+          "$ref": "#/texts/28"
+        },
+        {
+          "$ref": "#/texts/29"
         }
       ],
       "content_layer": "body",
@@ -258,35 +270,21 @@
     {
       "self_ref": "#/groups/3",
       "parent": {
-        "$ref": "#/texts/27"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/28"
-        },
-        {
-          "$ref": "#/texts/29"
-        },
-        {
-          "$ref": "#/texts/30"
-        },
         {
           "$ref": "#/texts/31"
         },
         {
           "$ref": "#/texts/32"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/4",
-      "parent": {
-        "$ref": "#/texts/34"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/33"
+        },
+        {
+          "$ref": "#/texts/34"
+        },
         {
           "$ref": "#/texts/35"
         },
@@ -307,10 +305,18 @@
         },
         {
           "$ref": "#/texts/41"
-        },
-        {
-          "$ref": "#/texts/42"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/4",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/43"
         },
@@ -319,6 +325,18 @@
         },
         {
           "$ref": "#/texts/45"
+        },
+        {
+          "$ref": "#/texts/46"
+        },
+        {
+          "$ref": "#/texts/47"
+        },
+        {
+          "$ref": "#/texts/48"
+        },
+        {
+          "$ref": "#/texts/49"
         }
       ],
       "content_layer": "body",
@@ -328,18 +346,9 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/47"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/48"
-        },
-        {
-          "$ref": "#/texts/49"
-        },
-        {
-          "$ref": "#/texts/50"
-        },
         {
           "$ref": "#/texts/51"
         },
@@ -351,6 +360,15 @@
         },
         {
           "$ref": "#/texts/54"
+        },
+        {
+          "$ref": "#/texts/55"
+        },
+        {
+          "$ref": "#/texts/56"
+        },
+        {
+          "$ref": "#/texts/57"
         }
       ],
       "content_layer": "body",
@@ -360,12 +378,9 @@
     {
       "self_ref": "#/groups/6",
       "parent": {
-        "$ref": "#/texts/56"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/57"
-        },
         {
           "$ref": "#/texts/58"
         },
@@ -383,18 +398,10 @@
         },
         {
           "$ref": "#/texts/63"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/7",
-      "parent": {
-        "$ref": "#/texts/64"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/64"
+        },
         {
           "$ref": "#/texts/65"
         },
@@ -406,7 +413,18 @@
         },
         {
           "$ref": "#/texts/68"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/7",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/69"
         },
@@ -427,18 +445,10 @@
         },
         {
           "$ref": "#/texts/75"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/8",
-      "parent": {
-        "$ref": "#/texts/76"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/76"
+        },
         {
           "$ref": "#/texts/77"
         },
@@ -495,13 +505,38 @@
         },
         {
           "$ref": "#/texts/95"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/8",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/pictures/0"
         },
         {
-          "$ref": "#/texts/96"
+          "$ref": "#/pictures/1"
         },
         {
           "$ref": "#/texts/97"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "figure",
+      "label": "section"
+    },
+    {
+      "self_ref": "#/groups/9",
+      "parent": {
+        "$ref": "#/texts/97"
+      },
+      "children": [
         {
           "$ref": "#/texts/98"
         },
@@ -516,9 +551,6 @@
         },
         {
           "$ref": "#/texts/102"
-        },
-        {
-          "$ref": "#/texts/103"
         }
       ],
       "content_layer": "body",
@@ -526,31 +558,17 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/9",
+      "self_ref": "#/groups/10",
       "parent": {
         "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/pictures/0"
-        },
-        {
-          "$ref": "#/pictures/1"
+          "$ref": "#/texts/104"
         },
         {
           "$ref": "#/texts/105"
-        }
-      ],
-      "content_layer": "body",
-      "name": "figure",
-      "label": "section"
-    },
-    {
-      "self_ref": "#/groups/10",
-      "parent": {
-        "$ref": "#/texts/105"
-      },
-      "children": [
+        },
         {
           "$ref": "#/texts/106"
         },
@@ -574,9 +592,12 @@
     {
       "self_ref": "#/groups/11",
       "parent": {
-        "$ref": "#/texts/112"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/112"
+        },
         {
           "$ref": "#/texts/113"
         },
@@ -597,18 +618,13 @@
         },
         {
           "$ref": "#/texts/119"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/12",
-      "parent": {
-        "$ref": "#/texts/121"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/120"
+        },
+        {
+          "$ref": "#/texts/121"
+        },
         {
           "$ref": "#/texts/122"
         },
@@ -683,7 +699,18 @@
         },
         {
           "$ref": "#/texts/146"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/12",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/147"
         },
@@ -713,18 +740,10 @@
         },
         {
           "$ref": "#/texts/156"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/13",
-      "parent": {
-        "$ref": "#/texts/157"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/157"
+        },
         {
           "$ref": "#/texts/158"
         },
@@ -736,10 +755,18 @@
         },
         {
           "$ref": "#/texts/161"
-        },
-        {
-          "$ref": "#/texts/162"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/13",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/163"
         },
@@ -754,21 +781,6 @@
         },
         {
           "$ref": "#/texts/167"
-        },
-        {
-          "$ref": "#/texts/168"
-        },
-        {
-          "$ref": "#/texts/169"
-        },
-        {
-          "$ref": "#/texts/170"
-        },
-        {
-          "$ref": "#/texts/171"
-        },
-        {
-          "$ref": "#/texts/172"
         }
       ],
       "content_layer": "body",
@@ -778,15 +790,69 @@
     {
       "self_ref": "#/groups/14",
       "parent": {
-        "$ref": "#/texts/174"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/169"
+        },
+        {
+          "$ref": "#/texts/170"
+        },
+        {
+          "$ref": "#/texts/171"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/15",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/pictures/2"
+        },
+        {
+          "$ref": "#/pictures/3"
+        },
+        {
+          "$ref": "#/texts/173"
+        }
+      ],
+      "content_layer": "body",
+      "name": "figure",
+      "label": "section"
+    },
+    {
+      "self_ref": "#/groups/16",
+      "parent": {
+        "$ref": "#/texts/173"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/174"
+        },
         {
           "$ref": "#/texts/175"
         },
         {
           "$ref": "#/texts/176"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/17",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/177"
         },
@@ -802,79 +868,19 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/15",
-      "parent": {
-        "$ref": "#/texts/181"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/182"
-        },
-        {
-          "$ref": "#/texts/183"
-        },
-        {
-          "$ref": "#/texts/184"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/16",
+      "self_ref": "#/groups/18",
       "parent": {
         "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/pictures/2"
+          "$ref": "#/texts/181"
         },
         {
-          "$ref": "#/pictures/3"
+          "$ref": "#/texts/182"
         },
         {
-          "$ref": "#/texts/186"
-        }
-      ],
-      "content_layer": "body",
-      "name": "figure",
-      "label": "section"
-    },
-    {
-      "self_ref": "#/groups/17",
-      "parent": {
-        "$ref": "#/texts/186"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/187"
-        },
-        {
-          "$ref": "#/texts/188"
-        },
-        {
-          "$ref": "#/texts/189"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/18",
-      "parent": {
-        "$ref": "#/texts/190"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/191"
-        },
-        {
-          "$ref": "#/texts/192"
-        },
-        {
-          "$ref": "#/texts/193"
+          "$ref": "#/texts/183"
         }
       ],
       "content_layer": "body",
@@ -884,17 +890,47 @@
     {
       "self_ref": "#/groups/19",
       "parent": {
-        "$ref": "#/texts/195"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/185"
+        },
+        {
+          "$ref": "#/texts/186"
+        },
+        {
+          "$ref": "#/texts/187"
+        },
+        {
+          "$ref": "#/texts/188"
+        },
+        {
+          "$ref": "#/texts/189"
+        },
+        {
+          "$ref": "#/texts/190"
+        },
+        {
+          "$ref": "#/texts/191"
+        },
+        {
+          "$ref": "#/texts/192"
+        },
+        {
+          "$ref": "#/texts/193"
+        },
+        {
+          "$ref": "#/texts/194"
+        },
+        {
+          "$ref": "#/texts/195"
+        },
         {
           "$ref": "#/texts/196"
         },
         {
           "$ref": "#/texts/197"
-        },
-        {
-          "$ref": "#/texts/198"
         }
       ],
       "content_layer": "body",
@@ -904,9 +940,18 @@
     {
       "self_ref": "#/groups/20",
       "parent": {
-        "$ref": "#/texts/200"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/198"
+        },
+        {
+          "$ref": "#/texts/199"
+        },
+        {
+          "$ref": "#/texts/200"
+        },
         {
           "$ref": "#/texts/201"
         },
@@ -942,9 +987,6 @@
         },
         {
           "$ref": "#/texts/212"
-        },
-        {
-          "$ref": "#/texts/213"
         }
       ],
       "content_layer": "body",
@@ -953,6 +995,26 @@
     },
     {
       "self_ref": "#/groups/21",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/pictures/4"
+        },
+        {
+          "$ref": "#/pictures/5"
+        },
+        {
+          "$ref": "#/texts/214"
+        }
+      ],
+      "content_layer": "body",
+      "name": "figure",
+      "label": "section"
+    },
+    {
+      "self_ref": "#/groups/22",
       "parent": {
         "$ref": "#/texts/214"
       },
@@ -977,7 +1039,18 @@
         },
         {
           "$ref": "#/texts/221"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/23",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/222"
         },
@@ -1001,38 +1074,13 @@
         },
         {
           "$ref": "#/texts/229"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/22",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/pictures/4"
         },
         {
-          "$ref": "#/pictures/5"
+          "$ref": "#/texts/230"
         },
         {
           "$ref": "#/texts/231"
-        }
-      ],
-      "content_layer": "body",
-      "name": "figure",
-      "label": "section"
-    },
-    {
-      "self_ref": "#/groups/23",
-      "parent": {
-        "$ref": "#/texts/231"
-      },
-      "children": [
+        },
         {
           "$ref": "#/texts/232"
         },
@@ -1053,6 +1101,12 @@
         },
         {
           "$ref": "#/texts/238"
+        },
+        {
+          "$ref": "#/texts/239"
+        },
+        {
+          "$ref": "#/texts/240"
         }
       ],
       "content_layer": "body",
@@ -1062,12 +1116,9 @@
     {
       "self_ref": "#/groups/24",
       "parent": {
-        "$ref": "#/texts/239"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/240"
-        },
         {
           "$ref": "#/texts/241"
         },
@@ -1121,18 +1172,10 @@
         },
         {
           "$ref": "#/texts/258"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/25",
-      "parent": {
-        "$ref": "#/texts/259"
-      },
-      "children": [
+        },
+        {
+          "$ref": "#/texts/259"
+        },
         {
           "$ref": "#/texts/260"
         },
@@ -1198,7 +1241,18 @@
         },
         {
           "$ref": "#/texts/281"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/25",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/282"
         },
@@ -1255,6 +1309,12 @@
         },
         {
           "$ref": "#/texts/300"
+        },
+        {
+          "$ref": "#/texts/301"
+        },
+        {
+          "$ref": "#/texts/302"
         }
       ],
       "content_layer": "body",
@@ -1264,18 +1324,9 @@
     {
       "self_ref": "#/groups/26",
       "parent": {
-        "$ref": "#/texts/301"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/302"
-        },
-        {
-          "$ref": "#/texts/303"
-        },
-        {
-          "$ref": "#/texts/304"
-        },
         {
           "$ref": "#/texts/305"
         },
@@ -1284,51 +1335,6 @@
         },
         {
           "$ref": "#/texts/307"
-        },
-        {
-          "$ref": "#/texts/308"
-        },
-        {
-          "$ref": "#/texts/309"
-        },
-        {
-          "$ref": "#/texts/310"
-        },
-        {
-          "$ref": "#/texts/311"
-        },
-        {
-          "$ref": "#/texts/312"
-        },
-        {
-          "$ref": "#/texts/313"
-        },
-        {
-          "$ref": "#/texts/314"
-        },
-        {
-          "$ref": "#/texts/315"
-        },
-        {
-          "$ref": "#/texts/316"
-        },
-        {
-          "$ref": "#/texts/317"
-        },
-        {
-          "$ref": "#/texts/318"
-        },
-        {
-          "$ref": "#/texts/319"
-        },
-        {
-          "$ref": "#/texts/320"
-        },
-        {
-          "$ref": "#/texts/321"
-        },
-        {
-          "$ref": "#/texts/322"
         }
       ],
       "content_layer": "body",
@@ -1338,17 +1344,37 @@
     {
       "self_ref": "#/groups/27",
       "parent": {
-        "$ref": "#/texts/325"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/326"
+          "$ref": "#/texts/309"
         },
         {
-          "$ref": "#/texts/327"
+          "$ref": "#/texts/310"
         },
         {
-          "$ref": "#/texts/328"
+          "$ref": "#/texts/311"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/28",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/312"
+        },
+        {
+          "$ref": "#/texts/313"
+        },
+        {
+          "$ref": "#/texts/314"
         }
       ],
       "content_layer": "body",
@@ -1432,7 +1458,7 @@
     {
       "self_ref": "#/texts/6",
       "parent": {
-        "$ref": "#/groups/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1529,23 +1555,7 @@
     {
       "self_ref": "#/texts/14",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/1"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/15",
-      "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/0"
       },
       "children": [],
       "content_layer": "body",
@@ -1555,9 +1565,9 @@
       "text": "We use up to fourth-order charm fluctuations and their correlations with net baryon number, electric charge, and strangeness fluctuations, calculated within the framework of lattice QCD, to study the continuum partial pressure contributions of charmed baryons and mesons. We show that, at and below the chiral crossover temperature, these partial pressures receive enhanced contributions from experimentally unobserved charmed hadrons predicted by the Quark Model. Additionally, we demonstrate that at the chiral crossover, the Hadron Resonance Gas description breaks down, signaling the modification of open charm hadrons and thereby implying the onset of charm deconfinement. We present evidence for the survival of low-lying non-radial "
     },
     {
-      "self_ref": "#/texts/16",
+      "self_ref": "#/texts/15",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/0"
       },
       "children": [],
       "content_layer": "body",
@@ -1567,9 +1577,9 @@
       "text": "1S"
     },
     {
-      "self_ref": "#/texts/17",
+      "self_ref": "#/texts/16",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/0"
       },
       "children": [],
       "content_layer": "body",
@@ -1579,9 +1589,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/18",
+      "self_ref": "#/texts/17",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/0"
       },
       "children": [],
       "content_layer": "body",
@@ -1591,9 +1601,9 @@
       "text": "1P"
     },
     {
-      "self_ref": "#/texts/19",
+      "self_ref": "#/texts/18",
       "parent": {
-        "$ref": "#/groups/1"
+        "$ref": "#/groups/0"
       },
       "children": [],
       "content_layer": "body",
@@ -1603,7 +1613,7 @@
       "text": " hadron-like excitations above the chiral crossover, which hints at the sequential melting of charmed hadrons. Finally, we investigate the continuum partial pressure contribution of charm quark-like excitation that emerges at the chiral crossover and calculate its temperature-dependent in-medium mass."
     },
     {
-      "self_ref": "#/texts/20",
+      "self_ref": "#/texts/19",
       "parent": {
         "$ref": "#/body"
       },
@@ -1615,7 +1625,7 @@
       "text": "_set:nn stm / mktitle nologo"
     },
     {
-      "self_ref": "#/texts/21",
+      "self_ref": "#/texts/20",
       "parent": {
         "$ref": "#/body"
       },
@@ -1628,7 +1638,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/22",
+      "self_ref": "#/texts/21",
       "parent": {
         "$ref": "#/body"
       },
@@ -1640,25 +1650,9 @@
       "text": "Lattice studies in the recent years have predicted the existence of experimentally unobserved charmed resonances by calculating charm fluctuations and their correlations with other conserved quantum numbers a.k.a. generalized charm susceptibilities [BAZAVOV2014210, Sharma:2022ztl, Bazavov:2023xzm]. Recently, analysis of experimental  open charm hadron yields using the extended Statistical Hadronization Model for charm (SHMc) [ANDRONIC2019759], showed enhanced yields in the charmed baryon sector [Braun-Munzinger:2024ybd]. This enhancement is relative to the experimentally known charmed hadronic states tabulated in the Particle Data Group (PDG) records, and  therefore corroborates the existence of missing resonances in the open charm sector."
     },
     {
-      "self_ref": "#/texts/23",
+      "self_ref": "#/texts/22",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/2"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/24",
-      "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/1"
       },
       "children": [],
       "content_layer": "body",
@@ -1668,9 +1662,9 @@
       "text": "Until now, lattice QCD predictions of missing resonances have been based solely on the ratios of generalized charm susceptibilities. This approach, however, could not provide a quantitative measure of enhancement in individual quantum number channels. The reason lattice QCD studies had to resort to ratios of generalized susceptibilities rather then the susceptibilities themselves is because controlling the cutoff effects in the latter is challenging due to the relatively large charm quark mass.  In this study, for the first time, we use our continuum extrapolated lattice QCD results to explicitly determine enhancement factors at the chiral crossover temperature, "
     },
     {
-      "self_ref": "#/texts/25",
+      "self_ref": "#/texts/23",
       "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/1"
       },
       "children": [],
       "content_layer": "body",
@@ -1680,9 +1674,9 @@
       "text": "{T_{pc}=(156.5\\pm1.5)}"
     },
     {
-      "self_ref": "#/texts/26",
+      "self_ref": "#/texts/24",
       "parent": {
-        "$ref": "#/groups/2"
+        "$ref": "#/groups/1"
       },
       "children": [],
       "content_layer": "body",
@@ -1692,25 +1686,9 @@
       "text": " MeV [HotQCD:2018pds, Borsanyi:2020fev], for both the charmed baryonic and mesonic sectors."
     },
     {
-      "self_ref": "#/texts/27",
+      "self_ref": "#/texts/25",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/3"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/28",
-      "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/2"
       },
       "children": [],
       "content_layer": "body",
@@ -1720,9 +1698,9 @@
       "text": "The chiral crossover also exhibits deconfining feature in the charm quark sector, i.e. charm quarks as new degrees of freedom start appearing at or close to the pseudo-critical temperature of chiral symmetry restoration (Bazavov et al. (2024)). Clearly the appearance of charm quark degrees of freedom at "
     },
     {
-      "self_ref": "#/texts/29",
+      "self_ref": "#/texts/26",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/2"
       },
       "children": [],
       "content_layer": "body",
@@ -1732,9 +1710,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/30",
+      "self_ref": "#/texts/27",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/2"
       },
       "children": [],
       "content_layer": "body",
@@ -1744,9 +1722,9 @@
       "text": ", arising due to the disappearance of some hadronic states, will also liberate light quark degrees of freedom, although in the chiral limit this may not directly be related to the universal aspects of the chiral phase transition. The partial charm hadronic pressures start to deviate from the HRG model prediction, but not all charmed hadrons dissociate at "
     },
     {
-      "self_ref": "#/texts/31",
+      "self_ref": "#/texts/28",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/2"
       },
       "children": [],
       "content_layer": "body",
@@ -1756,9 +1734,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/32",
+      "self_ref": "#/texts/29",
       "parent": {
-        "$ref": "#/groups/3"
+        "$ref": "#/groups/2"
       },
       "children": [],
       "content_layer": "body",
@@ -1768,7 +1746,7 @@
       "text": ". Furthermore, recent lattice QCD studies provide compelling evidence for the survival of charmed hadrons above the chiral crossover temperature [Bazavov:2023xzm, Sharma:2024ucs, Sharma:2024edf]. In this paper, we investigate the gradual deconfinement of charmed hadrons by analyzing continuum extrapolated proxies for partial pressures of charmed baryons and mesons across the chiral crossover."
     },
     {
-      "self_ref": "#/texts/33",
+      "self_ref": "#/texts/30",
       "parent": {
         "$ref": "#/body"
       },
@@ -1781,25 +1759,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/34",
+      "self_ref": "#/texts/31",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/4"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/35",
-      "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1809,9 +1771,9 @@
       "text": "To project out the relevant degrees of freedom in the charm sector, one calculates the generalized susceptibilities, "
     },
     {
-      "self_ref": "#/texts/36",
+      "self_ref": "#/texts/32",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1821,9 +1783,9 @@
       "text": "{\\chi^{BQSC}_{klmn}}"
     },
     {
-      "self_ref": "#/texts/37",
+      "self_ref": "#/texts/33",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1833,9 +1795,9 @@
       "text": ", of the conserved charges: baryon number, "
     },
     {
-      "self_ref": "#/texts/38",
+      "self_ref": "#/texts/34",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1845,9 +1807,9 @@
       "text": "B"
     },
     {
-      "self_ref": "#/texts/39",
+      "self_ref": "#/texts/35",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1857,9 +1819,9 @@
       "text": ", electric charge, "
     },
     {
-      "self_ref": "#/texts/40",
+      "self_ref": "#/texts/36",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1869,9 +1831,9 @@
       "text": "Q"
     },
     {
-      "self_ref": "#/texts/41",
+      "self_ref": "#/texts/37",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1881,9 +1843,9 @@
       "text": ", strangeness, "
     },
     {
-      "self_ref": "#/texts/42",
+      "self_ref": "#/texts/38",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1893,9 +1855,9 @@
       "text": "S"
     },
     {
-      "self_ref": "#/texts/43",
+      "self_ref": "#/texts/39",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1905,9 +1867,9 @@
       "text": ", and charm, "
     },
     {
-      "self_ref": "#/texts/44",
+      "self_ref": "#/texts/40",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1917,9 +1879,9 @@
       "text": "C"
     },
     {
-      "self_ref": "#/texts/45",
+      "self_ref": "#/texts/41",
       "parent": {
-        "$ref": "#/groups/4"
+        "$ref": "#/groups/3"
       },
       "children": [],
       "content_layer": "body",
@@ -1929,7 +1891,7 @@
       "text": ". This involves taking appropriate derivatives of the total pressure,"
     },
     {
-      "self_ref": "#/texts/46",
+      "self_ref": "#/texts/42",
       "parent": {
         "$ref": "#/body"
       },
@@ -1941,25 +1903,9 @@
       "text": "\\begin{equation}\n    P=\\frac{T}{V}\\ln Z(T,V,\\hat{\\mu}_B,\\hat{\\mu}_Q,\\hat{\\mu}_S,\\hat{\\mu}_C)\n    \\; ,\n\n\\end{equation}"
     },
     {
-      "self_ref": "#/texts/47",
+      "self_ref": "#/texts/43",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/5"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/48",
-      "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -1969,9 +1915,9 @@
       "text": "which contains contributions from the total charm pressure, "
     },
     {
-      "self_ref": "#/texts/49",
+      "self_ref": "#/texts/44",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -1981,9 +1927,9 @@
       "text": "P_C"
     },
     {
-      "self_ref": "#/texts/50",
+      "self_ref": "#/texts/45",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -1993,9 +1939,9 @@
       "text": ". These derivatives are taken with respect to the chemical potentials, "
     },
     {
-      "self_ref": "#/texts/51",
+      "self_ref": "#/texts/46",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -2005,9 +1951,9 @@
       "text": "{\\hat{\\mu}_X = \\mu_X/T}"
     },
     {
-      "self_ref": "#/texts/52",
+      "self_ref": "#/texts/47",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -2017,9 +1963,9 @@
       "text": ", "
     },
     {
-      "self_ref": "#/texts/53",
+      "self_ref": "#/texts/48",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -2029,9 +1975,9 @@
       "text": "{\\forall X \\in \\{B, Q, S, C\\}}"
     },
     {
-      "self_ref": "#/texts/54",
+      "self_ref": "#/texts/49",
       "parent": {
-        "$ref": "#/groups/5"
+        "$ref": "#/groups/4"
       },
       "children": [],
       "content_layer": "body",
@@ -2041,7 +1987,7 @@
       "text": ", of the quantum number combinations one is interested in,"
     },
     {
-      "self_ref": "#/texts/55",
+      "self_ref": "#/texts/50",
       "parent": {
         "$ref": "#/body"
       },
@@ -2053,25 +1999,9 @@
       "text": "\\begin{equation} \n\t{\\chi^{BQSC}_{klmn}=\\dfrac{\\partial^{(k+l+m+n)}\\;\\;[P\\;(\\hat{\\mu}_B,\\hat{\\mu}_Q,\\hat{\\mu}_S,\\hat{\\mu}_C)\\;/T^4]}{\\partial\\hat{\\mu}^{k}_B\\;\\;\\partial\\hat{\\mu}^{l}_Q\\;\\;\\partial\\hat{\\mu}^{m}_S\\;\\;\\partial\\hat{\\mu}^{n}_C}}\\bigg|_{\\overrightarrow{\\mu}=0}\\text{,}\n\t\n\\end{equation}"
     },
     {
-      "self_ref": "#/texts/56",
+      "self_ref": "#/texts/51",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/6"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/57",
-      "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2081,9 +2011,9 @@
       "text": "where "
     },
     {
-      "self_ref": "#/texts/58",
+      "self_ref": "#/texts/52",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2093,9 +2023,9 @@
       "text": "\\vec{\\mu}=(\\mu_B, \\mu_Q, \\mu_S, \\mu_C)"
     },
     {
-      "self_ref": "#/texts/59",
+      "self_ref": "#/texts/53",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2105,9 +2035,9 @@
       "text": ". Note that "
     },
     {
-      "self_ref": "#/texts/60",
+      "self_ref": "#/texts/54",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2117,9 +2047,9 @@
       "text": "{\\chi^{BQSC}_{klmn}}"
     },
     {
-      "self_ref": "#/texts/61",
+      "self_ref": "#/texts/55",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2129,9 +2059,9 @@
       "text": " will be non-zero only for "
     },
     {
-      "self_ref": "#/texts/62",
+      "self_ref": "#/texts/56",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2141,9 +2071,9 @@
       "text": "{(k+l+m+n) \\in \\text{even}}"
     },
     {
-      "self_ref": "#/texts/63",
+      "self_ref": "#/texts/57",
       "parent": {
-        "$ref": "#/groups/6"
+        "$ref": "#/groups/5"
       },
       "children": [],
       "content_layer": "body",
@@ -2153,25 +2083,9 @@
       "text": ". In the following, if the subscript corresponding to a conserved charge is zero in the left hand side of Eq. [eq:chi], then both the corresponding superscript as well the zero subscript will be suppressed."
     },
     {
-      "self_ref": "#/texts/64",
+      "self_ref": "#/texts/58",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/7"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/65",
-      "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -2181,9 +2095,9 @@
       "text": "Generalized susceptibilities up to fourth order have been calculated on the (2+1)-flavor HISQ (Highly Improved Staggered Quark) gauge configurations generated by the HotQCD collaboration [Bollweg:2021vqf] for the physical strange to light quark mass ratio, "
     },
     {
-      "self_ref": "#/texts/66",
+      "self_ref": "#/texts/59",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -2193,9 +2107,9 @@
       "text": "{m_s/m_{l}}=27"
     },
     {
-      "self_ref": "#/texts/67",
+      "self_ref": "#/texts/60",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -2205,9 +2119,9 @@
       "text": ". The temperature scale was set using the "
     },
     {
-      "self_ref": "#/texts/68",
+      "self_ref": "#/texts/61",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/6"
       },
       "children": [],
       "content_layer": "body",
@@ -2215,6 +2129,90 @@
       "prov": [],
       "orig": "f_K",
       "text": "f_K"
+    },
+    {
+      "self_ref": "#/texts/62",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " scale [Bollweg:2021vqf]. The charm-quark sector has been treated in the quenched approximation. We use HISQ action with epsilon term for charm quark to remove ",
+      "text": " scale [Bollweg:2021vqf]. The charm-quark sector has been treated in the quenched approximation. We use HISQ action with epsilon term for charm quark to remove "
+    },
+    {
+      "self_ref": "#/texts/63",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "\\mathcal{O}((am_c)^4)",
+      "text": "\\mathcal{O}((am_c)^4)"
+    },
+    {
+      "self_ref": "#/texts/64",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " tree-level lattice artifacts [Follana:2006rc]. This setup is known to have small discretization effects for charm quark related observables [Follana:2006rc,MILC:2010pul]. The calculation of ",
+      "text": " tree-level lattice artifacts [Follana:2006rc]. This setup is known to have small discretization effects for charm quark related observables [Follana:2006rc,MILC:2010pul]. The calculation of "
+    },
+    {
+      "self_ref": "#/texts/65",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "\\chi^{BQSC}_{klmn}",
+      "text": "\\chi^{BQSC}_{klmn}"
+    },
+    {
+      "self_ref": "#/texts/66",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " involves derivatives of the pressure and on the lattice this is achieved by the unbiased stochastic estimation of various traces – consisting of inversions and derivatives  of the fermion matrices (",
+      "text": " involves derivatives of the pressure and on the lattice this is achieved by the unbiased stochastic estimation of various traces – consisting of inversions and derivatives  of the fermion matrices ("
+    },
+    {
+      "self_ref": "#/texts/67",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "D",
+      "text": "D"
+    },
+    {
+      "self_ref": "#/texts/68",
+      "parent": {
+        "$ref": "#/groups/6"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ") – using the random noise method [Mitra:2022vtf].",
+      "text": ") – using the random noise method [Mitra:2022vtf]."
     },
     {
       "self_ref": "#/texts/69",
@@ -2225,8 +2223,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " scale [Bollweg:2021vqf]. The charm-quark sector has been treated in the quenched approximation. We use HISQ action with epsilon term for charm quark to remove ",
-      "text": " scale [Bollweg:2021vqf]. The charm-quark sector has been treated in the quenched approximation. We use HISQ action with epsilon term for charm quark to remove "
+      "orig": "Lattice cutoff effects cancel to a large extent in the ratios of various generalized susceptibilities  [Bazavov:2023xzm]. These ratios, even though calculated on lattices with a finite lattice spacing, ",
+      "text": "Lattice cutoff effects cancel to a large extent in the ratios of various generalized susceptibilities  [Bazavov:2023xzm]. These ratios, even though calculated on lattices with a finite lattice spacing, "
     },
     {
       "self_ref": "#/texts/70",
@@ -2237,8 +2235,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\mathcal{O}((am_c)^4)",
-      "text": "\\mathcal{O}((am_c)^4)"
+      "orig": "a",
+      "text": "a"
     },
     {
       "self_ref": "#/texts/71",
@@ -2249,8 +2247,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " tree-level lattice artifacts [Follana:2006rc]. This setup is known to have small discretization effects for charm quark related observables [Follana:2006rc,MILC:2010pul]. The calculation of ",
-      "text": " tree-level lattice artifacts [Follana:2006rc]. This setup is known to have small discretization effects for charm quark related observables [Follana:2006rc,MILC:2010pul]. The calculation of "
+      "orig": ", are close to the continuum limit results.  Therefore, in this work we use generalized susceptibilities normalized by ",
+      "text": ", are close to the continuum limit results.  Therefore, in this work we use generalized susceptibilities normalized by "
     },
     {
       "self_ref": "#/texts/72",
@@ -2261,8 +2259,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "\\chi^{BQSC}_{klmn}",
-      "text": "\\chi^{BQSC}_{klmn}"
+      "orig": "\\chi^C_4",
+      "text": "\\chi^C_4"
     },
     {
       "self_ref": "#/texts/73",
@@ -2273,8 +2271,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " involves derivatives of the pressure and on the lattice this is achieved by the unbiased stochastic estimation of various traces – consisting of inversions and derivatives  of the fermion matrices (",
-      "text": " involves derivatives of the pressure and on the lattice this is achieved by the unbiased stochastic estimation of various traces – consisting of inversions and derivatives  of the fermion matrices ("
+      "orig": " calculated on lattices with a fixed temporal extent, ",
+      "text": " calculated on lattices with a fixed temporal extent, "
     },
     {
       "self_ref": "#/texts/74",
@@ -2285,8 +2283,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "D",
-      "text": "D"
+      "orig": "N_\\tau=8",
+      "text": "N_\\tau=8"
     },
     {
       "self_ref": "#/texts/75",
@@ -2297,113 +2295,13 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ") – using the random noise method [Mitra:2022vtf].",
-      "text": ") – using the random noise method [Mitra:2022vtf]."
-    },
-    {
-      "self_ref": "#/texts/76",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/8"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/77",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Lattice cutoff effects cancel to a large extent in the ratios of various generalized susceptibilities  [Bazavov:2023xzm]. These ratios, even though calculated on lattices with a finite lattice spacing, ",
-      "text": "Lattice cutoff effects cancel to a large extent in the ratios of various generalized susceptibilities  [Bazavov:2023xzm]. These ratios, even though calculated on lattices with a finite lattice spacing, "
-    },
-    {
-      "self_ref": "#/texts/78",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "a",
-      "text": "a"
-    },
-    {
-      "self_ref": "#/texts/79",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": ", are close to the continuum limit results.  Therefore, in this work we use generalized susceptibilities normalized by ",
-      "text": ", are close to the continuum limit results.  Therefore, in this work we use generalized susceptibilities normalized by "
-    },
-    {
-      "self_ref": "#/texts/80",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "\\chi^C_4",
-      "text": "\\chi^C_4"
-    },
-    {
-      "self_ref": "#/texts/81",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " calculated on lattices with a fixed temporal extent, ",
-      "text": " calculated on lattices with a fixed temporal extent, "
-    },
-    {
-      "self_ref": "#/texts/82",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "N_\\tau=8",
-      "text": "N_\\tau=8"
-    },
-    {
-      "self_ref": "#/texts/83",
-      "parent": {
-        "$ref": "#/groups/8"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
       "orig": ", where ",
       "text": ", where "
     },
     {
-      "self_ref": "#/texts/84",
+      "self_ref": "#/texts/76",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2413,9 +2311,9 @@
       "text": "N_\\tau=(aT)^{-1}"
     },
     {
-      "self_ref": "#/texts/85",
+      "self_ref": "#/texts/77",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2425,9 +2323,9 @@
       "text": ".   In order to understand the cut-off effects due to heavier charm quark, we used two different Lines of Constant Physics (LCPs) to tune the bare charm quark mass "
     },
     {
-      "self_ref": "#/texts/86",
+      "self_ref": "#/texts/78",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2437,9 +2335,9 @@
       "text": "am_c"
     },
     {
-      "self_ref": "#/texts/87",
+      "self_ref": "#/texts/79",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2449,9 +2347,9 @@
       "text": ".  The first LCP (LCP"
     },
     {
-      "self_ref": "#/texts/88",
+      "self_ref": "#/texts/80",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2461,9 +2359,9 @@
       "text": "_{[a]}"
     },
     {
-      "self_ref": "#/texts/89",
+      "self_ref": "#/texts/81",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2473,9 +2371,9 @@
       "text": ") corresponds to keeping the spin-averaged charmonium mass, "
     },
     {
-      "self_ref": "#/texts/90",
+      "self_ref": "#/texts/82",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2485,9 +2383,9 @@
       "text": "{(3m_{J/\\psi}+m_{\\eta_{c\\bar{c}}})/4}"
     },
     {
-      "self_ref": "#/texts/91",
+      "self_ref": "#/texts/83",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2497,9 +2395,9 @@
       "text": ", fixed to its physical value [Sharma:2022ztl]. The second LCP (LCP"
     },
     {
-      "self_ref": "#/texts/92",
+      "self_ref": "#/texts/84",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2509,9 +2407,9 @@
       "text": "_{[b]}"
     },
     {
-      "self_ref": "#/texts/93",
+      "self_ref": "#/texts/85",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2521,9 +2419,9 @@
       "text": ")  is defined by the physical (PDG) charm to strange quark mass ratio, "
     },
     {
-      "self_ref": "#/texts/94",
+      "self_ref": "#/texts/86",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2533,9 +2431,9 @@
       "text": "m_c/m_s=11.76"
     },
     {
-      "self_ref": "#/texts/95",
+      "self_ref": "#/texts/87",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2545,9 +2443,9 @@
       "text": " [ParticleDataGroup:2022pth].  Further details of the charm-quark mass tuning and parametrization can be found in [Sharma:2024ucs]. Here we use ratios of generalized susceptibilities calculated on lattices with temporal extent "
     },
     {
-      "self_ref": "#/texts/96",
+      "self_ref": "#/texts/88",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2557,9 +2455,9 @@
       "text": "N_\\tau=8"
     },
     {
-      "self_ref": "#/texts/97",
+      "self_ref": "#/texts/89",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2569,9 +2467,9 @@
       "text": " on LCP"
     },
     {
-      "self_ref": "#/texts/98",
+      "self_ref": "#/texts/90",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2581,9 +2479,9 @@
       "text": "_{[b]}"
     },
     {
-      "self_ref": "#/texts/99",
+      "self_ref": "#/texts/91",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2593,9 +2491,9 @@
       "text": " because of their relatively smaller errors.  To convert generalized susceptibilities normalized by "
     },
     {
-      "self_ref": "#/texts/100",
+      "self_ref": "#/texts/92",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2605,9 +2503,9 @@
       "text": "\\chi^C_4"
     },
     {
-      "self_ref": "#/texts/101",
+      "self_ref": "#/texts/93",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2617,9 +2515,9 @@
       "text": " into absolute numbers we use continuum extrapolated results for "
     },
     {
-      "self_ref": "#/texts/102",
+      "self_ref": "#/texts/94",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2629,9 +2527,9 @@
       "text": "\\chi^C_4"
     },
     {
-      "self_ref": "#/texts/103",
+      "self_ref": "#/texts/95",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/groups/7"
       },
       "children": [],
       "content_layer": "body",
@@ -2641,7 +2539,7 @@
       "text": ". Details of the continuum extrapolation will be given in a forthcoming  publication."
     },
     {
-      "self_ref": "#/texts/104",
+      "self_ref": "#/texts/96",
       "parent": {
         "$ref": "#/body"
       },
@@ -2654,13 +2552,13 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/105",
+      "self_ref": "#/texts/97",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/8"
       },
       "children": [
         {
-          "$ref": "#/groups/10"
+          "$ref": "#/groups/9"
         }
       ],
       "content_layer": "body",
@@ -2670,9 +2568,9 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/106",
+      "self_ref": "#/texts/98",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -2682,9 +2580,9 @@
       "text": "Comparison of QM-HRG and PDG-HRG predictions for charmed baryons [Left] and charmed mesons [Right]. "
     },
     {
-      "self_ref": "#/texts/107",
+      "self_ref": "#/texts/99",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -2694,9 +2592,9 @@
       "text": "\\Delta=100 |1-\\text{QM-HRG}/\\text{PDG-HRG}|_{T_{pc}}"
     },
     {
-      "self_ref": "#/texts/108",
+      "self_ref": "#/texts/100",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -2706,9 +2604,9 @@
       "text": ". The yellow bands represent "
     },
     {
-      "self_ref": "#/texts/109",
+      "self_ref": "#/texts/101",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -2718,9 +2616,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/110",
+      "self_ref": "#/texts/102",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/9"
       },
       "children": [],
       "content_layer": "body",
@@ -2730,7 +2628,7 @@
       "text": " with its uncertainty."
     },
     {
-      "self_ref": "#/texts/111",
+      "self_ref": "#/texts/103",
       "parent": {
         "$ref": "#/body"
       },
@@ -2743,25 +2641,9 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/112",
+      "self_ref": "#/texts/104",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/11"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/113",
-      "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2771,9 +2653,9 @@
       "text": "Hadron resonance gas model (HRG) has been successful in describing the particle abundance ratios measured in the heavy-ion experiments. It describes a non-interacting gas of hadron resonances, and therefore can be used to calculate the hadronic pressure below "
     },
     {
-      "self_ref": "#/texts/114",
+      "self_ref": "#/texts/105",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2783,9 +2665,9 @@
       "text": "{T_{pc}}"
     },
     {
-      "self_ref": "#/texts/115",
+      "self_ref": "#/texts/106",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2795,9 +2677,9 @@
       "text": " [ANDRONIC2019759]. In the Boltzmann approximation, the dimensionless partial pressures from the charmed meson, "
     },
     {
-      "self_ref": "#/texts/116",
+      "self_ref": "#/texts/107",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2807,9 +2689,9 @@
       "text": "{P^C_{M}},"
     },
     {
-      "self_ref": "#/texts/117",
+      "self_ref": "#/texts/108",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2819,9 +2701,9 @@
       "text": "  and the charmed baryon, "
     },
     {
-      "self_ref": "#/texts/118",
+      "self_ref": "#/texts/109",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2831,9 +2713,9 @@
       "text": "{P^C_{B}}"
     },
     {
-      "self_ref": "#/texts/119",
+      "self_ref": "#/texts/110",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -2843,7 +2725,7 @@
       "text": ", sectors take the following forms [Allton:2005gk]:"
     },
     {
-      "self_ref": "#/texts/120",
+      "self_ref": "#/texts/111",
       "parent": {
         "$ref": "#/body"
       },
@@ -2855,25 +2737,9 @@
       "text": "\\begin{gather}\n\t\\begin{aligned}\n\t\t{P^C_{M}(T,\\overrightarrow{\\mu})}&{=\\dfrac{1}{2\\pi^2}\\sum_{i\\in \\text{C-mesons}}g_i \\bigg(\\dfrac{m_i}{T}\\bigg)^2K_2(m_i/T)}\\\\\n\t\t\t&{\\text{cosh}(Q_i\\hat{\\mu}_Q+S_i\\hat{\\mu}_S+C_i\\hat{\\mu}_C)} \\text{ ,}\\\\\n\t\t{P^C_{B}(T,\\overrightarrow{\\mu})}&={\\dfrac{1}{2\\pi^2}\\sum_{i\\in \\text{C-baryons}}g_i \\bigg(\\dfrac{m_i}{T}\\bigg)^2K_2(m_i/T)}\\\\\n\t\t\t&{\\text{cosh}(B_i\\hat{\\mu}_B+Q_i\\hat{\\mu}_Q+S_i\\hat{\\mu}_S+C_i\\hat{\\mu}_C)} \\text{ .}\n\t\t\n\t\\end{aligned}\n\\end{gather}"
     },
     {
-      "self_ref": "#/texts/121",
+      "self_ref": "#/texts/112",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/12"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/122",
-      "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2883,9 +2749,9 @@
       "text": "In above equations, at a given temperature, the summation is over all charmed mesons/baryons (C-mesons/baryons) with masses given by "
     },
     {
-      "self_ref": "#/texts/123",
+      "self_ref": "#/texts/113",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2895,9 +2761,9 @@
       "text": "{m_i}"
     },
     {
-      "self_ref": "#/texts/124",
+      "self_ref": "#/texts/114",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2907,9 +2773,9 @@
       "text": "; degeneracy factors of the states with equal mass and same quantum numbers are represented by "
     },
     {
-      "self_ref": "#/texts/125",
+      "self_ref": "#/texts/115",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2919,9 +2785,9 @@
       "text": "{g_i}"
     },
     {
-      "self_ref": "#/texts/126",
+      "self_ref": "#/texts/116",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2931,9 +2797,9 @@
       "text": "; "
     },
     {
-      "self_ref": "#/texts/127",
+      "self_ref": "#/texts/117",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2943,9 +2809,9 @@
       "text": "{K_2(x)}"
     },
     {
-      "self_ref": "#/texts/128",
+      "self_ref": "#/texts/118",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2955,9 +2821,9 @@
       "text": " is a modified Bessel function, which for a large argument can be approximated by "
     },
     {
-      "self_ref": "#/texts/129",
+      "self_ref": "#/texts/119",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2967,9 +2833,9 @@
       "text": "{K_2(x)}\\sim\\sqrt{\\pi/2x}\\;e^{-x}\\;[1+\\mathbb{O}(x^{-1})]"
     },
     {
-      "self_ref": "#/texts/130",
+      "self_ref": "#/texts/120",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2979,9 +2845,9 @@
       "text": ". Consequently, if a charmed state under consideration is much heavier than the relevant temperature scale, such that "
     },
     {
-      "self_ref": "#/texts/131",
+      "self_ref": "#/texts/121",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2991,9 +2857,9 @@
       "text": "{m_i\\gg T}"
     },
     {
-      "self_ref": "#/texts/132",
+      "self_ref": "#/texts/122",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3003,9 +2869,9 @@
       "text": ", then the contribution to "
     },
     {
-      "self_ref": "#/texts/133",
+      "self_ref": "#/texts/123",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3015,9 +2881,9 @@
       "text": "{P_C}"
     },
     {
-      "self_ref": "#/texts/134",
+      "self_ref": "#/texts/124",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3027,9 +2893,9 @@
       "text": " from that particular state will be exponentially suppressed, e.g., the singly-charmed "
     },
     {
-      "self_ref": "#/texts/135",
+      "self_ref": "#/texts/125",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3039,9 +2905,9 @@
       "text": "{\\Lambda}_c^{+}"
     },
     {
-      "self_ref": "#/texts/136",
+      "self_ref": "#/texts/126",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3051,9 +2917,9 @@
       "text": " baryon has a PDG mass of about "
     },
     {
-      "self_ref": "#/texts/137",
+      "self_ref": "#/texts/127",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3063,9 +2929,9 @@
       "text": "2286"
     },
     {
-      "self_ref": "#/texts/138",
+      "self_ref": "#/texts/128",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3075,9 +2941,9 @@
       "text": " MeV, whereas the doubly-charmed "
     },
     {
-      "self_ref": "#/texts/139",
+      "self_ref": "#/texts/129",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3087,9 +2953,9 @@
       "text": "{\\Xi_{cc}^{++}}"
     },
     {
-      "self_ref": "#/texts/140",
+      "self_ref": "#/texts/130",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3099,9 +2965,9 @@
       "text": " baryon's mass as tabulated in PDG records is about "
     },
     {
-      "self_ref": "#/texts/141",
+      "self_ref": "#/texts/131",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3111,9 +2977,9 @@
       "text": "3621"
     },
     {
-      "self_ref": "#/texts/142",
+      "self_ref": "#/texts/132",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3123,9 +2989,9 @@
       "text": " MeV, hence at "
     },
     {
-      "self_ref": "#/texts/143",
+      "self_ref": "#/texts/133",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3135,9 +3001,9 @@
       "text": "{T_{pc}}"
     },
     {
-      "self_ref": "#/texts/144",
+      "self_ref": "#/texts/134",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3147,9 +3013,9 @@
       "text": ", the contribution to "
     },
     {
-      "self_ref": "#/texts/145",
+      "self_ref": "#/texts/135",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3159,9 +3025,9 @@
       "text": "{P^C_{B}}"
     },
     {
-      "self_ref": "#/texts/146",
+      "self_ref": "#/texts/136",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3171,9 +3037,9 @@
       "text": " from "
     },
     {
-      "self_ref": "#/texts/147",
+      "self_ref": "#/texts/137",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3183,9 +3049,9 @@
       "text": "{\\Xi_{cc}^{++}}"
     },
     {
-      "self_ref": "#/texts/148",
+      "self_ref": "#/texts/138",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3195,9 +3061,9 @@
       "text": " will be suppressed by a factor of "
     },
     {
-      "self_ref": "#/texts/149",
+      "self_ref": "#/texts/139",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3207,9 +3073,9 @@
       "text": "10^{-4}"
     },
     {
-      "self_ref": "#/texts/150",
+      "self_ref": "#/texts/140",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3219,9 +3085,9 @@
       "text": " in relation to "
     },
     {
-      "self_ref": "#/texts/151",
+      "self_ref": "#/texts/141",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3231,9 +3097,9 @@
       "text": "{\\Lambda}_c^{+}"
     },
     {
-      "self_ref": "#/texts/152",
+      "self_ref": "#/texts/142",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3243,9 +3109,9 @@
       "text": " contribution. Therefore, in the validity regime of Boltzmann approximation, substituting Eq. [eq:McBc] in Eq. [eq:chi] implies "
     },
     {
-      "self_ref": "#/texts/153",
+      "self_ref": "#/texts/143",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3255,9 +3121,9 @@
       "text": "P_C(T,\\vec{\\mu})\\approx\\chi_2^C\\approx\\chi_n^C"
     },
     {
-      "self_ref": "#/texts/154",
+      "self_ref": "#/texts/144",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3267,9 +3133,9 @@
       "text": ", for "
     },
     {
-      "self_ref": "#/texts/155",
+      "self_ref": "#/texts/145",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3279,9 +3145,9 @@
       "text": "n"
     },
     {
-      "self_ref": "#/texts/156",
+      "self_ref": "#/texts/146",
       "parent": {
-        "$ref": "#/groups/12"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -3291,25 +3157,9 @@
       "text": " even."
     },
     {
-      "self_ref": "#/texts/157",
+      "self_ref": "#/texts/147",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/13"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/158",
-      "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3319,9 +3169,9 @@
       "text": "Charm fluctuations calculated in the framework of lattice QCD can receive enhanced contributions due the existence of not-yet-discovered open-charm states. It is possible to compare this enhancement to the HRG calculations performed with two data sets. The first scenario, denoted by PDG-HRG, is based on the experimentally established states tabulated in the PDG records. The second scenario, denoted by QM-HRG, in addition to PDG states, takes into account states predicted via Quark-Model calculations [Ebert:2009ua, Ebert:2011kk, Chen:2022asf]. In the validity regime of HRG, "
     },
     {
-      "self_ref": "#/texts/159",
+      "self_ref": "#/texts/148",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3331,9 +3181,9 @@
       "text": "\\chi^{nm}_{BC}\\approx P^C_{B}"
     },
     {
-      "self_ref": "#/texts/160",
+      "self_ref": "#/texts/149",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3343,9 +3193,9 @@
       "text": ", and "
     },
     {
-      "self_ref": "#/texts/161",
+      "self_ref": "#/texts/150",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3355,9 +3205,9 @@
       "text": "P^C_{M} = P_C-P^C_{B}"
     },
     {
-      "self_ref": "#/texts/162",
+      "self_ref": "#/texts/151",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3367,9 +3217,9 @@
       "text": ". Fig. [fig:barCmesC] [Left] shows that the QM-HRG predicts a "
     },
     {
-      "self_ref": "#/texts/163",
+      "self_ref": "#/texts/152",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3379,9 +3229,9 @@
       "text": "92\\%"
     },
     {
-      "self_ref": "#/texts/164",
+      "self_ref": "#/texts/153",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3391,9 +3241,9 @@
       "text": " enhancement of the partial charmed baryon pressure at "
     },
     {
-      "self_ref": "#/texts/165",
+      "self_ref": "#/texts/154",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3403,9 +3253,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/166",
+      "self_ref": "#/texts/155",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3415,9 +3265,9 @@
       "text": " compared to the PDG-HRG expectation, whereas the predicted enhancement in the partial charmed meson pressure is only "
     },
     {
-      "self_ref": "#/texts/167",
+      "self_ref": "#/texts/156",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3427,9 +3277,9 @@
       "text": "15\\%"
     },
     {
-      "self_ref": "#/texts/168",
+      "self_ref": "#/texts/157",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3439,9 +3289,9 @@
       "text": ". These results suggest that, based on the QM-HRG predictions, the charmed baryonic sector is significantly more incomplete than the charmed mesonic sector. In recent years, the experimental discovery of various "
     },
     {
-      "self_ref": "#/texts/169",
+      "self_ref": "#/texts/158",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3451,9 +3301,9 @@
       "text": "\\Lambda_C"
     },
     {
-      "self_ref": "#/texts/170",
+      "self_ref": "#/texts/159",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3463,9 +3313,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/171",
+      "self_ref": "#/texts/160",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3475,9 +3325,9 @@
       "text": "\\Omega_C"
     },
     {
-      "self_ref": "#/texts/172",
+      "self_ref": "#/texts/161",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
@@ -3487,7 +3337,7 @@
       "text": " resonances, in particular by LHCb and Belle collaborations [Belle:2016tai,LHCb:2017uwr,LHCb:2017jym,Chen:2017gnu] have confirmed this."
     },
     {
-      "self_ref": "#/texts/173",
+      "self_ref": "#/texts/162",
       "parent": {
         "$ref": "#/body"
       },
@@ -3500,25 +3350,9 @@
       "level": 2
     },
     {
-      "self_ref": "#/texts/174",
+      "self_ref": "#/texts/163",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/14"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/175",
-      "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/13"
       },
       "children": [],
       "content_layer": "body",
@@ -3528,9 +3362,9 @@
       "text": "Charm quarks offer an advantage over the light quarks because for temperatures a few times "
     },
     {
-      "self_ref": "#/texts/176",
+      "self_ref": "#/texts/164",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/13"
       },
       "children": [],
       "content_layer": "body",
@@ -3540,9 +3374,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/177",
+      "self_ref": "#/texts/165",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/13"
       },
       "children": [],
       "content_layer": "body",
@@ -3552,9 +3386,9 @@
       "text": ", the Boltzmann approximation works for an ideal massive quark-antiquark gas [Allton:2005gk,BAZAVOV2014210]. Therefore, in this approximation, the dimensionless partial charm quark pressure, "
     },
     {
-      "self_ref": "#/texts/178",
+      "self_ref": "#/texts/166",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/13"
       },
       "children": [],
       "content_layer": "body",
@@ -3564,9 +3398,9 @@
       "text": "P^C_{q}"
     },
     {
-      "self_ref": "#/texts/179",
+      "self_ref": "#/texts/167",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/13"
       },
       "children": [],
       "content_layer": "body",
@@ -3576,7 +3410,7 @@
       "text": ", is given by,"
     },
     {
-      "self_ref": "#/texts/180",
+      "self_ref": "#/texts/168",
       "parent": {
         "$ref": "#/body"
       },
@@ -3588,25 +3422,9 @@
       "text": "\\begin{eqnarray}\n\tP^C_{q}(T,\\overrightarrow{\\mu})&=&\\dfrac{3}{\\pi^2}\\bigg(\\dfrac{m_q^C}{T}\\bigg)^2K_2(m_q^C/T)\\cdot \\nonumber \\\\\n\t&&\\text{cosh}\\bigg(\\dfrac{2}{3}\\hat{\\mu}_Q+\\dfrac{1}{3}\\hat{\\mu}_B+\\hat{\\mu}_C\\bigg) \\text { ,}\n\t\n\\end{eqnarray}"
     },
     {
-      "self_ref": "#/texts/181",
+      "self_ref": "#/texts/169",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/15"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/182",
-      "parent": {
-        "$ref": "#/groups/15"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -3616,9 +3434,9 @@
       "text": "where "
     },
     {
-      "self_ref": "#/texts/183",
+      "self_ref": "#/texts/170",
       "parent": {
-        "$ref": "#/groups/15"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -3628,9 +3446,9 @@
       "text": "m_q^C"
     },
     {
-      "self_ref": "#/texts/184",
+      "self_ref": "#/texts/171",
       "parent": {
-        "$ref": "#/groups/15"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -3640,7 +3458,7 @@
       "text": " is the pole mass of the charm quark, and the degeneracy factor is 6."
     },
     {
-      "self_ref": "#/texts/185",
+      "self_ref": "#/texts/172",
       "parent": {
         "$ref": "#/body"
       },
@@ -3653,13 +3471,13 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/186",
+      "self_ref": "#/texts/173",
       "parent": {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/15"
       },
       "children": [
         {
-          "$ref": "#/groups/17"
+          "$ref": "#/groups/16"
         }
       ],
       "content_layer": "body",
@@ -3669,9 +3487,9 @@
       "text": ""
     },
     {
-      "self_ref": "#/texts/187",
+      "self_ref": "#/texts/174",
       "parent": {
-        "$ref": "#/groups/17"
+        "$ref": "#/groups/16"
       },
       "children": [],
       "content_layer": "body",
@@ -3681,9 +3499,9 @@
       "text": "Shown are partial charmed baryon pressure [Left] and partial charmed meson pressure [Right] along with the respective QM-HRG, PDG-HRG and 1S1P-HRG (see text) predictions. The yellow bands represent "
     },
     {
-      "self_ref": "#/texts/188",
+      "self_ref": "#/texts/175",
       "parent": {
-        "$ref": "#/groups/17"
+        "$ref": "#/groups/16"
       },
       "children": [],
       "content_layer": "body",
@@ -3693,9 +3511,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/189",
+      "self_ref": "#/texts/176",
       "parent": {
-        "$ref": "#/groups/17"
+        "$ref": "#/groups/16"
       },
       "children": [],
       "content_layer": "body",
@@ -3705,25 +3523,9 @@
       "text": " with its uncertainty."
     },
     {
-      "self_ref": "#/texts/190",
+      "self_ref": "#/texts/177",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/18"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/191",
-      "parent": {
-        "$ref": "#/groups/18"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
@@ -3733,9 +3535,9 @@
       "text": "To investigate the nature of charm degrees of freedom above  "
     },
     {
-      "self_ref": "#/texts/192",
+      "self_ref": "#/texts/178",
       "parent": {
-        "$ref": "#/groups/18"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
@@ -3745,9 +3547,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/193",
+      "self_ref": "#/texts/179",
       "parent": {
-        "$ref": "#/groups/18"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
@@ -3757,7 +3559,7 @@
       "text": ", we extend the simple hadron gas model allowing the presence of partial charm quark pressure based on Ref. [Mukherjee:2015mxc],"
     },
     {
-      "self_ref": "#/texts/194",
+      "self_ref": "#/texts/180",
       "parent": {
         "$ref": "#/body"
       },
@@ -3769,25 +3571,9 @@
       "text": "\\begin{align}\n\tP_C(T,\\vec{\\mu})=P^C_{M}(T,\\vec{\\mu})+P^C_{B}(T,\\vec{\\mu})+P^C_{q}(T,\\vec{\\mu}) \\, .\n\t\n\\end{align}"
     },
     {
-      "self_ref": "#/texts/195",
+      "self_ref": "#/texts/181",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/19"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/196",
-      "parent": {
-        "$ref": "#/groups/19"
+        "$ref": "#/groups/18"
       },
       "children": [],
       "content_layer": "body",
@@ -3797,9 +3583,9 @@
       "text": "In our recent works [Bazavov:2023xzm, Sharma:2024ucs, Sharma:2024edf], we show that this model successfully passes numerous validity tests and satisfies various constraints [Bazavov:2023xzm]. In this quasi-particle model, the partial pressures of quark-, baryon- and meson-like excitations for "
     },
     {
-      "self_ref": "#/texts/197",
+      "self_ref": "#/texts/182",
       "parent": {
-        "$ref": "#/groups/19"
+        "$ref": "#/groups/18"
       },
       "children": [],
       "content_layer": "body",
@@ -3809,9 +3595,9 @@
       "text": "\\vec{\\mu}=0"
     },
     {
-      "self_ref": "#/texts/198",
+      "self_ref": "#/texts/183",
       "parent": {
-        "$ref": "#/groups/19"
+        "$ref": "#/groups/18"
       },
       "children": [],
       "content_layer": "body",
@@ -3821,7 +3607,7 @@
       "text": " can be expressed in terms of the generalized susceptibilities as follows,"
     },
     {
-      "self_ref": "#/texts/199",
+      "self_ref": "#/texts/184",
       "parent": {
         "$ref": "#/body"
       },
@@ -3833,25 +3619,9 @@
       "text": "\\begin{align}\n\tP^C_{q}&=9(\\chi^{BC}_{13}-\\chi^{BC}_{22})/2\\; , \n\t \t\\\\\n\tP^C_{B}&=(3\\chi^{BC}_{22}-\\chi^{BC}_{13})/2\\; , \n\t\\\\\n\tP^C_{M}&=\\chi^{C}_{4}+3\\chi^{BC}_{22}-4\\chi^{BC}_{13} \\; .\n\t\n\\end{align}"
     },
     {
-      "self_ref": "#/texts/200",
+      "self_ref": "#/texts/185",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/20"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/201",
-      "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3861,9 +3631,9 @@
       "text": "Note that in the validity regime of HRG, "
     },
     {
-      "self_ref": "#/texts/202",
+      "self_ref": "#/texts/186",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3873,9 +3643,9 @@
       "text": "\\chi^{BC}_{22}\\approx\\chi^{BC}_{13}"
     },
     {
-      "self_ref": "#/texts/203",
+      "self_ref": "#/texts/187",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3885,9 +3655,9 @@
       "text": ". Hence, in this phase the partial pressure contribution from quark-like excitations, "
     },
     {
-      "self_ref": "#/texts/204",
+      "self_ref": "#/texts/188",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3897,9 +3667,9 @@
       "text": "P^C_q"
     },
     {
-      "self_ref": "#/texts/205",
+      "self_ref": "#/texts/189",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3909,9 +3679,9 @@
       "text": " is, by construction, zero, and "
     },
     {
-      "self_ref": "#/texts/206",
+      "self_ref": "#/texts/190",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3921,9 +3691,9 @@
       "text": "P^C_B"
     },
     {
-      "self_ref": "#/texts/207",
+      "self_ref": "#/texts/191",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3933,9 +3703,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/208",
+      "self_ref": "#/texts/192",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3945,9 +3715,9 @@
       "text": "P^C_M"
     },
     {
-      "self_ref": "#/texts/209",
+      "self_ref": "#/texts/193",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3957,9 +3727,9 @@
       "text": " reduce to "
     },
     {
-      "self_ref": "#/texts/210",
+      "self_ref": "#/texts/194",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3969,9 +3739,9 @@
       "text": "\\chi^{BC}_{13}"
     },
     {
-      "self_ref": "#/texts/211",
+      "self_ref": "#/texts/195",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3981,9 +3751,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/212",
+      "self_ref": "#/texts/196",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -3993,9 +3763,9 @@
       "text": "\\chi^4_C-\\chi^{BC}_{13}"
     },
     {
-      "self_ref": "#/texts/213",
+      "self_ref": "#/texts/197",
       "parent": {
-        "$ref": "#/groups/20"
+        "$ref": "#/groups/19"
       },
       "children": [],
       "content_layer": "body",
@@ -4005,25 +3775,9 @@
       "text": ", respectively."
     },
     {
-      "self_ref": "#/texts/214",
+      "self_ref": "#/texts/198",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/21"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/215",
-      "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4033,9 +3787,9 @@
       "text": "Continuum estimates for charmed baryon and meson partial pressures shown in Fig. [fig:enhan] are obtained by multiplying continuum extrapolated "
     },
     {
-      "self_ref": "#/texts/216",
+      "self_ref": "#/texts/199",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4045,9 +3799,9 @@
       "text": "\\chi^C_4"
     },
     {
-      "self_ref": "#/texts/217",
+      "self_ref": "#/texts/200",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4057,9 +3811,9 @@
       "text": " values to ratios "
     },
     {
-      "self_ref": "#/texts/218",
+      "self_ref": "#/texts/201",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4069,9 +3823,9 @@
       "text": "P^C_B/P_C"
     },
     {
-      "self_ref": "#/texts/219",
+      "self_ref": "#/texts/202",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4081,9 +3835,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/220",
+      "self_ref": "#/texts/203",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4093,9 +3847,9 @@
       "text": "P^C_M/P_C"
     },
     {
-      "self_ref": "#/texts/221",
+      "self_ref": "#/texts/204",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4105,9 +3859,9 @@
       "text": "  shown in our previous work [Bazavov:2023xzm]. As mentioned earlier, these ratios, despite being calculated on a finite temporal lattice extent, are largely cut-off independent. For "
     },
     {
-      "self_ref": "#/texts/222",
+      "self_ref": "#/texts/205",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4117,9 +3871,9 @@
       "text": "T<T_{pc}"
     },
     {
-      "self_ref": "#/texts/223",
+      "self_ref": "#/texts/206",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4129,9 +3883,9 @@
       "text": ", Fig. [fig:enhan] shows a clear agreement of the QM-HRG predictions with the  partial hadron pressures calculated on the lattice. This agreement, in addition to corroborating  the validity of HRG in the low temperature phase, confirms the existence of experimentally unobserved hadronic states. In particular, at the chiral crossover, in the charmed baryonic sector, "
     },
     {
-      "self_ref": "#/texts/224",
+      "self_ref": "#/texts/207",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4141,9 +3895,9 @@
       "text": "P^C_B"
     },
     {
-      "self_ref": "#/texts/225",
+      "self_ref": "#/texts/208",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4153,9 +3907,9 @@
       "text": " calculated on the lattice is almost twice as large as the PDG-HRG expectation, whereas "
     },
     {
-      "self_ref": "#/texts/226",
+      "self_ref": "#/texts/209",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4165,9 +3919,9 @@
       "text": "P^C_M"
     },
     {
-      "self_ref": "#/texts/227",
+      "self_ref": "#/texts/210",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4177,9 +3931,9 @@
       "text": " calculated on the lattice is around "
     },
     {
-      "self_ref": "#/texts/228",
+      "self_ref": "#/texts/211",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4189,9 +3943,9 @@
       "text": "20\\%"
     },
     {
-      "self_ref": "#/texts/229",
+      "self_ref": "#/texts/212",
       "parent": {
-        "$ref": "#/groups/21"
+        "$ref": "#/groups/20"
       },
       "children": [],
       "content_layer": "body",
@@ -4201,7 +3955,7 @@
       "text": " larger than the  PDG-HRG prediction. The enhancement factors explicitly quoted in Fig. [fig:enhan] agree within errors with the enhancement predictions quoted in Fig. [fig:barCmesC]."
     },
     {
-      "self_ref": "#/texts/230",
+      "self_ref": "#/texts/213",
       "parent": {
         "$ref": "#/body"
       },
@@ -4214,13 +3968,13 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/231",
+      "self_ref": "#/texts/214",
       "parent": {
-        "$ref": "#/groups/22"
+        "$ref": "#/groups/21"
       },
       "children": [
         {
-          "$ref": "#/groups/23"
+          "$ref": "#/groups/22"
         }
       ],
       "content_layer": "body",
@@ -4228,6 +3982,210 @@
       "prov": [],
       "orig": "",
       "text": ""
+    },
+    {
+      "self_ref": "#/texts/215",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Shown is the partial pressure contribution of charm quark-like excitation above ",
+      "text": "Shown is the partial pressure contribution of charm quark-like excitation above "
+    },
+    {
+      "self_ref": "#/texts/216",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/217",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " [Left] and the temperature dependent in-medium mass of a charm quark-like excitation above ",
+      "text": " [Left] and the temperature dependent in-medium mass of a charm quark-like excitation above "
+    },
+    {
+      "self_ref": "#/texts/218",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/219",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " [Right]. The yellow bands represent ",
+      "text": " [Right]. The yellow bands represent "
+    },
+    {
+      "self_ref": "#/texts/220",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/221",
+      "parent": {
+        "$ref": "#/groups/22"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " with its uncertainty.",
+      "text": " with its uncertainty."
+    },
+    {
+      "self_ref": "#/texts/222",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Fig. [fig:Pq] [Left] shows that the partial pressure contribution to ",
+      "text": "Fig. [fig:Pq] [Left] shows that the partial pressure contribution to "
+    },
+    {
+      "self_ref": "#/texts/223",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P_C",
+      "text": "P_C"
+    },
+    {
+      "self_ref": "#/texts/224",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " from charm quark-like excitation becomes non-zero at ",
+      "text": " from charm quark-like excitation becomes non-zero at "
+    },
+    {
+      "self_ref": "#/texts/225",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/226",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", and starts increasing as a function of temperature. This increasing ",
+      "text": ", and starts increasing as a function of temperature. This increasing "
+    },
+    {
+      "self_ref": "#/texts/227",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P^C_q",
+      "text": "P^C_q"
+    },
+    {
+      "self_ref": "#/texts/228",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " results in a decreasing relative partial pressure contribution to ",
+      "text": " results in a decreasing relative partial pressure contribution to "
+    },
+    {
+      "self_ref": "#/texts/229",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P_C",
+      "text": "P_C"
+    },
+    {
+      "self_ref": "#/texts/230",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " from hadron-like excitations. At the highest temperature shown in Figs. [fig:enhan] and [fig:Pq] [Left], i.e., ",
+      "text": " from hadron-like excitations. At the highest temperature shown in Figs. [fig:enhan] and [fig:Pq] [Left], i.e., "
+    },
+    {
+      "self_ref": "#/texts/231",
+      "parent": {
+        "$ref": "#/groups/23"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "175",
+      "text": "175"
     },
     {
       "self_ref": "#/texts/232",
@@ -4238,8 +4196,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Shown is the partial pressure contribution of charm quark-like excitation above ",
-      "text": "Shown is the partial pressure contribution of charm quark-like excitation above "
+      "orig": " MeV, the relative partial pressure contributions from hadron and quark-like excitations cross. Based on this trend, it is expected that above ",
+      "text": " MeV, the relative partial pressure contributions from hadron and quark-like excitations cross. Based on this trend, it is expected that above "
     },
     {
       "self_ref": "#/texts/233",
@@ -4250,8 +4208,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
+      "orig": "T\\sim175",
+      "text": "T\\sim175"
     },
     {
       "self_ref": "#/texts/234",
@@ -4262,8 +4220,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " [Left] and the temperature dependent in-medium mass of a charm quark-like excitation above ",
-      "text": " [Left] and the temperature dependent in-medium mass of a charm quark-like excitation above "
+      "orig": " MeV, ",
+      "text": " MeV, "
     },
     {
       "self_ref": "#/texts/235",
@@ -4274,8 +4232,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
+      "orig": "P^C_q",
+      "text": "P^C_q"
     },
     {
       "self_ref": "#/texts/236",
@@ -4286,8 +4244,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " [Right]. The yellow bands represent ",
-      "text": " [Right]. The yellow bands represent "
+      "orig": " will become the dominant contribution. Therefore, eventually ",
+      "text": " will become the dominant contribution. Therefore, eventually "
     },
     {
       "self_ref": "#/texts/237",
@@ -4298,8 +4256,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
+      "orig": "P^C_B",
+      "text": "P^C_B"
     },
     {
       "self_ref": "#/texts/238",
@@ -4310,233 +4268,13 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " with its uncertainty.",
-      "text": " with its uncertainty."
-    },
-    {
-      "self_ref": "#/texts/239",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/24"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/240",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Fig. [fig:Pq] [Left] shows that the partial pressure contribution to ",
-      "text": "Fig. [fig:Pq] [Left] shows that the partial pressure contribution to "
-    },
-    {
-      "self_ref": "#/texts/241",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P_C",
-      "text": "P_C"
-    },
-    {
-      "self_ref": "#/texts/242",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " from charm quark-like excitation becomes non-zero at ",
-      "text": " from charm quark-like excitation becomes non-zero at "
-    },
-    {
-      "self_ref": "#/texts/243",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
-    },
-    {
-      "self_ref": "#/texts/244",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": ", and starts increasing as a function of temperature. This increasing ",
-      "text": ", and starts increasing as a function of temperature. This increasing "
-    },
-    {
-      "self_ref": "#/texts/245",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P^C_q",
-      "text": "P^C_q"
-    },
-    {
-      "self_ref": "#/texts/246",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " results in a decreasing relative partial pressure contribution to ",
-      "text": " results in a decreasing relative partial pressure contribution to "
-    },
-    {
-      "self_ref": "#/texts/247",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P_C",
-      "text": "P_C"
-    },
-    {
-      "self_ref": "#/texts/248",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " from hadron-like excitations. At the highest temperature shown in Figs. [fig:enhan] and [fig:Pq] [Left], i.e., ",
-      "text": " from hadron-like excitations. At the highest temperature shown in Figs. [fig:enhan] and [fig:Pq] [Left], i.e., "
-    },
-    {
-      "self_ref": "#/texts/249",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "175",
-      "text": "175"
-    },
-    {
-      "self_ref": "#/texts/250",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " MeV, the relative partial pressure contributions from hadron and quark-like excitations cross. Based on this trend, it is expected that above ",
-      "text": " MeV, the relative partial pressure contributions from hadron and quark-like excitations cross. Based on this trend, it is expected that above "
-    },
-    {
-      "self_ref": "#/texts/251",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "T\\sim175",
-      "text": "T\\sim175"
-    },
-    {
-      "self_ref": "#/texts/252",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " MeV, ",
-      "text": " MeV, "
-    },
-    {
-      "self_ref": "#/texts/253",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P^C_q",
-      "text": "P^C_q"
-    },
-    {
-      "self_ref": "#/texts/254",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " will become the dominant contribution. Therefore, eventually ",
-      "text": " will become the dominant contribution. Therefore, eventually "
-    },
-    {
-      "self_ref": "#/texts/255",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P^C_B",
-      "text": "P^C_B"
-    },
-    {
-      "self_ref": "#/texts/256",
-      "parent": {
-        "$ref": "#/groups/24"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
       "orig": " and ",
       "text": " and "
     },
     {
-      "self_ref": "#/texts/257",
+      "self_ref": "#/texts/239",
       "parent": {
-        "$ref": "#/groups/24"
+        "$ref": "#/groups/23"
       },
       "children": [],
       "content_layer": "body",
@@ -4546,9 +4284,9 @@
       "text": "P^C_M"
     },
     {
-      "self_ref": "#/texts/258",
+      "self_ref": "#/texts/240",
       "parent": {
-        "$ref": "#/groups/24"
+        "$ref": "#/groups/23"
       },
       "children": [],
       "content_layer": "body",
@@ -4558,25 +4296,9 @@
       "text": " shown in Fig. [fig:enhan] will turn around and start decreasing. At sufficiently high  temperatures partial pressure contribution from charmed hadron-like excitations will go to zero."
     },
     {
-      "self_ref": "#/texts/259",
+      "self_ref": "#/texts/241",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/25"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/260",
-      "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4586,9 +4308,9 @@
       "text": "Departure of charmed hadronic pressures from their respective QM-HRG predictions hints at a sequential melting pattern. This means that the higher excited charmed hadrons start dissociating at "
     },
     {
-      "self_ref": "#/texts/261",
+      "self_ref": "#/texts/242",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4598,9 +4320,9 @@
       "text": "T_{pc}"
     },
     {
-      "self_ref": "#/texts/262",
+      "self_ref": "#/texts/243",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4610,9 +4332,9 @@
       "text": ", whereas the ground state charmed hadrons survive inside the QGP. To put this on more solid grounds, we performed another HRG model calculation based on the low-lying, "
     },
     {
-      "self_ref": "#/texts/263",
+      "self_ref": "#/texts/244",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4622,9 +4344,9 @@
       "text": "1S"
     },
     {
-      "self_ref": "#/texts/264",
+      "self_ref": "#/texts/245",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4634,9 +4356,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/265",
+      "self_ref": "#/texts/246",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4646,9 +4368,9 @@
       "text": "1P"
     },
     {
-      "self_ref": "#/texts/266",
+      "self_ref": "#/texts/247",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4658,9 +4380,9 @@
       "text": ", charmed hadrons tabulated in [Chen:2022asf] – we label this as 1S1P-HRG. For "
     },
     {
-      "self_ref": "#/texts/267",
+      "self_ref": "#/texts/248",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4670,9 +4392,9 @@
       "text": "T_{pc}<T\\leq 166.1"
     },
     {
-      "self_ref": "#/texts/268",
+      "self_ref": "#/texts/249",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4682,9 +4404,9 @@
       "text": " MeV, both "
     },
     {
-      "self_ref": "#/texts/269",
+      "self_ref": "#/texts/250",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4694,9 +4416,9 @@
       "text": "P^C_B"
     },
     {
-      "self_ref": "#/texts/270",
+      "self_ref": "#/texts/251",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4706,9 +4428,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/271",
+      "self_ref": "#/texts/252",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4718,9 +4440,9 @@
       "text": "P^C_M"
     },
     {
-      "self_ref": "#/texts/272",
+      "self_ref": "#/texts/253",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4730,9 +4452,9 @@
       "text": " in Fig. [fig:enhan] are described by 1S1P-HRG. For "
     },
     {
-      "self_ref": "#/texts/273",
+      "self_ref": "#/texts/254",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4742,9 +4464,9 @@
       "text": "P^C_M"
     },
     {
-      "self_ref": "#/texts/274",
+      "self_ref": "#/texts/255",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4754,9 +4476,9 @@
       "text": ", both PDG-HRG and 1S1P-HRG almost overlap, and only at the highest temperatures shown in Fig. [fig:enhan] [Right] there are some visible differences. This is expected because all low-lying charmed meson states are experimentally known. In addition to low-lying 1S and 1P states, PDG-HRG contains one charmed-light meson: "
     },
     {
-      "self_ref": "#/texts/275",
+      "self_ref": "#/texts/256",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4766,9 +4488,9 @@
       "text": "D_3^*(2750)"
     },
     {
-      "self_ref": "#/texts/276",
+      "self_ref": "#/texts/257",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4778,9 +4500,9 @@
       "text": " and two charmed-strange mesons: "
     },
     {
-      "self_ref": "#/texts/277",
+      "self_ref": "#/texts/258",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4790,9 +4512,9 @@
       "text": "D_{s1}^*(2700)"
     },
     {
-      "self_ref": "#/texts/278",
+      "self_ref": "#/texts/259",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4802,9 +4524,9 @@
       "text": " and "
     },
     {
-      "self_ref": "#/texts/279",
+      "self_ref": "#/texts/260",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4814,9 +4536,9 @@
       "text": "D_{s3}^*(2860)"
     },
     {
-      "self_ref": "#/texts/280",
+      "self_ref": "#/texts/261",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4826,9 +4548,9 @@
       "text": ". We used PDG masses of "
     },
     {
-      "self_ref": "#/texts/281",
+      "self_ref": "#/texts/262",
       "parent": {
-        "$ref": "#/groups/25"
+        "$ref": "#/groups/24"
       },
       "children": [],
       "content_layer": "body",
@@ -4836,6 +4558,234 @@
       "prov": [],
       "orig": "D",
       "text": "D"
+    },
+    {
+      "self_ref": "#/texts/263",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/264",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "D^*",
+      "text": "D^*"
+    },
+    {
+      "self_ref": "#/texts/265",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", ",
+      "text": ", "
+    },
+    {
+      "self_ref": "#/texts/266",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "D^*_0",
+      "text": "D^*_0"
+    },
+    {
+      "self_ref": "#/texts/267",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " and ",
+      "text": " and "
+    },
+    {
+      "self_ref": "#/texts/268",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "D_1",
+      "text": "D_1"
+    },
+    {
+      "self_ref": "#/texts/269",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " charmed-light mesons. If chiral partners were to get degenerate at ",
+      "text": " charmed-light mesons. If chiral partners were to get degenerate at "
+    },
+    {
+      "self_ref": "#/texts/270",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/271",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ", then the scalar and axial-vector mesons would get lighter, making 1S1P-HRG curve overshoot ",
+      "text": ", then the scalar and axial-vector mesons would get lighter, making 1S1P-HRG curve overshoot "
+    },
+    {
+      "self_ref": "#/texts/272",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P^C_M",
+      "text": "P^C_M"
+    },
+    {
+      "self_ref": "#/texts/273",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " above ",
+      "text": " above "
+    },
+    {
+      "self_ref": "#/texts/274",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "T_{pc}",
+      "text": "T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/275",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ". This indicates that the charm sector is not strongly influenced by the chiral symmetry restoration. This is also in line with studies of screening masses for charmed parity partners, which indicate that unlike in the light quark sector the charmed screening masses  become almost degenerate only at temperatures above ",
+      "text": ". This indicates that the charm sector is not strongly influenced by the chiral symmetry restoration. This is also in line with studies of screening masses for charmed parity partners, which indicate that unlike in the light quark sector the charmed screening masses  become almost degenerate only at temperatures above "
+    },
+    {
+      "self_ref": "#/texts/276",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "2T_{pc}",
+      "text": "2T_{pc}"
+    },
+    {
+      "self_ref": "#/texts/277",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " [Bazavov:2014cta]. Similar observation holds for the charmed-strange mesonic sector. In the charmed baryonic sector, after departure from 1S1P-HRG, for the highest two temperatures, PDG-HRG prediction can very well describe ",
+      "text": " [Bazavov:2014cta]. Similar observation holds for the charmed-strange mesonic sector. In the charmed baryonic sector, after departure from 1S1P-HRG, for the highest two temperatures, PDG-HRG prediction can very well describe "
+    },
+    {
+      "self_ref": "#/texts/278",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P^C_B",
+      "text": "P^C_B"
+    },
+    {
+      "self_ref": "#/texts/279",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " in Fig. [fig:enhan] [Left]. The fact that 1S1P-HRG lies above PDG-HRG for ",
+      "text": " in Fig. [fig:enhan] [Left]. The fact that 1S1P-HRG lies above PDG-HRG for "
+    },
+    {
+      "self_ref": "#/texts/280",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "formula",
+      "prov": [],
+      "orig": "P^C_B",
+      "text": "P^C_B"
+    },
+    {
+      "self_ref": "#/texts/281",
+      "parent": {
+        "$ref": "#/groups/24"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " indicates that there are many low-lying and therefore thermodynamically dominant charmed baryons missing from the PDG record.",
+      "text": " indicates that there are many low-lying and therefore thermodynamically dominant charmed baryons missing from the PDG record."
     },
     {
       "self_ref": "#/texts/282",
@@ -4846,8 +4796,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ", ",
-      "text": ", "
+      "orig": "In the coexistence phase of charmed hadron and quark-like excitations, ",
+      "text": "In the coexistence phase of charmed hadron and quark-like excitations, "
     },
     {
       "self_ref": "#/texts/283",
@@ -4858,8 +4808,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "D^*",
-      "text": "D^*"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/284",
@@ -4870,8 +4820,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ", ",
-      "text": ", "
+      "orig": " in Eq. [eq:Qc] becomes temperature dependent and can be interpreted as the mass of a quasi-particle with quantum numbers of charm quark. Given ",
+      "text": " in Eq. [eq:Qc] becomes temperature dependent and can be interpreted as the mass of a quasi-particle with quantum numbers of charm quark. Given "
     },
     {
       "self_ref": "#/texts/285",
@@ -4882,8 +4832,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "D^*_0",
-      "text": "D^*_0"
+      "orig": "P^C_q(T)",
+      "text": "P^C_q(T)"
     },
     {
       "self_ref": "#/texts/286",
@@ -4894,8 +4844,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " and ",
-      "text": " and "
+      "orig": " as a function of temperature, one can solve Eq. [eq:Qc] at each temperature and obtain temperature dependence of ",
+      "text": " as a function of temperature, one can solve Eq. [eq:Qc] at each temperature and obtain temperature dependence of "
     },
     {
       "self_ref": "#/texts/287",
@@ -4906,8 +4856,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "D_1",
-      "text": "D_1"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/288",
@@ -4918,8 +4868,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " charmed-light mesons. If chiral partners were to get degenerate at ",
-      "text": " charmed-light mesons. If chiral partners were to get degenerate at "
+      "orig": ". In Fig. [fig:Pq] [Right], at each temperature, the error on ",
+      "text": ". In Fig. [fig:Pq] [Right], at each temperature, the error on "
     },
     {
       "self_ref": "#/texts/289",
@@ -4930,8 +4880,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/290",
@@ -4942,8 +4892,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ", then the scalar and axial-vector mesons would get lighter, making 1S1P-HRG curve overshoot ",
-      "text": ", then the scalar and axial-vector mesons would get lighter, making 1S1P-HRG curve overshoot "
+      "orig": " is the standard deviation of ",
+      "text": " is the standard deviation of "
     },
     {
       "self_ref": "#/texts/291",
@@ -4954,8 +4904,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "P^C_M",
-      "text": "P^C_M"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/292",
@@ -4966,8 +4916,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " above ",
-      "text": " above "
+      "orig": " values obtained after solving Eq. [eq:Qc] for ",
+      "text": " values obtained after solving Eq. [eq:Qc] for "
     },
     {
       "self_ref": "#/texts/293",
@@ -4978,8 +4928,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "T_{pc}",
-      "text": "T_{pc}"
+      "orig": "50",
+      "text": "50"
     },
     {
       "self_ref": "#/texts/294",
@@ -4990,8 +4940,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ". This indicates that the charm sector is not strongly influenced by the chiral symmetry restoration. This is also in line with studies of screening masses for charmed parity partners, which indicate that unlike in the light quark sector the charmed screening masses  become almost degenerate only at temperatures above ",
-      "text": ". This indicates that the charm sector is not strongly influenced by the chiral symmetry restoration. This is also in line with studies of screening masses for charmed parity partners, which indicate that unlike in the light quark sector the charmed screening masses  become almost degenerate only at temperatures above "
+      "orig": " fake Gaussian samples. Fig. [fig:Pq] [Right] shows that at ",
+      "text": " fake Gaussian samples. Fig. [fig:Pq] [Right] shows that at "
     },
     {
       "self_ref": "#/texts/295",
@@ -5002,8 +4952,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "2T_{pc}",
-      "text": "2T_{pc}"
+      "orig": "T=162.4",
+      "text": "T=162.4"
     },
     {
       "self_ref": "#/texts/296",
@@ -5014,8 +4964,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " [Bazavov:2014cta]. Similar observation holds for the charmed-strange mesonic sector. In the charmed baryonic sector, after departure from 1S1P-HRG, for the highest two temperatures, PDG-HRG prediction can very well describe ",
-      "text": " [Bazavov:2014cta]. Similar observation holds for the charmed-strange mesonic sector. In the charmed baryonic sector, after departure from 1S1P-HRG, for the highest two temperatures, PDG-HRG prediction can very well describe "
+      "orig": " MeV, ",
+      "text": " MeV, "
     },
     {
       "self_ref": "#/texts/297",
@@ -5026,8 +4976,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "P^C_B",
-      "text": "P^C_B"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/298",
@@ -5038,8 +4988,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " in Fig. [fig:enhan] [Left]. The fact that 1S1P-HRG lies above PDG-HRG for ",
-      "text": " in Fig. [fig:enhan] [Left]. The fact that 1S1P-HRG lies above PDG-HRG for "
+      "orig": " is around the mass of D-meson, and starts decreasing with temperature. Quasi-particle model in Eq. [eq:Pmodel] considers a non-interacting gas of charmed hadron and quark-like excitations, but the temperature dependence of ",
+      "text": " is around the mass of D-meson, and starts decreasing with temperature. Quasi-particle model in Eq. [eq:Pmodel] considers a non-interacting gas of charmed hadron and quark-like excitations, but the temperature dependence of "
     },
     {
       "self_ref": "#/texts/299",
@@ -5050,8 +5000,8 @@
       "content_layer": "body",
       "label": "formula",
       "prov": [],
-      "orig": "P^C_B",
-      "text": "P^C_B"
+      "orig": "m^C_q",
+      "text": "m^C_q"
     },
     {
       "self_ref": "#/texts/300",
@@ -5062,257 +5012,13 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " indicates that there are many low-lying and therefore thermodynamically dominant charmed baryons missing from the PDG record.",
-      "text": " indicates that there are many low-lying and therefore thermodynamically dominant charmed baryons missing from the PDG record."
-    },
-    {
-      "self_ref": "#/texts/301",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/26"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/302",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "In the coexistence phase of charmed hadron and quark-like excitations, ",
-      "text": "In the coexistence phase of charmed hadron and quark-like excitations, "
-    },
-    {
-      "self_ref": "#/texts/303",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/304",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " in Eq. [eq:Qc] becomes temperature dependent and can be interpreted as the mass of a quasi-particle with quantum numbers of charm quark. Given ",
-      "text": " in Eq. [eq:Qc] becomes temperature dependent and can be interpreted as the mass of a quasi-particle with quantum numbers of charm quark. Given "
-    },
-    {
-      "self_ref": "#/texts/305",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "P^C_q(T)",
-      "text": "P^C_q(T)"
-    },
-    {
-      "self_ref": "#/texts/306",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " as a function of temperature, one can solve Eq. [eq:Qc] at each temperature and obtain temperature dependence of ",
-      "text": " as a function of temperature, one can solve Eq. [eq:Qc] at each temperature and obtain temperature dependence of "
-    },
-    {
-      "self_ref": "#/texts/307",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/308",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": ". In Fig. [fig:Pq] [Right], at each temperature, the error on ",
-      "text": ". In Fig. [fig:Pq] [Right], at each temperature, the error on "
-    },
-    {
-      "self_ref": "#/texts/309",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/310",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " is the standard deviation of ",
-      "text": " is the standard deviation of "
-    },
-    {
-      "self_ref": "#/texts/311",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/312",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " values obtained after solving Eq. [eq:Qc] for ",
-      "text": " values obtained after solving Eq. [eq:Qc] for "
-    },
-    {
-      "self_ref": "#/texts/313",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "50",
-      "text": "50"
-    },
-    {
-      "self_ref": "#/texts/314",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " fake Gaussian samples. Fig. [fig:Pq] [Right] shows that at ",
-      "text": " fake Gaussian samples. Fig. [fig:Pq] [Right] shows that at "
-    },
-    {
-      "self_ref": "#/texts/315",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "T=162.4",
-      "text": "T=162.4"
-    },
-    {
-      "self_ref": "#/texts/316",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " MeV, ",
-      "text": " MeV, "
-    },
-    {
-      "self_ref": "#/texts/317",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/318",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": " is around the mass of D-meson, and starts decreasing with temperature. Quasi-particle model in Eq. [eq:Pmodel] considers a non-interacting gas of charmed hadron and quark-like excitations, but the temperature dependence of ",
-      "text": " is around the mass of D-meson, and starts decreasing with temperature. Quasi-particle model in Eq. [eq:Pmodel] considers a non-interacting gas of charmed hadron and quark-like excitations, but the temperature dependence of "
-    },
-    {
-      "self_ref": "#/texts/319",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "formula",
-      "prov": [],
-      "orig": "m^C_q",
-      "text": "m^C_q"
-    },
-    {
-      "self_ref": "#/texts/320",
-      "parent": {
-        "$ref": "#/groups/26"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
       "orig": " encodes the in-medium interactions. In the non-interacting quark gas limit, ",
       "text": " encodes the in-medium interactions. In the non-interacting quark gas limit, "
     },
     {
-      "self_ref": "#/texts/321",
+      "self_ref": "#/texts/301",
       "parent": {
-        "$ref": "#/groups/26"
+        "$ref": "#/groups/25"
       },
       "children": [],
       "content_layer": "body",
@@ -5322,9 +5028,9 @@
       "text": "m^C_q"
     },
     {
-      "self_ref": "#/texts/322",
+      "self_ref": "#/texts/302",
       "parent": {
-        "$ref": "#/groups/26"
+        "$ref": "#/groups/25"
       },
       "children": [],
       "content_layer": "body",
@@ -5334,7 +5040,7 @@
       "text": " will become the pole mass of charm quark."
     },
     {
-      "self_ref": "#/texts/323",
+      "self_ref": "#/texts/303",
       "parent": {
         "$ref": "#/body"
       },
@@ -5347,7 +5053,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/324",
+      "self_ref": "#/texts/304",
       "parent": {
         "$ref": "#/body"
       },
@@ -5359,25 +5065,9 @@
       "text": "In this work, for the first time, we showed that in the low temperature phase HRG calculations agree with various continuum extrapolated generalized susceptibilities of charm calculated in the framework of lattice QCD when adding experimentally unobserved charmed hadrons, predicted by the Quark Model calculations, to the HRG model spectrum. Our previous studies, predicting the existence of missing charmed resonances, utilised ratios of various generalized susceptibilities. We showed that continuum extrapolated partial pressures of charmed baryons and mesons calculated on the lattice receive enhanced contributions from these missing resonances. We concluded that the charmed baryon sector is significantly more incomplete than the charmed meson sector."
     },
     {
-      "self_ref": "#/texts/325",
+      "self_ref": "#/texts/305",
       "parent": {
-        "$ref": "#/body"
-      },
-      "children": [
-        {
-          "$ref": "#/groups/27"
-        }
-      ],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "",
-      "text": ""
-    },
-    {
-      "self_ref": "#/texts/326",
-      "parent": {
-        "$ref": "#/groups/27"
+        "$ref": "#/groups/26"
       },
       "children": [],
       "content_layer": "body",
@@ -5387,9 +5077,9 @@
       "text": "We showed that above chiral crossover, the charm pressure can be decomposed into partial pressures of charm quark, charmed mesons, and charmed baryon-like excitations. At the highest temperature, "
     },
     {
-      "self_ref": "#/texts/327",
+      "self_ref": "#/texts/306",
       "parent": {
-        "$ref": "#/groups/27"
+        "$ref": "#/groups/26"
       },
       "children": [],
       "content_layer": "body",
@@ -5399,9 +5089,9 @@
       "text": "T \\sim 176"
     },
     {
-      "self_ref": "#/texts/328",
+      "self_ref": "#/texts/307",
       "parent": {
-        "$ref": "#/groups/27"
+        "$ref": "#/groups/26"
       },
       "children": [],
       "content_layer": "body",
@@ -5411,7 +5101,7 @@
       "text": " MeV, studied by us, the charm pressure receives equal contributions from charmed hadrons and charm quark, indicating that charmed hadrons can exist in Quark Gluon Plasma (QGP)."
     },
     {
-      "self_ref": "#/texts/329",
+      "self_ref": "#/texts/308",
       "parent": {
         "$ref": "#/body"
       },
@@ -5424,31 +5114,90 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/330",
+      "self_ref": "#/texts/309",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/27"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "This work was supported by The Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) - Project number 315477589-TRR 211, ”Strong interaction matter under extreme conditions”. This material is based upon work supported by The U.S. Department of Energy, Office of Science, Office of Nuclear Physics through Contract No. DE-SC0012704 and the Topical Collaboration in Nuclear Theory Heavy-Flavor Theory (HEFTY) for QCD Matter. The authors gratefully acknowledge the computing time and support provided to them on the high-performance computer Noctua 2 at the NHR Center PC2 under the project name: hpc-prf-cfpd. These are funded by the Federal Ministry of Education and Research and the state governments participating on the basis of the resolutions of the GWK for the national high-performance computing at universities (www.nhr-verein.de/unsere-partner). Numerical calculations have also been performed on the GPU-cluster at Bielefeld University, Germany. We thank the Bielefeld HPC.NRW team for their support.",
-      "text": "This work was supported by The Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) - Project number 315477589-TRR 211, ”Strong interaction matter under extreme conditions”. This material is based upon work supported by The U.S. Department of Energy, Office of Science, Office of Nuclear Physics through Contract No. DE-SC0012704 and the Topical Collaboration in Nuclear Theory Heavy-Flavor Theory (HEFTY) for QCD Matter. The authors gratefully acknowledge the computing time and support provided to them on the high-performance computer Noctua 2 at the NHR Center PC2 under the project name: hpc-prf-cfpd. These are funded by the Federal Ministry of Education and Research and the state governments participating on the basis of the resolutions of the GWK for the national high-performance computing at universities (www.nhr-verein.de/unsere-partner). Numerical calculations have also been performed on the GPU-cluster at Bielefeld University, Germany. We thank the Bielefeld HPC.NRW team for their support."
+      "orig": "This work was supported by The Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) - Project number 315477589-TRR 211, ”Strong interaction matter under extreme conditions”. This material is based upon work supported by The U.S. Department of Energy, Office of Science, Office of Nuclear Physics through Contract No. DE-SC0012704 and the Topical Collaboration in Nuclear Theory ",
+      "text": "This work was supported by The Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) - Project number 315477589-TRR 211, ”Strong interaction matter under extreme conditions”. This material is based upon work supported by The U.S. Department of Energy, Office of Science, Office of Nuclear Physics through Contract No. DE-SC0012704 and the Topical Collaboration in Nuclear Theory "
     },
     {
-      "self_ref": "#/texts/331",
+      "self_ref": "#/texts/310",
       "parent": {
-        "$ref": "#/body"
+        "$ref": "#/groups/27"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "All computations in this work were performed using SIMULATeQCD code  [HotQCD:2023ghu]. All the HRG calculations were performed using the AnalysisToolbox code developed by the HotQCD Collaboration [Clarke:2023sfy].",
-      "text": "All computations in this work were performed using SIMULATeQCD code  [HotQCD:2023ghu]. All the HRG calculations were performed using the AnalysisToolbox code developed by the HotQCD Collaboration [Clarke:2023sfy]."
+      "orig": "Heavy-Flavor Theory (HEFTY) for QCD Matter",
+      "text": "Heavy-Flavor Theory (HEFTY) for QCD Matter",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
-      "self_ref": "#/texts/332",
+      "self_ref": "#/texts/311",
+      "parent": {
+        "$ref": "#/groups/27"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ". The authors gratefully acknowledge the computing time and support provided to them on the high-performance computer Noctua 2 at the NHR Center PC2 under the project name: hpc-prf-cfpd. These are funded by the Federal Ministry of Education and Research and the state governments participating on the basis of the resolutions of the GWK for the national high-performance computing at universities (www.nhr-verein.de/unsere-partner). Numerical calculations have also been performed on the GPU-cluster at Bielefeld University, Germany. We thank the Bielefeld HPC.NRW team for their support.",
+      "text": ". The authors gratefully acknowledge the computing time and support provided to them on the high-performance computer Noctua 2 at the NHR Center PC2 under the project name: hpc-prf-cfpd. These are funded by the Federal Ministry of Education and Research and the state governments participating on the basis of the resolutions of the GWK for the national high-performance computing at universities (www.nhr-verein.de/unsere-partner). Numerical calculations have also been performed on the GPU-cluster at Bielefeld University, Germany. We thank the Bielefeld HPC.NRW team for their support."
+    },
+    {
+      "self_ref": "#/texts/312",
+      "parent": {
+        "$ref": "#/groups/28"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "All computations in this work were performed using ",
+      "text": "All computations in this work were performed using "
+    },
+    {
+      "self_ref": "#/texts/313",
+      "parent": {
+        "$ref": "#/groups/28"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "code",
+      "prov": [],
+      "orig": "SIMULATeQCD",
+      "text": "SIMULATeQCD",
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "code_language": "unknown"
+    },
+    {
+      "self_ref": "#/texts/314",
+      "parent": {
+        "$ref": "#/groups/28"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " code  [HotQCD:2023ghu]. All the HRG calculations were performed using the AnalysisToolbox code developed by the HotQCD Collaboration [Clarke:2023sfy].",
+      "text": " code  [HotQCD:2023ghu]. All the HRG calculations were performed using the AnalysisToolbox code developed by the HotQCD Collaboration [Clarke:2023sfy]."
+    },
+    {
+      "self_ref": "#/texts/315",
       "parent": {
         "$ref": "#/body"
       },
@@ -5464,7 +5213,7 @@
     {
       "self_ref": "#/pictures/0",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -5472,7 +5221,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/105"
+          "$ref": "#/texts/97"
         }
       ],
       "references": [],
@@ -5491,7 +5240,7 @@
     {
       "self_ref": "#/pictures/1",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -5514,7 +5263,7 @@
     {
       "self_ref": "#/pictures/2",
       "parent": {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
@@ -5522,7 +5271,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/186"
+          "$ref": "#/texts/173"
         }
       ],
       "references": [],
@@ -5541,7 +5290,7 @@
     {
       "self_ref": "#/pictures/3",
       "parent": {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
@@ -5564,7 +5313,7 @@
     {
       "self_ref": "#/pictures/4",
       "parent": {
-        "$ref": "#/groups/22"
+        "$ref": "#/groups/21"
       },
       "children": [],
       "content_layer": "body",
@@ -5572,7 +5321,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/231"
+          "$ref": "#/texts/214"
         }
       ],
       "references": [],
@@ -5591,7 +5340,7 @@
     {
       "self_ref": "#/pictures/5",
       "parent": {
-        "$ref": "#/groups/22"
+        "$ref": "#/groups/21"
       },
       "children": [],
       "content_layer": "body",

@@ -7,11 +7,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 from docling_core.types.doc.document import (
+    DocItemLabel,
     DoclingDocument,
+    InlineGroup,
+    NodeItem,
     RichTableCell,
     TableCell,
     TableData,
     TableItem,
+    TextItem,
 )
 
 from docling.backend.latex.constants import (
@@ -38,11 +42,41 @@ try:  # pragma: no cover - import-time guard
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
+# A rule after the header rows of a table.
+_HEADER_RULES = frozenset(["hline", "midrule"])
+
+
+def _header_rows(rule_rows: list[int], num_rows: int) -> int:
+    """The rows before the first rule between rows are the header.
+
+    This is the layout of `\\hline A & B \\ \\hline 1 & 2 \\ \\hline` and of booktabs
+    tables. A rule after the last row ends no header.
+    """
+    first = rule_rows[0] if rule_rows else 0
+    return first if first < num_rows else 0
+
+
 # macroname -> (is_col_span, span_arg_idx, content_arg_idx, clamp_limit)
 _SPAN_MACRO_SPECS: dict[str, tuple[bool, int, int, int]] = {
     "multicolumn": (True, 0, 2, MAX_COLSPAN),
     "multirow": (False, 1, 5, MAX_ROWSPAN),
 }
+
+
+def _rich_cell_text(doc: DoclingDocument, group: NodeItem) -> str:
+    """The plain text of a rich cell, with each formula as ``$...$``, as in DOCX."""
+
+    def text_of(item: NodeItem) -> str:
+        if isinstance(item, TextItem):
+            if item.label == DocItemLabel.FORMULA:
+                return f"${item.text}$"
+            return item.text
+        separator = "" if isinstance(item, InlineGroup) else " "
+        return separator.join(
+            text for ref in item.children if (text := text_of(ref.resolve(doc)))
+        )
+
+    return text_of(group).strip()
 
 
 @dataclass
@@ -56,6 +90,7 @@ class TableHelperMixin:
 
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _contains_math(self, nodes: list) -> bool: ...
+        def _contains_runs(self, nodes: list) -> bool: ...
         def _process_nodes(
             self, nodes: Any, doc: DoclingDocument, parent: Any
         ) -> None: ...
@@ -186,9 +221,10 @@ class TableHelperMixin:
             nonlocal pending_col_span, pending_row_span, has_span_macro
             col_span = pending_col_span
             row_span = pending_row_span
+            # Inline math, formatting, code and links need the items of a rich cell.
             rich_nodes = (
                 current_cell_nodes.copy()
-                if self._contains_math(current_cell_nodes)
+                if self._contains_runs(current_cell_nodes)
                 else None
             )
             text = (
@@ -236,7 +272,11 @@ class TableHelperMixin:
         if node.nodelist is None:
             return None
 
+        # The row count at each \hline or \midrule between rows: see `_header_rows`.
+        rule_rows: list[int] = []
         for n in node.nodelist:
+            if self._ends_header(n, rows, current_row, current_cell_nodes):
+                rule_rows.append(len(rows))
             if isinstance(n, LatexMacroNode):
                 self._process_table_macro_node(
                     n,
@@ -276,6 +316,7 @@ class TableHelperMixin:
             return None
 
         num_rows = len(rows)
+        header_rows = _header_rows(rule_rows, num_rows)
         # Columns to the right of the last cell that starts in them hold no
         # cell of their own, so a span wider than the table does not widen it.
         num_cols = min(
@@ -330,6 +371,7 @@ class TableHelperMixin:
 
                 cell.row_span = end_row - i
                 cell.col_span = end_col - j
+                cell.column_header = i < header_rows
                 cell.start_row_offset_idx = i
                 cell.start_col_offset_idx = j
                 cell.end_row_offset_idx = end_row
@@ -352,6 +394,28 @@ class TableHelperMixin:
             rich_cells=rich_cells,
         )
 
+    @classmethod
+    def _ends_header(
+        cls, node: Any, rows: list, current_row: list, cell_nodes: list[Any]
+    ) -> bool:
+        """Whether ``node`` is a rule between rows, after at least one row."""
+        return (
+            isinstance(node, LatexMacroNode)
+            and node.macroname in _HEADER_RULES
+            and bool(rows)
+            and not current_row
+            and not cls._has_content(cell_nodes)
+        )
+
+    @staticmethod
+    def _has_content(nodes: list[Any]) -> bool:
+        """Whether the nodes are more than whitespace and comments."""
+        return not all(
+            isinstance(n, LatexCommentNode)
+            or (isinstance(n, LatexCharsNode) and not n.chars.strip())
+            for n in nodes
+        )
+
     def _add_rich_table_cells(
         self, parsed: ParsedTable, doc: DoclingDocument, table: TableItem
     ) -> None:
@@ -361,6 +425,6 @@ class TableHelperMixin:
             cell = table.data.table_cells[index]
             table.data.table_cells[index] = RichTableCell(
                 **cell.model_dump(exclude={"text"}),
-                text="",
+                text=_rich_cell_text(doc, cell_group),
                 ref=cell_group.get_ref(),
             )

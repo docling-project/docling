@@ -6,7 +6,7 @@ This is an ordinary paragraph of prose describing how the parser works. It uses 
 
 ### Case B - prose with one inline monospaced word
 
-Call the printf function to print formatted output to standard out.
+Call the `printf` function to print formatted output to standard out.
 
 ### Case C - paragraph in 'Source Code' style
 

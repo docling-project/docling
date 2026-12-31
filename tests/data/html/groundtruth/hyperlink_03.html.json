@@ -299,8 +299,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "with some links ",
-      "text": "with some links ",
+      "orig": "with some links",
+      "text": "with some links",
       "hyperlink": "/some_links.html"
     },
     {
@@ -312,8 +312,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and more text.",
-      "text": "and more text."
+      "orig": " and more text.",
+      "text": " and more text."
     },
     {
       "self_ref": "#/texts/11",

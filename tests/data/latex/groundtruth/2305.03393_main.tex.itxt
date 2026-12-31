@@ -1,6 +1,6 @@
 item-0 at level 0: unspecified: group _root_
-  item-1 at level 1: unspecified: group metadata
-    item-2 at level 2: title: Optimized Table Tokenization for Table Structure Recognition
+  item-1 at level 1: title: Optimized Table Tokenization for Table Structure Recognition
+  item-2 at level 1: unspecified: group metadata
     item-3 at level 2: unspecified: group authors
       item-4 at level 3: text: Maksym Lysak0000-0002-3723-6960
       item-5 at level 3: text: Ahmed Nassar0000-0002-9468-0822
@@ -21,85 +21,201 @@ item-0 at level 0: unspecified: group _root_
     item-20 at level 2: caption: Comparison between HTML and OTSL ... ersus a fixed length of rows in OTSL).
     item-21 at level 2: picture
       item-21 at level 3: caption: Comparison between HTML and OTSL table structure representation: (A) table-example with complex row and column headers, including a 2D empty span, (B) minimal graphical representation of table structure using rectangular layout, (C) HTML representation, (D) OTSL representation. This example demonstrates many of the key-features of OTSL, namely its reduced vocabulary size (12 versus 5 in this case), its reduced sequence length (55 versus 30) and a enhanced internal structure (variable token sequence length per row in HTML versus a fixed length of rows in OTSL).
-  item-22 at level 1: text: In modern document understanding ... 9res2tim,xue2021tgrnet,GTE,PubTabNet].
-  item-23 at level 1: text: Recently emerging SOTA methods f ... d-truth representation format for TSR.
-  item-24 at level 1: text: While the majority of research i ... this model to perform our experiments.
-  item-25 at level 1: text: The main contribution of this pa ... TSLvHTML_show], in comparison to HTML.
-  item-26 at level 1: text: The paper is structured as follo ... work and outline next potential steps.
-  item-27 at level 1: section_header: Related Work
-  item-28 at level 1: text: Approaches to formalize the logi ... ly valid (let alone correct) sequence.
-  item-29 at level 1: text: Within the Im2Seq method, we fin ... eparate OCR module to extract content.
-  item-30 at level 1: text: Im2Seq approaches have shown to  ... l network architectures for this task.
-  item-31 at level 1: section_header: Problem Statement
-  item-32 at level 1: text: All known Im2Seq based models fo ... initions in the HTML token vocabulary.
-  item-33 at level 1: section: group figure
-    item-34 at level 2: caption: Frequency of tokens in HTML and OTSL as they appear in PubTabNet.
-    item-35 at level 2: picture
-      item-35 at level 3: caption: Frequency of tokens in HTML and OTSL as they appear in PubTabNet.
-  item-36 at level 1: text: Obviously, HTML and other genera ... or models to learn the HTML structure.
-  item-37 at level 1: paragraph: Additionally, it would be desira ... ces is non-trivial or even impossible.
-  item-38 at level 1: paragraph: In a valid HTML table, the token ... rules, simply to deliver valid output.
-  item-39 at level 1: text: In practice, we observe two majo ... ion or matching of table cell content.
-  item-40 at level 1: section_header: Optimised Table Structure Language
-  item-41 at level 1: text: To mitigate the issues with HTML ...  time in the TableFormer architecture.
-  item-42 at level 1: section_header: Language Definition
-  item-43 at level 1: text: In Figure [OTSL_PROOF], we illus ...  structure based on an atomic 2D grid.
-  item-44 at level 1: section: group figure
-    item-45 at level 2: caption: OTSL description of table struct ... ding; E - explanation on cell encoding
-    item-46 at level 2: picture
-      item-46 at level 3: caption: OTSL description of table structure: A - table example; B - graphical representation of table structure; C - mapping structure on a grid; D - OTSL structure encoding; E - explanation on cell encoding
-  item-47 at level 1: text: The OTSL vocabulary is comprised of the following tokens:
-  item-48 at level 1: list: group list
-    item-49 at level 2: list_item: "C" cell - a new table cell that either has or does not have cell content
-    item-50 at level 2: list_item: "L" cell - left-looking cell, me ... he left neighbor cell to create a span
-    item-51 at level 2: list_item: "U" cell - up-looking cell, merg ... e upper neighbor cell to create a span
-    item-52 at level 2: list_item: "X" cell - cross cell, to merge with both left and upper neighbor cells
-    item-53 at level 2: list_item: "NL" - new-line, switch to the next row.
-  item-54 at level 1: paragraph: A notable attribute of OTSL is t ... achieving lossless conversion to HTML.
-  item-55 at level 1: section_header: Language Syntax
-  item-56 at level 1: paragraph: The OTSL representation follows these syntax rules:
-  item-57 at level 1: list: group list
-    item-58 at level 2: list_item: Left-looking cell rule: The left ... either another "L" cell or a "C" cell.
-    item-59 at level 2: list_item: Up-looking cell rule: The upper  ... either another "U" cell or a "C" cell.
-    item-60 at level 2: list_item: Cross cell rule:
-      item-61 at level 3: text: The left neighbour of an "X" cel ... ither another "X" cell or an "L" cell.
-    item-62 at level 2: list_item: First row rule: Only "L" cells and "C" cells are allowed in the first row.
-    item-63 at level 2: list_item: First column rule: Only "U" cell ... cells are allowed in the first column.
-    item-64 at level 2: list_item: Rectangular rule: The table repr ... of tokens, terminated with "NL" token.
-  item-65 at level 1: paragraph: The application of these rules g ... icted sequence is syntactically valid.
-  item-66 at level 1: text: These characteristics can be eas ... dels (see Figure [OTSLvHTML_compare]).
-  item-67 at level 1: section_header: Error-detection and -mitigation
-  item-68 at level 1: paragraph: The design of OTSL allows to val ... idence until OTSL rules are satisfied.
-  item-69 at level 1: section_header: Experiments
-  item-70 at level 1: text: To evaluate the impact of OTSL o ... , and will be made publicly available.
-  item-71 at level 1: section: group figure
-    item-72 at level 2: caption: Architecture sketch of the Table ... epresentative for the Im2Seq approach.
-    item-73 at level 2: picture
-      item-73 at level 3: caption: Architecture sketch of the TableFormer model, which is a representative for the Im2Seq approach.
-  item-74 at level 1: paragraph: We rely on standard metrics such ... core with AMD EPYC 7763 CPU @2.45 GHz.
-  item-75 at level 1: section_header: Hyper Parameter Optimization
-  item-76 at level 1: text: We have chosen the PubTabNet dat ... up in the inference runtime over HTML.
-  item-77 at level 1: caption: HPO performed in OTSL and HTML r ... r mAP score than the HTML counterpart.
-  item-78 at level 1: table with [10x8]
-    item-78 at level 2: caption: HPO performed in OTSL and HTML representation on the same transformer-based TableFormer [TableFormer] architecture, trained only on PubTabNet [PubTabNet]. Effects of reducing the # of layers in encoder and decoder stages of the model show that smaller models trained on OTSL perform better, especially in recognizing complex table structures, and maintain a much higher mAP score than the HTML counterpart.
-  item-79 at level 1: section_header: Quantitative Results
-  item-80 at level 1: text: We picked the model parameter co ...  that contain sparse and large tables.
-  item-81 at level 1: caption: TSR and cell detection results c ... eFormer] (with enc=6, dec=6, heads=8).
-  item-82 at level 1: table with [8x7]
-    item-82 at level 2: caption: TSR and cell detection results compared between OTSL and HTML on the PubTabNet [PubTabNet], FinTabNet [GTE] and PubTables-1M [smock2022pubtables] data sets using TableFormer [TableFormer] (with enc=6, dec=6, heads=8).
-  item-83 at level 1: paragraph: Additionally, the results show t ... f the reduced sequence representation.
-  item-84 at level 1: section_header: Qualitative Results
-  item-85 at level 1: text: To illustrate the qualitative di ... ructure prediction and bounding boxes.
-  item-86 at level 1: section: group figure
-    item-87 at level 2: caption: The OTSL model produces more acc ... C). "PMC2807444_006_00.png" PubTabNet.
-    item-88 at level 2: picture
-      item-88 at level 3: caption: The OTSL model produces more accurate bounding boxes with less overlap (E) than the HTML model (D), when predicting the structure of a sparse table (A), at twice the inference speed because of shorter sequence length (B),(C). "PMC2807444_006_00.png" PubTabNet.
-  item-89 at level 1: section: group figure
-    item-90 at level 2: caption: Visualization of predicted struc ... es. "PMC5406406_003_01.png" PubTabNet.
-    item-91 at level 2: picture
-      item-91 at level 3: caption: Visualization of predicted structure and detected bounding boxes on a complex table with many rows. The OTSL model (B) captured repeating pattern of horizontally merged cells from the GT (A), unlike the HTML model (C). The HTML model also didn't complete the HTML sequence correctly and displayed a lot more of drift and overlap of bounding boxes. "PMC5406406_003_01.png" PubTabNet.
-  item-92 at level 1: section_header: Conclusion
-  item-93 at level 1: text: We demonstrated that representin ... e languages, has several key benefits.
-  item-94 at level 1: text: First and foremost, given the sa ... trained on HTML (see Table [tab:HPO]).
-  item-95 at level 1: text: Secondly, OTSL has more inherent ... on-the-fly during sequence generation.
-  item-96 at level 1: text: papers
+  item-22 at level 1: inline: group group
+    item-23 at level 2: text: In modern document understanding ... structure is recognized. As of today, 
+    item-24 at level 2: text: table detection
+    item-25 at level 2: text:  in documents is a well understo ... 9res2tim,xue2021tgrnet,GTE,PubTabNet].
+  item-26 at level 1: text: Recently emerging SOTA methods f ... d-truth representation format for TSR.
+  item-27 at level 1: inline: group group
+    item-28 at level 2: text: While the majority of research i ... Net and FinTabNet) is usually adopted 
+    item-29 at level 2: text: as is
+    item-30 at level 2: text:  for the sequence tokenization i ... this model to perform our experiments.
+  item-31 at level 1: text: The main contribution of this pa ... TSLvHTML_show], in comparison to HTML.
+  item-32 at level 1: text: The paper is structured as follo ... work and outline next potential steps.
+  item-33 at level 1: section_header: Related Work
+  item-34 at level 1: text: Approaches to formalize the logi ... ly valid (let alone correct) sequence.
+  item-35 at level 1: inline: group group
+    item-36 at level 2: text: Within the Im2Seq method, we fin ... t a table in HTML representation. The 
+    item-37 at level 2: text: tag decoder
+    item-38 at level 2: text:  predicts a sequence of HTML tags. For each decoded table cell (
+    item-39 at level 2: text: <td>
+    item-40 at level 2: text: ), the attention is passed to the 
+    item-41 at level 2: text: cell decoder
+    item-42 at level 2: text:  to predict the content with an  ... eparate OCR module to extract content.
+  item-43 at level 1: text: Im2Seq approaches have shown to  ... l network architectures for this task.
+  item-44 at level 1: section_header: Problem Statement
+  item-45 at level 1: inline: group group
+    item-46 at level 2: text: All known Im2Seq based models fo ... re. For example, with the HTML tokens 
+    item-47 at level 2: text: <table>
+    item-48 at level 2: text: , 
+    item-49 at level 2: text: </table>
+    item-50 at level 2: text: , 
+    item-51 at level 2: text: <tr>
+    item-52 at level 2: text: , 
+    item-53 at level 2: text: </tr>
+    item-54 at level 2: text: , 
+    item-55 at level 2: text: <td>
+    item-56 at level 2: text:  and 
+    item-57 at level 2: text: </td>
+    item-58 at level 2: text: , one can construct simple table ... initions in the HTML token vocabulary.
+  item-59 at level 1: section: group figure
+    item-60 at level 2: caption: Frequency of tokens in HTML and OTSL as they appear in PubTabNet.
+    item-61 at level 2: picture
+      item-61 at level 3: caption: Frequency of tokens in HTML and OTSL as they appear in PubTabNet.
+  item-62 at level 1: inline: group group
+    item-63 at level 2: text: Obviously, HTML and other genera ... s represented by at least two tokens (
+    item-64 at level 2: text: <td>
+    item-65 at level 2: text:  and 
+    item-66 at level 2: text: </td>
+    item-67 at level 2: text: ). Furthermore, when tokenizing  ... or models to learn the HTML structure.
+  item-68 at level 1: text: Additionally, it would be desira ... ces is non-trivial or even impossible.
+  item-69 at level 1: text: In a valid HTML table, the token ... rules, simply to deliver valid output.
+  item-70 at level 1: inline: group group
+    item-71 at level 2: text: In practice, we observe two majo ... sts itself in either in an increasing 
+    item-72 at level 2: text: location drift
+    item-73 at level 2: text:  for proposed table-cells in lat ... ion or matching of table cell content.
+  item-74 at level 1: section_header: Optimised Table Structure Language
+  item-75 at level 1: text: To mitigate the issues with HTML ...  time in the TableFormer architecture.
+  item-76 at level 1: section_header: Language Definition
+  item-77 at level 1: text: In Figure [OTSL_PROOF], we illus ...  structure based on an atomic 2D grid.
+  item-78 at level 1: section: group figure
+    item-79 at level 2: caption: OTSL description of table struct ... ding; E - explanation on cell encoding
+    item-80 at level 2: picture
+      item-80 at level 3: caption: OTSL description of table structure: A - table example; B - graphical representation of table structure; C - mapping structure on a grid; D - OTSL structure encoding; E - explanation on cell encoding
+  item-81 at level 1: text: The OTSL vocabulary is comprised of the following tokens:
+  item-82 at level 1: list: group list
+    item-83 at level 2: list_item: 
+      item-84 at level 3: inline: group group
+        item-85 at level 4: text: "C" cell - 
+        item-86 at level 4: text: a new table cell
+        item-87 at level 4: text:  that either has or does not have cell content
+    item-88 at level 2: list_item: 
+      item-89 at level 3: inline: group group
+        item-90 at level 4: text: "L" cell - 
+        item-91 at level 4: text: left-looking cell
+        item-92 at level 4: text: , merging with the left neighbor cell to create a span
+    item-93 at level 2: list_item: 
+      item-94 at level 3: inline: group group
+        item-95 at level 4: text: "U" cell - 
+        item-96 at level 4: text: up-looking cell
+        item-97 at level 4: text: , merging with the upper neighbor cell to create a span
+    item-98 at level 2: list_item: 
+      item-99 at level 3: inline: group group
+        item-100 at level 4: text: "X" cell - 
+        item-101 at level 4: text: cross cell
+        item-102 at level 4: text: , to merge with both left and upper neighbor cells
+    item-103 at level 2: list_item: 
+      item-104 at level 3: inline: group group
+        item-105 at level 4: text: "NL" - 
+        item-106 at level 4: text: new-line
+        item-107 at level 4: text: , switch to the next row.
+  item-108 at level 1: text: A notable attribute of OTSL is t ... achieving lossless conversion to HTML.
+  item-109 at level 1: section_header: Language Syntax
+  item-110 at level 1: text: The OTSL representation follows these syntax rules:
+  item-111 at level 1: list: group list
+    item-112 at level 2: list_item: 
+      item-113 at level 3: inline: group group
+        item-114 at level 4: text: Left-looking cell rule
+        item-115 at level 4: text: : The left neighbour of an "L" c ... either another "L" cell or a "C" cell.
+    item-116 at level 2: list_item: 
+      item-117 at level 3: inline: group group
+        item-118 at level 4: text: Up-looking cell rule
+        item-119 at level 4: text: : The upper neighbour of a "U" c ... either another "U" cell or a "C" cell.
+    item-120 at level 2: list_item: 
+      item-121 at level 3: inline: group group
+        item-122 at level 4: text: Cross cell rule
+        item-123 at level 4: text: :
+      item-124 at level 3: text: The left neighbour of an "X" cel ... ither another "X" cell or an "L" cell.
+    item-125 at level 2: list_item: 
+      item-126 at level 3: inline: group group
+        item-127 at level 4: text: First row rule
+        item-128 at level 4: text: : Only "L" cells and "C" cells are allowed in the first row.
+    item-129 at level 2: list_item: 
+      item-130 at level 3: inline: group group
+        item-131 at level 4: text: First column rule
+        item-132 at level 4: text: : Only "U" cells and "C" cells are allowed in the first column.
+    item-133 at level 2: list_item: 
+      item-134 at level 3: inline: group group
+        item-135 at level 4: text: Rectangular rule
+        item-136 at level 4: text: : The table representation is al ... of tokens, terminated with "NL" token.
+  item-137 at level 1: text: The application of these rules g ... icted sequence is syntactically valid.
+  item-138 at level 1: text: These characteristics can be eas ... dels (see Figure [OTSLvHTML_compare]).
+  item-139 at level 1: section_header: Error-detection and -mitigation
+  item-140 at level 1: text: The design of OTSL allows to val ... idence until OTSL rules are satisfied.
+  item-141 at level 1: section_header: Experiments
+  item-142 at level 1: inline: group group
+    item-143 at level 2: text: To evaluate the impact of OTSL o ... r Parameter Optimization (HPO) on the 
+    item-144 at level 2: text: canonical
+    item-145 at level 2: text:  PubTabNet data set. Secondly we ... , and will be made publicly available.
+  item-146 at level 1: section: group figure
+    item-147 at level 2: caption: Architecture sketch of the Table ... epresentative for the Im2Seq approach.
+    item-148 at level 2: picture
+      item-148 at level 3: caption: Architecture sketch of the TableFormer model, which is a representative for the Im2Seq approach.
+  item-149 at level 1: text: We rely on standard metrics such ... core with AMD EPYC 7763 CPU @2.45 GHz.
+  item-150 at level 1: section_header: Hyper Parameter Optimization
+  item-151 at level 1: inline: group group
+    item-152 at level 2: text: We have chosen the PubTabNet dat ... arison to HTML. However OTSL yields a 
+    item-153 at level 2: text: 2x speed up
+    item-154 at level 2: text:  in the inference runtime over HTML.
+  item-155 at level 1: caption: HPO performed in OTSL and HTML r ... r mAP score than the HTML counterpart.
+  item-156 at level 1: table with [10x8]
+    item-156 at level 2: caption: HPO performed in OTSL and HTML representation on the same transformer-based TableFormer [TableFormer] architecture, trained only on PubTabNet [PubTabNet]. Effects of reducing the # of layers in encoder and decoder stages of the model show that smaller models trained on OTSL perform better, especially in recognizing complex table structures, and maintain a much higher mAP score than the HTML counterpart.
+    item-157 at level 2: unspecified: group group
+      item-158 at level 3: text: 0.88
+    item-159 at level 2: unspecified: group group
+      item-160 at level 3: text: 2.73
+    item-161 at level 2: unspecified: group group
+      item-162 at level 3: text: 0.853
+    item-163 at level 2: unspecified: group group
+      item-164 at level 3: text: 1.97
+    item-165 at level 2: unspecified: group group
+      item-166 at level 3: text: 0.938
+    item-167 at level 2: unspecified: group group
+      item-168 at level 3: text: 0.859
+    item-169 at level 2: unspecified: group group
+      item-170 at level 3: text: 1.91
+    item-171 at level 2: unspecified: group group
+      item-172 at level 3: text: 0.931
+    item-173 at level 2: unspecified: group group
+      item-174 at level 3: text: 0.942
+    item-175 at level 2: unspecified: group group
+      item-176 at level 3: text: 0.857
+    item-177 at level 2: unspecified: group group
+      item-178 at level 3: text: 1.22
+  item-179 at level 1: section_header: Quantitative Results
+  item-180 at level 1: text: We picked the model parameter co ...  that contain sparse and large tables.
+  item-181 at level 1: caption: TSR and cell detection results c ... eFormer] (with enc=6, dec=6, heads=8).
+  item-182 at level 1: table with [8x7]
+    item-182 at level 2: caption: TSR and cell detection results compared between OTSL and HTML on the PubTabNet [PubTabNet], FinTabNet [GTE] and PubTables-1M [smock2022pubtables] data sets using TableFormer [TableFormer] (with enc=6, dec=6, heads=8).
+    item-183 at level 2: unspecified: group group
+      item-184 at level 3: text: 0.88
+    item-185 at level 2: unspecified: group group
+      item-186 at level 3: text: 2.73
+    item-187 at level 2: unspecified: group group
+      item-188 at level 3: text: 0.959
+    item-189 at level 2: unspecified: group group
+      item-190 at level 3: text: 0.862
+    item-191 at level 2: unspecified: group group
+      item-192 at level 3: text: 1.85
+    item-193 at level 2: unspecified: group group
+      item-194 at level 3: text: 0.977
+    item-195 at level 2: unspecified: group group
+      item-196 at level 3: text: 0.896
+    item-197 at level 2: unspecified: group group
+      item-198 at level 3: text: 1.79
+  item-199 at level 1: text: Additionally, the results show t ... f the reduced sequence representation.
+  item-200 at level 1: section_header: Qualitative Results
+  item-201 at level 1: text: To illustrate the qualitative di ... ructure prediction and bounding boxes.
+  item-202 at level 1: section: group figure
+    item-203 at level 2: caption: The OTSL model produces more acc ... C). "PMC2807444_006_00.png" PubTabNet.
+    item-204 at level 2: picture
+      item-204 at level 3: caption: The OTSL model produces more accurate bounding boxes with less overlap (E) than the HTML model (D), when predicting the structure of a sparse table (A), at twice the inference speed because of shorter sequence length (B),(C). "PMC2807444_006_00.png" PubTabNet.
+  item-205 at level 1: section: group figure
+    item-206 at level 2: caption: Visualization of predicted struc ... es. "PMC5406406_003_01.png" PubTabNet.
+    item-207 at level 2: picture
+      item-207 at level 3: caption: Visualization of predicted structure and detected bounding boxes on a complex table with many rows. The OTSL model (B) captured repeating pattern of horizontally merged cells from the GT (A), unlike the HTML model (C). The HTML model also didn't complete the HTML sequence correctly and displayed a lot more of drift and overlap of bounding boxes. "PMC5406406_003_01.png" PubTabNet.
+  item-208 at level 1: section_header: Conclusion
+  item-209 at level 1: text: We demonstrated that representin ... e languages, has several key benefits.
+  item-210 at level 1: text: First and foremost, given the sa ... trained on HTML (see Table [tab:HPO]).
+  item-211 at level 1: text: Secondly, OTSL has more inherent ... on-the-fly during sequence generation.
+  item-212 at level 1: text: papers

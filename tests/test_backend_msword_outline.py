@@ -357,8 +357,9 @@ def test_empty_headings_preserve_parent_chunk_headings_and_list(tmp_path: Path):
     assert [h.text for h in headers] == ["Introduction"]
 
     body = next(item for item in converted.texts if item.text == "Body text.")
+    # The structure is flat: the body follows its heading in the same container.
     assert body.parent is not None
-    assert body.parent.resolve(converted).text == "Introduction"
+    assert body.parent == headers[0].parent
 
     chunks = list(HierarchicalChunker().chunk(converted))
     assert chunks

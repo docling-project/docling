@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.3 20210610//EN" "JATS-archivearticle1-3.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:mml="http://www.w3.org/1998/Math/MathML" article-type="other">
+<front><article-meta><title-group><article-title>Title</article-title></title-group></article-meta></front>
+<body>
+<sec><title>The <italic>Heading</italic></title>
+<p>Plain paragraph.</p>
+<p>The <bold>scale</bold> describes <ext-link xlink:href="https://x.org/t">time</ext-link>.</p>
+<list list-type="bullet">
+<list-item><p>A <bold>bold</bold> item</p>
+</list-item>
+</list>
+<sec><title>Sub</title>
+<p>Under <bold>sub</bold>.</p>
+</sec>
+</sec>
+</body>
+</article>

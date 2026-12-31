@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "name": "epub_purvis_poetry",
   "origin": {
     "mimetype": "application/epub+zip",
@@ -19,6 +19,324 @@
     "children": [
       {
         "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/groups/0"
+      },
+      {
+        "$ref": "#/pictures/0"
+      },
+      {
+        "$ref": "#/texts/4"
+      },
+      {
+        "$ref": "#/pictures/1"
+      },
+      {
+        "$ref": "#/groups/1"
+      },
+      {
+        "$ref": "#/groups/2"
+      },
+      {
+        "$ref": "#/groups/3"
+      },
+      {
+        "$ref": "#/groups/4"
+      },
+      {
+        "$ref": "#/texts/20"
+      },
+      {
+        "$ref": "#/texts/21"
+      },
+      {
+        "$ref": "#/texts/22"
+      },
+      {
+        "$ref": "#/texts/23"
+      },
+      {
+        "$ref": "#/texts/24"
+      },
+      {
+        "$ref": "#/texts/25"
+      },
+      {
+        "$ref": "#/texts/26"
+      },
+      {
+        "$ref": "#/texts/27"
+      },
+      {
+        "$ref": "#/texts/28"
+      },
+      {
+        "$ref": "#/groups/5"
+      },
+      {
+        "$ref": "#/texts/32"
+      },
+      {
+        "$ref": "#/texts/33"
+      },
+      {
+        "$ref": "#/texts/34"
+      },
+      {
+        "$ref": "#/texts/35"
+      },
+      {
+        "$ref": "#/texts/36"
+      },
+      {
+        "$ref": "#/texts/37"
+      },
+      {
+        "$ref": "#/texts/38"
+      },
+      {
+        "$ref": "#/texts/39"
+      },
+      {
+        "$ref": "#/groups/6"
+      },
+      {
+        "$ref": "#/texts/45"
+      },
+      {
+        "$ref": "#/texts/46"
+      },
+      {
+        "$ref": "#/texts/47"
+      },
+      {
+        "$ref": "#/texts/48"
+      },
+      {
+        "$ref": "#/texts/49"
+      },
+      {
+        "$ref": "#/texts/50"
+      },
+      {
+        "$ref": "#/groups/7"
+      },
+      {
+        "$ref": "#/texts/54"
+      },
+      {
+        "$ref": "#/texts/55"
+      },
+      {
+        "$ref": "#/texts/56"
+      },
+      {
+        "$ref": "#/texts/57"
+      },
+      {
+        "$ref": "#/texts/58"
+      },
+      {
+        "$ref": "#/texts/59"
+      },
+      {
+        "$ref": "#/texts/60"
+      },
+      {
+        "$ref": "#/texts/61"
+      },
+      {
+        "$ref": "#/texts/62"
+      },
+      {
+        "$ref": "#/groups/8"
+      },
+      {
+        "$ref": "#/texts/66"
+      },
+      {
+        "$ref": "#/texts/67"
+      },
+      {
+        "$ref": "#/texts/68"
+      },
+      {
+        "$ref": "#/texts/69"
+      },
+      {
+        "$ref": "#/texts/72"
+      },
+      {
+        "$ref": "#/texts/73"
+      },
+      {
+        "$ref": "#/texts/74"
+      },
+      {
+        "$ref": "#/texts/75"
+      },
+      {
+        "$ref": "#/texts/76"
+      },
+      {
+        "$ref": "#/texts/77"
+      },
+      {
+        "$ref": "#/texts/78"
+      },
+      {
+        "$ref": "#/texts/79"
+      },
+      {
+        "$ref": "#/texts/80"
+      },
+      {
+        "$ref": "#/texts/81"
+      },
+      {
+        "$ref": "#/texts/82"
+      },
+      {
+        "$ref": "#/texts/83"
+      },
+      {
+        "$ref": "#/texts/84"
+      },
+      {
+        "$ref": "#/texts/85"
+      },
+      {
+        "$ref": "#/texts/86"
+      },
+      {
+        "$ref": "#/texts/87"
+      },
+      {
+        "$ref": "#/texts/88"
+      },
+      {
+        "$ref": "#/texts/89"
+      },
+      {
+        "$ref": "#/texts/90"
+      },
+      {
+        "$ref": "#/texts/91"
+      },
+      {
+        "$ref": "#/groups/10"
+      },
+      {
+        "$ref": "#/texts/97"
+      },
+      {
+        "$ref": "#/texts/98"
+      },
+      {
+        "$ref": "#/texts/99"
+      },
+      {
+        "$ref": "#/texts/100"
+      },
+      {
+        "$ref": "#/texts/101"
+      },
+      {
+        "$ref": "#/texts/102"
+      },
+      {
+        "$ref": "#/texts/103"
+      },
+      {
+        "$ref": "#/texts/104"
+      },
+      {
+        "$ref": "#/texts/105"
+      },
+      {
+        "$ref": "#/texts/106"
+      },
+      {
+        "$ref": "#/texts/107"
+      },
+      {
+        "$ref": "#/texts/108"
+      },
+      {
+        "$ref": "#/texts/109"
+      },
+      {
+        "$ref": "#/texts/110"
+      },
+      {
+        "$ref": "#/texts/111"
+      },
+      {
+        "$ref": "#/groups/11"
+      },
+      {
+        "$ref": "#/texts/115"
+      },
+      {
+        "$ref": "#/texts/116"
+      },
+      {
+        "$ref": "#/texts/117"
+      },
+      {
+        "$ref": "#/texts/118"
+      },
+      {
+        "$ref": "#/texts/119"
+      },
+      {
+        "$ref": "#/texts/120"
+      },
+      {
+        "$ref": "#/texts/121"
+      },
+      {
+        "$ref": "#/texts/122"
+      },
+      {
+        "$ref": "#/texts/123"
+      },
+      {
+        "$ref": "#/texts/124"
+      },
+      {
+        "$ref": "#/pictures/2"
+      },
+      {
+        "$ref": "#/groups/12"
+      },
+      {
+        "$ref": "#/groups/13"
+      },
+      {
+        "$ref": "#/groups/14"
+      },
+      {
+        "$ref": "#/groups/15"
+      },
+      {
+        "$ref": "#/groups/16"
+      },
+      {
+        "$ref": "#/texts/158"
+      },
+      {
+        "$ref": "#/texts/159"
+      },
+      {
+        "$ref": "#/groups/17"
+      },
+      {
+        "$ref": "#/texts/163"
+      },
+      {
+        "$ref": "#/groups/18"
       }
     ],
     "content_layer": "body",
@@ -29,7 +347,7 @@
     {
       "self_ref": "#/groups/0",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -49,7 +367,7 @@
     {
       "self_ref": "#/groups/1",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -69,7 +387,7 @@
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -89,7 +407,7 @@
     {
       "self_ref": "#/groups/3",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -115,7 +433,7 @@
     {
       "self_ref": "#/groups/4",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -135,7 +453,7 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/25"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -155,7 +473,7 @@
     {
       "self_ref": "#/groups/6",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -181,7 +499,7 @@
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/texts/50"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -201,7 +519,7 @@
     {
       "self_ref": "#/groups/8",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -221,23 +539,14 @@
     {
       "self_ref": "#/groups/9",
       "parent": {
-        "$ref": "#/texts/89"
+        "$ref": "#/texts/69"
       },
       "children": [
         {
-          "$ref": "#/texts/90"
+          "$ref": "#/texts/70"
         },
         {
-          "$ref": "#/texts/91"
-        },
-        {
-          "$ref": "#/texts/92"
-        },
-        {
-          "$ref": "#/texts/93"
-        },
-        {
-          "$ref": "#/texts/94"
+          "$ref": "#/texts/71"
         }
       ],
       "content_layer": "body",
@@ -247,17 +556,23 @@
     {
       "self_ref": "#/groups/10",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/110"
+          "$ref": "#/texts/92"
         },
         {
-          "$ref": "#/texts/111"
+          "$ref": "#/texts/93"
         },
         {
-          "$ref": "#/texts/112"
+          "$ref": "#/texts/94"
+        },
+        {
+          "$ref": "#/texts/95"
+        },
+        {
+          "$ref": "#/texts/96"
         }
       ],
       "content_layer": "body",
@@ -267,20 +582,17 @@
     {
       "self_ref": "#/groups/11",
       "parent": {
-        "$ref": "#/texts/122"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/124"
+          "$ref": "#/texts/112"
         },
         {
-          "$ref": "#/texts/125"
+          "$ref": "#/texts/113"
         },
         {
-          "$ref": "#/texts/126"
-        },
-        {
-          "$ref": "#/texts/127"
+          "$ref": "#/texts/114"
         }
       ],
       "content_layer": "body",
@@ -290,15 +602,32 @@
     {
       "self_ref": "#/groups/12",
       "parent": {
-        "$ref": "#/texts/122"
+        "$ref": "#/body"
       },
       "children": [
+        {
+          "$ref": "#/texts/126"
+        },
+        {
+          "$ref": "#/texts/127"
+        },
         {
           "$ref": "#/texts/128"
         },
         {
           "$ref": "#/texts/129"
-        },
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/13",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/130"
         },
@@ -313,6 +642,12 @@
         },
         {
           "$ref": "#/texts/134"
+        },
+        {
+          "$ref": "#/texts/135"
+        },
+        {
+          "$ref": "#/texts/136"
         }
       ],
       "content_layer": "body",
@@ -320,17 +655,11 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/13",
+      "self_ref": "#/groups/14",
       "parent": {
-        "$ref": "#/texts/122"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/135"
-        },
-        {
-          "$ref": "#/texts/136"
-        },
         {
           "$ref": "#/texts/137"
         },
@@ -357,6 +686,12 @@
         },
         {
           "$ref": "#/texts/145"
+        },
+        {
+          "$ref": "#/texts/146"
+        },
+        {
+          "$ref": "#/texts/147"
         }
       ],
       "content_layer": "body",
@@ -364,17 +699,11 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/14",
+      "self_ref": "#/groups/15",
       "parent": {
-        "$ref": "#/texts/122"
+        "$ref": "#/body"
       },
       "children": [
-        {
-          "$ref": "#/texts/146"
-        },
-        {
-          "$ref": "#/texts/147"
-        },
         {
           "$ref": "#/texts/148"
         },
@@ -389,26 +718,12 @@
         },
         {
           "$ref": "#/texts/152"
-        }
-      ],
-      "content_layer": "body",
-      "name": "group",
-      "label": "inline"
-    },
-    {
-      "self_ref": "#/groups/15",
-      "parent": {
-        "$ref": "#/texts/122"
-      },
-      "children": [
+        },
         {
           "$ref": "#/texts/153"
         },
         {
           "$ref": "#/texts/154"
-        },
-        {
-          "$ref": "#/texts/155"
         }
       ],
       "content_layer": "body",
@@ -418,17 +733,17 @@
     {
       "self_ref": "#/groups/16",
       "parent": {
-        "$ref": "#/texts/156"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/158"
+          "$ref": "#/texts/155"
         },
         {
-          "$ref": "#/texts/159"
+          "$ref": "#/texts/156"
         },
         {
-          "$ref": "#/texts/160"
+          "$ref": "#/texts/157"
         }
       ],
       "content_layer": "body",
@@ -438,17 +753,37 @@
     {
       "self_ref": "#/groups/17",
       "parent": {
-        "$ref": "#/texts/156"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/162"
+          "$ref": "#/texts/160"
         },
         {
-          "$ref": "#/texts/163"
+          "$ref": "#/texts/161"
         },
+        {
+          "$ref": "#/texts/162"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "inline"
+    },
+    {
+      "self_ref": "#/groups/18",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
         {
           "$ref": "#/texts/164"
+        },
+        {
+          "$ref": "#/texts/165"
+        },
+        {
+          "$ref": "#/texts/166"
         }
       ],
       "content_layer": "body",
@@ -462,68 +797,7 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/0"
-        },
-        {
-          "$ref": "#/pictures/0"
-        },
-        {
-          "$ref": "#/texts/4"
-        },
-        {
-          "$ref": "#/texts/20"
-        },
-        {
-          "$ref": "#/texts/25"
-        },
-        {
-          "$ref": "#/texts/33"
-        },
-        {
-          "$ref": "#/texts/45"
-        },
-        {
-          "$ref": "#/texts/50"
-        },
-        {
-          "$ref": "#/texts/54"
-        },
-        {
-          "$ref": "#/texts/60"
-        },
-        {
-          "$ref": "#/texts/69"
-        },
-        {
-          "$ref": "#/texts/75"
-        },
-        {
-          "$ref": "#/texts/82"
-        },
-        {
-          "$ref": "#/texts/89"
-        },
-        {
-          "$ref": "#/texts/95"
-        },
-        {
-          "$ref": "#/texts/100"
-        },
-        {
-          "$ref": "#/texts/104"
-        },
-        {
-          "$ref": "#/texts/116"
-        },
-        {
-          "$ref": "#/texts/122"
-        },
-        {
-          "$ref": "#/texts/156"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "title",
       "prov": [],
@@ -576,25 +850,9 @@
     {
       "self_ref": "#/texts/4",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/pictures/1"
-        },
-        {
-          "$ref": "#/groups/1"
-        },
-        {
-          "$ref": "#/groups/2"
-        },
-        {
-          "$ref": "#/groups/3"
-        },
-        {
-          "$ref": "#/groups/4"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -734,8 +992,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Uncopyright ",
-      "text": "Uncopyright ",
+      "orig": "Uncopyright",
+      "text": "Uncopyright",
       "hyperlink": "uncopyright.xhtml"
     },
     {
@@ -747,8 +1005,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "at the end of this ebook.",
-      "text": "at the end of this ebook."
+      "orig": " at the end of this ebook.",
+      "text": " at the end of this ebook."
     },
     {
       "self_ref": "#/texts/17",
@@ -790,22 +1048,9 @@
     {
       "self_ref": "#/texts/20",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/21"
-        },
-        {
-          "$ref": "#/texts/22"
-        },
-        {
-          "$ref": "#/texts/23"
-        },
-        {
-          "$ref": "#/texts/24"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -816,7 +1061,7 @@
     {
       "self_ref": "#/texts/21",
       "parent": {
-        "$ref": "#/texts/20"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -828,7 +1073,7 @@
     {
       "self_ref": "#/texts/22",
       "parent": {
-        "$ref": "#/texts/20"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -840,7 +1085,7 @@
     {
       "self_ref": "#/texts/23",
       "parent": {
-        "$ref": "#/texts/20"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -852,7 +1097,7 @@
     {
       "self_ref": "#/texts/24",
       "parent": {
-        "$ref": "#/texts/20"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -864,25 +1109,9 @@
     {
       "self_ref": "#/texts/25",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/26"
-        },
-        {
-          "$ref": "#/texts/27"
-        },
-        {
-          "$ref": "#/texts/28"
-        },
-        {
-          "$ref": "#/groups/5"
-        },
-        {
-          "$ref": "#/texts/32"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -893,7 +1122,7 @@
     {
       "self_ref": "#/texts/26",
       "parent": {
-        "$ref": "#/texts/25"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -905,7 +1134,7 @@
     {
       "self_ref": "#/texts/27",
       "parent": {
-        "$ref": "#/texts/25"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -917,7 +1146,7 @@
     {
       "self_ref": "#/texts/28",
       "parent": {
-        "$ref": "#/texts/25"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -972,7 +1201,7 @@
     {
       "self_ref": "#/texts/32",
       "parent": {
-        "$ref": "#/texts/25"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -984,31 +1213,9 @@
     {
       "self_ref": "#/texts/33",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/34"
-        },
-        {
-          "$ref": "#/texts/35"
-        },
-        {
-          "$ref": "#/texts/36"
-        },
-        {
-          "$ref": "#/texts/37"
-        },
-        {
-          "$ref": "#/texts/38"
-        },
-        {
-          "$ref": "#/texts/39"
-        },
-        {
-          "$ref": "#/groups/6"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1019,7 +1226,7 @@
     {
       "self_ref": "#/texts/34",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1031,7 +1238,7 @@
     {
       "self_ref": "#/texts/35",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1043,7 +1250,7 @@
     {
       "self_ref": "#/texts/36",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1055,7 +1262,7 @@
     {
       "self_ref": "#/texts/37",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1067,7 +1274,7 @@
     {
       "self_ref": "#/texts/38",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1079,7 +1286,7 @@
     {
       "self_ref": "#/texts/39",
       "parent": {
-        "$ref": "#/texts/33"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1109,8 +1316,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "these ",
-      "text": "these ",
+      "orig": "these",
+      "text": "these",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -1128,8 +1335,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "were scenes he’ll know no more﻿—\nHe only ",
-      "text": "were scenes he'll know no more-\nHe only "
+      "orig": " were scenes he’ll know no more﻿—\nHe only ",
+      "text": " were scenes he'll know no more-\nHe only "
     },
     {
       "self_ref": "#/texts/43",
@@ -1140,8 +1347,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "feels ",
-      "text": "feels ",
+      "orig": "feels",
+      "text": "feels",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -1159,28 +1366,15 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "they’ve been.",
-      "text": "they've been."
+      "orig": " they’ve been.",
+      "text": " they've been."
     },
     {
       "self_ref": "#/texts/45",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/46"
-        },
-        {
-          "$ref": "#/texts/47"
-        },
-        {
-          "$ref": "#/texts/48"
-        },
-        {
-          "$ref": "#/texts/49"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1191,7 +1385,7 @@
     {
       "self_ref": "#/texts/46",
       "parent": {
-        "$ref": "#/texts/45"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1203,7 +1397,7 @@
     {
       "self_ref": "#/texts/47",
       "parent": {
-        "$ref": "#/texts/45"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1215,7 +1409,7 @@
     {
       "self_ref": "#/texts/48",
       "parent": {
-        "$ref": "#/texts/45"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1227,7 +1421,7 @@
     {
       "self_ref": "#/texts/49",
       "parent": {
-        "$ref": "#/texts/45"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1239,13 +1433,9 @@
     {
       "self_ref": "#/texts/50",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/7"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1274,8 +1464,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "his ",
-      "text": "his ",
+      "orig": "his",
+      "text": "his",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -1293,31 +1483,15 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "is doomed to be\nA life, and death, of slavery.\nBut will not justice soon arise,\nAnd plead the cause of the despised?\nFor oh! my country, must it be,\nThat they still find a foe in thee?",
-      "text": "is doomed to be\nA life, and death, of slavery.\nBut will not justice soon arise,\nAnd plead the cause of the despised?\nFor oh! my country, must it be,\nThat they still find a foe in thee?"
+      "orig": " is doomed to be\nA life, and death, of slavery.\nBut will not justice soon arise,\nAnd plead the cause of the despised?\nFor oh! my country, must it be,\nThat they still find a foe in thee?",
+      "text": " is doomed to be\nA life, and death, of slavery.\nBut will not justice soon arise,\nAnd plead the cause of the despised?\nFor oh! my country, must it be,\nThat they still find a foe in thee?"
     },
     {
       "self_ref": "#/texts/54",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/55"
-        },
-        {
-          "$ref": "#/texts/56"
-        },
-        {
-          "$ref": "#/texts/57"
-        },
-        {
-          "$ref": "#/texts/58"
-        },
-        {
-          "$ref": "#/texts/59"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1328,7 +1502,7 @@
     {
       "self_ref": "#/texts/55",
       "parent": {
-        "$ref": "#/texts/54"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1340,7 +1514,7 @@
     {
       "self_ref": "#/texts/56",
       "parent": {
-        "$ref": "#/texts/54"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1352,7 +1526,7 @@
     {
       "self_ref": "#/texts/57",
       "parent": {
-        "$ref": "#/texts/54"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1364,7 +1538,7 @@
     {
       "self_ref": "#/texts/58",
       "parent": {
-        "$ref": "#/texts/54"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1376,7 +1550,7 @@
     {
       "self_ref": "#/texts/59",
       "parent": {
-        "$ref": "#/texts/54"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1388,28 +1562,9 @@
     {
       "self_ref": "#/texts/60",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/61"
-        },
-        {
-          "$ref": "#/texts/62"
-        },
-        {
-          "$ref": "#/groups/8"
-        },
-        {
-          "$ref": "#/texts/66"
-        },
-        {
-          "$ref": "#/texts/67"
-        },
-        {
-          "$ref": "#/texts/68"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1420,7 +1575,7 @@
     {
       "self_ref": "#/texts/61",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1432,7 +1587,7 @@
     {
       "self_ref": "#/texts/62",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1487,7 +1642,7 @@
     {
       "self_ref": "#/texts/66",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1499,7 +1654,7 @@
     {
       "self_ref": "#/texts/67",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1511,7 +1666,7 @@
     {
       "self_ref": "#/texts/68",
       "parent": {
-        "$ref": "#/texts/60"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1523,304 +1678,7 @@
     {
       "self_ref": "#/texts/69",
       "parent": {
-        "$ref": "#/texts/0"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/70"
-        },
-        {
-          "$ref": "#/texts/71"
-        },
-        {
-          "$ref": "#/texts/72"
-        },
-        {
-          "$ref": "#/texts/73"
-        },
-        {
-          "$ref": "#/texts/74"
-        }
-      ],
-      "content_layer": "body",
-      "label": "section_header",
-      "prov": [],
-      "orig": "To the Hibernia",
-      "text": "To the Hibernia",
-      "level": 1
-    },
-    {
-      "self_ref": "#/texts/70",
-      "parent": {
-        "$ref": "#/texts/69"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "O, speed thee! speed thee! gallant bark,\nAcross the bounding wave;\nThou bearest to old Britain’s shores,\nThe Champion of the slave.",
-      "text": "O, speed thee! speed thee! gallant bark,\nAcross the bounding wave;\nThou bearest to old Britain's shores,\nThe Champion of the slave."
-    },
-    {
-      "self_ref": "#/texts/71",
-      "parent": {
-        "$ref": "#/texts/69"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Propitious breezes waft thee on,\nSafe o’er Atlantic’s sea;\nFor many a heart with fervor sends\nA benizon to thee.",
-      "text": "Propitious breezes waft thee on,\nSafe o'er Atlantic's sea;\nFor many a heart with fervor sends\nA benizon to thee."
-    },
-    {
-      "self_ref": "#/texts/72",
-      "parent": {
-        "$ref": "#/texts/69"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "And he who fears not to commit\nHis body to thy care,\nFears not to brave the winds and waves,\nKnowing that God is there.",
-      "text": "And he who fears not to commit\nHis body to thy care,\nFears not to brave the winds and waves,\nKnowing that God is there."
-    },
-    {
-      "self_ref": "#/texts/73",
-      "parent": {
-        "$ref": "#/texts/69"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "He goes to raise the standard high,\nAnd freedom’s flag unfurl,\nAnd to proclaim the rallying cry\nOf freedom to the world.",
-      "text": "He goes to raise the standard high,\nAnd freedom's flag unfurl,\nAnd to proclaim the rallying cry\nOf freedom to the world."
-    },
-    {
-      "self_ref": "#/texts/74",
-      "parent": {
-        "$ref": "#/texts/69"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Then swift and steady be thy flight,\nAcross the briny wave;\nAnd safely bear, O noble bark,\nThe Champion of the slave.",
-      "text": "Then swift and steady be thy flight,\nAcross the briny wave;\nAnd safely bear, O noble bark,\nThe Champion of the slave."
-    },
-    {
-      "self_ref": "#/texts/75",
-      "parent": {
-        "$ref": "#/texts/0"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/76"
-        },
-        {
-          "$ref": "#/texts/77"
-        },
-        {
-          "$ref": "#/texts/78"
-        },
-        {
-          "$ref": "#/texts/79"
-        },
-        {
-          "$ref": "#/texts/80"
-        },
-        {
-          "$ref": "#/texts/81"
-        }
-      ],
-      "content_layer": "body",
-      "label": "section_header",
-      "prov": [],
-      "orig": "Life",
-      "text": "Life",
-      "level": 1
-    },
-    {
-      "self_ref": "#/texts/76",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "To see our pathway strewn with flowers,\nWhile ’neath their sunny hue,\nWe fear that many a rankling care\nLies hidden from our view;",
-      "text": "To see our pathway strewn with flowers,\nWhile 'neath their sunny hue,\nWe fear that many a rankling care\nLies hidden from our view;"
-    },
-    {
-      "self_ref": "#/texts/77",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "To cull the flowers, to love their bloom,\nA season to enjoy;\nTo mark the blast that rudely comes\nTheir beauties to destroy:﻿—",
-      "text": "To cull the flowers, to love their bloom,\nA season to enjoy;\nTo mark the blast that rudely comes\nTheir beauties to destroy:-"
-    },
-    {
-      "self_ref": "#/texts/78",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Such is our life. How full of change!\nHow much of hope or fears!\nScarce on the cheek is seen the smile,\nEre it is lost in tears.",
-      "text": "Such is our life. How full of change!\nHow much of hope or fears!\nScarce on the cheek is seen the smile,\nEre it is lost in tears."
-    },
-    {
-      "self_ref": "#/texts/79",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "To see the cherished things of earth,\nOn which we placed the heart,\nFade, one by one, before our eyes,\nAnd silently depart;﻿—",
-      "text": "To see the cherished things of earth,\nOn which we placed the heart,\nFade, one by one, before our eyes,\nAnd silently depart;-"
-    },
-    {
-      "self_ref": "#/texts/80",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "This is our life﻿—and who can tell\nWhat future hours may bring?\nWhat hopes will cheer the panting heart,\nWhile close to earth we cling?",
-      "text": "This is our life-and who can tell\nWhat future hours may bring?\nWhat hopes will cheer the panting heart,\nWhile close to earth we cling?"
-    },
-    {
-      "self_ref": "#/texts/81",
-      "parent": {
-        "$ref": "#/texts/75"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "The morning of our days are bright,\nAnd could the vision last﻿—\nBut ’tis forbid﻿—oh! changeful life,\nHow soon the dream is past!",
-      "text": "The morning of our days are bright,\nAnd could the vision last-\nBut 'tis forbid-oh! changeful life,\nHow soon the dream is past!"
-    },
-    {
-      "self_ref": "#/texts/82",
-      "parent": {
-        "$ref": "#/texts/0"
-      },
-      "children": [
-        {
-          "$ref": "#/texts/83"
-        },
-        {
-          "$ref": "#/texts/84"
-        },
-        {
-          "$ref": "#/texts/85"
-        },
-        {
-          "$ref": "#/texts/86"
-        },
-        {
-          "$ref": "#/texts/87"
-        },
-        {
-          "$ref": "#/texts/88"
-        }
-      ],
-      "content_layer": "body",
-      "label": "section_header",
-      "prov": [],
-      "orig": "The Separation",
-      "text": "The Separation",
-      "level": 1
-    },
-    {
-      "self_ref": "#/texts/83",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "“Friend after friend departs.”",
-      "text": "\"Friend after friend departs.\""
-    },
-    {
-      "self_ref": "#/texts/84",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "And they are gone﻿—that little band\nOf friends﻿—the firm and true!\nWe feel the void which absence makes,\nWith joy, and sorrow too.",
-      "text": "And they are gone-that little band\nOf friends-the firm and true!\nWe feel the void which absence makes,\nWith joy, and sorrow too."
-    },
-    {
-      "self_ref": "#/texts/85",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "We joy that duties call them forth,\nClad in an armor bright;\nWith shield of faith, their surest guard,\nAnd sword of truth and light.",
-      "text": "We joy that duties call them forth,\nClad in an armor bright;\nWith shield of faith, their surest guard,\nAnd sword of truth and light."
-    },
-    {
-      "self_ref": "#/texts/86",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "We bid God speed their parting steps,\nAnd bless the righteous cause:﻿—\nWhere’er the path of duty points,\nMay duty never pause.",
-      "text": "We bid God speed their parting steps,\nAnd bless the righteous cause:-\nWhere'er the path of duty points,\nMay duty never pause."
-    },
-    {
-      "self_ref": "#/texts/87",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "And yet, we sorrow most of all,\nAnd from the heart deplore,\nThat we perchance on earth again\nMay see these friends no more.",
-      "text": "And yet, we sorrow most of all,\nAnd from the heart deplore,\nThat we perchance on earth again\nMay see these friends no more."
-    },
-    {
-      "self_ref": "#/texts/88",
-      "parent": {
-        "$ref": "#/texts/82"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Their works shall live when other deeds,\nWhich ask a nation’s fame,\nHave sank beneath Time’s whelming wave,\nUnhonored and unnamed.",
-      "text": "Their works shall live when other deeds,\nWhich ask a nation's fame,\nHave sank beneath Time's whelming wave,\nUnhonored and unnamed."
-    },
-    {
-      "self_ref": "#/texts/89",
-      "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1830,14 +1688,288 @@
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
+      "orig": "To the Hibernia",
+      "text": "",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/70",
+      "parent": {
+        "$ref": "#/groups/9"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "To the ",
+      "text": "To the "
+    },
+    {
+      "self_ref": "#/texts/71",
+      "parent": {
+        "$ref": "#/groups/9"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Hibernia",
+      "text": "Hibernia",
+      "formatting": {
+        "bold": false,
+        "italic": true,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/72",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "O, speed thee! speed thee! gallant bark,\nAcross the bounding wave;\nThou bearest to old Britain’s shores,\nThe Champion of the slave.",
+      "text": "O, speed thee! speed thee! gallant bark,\nAcross the bounding wave;\nThou bearest to old Britain's shores,\nThe Champion of the slave."
+    },
+    {
+      "self_ref": "#/texts/73",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Propitious breezes waft thee on,\nSafe o’er Atlantic’s sea;\nFor many a heart with fervor sends\nA benizon to thee.",
+      "text": "Propitious breezes waft thee on,\nSafe o'er Atlantic's sea;\nFor many a heart with fervor sends\nA benizon to thee."
+    },
+    {
+      "self_ref": "#/texts/74",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "And he who fears not to commit\nHis body to thy care,\nFears not to brave the winds and waves,\nKnowing that God is there.",
+      "text": "And he who fears not to commit\nHis body to thy care,\nFears not to brave the winds and waves,\nKnowing that God is there."
+    },
+    {
+      "self_ref": "#/texts/75",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "He goes to raise the standard high,\nAnd freedom’s flag unfurl,\nAnd to proclaim the rallying cry\nOf freedom to the world.",
+      "text": "He goes to raise the standard high,\nAnd freedom's flag unfurl,\nAnd to proclaim the rallying cry\nOf freedom to the world."
+    },
+    {
+      "self_ref": "#/texts/76",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Then swift and steady be thy flight,\nAcross the briny wave;\nAnd safely bear, O noble bark,\nThe Champion of the slave.",
+      "text": "Then swift and steady be thy flight,\nAcross the briny wave;\nAnd safely bear, O noble bark,\nThe Champion of the slave."
+    },
+    {
+      "self_ref": "#/texts/77",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Life",
+      "text": "Life",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/78",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "To see our pathway strewn with flowers,\nWhile ’neath their sunny hue,\nWe fear that many a rankling care\nLies hidden from our view;",
+      "text": "To see our pathway strewn with flowers,\nWhile 'neath their sunny hue,\nWe fear that many a rankling care\nLies hidden from our view;"
+    },
+    {
+      "self_ref": "#/texts/79",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "To cull the flowers, to love their bloom,\nA season to enjoy;\nTo mark the blast that rudely comes\nTheir beauties to destroy:﻿—",
+      "text": "To cull the flowers, to love their bloom,\nA season to enjoy;\nTo mark the blast that rudely comes\nTheir beauties to destroy:-"
+    },
+    {
+      "self_ref": "#/texts/80",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Such is our life. How full of change!\nHow much of hope or fears!\nScarce on the cheek is seen the smile,\nEre it is lost in tears.",
+      "text": "Such is our life. How full of change!\nHow much of hope or fears!\nScarce on the cheek is seen the smile,\nEre it is lost in tears."
+    },
+    {
+      "self_ref": "#/texts/81",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "To see the cherished things of earth,\nOn which we placed the heart,\nFade, one by one, before our eyes,\nAnd silently depart;﻿—",
+      "text": "To see the cherished things of earth,\nOn which we placed the heart,\nFade, one by one, before our eyes,\nAnd silently depart;-"
+    },
+    {
+      "self_ref": "#/texts/82",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "This is our life﻿—and who can tell\nWhat future hours may bring?\nWhat hopes will cheer the panting heart,\nWhile close to earth we cling?",
+      "text": "This is our life-and who can tell\nWhat future hours may bring?\nWhat hopes will cheer the panting heart,\nWhile close to earth we cling?"
+    },
+    {
+      "self_ref": "#/texts/83",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "The morning of our days are bright,\nAnd could the vision last﻿—\nBut ’tis forbid﻿—oh! changeful life,\nHow soon the dream is past!",
+      "text": "The morning of our days are bright,\nAnd could the vision last-\nBut 'tis forbid-oh! changeful life,\nHow soon the dream is past!"
+    },
+    {
+      "self_ref": "#/texts/84",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "The Separation",
+      "text": "The Separation",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/85",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "“Friend after friend departs.”",
+      "text": "\"Friend after friend departs.\""
+    },
+    {
+      "self_ref": "#/texts/86",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "And they are gone﻿—that little band\nOf friends﻿—the firm and true!\nWe feel the void which absence makes,\nWith joy, and sorrow too.",
+      "text": "And they are gone-that little band\nOf friends-the firm and true!\nWe feel the void which absence makes,\nWith joy, and sorrow too."
+    },
+    {
+      "self_ref": "#/texts/87",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "We joy that duties call them forth,\nClad in an armor bright;\nWith shield of faith, their surest guard,\nAnd sword of truth and light.",
+      "text": "We joy that duties call them forth,\nClad in an armor bright;\nWith shield of faith, their surest guard,\nAnd sword of truth and light."
+    },
+    {
+      "self_ref": "#/texts/88",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "We bid God speed their parting steps,\nAnd bless the righteous cause:﻿—\nWhere’er the path of duty points,\nMay duty never pause.",
+      "text": "We bid God speed their parting steps,\nAnd bless the righteous cause:-\nWhere'er the path of duty points,\nMay duty never pause."
+    },
+    {
+      "self_ref": "#/texts/89",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "And yet, we sorrow most of all,\nAnd from the heart deplore,\nThat we perchance on earth again\nMay see these friends no more.",
+      "text": "And yet, we sorrow most of all,\nAnd from the heart deplore,\nThat we perchance on earth again\nMay see these friends no more."
+    },
+    {
+      "self_ref": "#/texts/90",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Their works shall live when other deeds,\nWhich ask a nation’s fame,\nHave sank beneath Time’s whelming wave,\nUnhonored and unnamed.",
+      "text": "Their works shall live when other deeds,\nWhich ask a nation's fame,\nHave sank beneath Time's whelming wave,\nUnhonored and unnamed."
+    },
+    {
+      "self_ref": "#/texts/91",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
       "orig": "My Country",
       "text": "My Country",
       "level": 1
     },
     {
-      "self_ref": "#/texts/90",
+      "self_ref": "#/texts/92",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -1847,9 +1979,9 @@
       "text": "Oh! speak not of heathenish darkness again,\nNor tell me of lands held in error's dread chain!\nWhere-where is the nation so erring as we,\nWho claim the proud name of the \""
     },
     {
-      "self_ref": "#/texts/91",
+      "self_ref": "#/texts/93",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -1866,9 +1998,9 @@
       }
     },
     {
-      "self_ref": "#/texts/92",
+      "self_ref": "#/texts/94",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -1878,9 +2010,9 @@
       "text": "\"!\nWhat a throb do the lov'd ties of country awake\nIn the heart of the exile!-for time cannot break\nThe sweet vision of home, and all he loved well,\nWhich has thrown o'er his pathway a magical spell.\nCan the name of \""
     },
     {
-      "self_ref": "#/texts/93",
+      "self_ref": "#/texts/95",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -1897,9 +2029,9 @@
       }
     },
     {
-      "self_ref": "#/texts/94",
+      "self_ref": "#/texts/96",
       "parent": {
-        "$ref": "#/groups/9"
+        "$ref": "#/groups/10"
       },
       "children": [],
       "content_layer": "body",
@@ -1909,24 +2041,11 @@
       "text": "\"-the deeds which we sing-\nBe honored-revered-'midst pollution and sin?\nCan the names of our fathers who perished in fight,\nBe hallowed in story, midst slavery's blight?\nWhen America's standard is floating so fair,\nI blush that the impress of falsehood is there;\nThat oppression and mockery dim the high fame,\nThat seeks from all nations a patriot's name.\nSpeak not of \"my country,\" unless she shall be,\nIn truth, the bright home of the \"brave and the free!\"\nTill the dark stain of slavery is washed from her hand,\nA tribute of homage she cannot command."
     },
     {
-      "self_ref": "#/texts/95",
+      "self_ref": "#/texts/97",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/96"
-        },
-        {
-          "$ref": "#/texts/97"
-        },
-        {
-          "$ref": "#/texts/98"
-        },
-        {
-          "$ref": "#/texts/99"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -1935,9 +2054,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/96",
+      "self_ref": "#/texts/98",
       "parent": {
-        "$ref": "#/texts/95"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1947,9 +2066,9 @@
       "text": "\"Blest hours of childhood! then, and then alone,\nDance we the revels gay round pleasure's throne.\""
     },
     {
-      "self_ref": "#/texts/97",
+      "self_ref": "#/texts/99",
       "parent": {
-        "$ref": "#/texts/95"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1959,9 +2078,9 @@
       "text": "Dear cherished hours, how much ye tell\nOf all we've known, and loved so well!\nOn memory's page there is a leaf,\nBearing a trace of pleasures brief;\nOf schoolday mirth, of pastime gay,\nWith which we whiled those hours away."
     },
     {
-      "self_ref": "#/texts/98",
+      "self_ref": "#/texts/100",
       "parent": {
-        "$ref": "#/texts/95"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1971,9 +2090,9 @@
       "text": "And those we loved in early youth,\nWith all the fervency of truth-\nThey seem to live, and pass us by,\nWith laughing lip and beaming eye.\nEach favorite spot, each winding stream,\nWhere we have watched the bright sunbeam,\nAppears at memory's magic spell-\nAnd joys, to which we bid farewell."
     },
     {
-      "self_ref": "#/texts/99",
+      "self_ref": "#/texts/101",
       "parent": {
-        "$ref": "#/texts/95"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -1983,21 +2102,11 @@
       "text": "When grief and bliss are in the train\nOf hours we ne'er shall live again;\nWhen sorrow clouds our after years,\nAnd fills our cup with bitter tears;\n'Tis then we wait a sigh to ye\nO by-gone days of memory."
     },
     {
-      "self_ref": "#/texts/100",
+      "self_ref": "#/texts/102",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/101"
-        },
-        {
-          "$ref": "#/texts/102"
-        },
-        {
-          "$ref": "#/texts/103"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2006,9 +2115,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/101",
+      "self_ref": "#/texts/103",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2018,9 +2127,9 @@
       "text": "Oh, woman, woman, in thy brightest hour\nOf conscious worth, of pride, of conscious power,\nOh, nobly dare to act a Christian's part,\nThat well befits a lovely woman's heart!\nDare to be good, as thou canst dare be great;\nDespise the taunts of envy, scorn and hate;\nOur \"skins may differ,\" but from thee we claim\nA sister's privilege, in a sister's name."
     },
     {
-      "self_ref": "#/texts/102",
+      "self_ref": "#/texts/104",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2030,9 +2139,9 @@
       "text": "We are thy sisters-God has truly said,\nThat of one blood, the nations he has made.\nOh, Christian woman, in a Christian land,\nCanst thou unblushing read this great command?\nSuffer the wrongs which wring our inmost heart\nTo draw one throb of pity on thy part;\nOur \"skins may differ,\" but from thee we claim\nA sister's privilege, in a sister's name."
     },
     {
-      "self_ref": "#/texts/103",
+      "self_ref": "#/texts/105",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2042,39 +2151,11 @@
       "text": "Oh, woman!-though upon thy fairer brow\nThe hues of roses and of lilies glow-\nThese soon must wither in their kindred earth,\nFrom whence the fair and dark have equal birth.\nLet a bright halo o'er thy virtues shed\nA lustre, that shall live when thou art dead;\nLet coming ages learn to bless thy name\nUpon the altar of immortal fame."
     },
     {
-      "self_ref": "#/texts/104",
+      "self_ref": "#/texts/106",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/105"
-        },
-        {
-          "$ref": "#/texts/106"
-        },
-        {
-          "$ref": "#/texts/107"
-        },
-        {
-          "$ref": "#/texts/108"
-        },
-        {
-          "$ref": "#/texts/109"
-        },
-        {
-          "$ref": "#/groups/10"
-        },
-        {
-          "$ref": "#/texts/113"
-        },
-        {
-          "$ref": "#/texts/114"
-        },
-        {
-          "$ref": "#/texts/115"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2083,9 +2164,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/105",
+      "self_ref": "#/texts/107",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2095,9 +2176,9 @@
       "text": "The incident which suggested the following lines is this:-A young girl was living with her mother in one of the West Indian Islands, quite unconscious of her being a slave. Her master, on leaving the Island for a permanent residence in Louisiana, cruelly separated the girl from her parent forever."
     },
     {
-      "self_ref": "#/texts/106",
+      "self_ref": "#/texts/108",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2107,9 +2188,9 @@
       "text": "Mother, I leave thee-thou hast been,\nThrough long, long years of pain,\nThe only hope my fond heart knew;\nOr e'er shall know again."
     },
     {
-      "self_ref": "#/texts/107",
+      "self_ref": "#/texts/109",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2119,9 +2200,9 @@
       "text": "The sails are set-my master waits\nTo bear me far from thee;\nI linger-can I give thee up,\nAnd cross the fearful sea?"
     },
     {
-      "self_ref": "#/texts/108",
+      "self_ref": "#/texts/110",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2131,9 +2212,9 @@
       "text": "Oh, let me gaze! how bright it seems,\nAs busy memory flies,\nTo view those scenes of other days,\nBeneath those bright blue skies."
     },
     {
-      "self_ref": "#/texts/109",
+      "self_ref": "#/texts/111",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2143,9 +2224,9 @@
       "text": "The little hut where I have played\nIn childhood's fearless hours-\nThe murmuring stream-the mossy bank,\nWhere I have gathered flowers."
     },
     {
-      "self_ref": "#/texts/110",
+      "self_ref": "#/texts/112",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
@@ -2155,16 +2236,16 @@
       "text": "I knew not "
     },
     {
-      "self_ref": "#/texts/111",
+      "self_ref": "#/texts/113",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "then ",
-      "text": "then ",
+      "orig": "then",
+      "text": "then",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -2174,21 +2255,21 @@
       }
     },
     {
-      "self_ref": "#/texts/112",
+      "self_ref": "#/texts/114",
       "parent": {
-        "$ref": "#/groups/10"
+        "$ref": "#/groups/11"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "I was a slave,\nOr that another’s will,\nSave thine, could bend my spirit’s pride;\nOr bid my lips be still.",
-      "text": "I was a slave,\nOr that another's will,\nSave thine, could bend my spirit's pride;\nOr bid my lips be still."
+      "orig": " I was a slave,\nOr that another’s will,\nSave thine, could bend my spirit’s pride;\nOr bid my lips be still.",
+      "text": " I was a slave,\nOr that another's will,\nSave thine, could bend my spirit's pride;\nOr bid my lips be still."
     },
     {
-      "self_ref": "#/texts/113",
+      "self_ref": "#/texts/115",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2198,9 +2279,9 @@
       "text": "Who now will soothe me at my toil,\nOr bathe my weary brow?\nOr shield me when the heavy lash\nIs raised to give the blow?"
     },
     {
-      "self_ref": "#/texts/114",
+      "self_ref": "#/texts/116",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2210,9 +2291,9 @@
       "text": "Thy fond arms press me-and I feel\nThy tears upon my cheek;\nTears are the only language now,\nA mother's love can speak."
     },
     {
-      "self_ref": "#/texts/115",
+      "self_ref": "#/texts/117",
       "parent": {
-        "$ref": "#/texts/104"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2222,27 +2303,11 @@
       "text": "Think of me, mother, as I bend\nMy way across the sea;\nAnd midst thy tears, a blessing waft,\nTo her who prays for thee."
     },
     {
-      "self_ref": "#/texts/116",
+      "self_ref": "#/texts/118",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/117"
-        },
-        {
-          "$ref": "#/texts/118"
-        },
-        {
-          "$ref": "#/texts/119"
-        },
-        {
-          "$ref": "#/texts/120"
-        },
-        {
-          "$ref": "#/texts/121"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2251,9 +2316,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/117",
+      "self_ref": "#/texts/119",
       "parent": {
-        "$ref": "#/texts/116"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2263,9 +2328,9 @@
       "text": "Father, we lift the suppliant eye,\nTo where thou reigns't above;\nWe feel that thou canst not deny\nThe children of thy love."
     },
     {
-      "self_ref": "#/texts/118",
+      "self_ref": "#/texts/120",
       "parent": {
-        "$ref": "#/texts/116"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2275,9 +2340,9 @@
       "text": "Unshaken faith, unwavering trust,\nAre all that we can bring;\nWe are thy children, though in dust,\nTo thee we dare to cling."
     },
     {
-      "self_ref": "#/texts/119",
+      "self_ref": "#/texts/121",
       "parent": {
-        "$ref": "#/texts/116"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2287,9 +2352,9 @@
       "text": "We know that thou wilt not forsake\nThe poor and trembling slave;\nFor him the blessed Saviour spake;\nAnd him he came to save."
     },
     {
-      "self_ref": "#/texts/120",
+      "self_ref": "#/texts/122",
       "parent": {
-        "$ref": "#/texts/116"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2299,9 +2364,9 @@
       "text": "We feel the chains that bind us all,\nAnd bend us to man's will;\nBut can they hold our souls enthrall'd,\nOr bid our voice be still?"
     },
     {
-      "self_ref": "#/texts/121",
+      "self_ref": "#/texts/123",
       "parent": {
-        "$ref": "#/texts/116"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2311,30 +2376,11 @@
       "text": "No:-for thy power is all supreme,\nThy word shall yet stand firm;\nAnd master and the slave shall e'en\nTo thee for mercy turn."
     },
     {
-      "self_ref": "#/texts/122",
+      "self_ref": "#/texts/124",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/pictures/2"
-        },
-        {
-          "$ref": "#/groups/11"
-        },
-        {
-          "$ref": "#/groups/12"
-        },
-        {
-          "$ref": "#/groups/13"
-        },
-        {
-          "$ref": "#/groups/14"
-        },
-        {
-          "$ref": "#/groups/15"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2343,7 +2389,7 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/123",
+      "self_ref": "#/texts/125",
       "parent": {
         "$ref": "#/pictures/2"
       },
@@ -2355,16 +2401,16 @@
       "text": "The Standard Ebooks logo."
     },
     {
-      "self_ref": "#/texts/124",
+      "self_ref": "#/texts/126",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Poetry ",
-      "text": "Poetry ",
+      "orig": "Poetry",
+      "text": "Poetry",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -2374,41 +2420,16 @@
       }
     },
     {
-      "self_ref": "#/texts/125",
-      "parent": {
-        "$ref": "#/groups/11"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "was compiled from poems published between 1831 and 1836 by ",
-      "text": "was compiled from poems published between 1831 and 1836 by "
-    },
-    {
-      "self_ref": "#/texts/126",
-      "parent": {
-        "$ref": "#/groups/11"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Sarah Louisa Forten Purvis",
-      "text": "Sarah Louisa Forten Purvis",
-      "hyperlink": "https://en.wikipedia.org/wiki/Sarah_Louisa_Forten_Purvis"
-    },
-    {
       "self_ref": "#/texts/127",
       "parent": {
-        "$ref": "#/groups/11"
+        "$ref": "#/groups/12"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ".",
-      "text": "."
+      "orig": " was compiled from poems published between 1831 and 1836 by ",
+      "text": " was compiled from poems published between 1831 and 1836 by "
     },
     {
       "self_ref": "#/texts/128",
@@ -2419,74 +2440,12 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "This ebook was transcribed and produced for ",
-      "text": "This ebook was transcribed and produced for "
+      "orig": "Sarah Louisa Forten Purvis",
+      "text": "Sarah Louisa Forten Purvis",
+      "hyperlink": "https://en.wikipedia.org/wiki/Sarah_Louisa_Forten_Purvis"
     },
     {
       "self_ref": "#/texts/129",
-      "parent": {
-        "$ref": "#/groups/12"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Standard Ebooks ",
-      "text": "Standard Ebooks ",
-      "hyperlink": "https://standardebooks.org/"
-    },
-    {
-      "self_ref": "#/texts/130",
-      "parent": {
-        "$ref": "#/groups/12"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "by ",
-      "text": "by "
-    },
-    {
-      "self_ref": "#/texts/131",
-      "parent": {
-        "$ref": "#/groups/12"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Weijia Cheng",
-      "text": "Weijia Cheng",
-      "hyperlink": "https://weijiarhymeswith.asia/"
-    },
-    {
-      "self_ref": "#/texts/132",
-      "parent": {
-        "$ref": "#/groups/12"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": ",\nand is based on digital scans from the ",
-      "text": ",\nand is based on digital scans from the "
-    },
-    {
-      "self_ref": "#/texts/133",
-      "parent": {
-        "$ref": "#/groups/12"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Internet Archive",
-      "text": "Internet Archive",
-      "hyperlink": "https://standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry#page-scans"
-    },
-    {
-      "self_ref": "#/texts/134",
       "parent": {
         "$ref": "#/groups/12"
       },
@@ -2498,9 +2457,96 @@
       "text": "."
     },
     {
+      "self_ref": "#/texts/130",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "This ebook was transcribed and produced for ",
+      "text": "This ebook was transcribed and produced for "
+    },
+    {
+      "self_ref": "#/texts/131",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Standard Ebooks",
+      "text": "Standard Ebooks",
+      "hyperlink": "https://standardebooks.org/"
+    },
+    {
+      "self_ref": "#/texts/132",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": " by ",
+      "text": " by "
+    },
+    {
+      "self_ref": "#/texts/133",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Weijia Cheng",
+      "text": "Weijia Cheng",
+      "hyperlink": "https://weijiarhymeswith.asia/"
+    },
+    {
+      "self_ref": "#/texts/134",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ",\nand is based on digital scans from the ",
+      "text": ",\nand is based on digital scans from the "
+    },
+    {
       "self_ref": "#/texts/135",
       "parent": {
         "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Internet Archive",
+      "text": "Internet Archive",
+      "hyperlink": "https://standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry#page-scans"
+    },
+    {
+      "self_ref": "#/texts/136",
+      "parent": {
+        "$ref": "#/groups/13"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ".",
+      "text": "."
+    },
+    {
+      "self_ref": "#/texts/137",
+      "parent": {
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -2510,9 +2556,9 @@
       "text": "The cover page is adapted from "
     },
     {
-      "self_ref": "#/texts/136",
+      "self_ref": "#/texts/138",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -2529,9 +2575,9 @@
       }
     },
     {
-      "self_ref": "#/texts/137",
+      "self_ref": "#/texts/139",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -2541,9 +2587,9 @@
       "text": ",\na painting completed in 1877 by "
     },
     {
-      "self_ref": "#/texts/138",
+      "self_ref": "#/texts/140",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -2554,9 +2600,9 @@
       "hyperlink": "https://en.wikipedia.org/wiki/Thomas_Waterman_Wood"
     },
     {
-      "self_ref": "#/texts/139",
+      "self_ref": "#/texts/141",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
@@ -2566,47 +2612,16 @@
       "text": ".\nThe cover and title pages feature the "
     },
     {
-      "self_ref": "#/texts/140",
-      "parent": {
-        "$ref": "#/groups/13"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "League Spartan ",
-      "text": "League Spartan ",
-      "formatting": {
-        "bold": true,
-        "italic": false,
-        "underline": false,
-        "strikethrough": false,
-        "script": "baseline"
-      }
-    },
-    {
-      "self_ref": "#/texts/141",
-      "parent": {
-        "$ref": "#/groups/13"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "and ",
-      "text": "and "
-    },
-    {
       "self_ref": "#/texts/142",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Sorts Mill Goudy ",
-      "text": "Sorts Mill Goudy ",
+      "orig": "League Spartan",
+      "text": "League Spartan",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -2618,39 +2633,45 @@
     {
       "self_ref": "#/texts/143",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "typefaces created in 2014 and 2009 by ",
-      "text": "typefaces created in 2014 and 2009 by "
+      "orig": " and ",
+      "text": " and "
     },
     {
       "self_ref": "#/texts/144",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The League of Moveable Type",
-      "text": "The League of Moveable Type",
-      "hyperlink": "https://www.theleagueofmoveabletype.com/"
+      "orig": "Sorts Mill Goudy",
+      "text": "Sorts Mill Goudy",
+      "formatting": {
+        "bold": true,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
     },
     {
       "self_ref": "#/texts/145",
       "parent": {
-        "$ref": "#/groups/13"
+        "$ref": "#/groups/14"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ".",
-      "text": "."
+      "orig": " typefaces created in 2014 and 2009 by ",
+      "text": " typefaces created in 2014 and 2009 by "
     },
     {
       "self_ref": "#/texts/146",
@@ -2661,8 +2682,9 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "This edition was released on ",
-      "text": "This edition was released on "
+      "orig": "The League of Moveable Type",
+      "text": "The League of Moveable Type",
+      "hyperlink": "https://www.theleagueofmoveabletype.com/"
     },
     {
       "self_ref": "#/texts/147",
@@ -2673,8 +2695,32 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "May 21, 2026, 6:29 p.m. ",
-      "text": "May 21, 2026, 6:29 p.m. ",
+      "orig": ".",
+      "text": "."
+    },
+    {
+      "self_ref": "#/texts/148",
+      "parent": {
+        "$ref": "#/groups/15"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "This edition was released on ",
+      "text": "This edition was released on "
+    },
+    {
+      "self_ref": "#/texts/149",
+      "parent": {
+        "$ref": "#/groups/15"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "May 21, 2026, 6:29 p.m.",
+      "text": "May 21, 2026, 6:29 p.m.",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -2684,21 +2730,21 @@
       }
     },
     {
-      "self_ref": "#/texts/148",
+      "self_ref": "#/texts/150",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and is based on ",
-      "text": "and is based on "
+      "orig": " and is based on ",
+      "text": " and is based on "
     },
     {
-      "self_ref": "#/texts/149",
+      "self_ref": "#/texts/151",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
@@ -2715,9 +2761,9 @@
       }
     },
     {
-      "self_ref": "#/texts/150",
+      "self_ref": "#/texts/152",
       "parent": {
-        "$ref": "#/groups/14"
+        "$ref": "#/groups/15"
       },
       "children": [],
       "content_layer": "body",
@@ -2725,31 +2771,6 @@
       "prov": [],
       "orig": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at ",
       "text": ".\nThe first edition of this ebook was released on\nDecember 6, 2023, 8:52 p.m.\nYou can check for updates to this ebook, view its revision history, or download it for different ereading systems at "
-    },
-    {
-      "self_ref": "#/texts/151",
-      "parent": {
-        "$ref": "#/groups/14"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry",
-      "text": "standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry",
-      "hyperlink": "https://standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry"
-    },
-    {
-      "self_ref": "#/texts/152",
-      "parent": {
-        "$ref": "#/groups/14"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": ".",
-      "text": "."
     },
     {
       "self_ref": "#/texts/153",
@@ -2760,24 +2781,12 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The volunteer-driven Standard Ebooks project relies on readers like you to submit typos, corrections, and other improvements. Anyone can contribute at ",
-      "text": "The volunteer-driven Standard Ebooks project relies on readers like you to submit typos, corrections, and other improvements. Anyone can contribute at "
+      "orig": "standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry",
+      "text": "standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry",
+      "hyperlink": "https://standardebooks.org/ebooks/sarah-louisa-forten-purvis/poetry"
     },
     {
       "self_ref": "#/texts/154",
-      "parent": {
-        "$ref": "#/groups/15"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "standardebooks.org",
-      "text": "standardebooks.org",
-      "hyperlink": "https://standardebooks.org/"
-    },
-    {
-      "self_ref": "#/texts/155",
       "parent": {
         "$ref": "#/groups/15"
       },
@@ -2789,24 +2798,48 @@
       "text": "."
     },
     {
+      "self_ref": "#/texts/155",
+      "parent": {
+        "$ref": "#/groups/16"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "The volunteer-driven Standard Ebooks project relies on readers like you to submit typos, corrections, and other improvements. Anyone can contribute at ",
+      "text": "The volunteer-driven Standard Ebooks project relies on readers like you to submit typos, corrections, and other improvements. Anyone can contribute at "
+    },
+    {
       "self_ref": "#/texts/156",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/groups/16"
       },
-      "children": [
-        {
-          "$ref": "#/texts/157"
-        },
-        {
-          "$ref": "#/groups/16"
-        },
-        {
-          "$ref": "#/texts/161"
-        },
-        {
-          "$ref": "#/groups/17"
-        }
-      ],
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "standardebooks.org",
+      "text": "standardebooks.org",
+      "hyperlink": "https://standardebooks.org/"
+    },
+    {
+      "self_ref": "#/texts/157",
+      "parent": {
+        "$ref": "#/groups/16"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": ".",
+      "text": "."
+    },
+    {
+      "self_ref": "#/texts/158",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2815,9 +2848,9 @@
       "level": 1
     },
     {
-      "self_ref": "#/texts/157",
+      "self_ref": "#/texts/159",
       "parent": {
-        "$ref": "#/texts/156"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2827,9 +2860,9 @@
       "text": "May you do good and not evil.\nMay you find forgiveness for yourself and forgive others.\nMay you share freely, never taking more than you give."
     },
     {
-      "self_ref": "#/texts/158",
+      "self_ref": "#/texts/160",
       "parent": {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
@@ -2839,16 +2872,16 @@
       "text": "Copyright pages exist to tell you that you "
     },
     {
-      "self_ref": "#/texts/159",
+      "self_ref": "#/texts/161",
       "parent": {
-        "$ref": "#/groups/16"
+        "$ref": "#/groups/17"
       },
       "children": [],
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "can’t ",
-      "text": "can't ",
+      "orig": "can’t",
+      "text": "can't",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -2856,30 +2889,6 @@
         "strikethrough": false,
         "script": "baseline"
       }
-    },
-    {
-      "self_ref": "#/texts/160",
-      "parent": {
-        "$ref": "#/groups/16"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "do something. Unlike them, this Uncopyright page exists to tell you that the writing and artwork in this ebook are believed to be in the United States public domain; that is, they are believed to be free of copyright restrictions in the United States. The United States public domain represents our collective cultural heritage, and items in it are free for anyone in the United States to do almost anything at all with, without having to get permission.",
-      "text": "do something. Unlike them, this Uncopyright page exists to tell you that the writing and artwork in this ebook are believed to be in the United States public domain; that is, they are believed to be free of copyright restrictions in the United States. The United States public domain represents our collective cultural heritage, and items in it are free for anyone in the United States to do almost anything at all with, without having to get permission."
-    },
-    {
-      "self_ref": "#/texts/161",
-      "parent": {
-        "$ref": "#/texts/156"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "text",
-      "prov": [],
-      "orig": "Copyright laws are different all over the world, and the source text or artwork in this ebook may still be copyrighted in other countries. If you’re not located in the United States, you must check your local laws before using this ebook. Standard Ebooks makes no representations regarding the copyright status of the source text or artwork in this ebook in any country other than the United States.",
-      "text": "Copyright laws are different all over the world, and the source text or artwork in this ebook may still be copyrighted in other countries. If you're not located in the United States, you must check your local laws before using this ebook. Standard Ebooks makes no representations regarding the copyright status of the source text or artwork in this ebook in any country other than the United States."
     },
     {
       "self_ref": "#/texts/162",
@@ -2890,13 +2899,37 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Non-authorship activities performed on items that are in the public domain﻿—so-called “sweat of the brow” work﻿—don’t create a new copyright. That means that nobody can claim a new copyright on an item that is in the public domain for, among other things, work like digitization, markup, or typography. Regardless, the contributors to this ebook release their contributions under the terms in the ",
-      "text": "Non-authorship activities performed on items that are in the public domain-so-called \"sweat of the brow\" work-don't create a new copyright. That means that nobody can claim a new copyright on an item that is in the public domain for, among other things, work like digitization, markup, or typography. Regardless, the contributors to this ebook release their contributions under the terms in the "
+      "orig": " do something. Unlike them, this Uncopyright page exists to tell you that the writing and artwork in this ebook are believed to be in the United States public domain; that is, they are believed to be free of copyright restrictions in the United States. The United States public domain represents our collective cultural heritage, and items in it are free for anyone in the United States to do almost anything at all with, without having to get permission.",
+      "text": " do something. Unlike them, this Uncopyright page exists to tell you that the writing and artwork in this ebook are believed to be in the United States public domain; that is, they are believed to be free of copyright restrictions in the United States. The United States public domain represents our collective cultural heritage, and items in it are free for anyone in the United States to do almost anything at all with, without having to get permission."
     },
     {
       "self_ref": "#/texts/163",
       "parent": {
-        "$ref": "#/groups/17"
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Copyright laws are different all over the world, and the source text or artwork in this ebook may still be copyrighted in other countries. If you’re not located in the United States, you must check your local laws before using this ebook. Standard Ebooks makes no representations regarding the copyright status of the source text or artwork in this ebook in any country other than the United States.",
+      "text": "Copyright laws are different all over the world, and the source text or artwork in this ebook may still be copyrighted in other countries. If you're not located in the United States, you must check your local laws before using this ebook. Standard Ebooks makes no representations regarding the copyright status of the source text or artwork in this ebook in any country other than the United States."
+    },
+    {
+      "self_ref": "#/texts/164",
+      "parent": {
+        "$ref": "#/groups/18"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Non-authorship activities performed on items that are in the public domain﻿—so-called “sweat of the brow” work﻿—don’t create a new copyright. That means that nobody can claim a new copyright on an item that is in the public domain for, among other things, work like digitization, markup, or typography. Regardless, the contributors to this ebook release their contributions under the terms in the ",
+      "text": "Non-authorship activities performed on items that are in the public domain-so-called \"sweat of the brow\" work-don't create a new copyright. That means that nobody can claim a new copyright on an item that is in the public domain for, among other things, work like digitization, markup, or typography. Regardless, the contributors to this ebook release their contributions under the terms in the "
+    },
+    {
+      "self_ref": "#/texts/165",
+      "parent": {
+        "$ref": "#/groups/18"
       },
       "children": [],
       "content_layer": "body",
@@ -2907,9 +2940,9 @@
       "hyperlink": "https://creativecommons.org/publicdomain/zero/1.0/"
     },
     {
-      "self_ref": "#/texts/164",
+      "self_ref": "#/texts/166",
       "parent": {
-        "$ref": "#/groups/17"
+        "$ref": "#/groups/18"
       },
       "children": [],
       "content_layer": "body",
@@ -2923,7 +2956,7 @@
     {
       "self_ref": "#/pictures/0",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2937,7 +2970,7 @@
     {
       "self_ref": "#/pictures/1",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -2959,11 +2992,11 @@
     {
       "self_ref": "#/pictures/2",
       "parent": {
-        "$ref": "#/texts/122"
+        "$ref": "#/body"
       },
       "children": [
         {
-          "$ref": "#/texts/123"
+          "$ref": "#/texts/125"
         }
       ],
       "content_layer": "body",
@@ -2971,7 +3004,7 @@
       "prov": [],
       "captions": [
         {
-          "$ref": "#/texts/123"
+          "$ref": "#/texts/125"
         }
       ],
       "references": [],

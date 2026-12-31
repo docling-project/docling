@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "ptag100",
   "origin": {
     "mimetype": "application/xml",
@@ -19,6 +19,492 @@
     "children": [
       {
         "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      },
+      {
+        "$ref": "#/texts/3"
+      },
+      {
+        "$ref": "#/texts/4"
+      },
+      {
+        "$ref": "#/texts/5"
+      },
+      {
+        "$ref": "#/texts/6"
+      },
+      {
+        "$ref": "#/texts/7"
+      },
+      {
+        "$ref": "#/texts/8"
+      },
+      {
+        "$ref": "#/texts/9"
+      },
+      {
+        "$ref": "#/texts/10"
+      },
+      {
+        "$ref": "#/texts/11"
+      },
+      {
+        "$ref": "#/texts/12"
+      },
+      {
+        "$ref": "#/groups/0"
+      },
+      {
+        "$ref": "#/texts/28"
+      },
+      {
+        "$ref": "#/texts/29"
+      },
+      {
+        "$ref": "#/texts/30"
+      },
+      {
+        "$ref": "#/groups/1"
+      },
+      {
+        "$ref": "#/texts/38"
+      },
+      {
+        "$ref": "#/groups/2"
+      },
+      {
+        "$ref": "#/texts/42"
+      },
+      {
+        "$ref": "#/texts/43"
+      },
+      {
+        "$ref": "#/texts/44"
+      },
+      {
+        "$ref": "#/groups/3"
+      },
+      {
+        "$ref": "#/groups/4"
+      },
+      {
+        "$ref": "#/texts/59"
+      },
+      {
+        "$ref": "#/groups/5"
+      },
+      {
+        "$ref": "#/texts/63"
+      },
+      {
+        "$ref": "#/groups/6"
+      },
+      {
+        "$ref": "#/texts/67"
+      },
+      {
+        "$ref": "#/groups/7"
+      },
+      {
+        "$ref": "#/texts/71"
+      },
+      {
+        "$ref": "#/groups/8"
+      },
+      {
+        "$ref": "#/texts/83"
+      },
+      {
+        "$ref": "#/texts/84"
+      },
+      {
+        "$ref": "#/texts/85"
+      },
+      {
+        "$ref": "#/texts/86"
+      },
+      {
+        "$ref": "#/groups/9"
+      },
+      {
+        "$ref": "#/texts/92"
+      },
+      {
+        "$ref": "#/groups/10"
+      },
+      {
+        "$ref": "#/texts/98"
+      },
+      {
+        "$ref": "#/texts/99"
+      },
+      {
+        "$ref": "#/texts/100"
+      },
+      {
+        "$ref": "#/groups/11"
+      },
+      {
+        "$ref": "#/texts/106"
+      },
+      {
+        "$ref": "#/groups/12"
+      },
+      {
+        "$ref": "#/texts/114"
+      },
+      {
+        "$ref": "#/groups/13"
+      },
+      {
+        "$ref": "#/texts/118"
+      },
+      {
+        "$ref": "#/groups/14"
+      },
+      {
+        "$ref": "#/texts/124"
+      },
+      {
+        "$ref": "#/texts/125"
+      },
+      {
+        "$ref": "#/texts/126"
+      },
+      {
+        "$ref": "#/groups/15"
+      },
+      {
+        "$ref": "#/texts/142"
+      },
+      {
+        "$ref": "#/texts/143"
+      },
+      {
+        "$ref": "#/groups/16"
+      },
+      {
+        "$ref": "#/texts/147"
+      },
+      {
+        "$ref": "#/groups/17"
+      },
+      {
+        "$ref": "#/texts/153"
+      },
+      {
+        "$ref": "#/groups/18"
+      },
+      {
+        "$ref": "#/texts/163"
+      },
+      {
+        "$ref": "#/texts/164"
+      },
+      {
+        "$ref": "#/groups/19"
+      },
+      {
+        "$ref": "#/texts/172"
+      },
+      {
+        "$ref": "#/groups/20"
+      },
+      {
+        "$ref": "#/groups/21"
+      },
+      {
+        "$ref": "#/texts/189"
+      },
+      {
+        "$ref": "#/texts/190"
+      },
+      {
+        "$ref": "#/texts/191"
+      },
+      {
+        "$ref": "#/groups/22"
+      },
+      {
+        "$ref": "#/texts/197"
+      },
+      {
+        "$ref": "#/texts/198"
+      },
+      {
+        "$ref": "#/texts/199"
+      },
+      {
+        "$ref": "#/groups/23"
+      },
+      {
+        "$ref": "#/texts/210"
+      },
+      {
+        "$ref": "#/texts/211"
+      },
+      {
+        "$ref": "#/texts/212"
+      },
+      {
+        "$ref": "#/texts/213"
+      },
+      {
+        "$ref": "#/texts/214"
+      },
+      {
+        "$ref": "#/texts/215"
+      },
+      {
+        "$ref": "#/texts/216"
+      },
+      {
+        "$ref": "#/texts/217"
+      },
+      {
+        "$ref": "#/texts/218"
+      },
+      {
+        "$ref": "#/texts/219"
+      },
+      {
+        "$ref": "#/groups/24"
+      },
+      {
+        "$ref": "#/texts/223"
+      },
+      {
+        "$ref": "#/groups/25"
+      },
+      {
+        "$ref": "#/texts/227"
+      },
+      {
+        "$ref": "#/groups/26"
+      },
+      {
+        "$ref": "#/groups/27"
+      },
+      {
+        "$ref": "#/texts/268"
+      },
+      {
+        "$ref": "#/texts/269"
+      },
+      {
+        "$ref": "#/groups/28"
+      },
+      {
+        "$ref": "#/groups/29"
+      },
+      {
+        "$ref": "#/texts/292"
+      },
+      {
+        "$ref": "#/groups/30"
+      },
+      {
+        "$ref": "#/texts/298"
+      },
+      {
+        "$ref": "#/texts/299"
+      },
+      {
+        "$ref": "#/texts/300"
+      },
+      {
+        "$ref": "#/groups/31"
+      },
+      {
+        "$ref": "#/texts/314"
+      },
+      {
+        "$ref": "#/texts/315"
+      },
+      {
+        "$ref": "#/groups/32"
+      },
+      {
+        "$ref": "#/texts/319"
+      },
+      {
+        "$ref": "#/groups/33"
+      },
+      {
+        "$ref": "#/texts/325"
+      },
+      {
+        "$ref": "#/texts/326"
+      },
+      {
+        "$ref": "#/groups/34"
+      },
+      {
+        "$ref": "#/texts/330"
+      },
+      {
+        "$ref": "#/texts/331"
+      },
+      {
+        "$ref": "#/texts/332"
+      },
+      {
+        "$ref": "#/texts/333"
+      },
+      {
+        "$ref": "#/texts/334"
+      },
+      {
+        "$ref": "#/groups/35"
+      },
+      {
+        "$ref": "#/texts/350"
+      },
+      {
+        "$ref": "#/groups/36"
+      },
+      {
+        "$ref": "#/texts/354"
+      },
+      {
+        "$ref": "#/texts/355"
+      },
+      {
+        "$ref": "#/texts/356"
+      },
+      {
+        "$ref": "#/groups/37"
+      },
+      {
+        "$ref": "#/texts/360"
+      },
+      {
+        "$ref": "#/texts/361"
+      },
+      {
+        "$ref": "#/texts/362"
+      },
+      {
+        "$ref": "#/groups/38"
+      },
+      {
+        "$ref": "#/texts/366"
+      },
+      {
+        "$ref": "#/groups/39"
+      },
+      {
+        "$ref": "#/texts/376"
+      },
+      {
+        "$ref": "#/texts/377"
+      },
+      {
+        "$ref": "#/texts/378"
+      },
+      {
+        "$ref": "#/groups/40"
+      },
+      {
+        "$ref": "#/texts/382"
+      },
+      {
+        "$ref": "#/texts/383"
+      },
+      {
+        "$ref": "#/groups/41"
+      },
+      {
+        "$ref": "#/texts/391"
+      },
+      {
+        "$ref": "#/texts/392"
+      },
+      {
+        "$ref": "#/groups/42"
+      },
+      {
+        "$ref": "#/texts/398"
+      },
+      {
+        "$ref": "#/groups/43"
+      },
+      {
+        "$ref": "#/texts/402"
+      },
+      {
+        "$ref": "#/texts/403"
+      },
+      {
+        "$ref": "#/groups/44"
+      },
+      {
+        "$ref": "#/texts/407"
+      },
+      {
+        "$ref": "#/texts/408"
+      },
+      {
+        "$ref": "#/texts/409"
+      },
+      {
+        "$ref": "#/groups/45"
+      },
+      {
+        "$ref": "#/texts/417"
+      },
+      {
+        "$ref": "#/groups/46"
+      },
+      {
+        "$ref": "#/texts/421"
+      },
+      {
+        "$ref": "#/groups/47"
+      },
+      {
+        "$ref": "#/texts/425"
+      },
+      {
+        "$ref": "#/groups/48"
+      },
+      {
+        "$ref": "#/texts/429"
+      },
+      {
+        "$ref": "#/groups/49"
+      },
+      {
+        "$ref": "#/texts/439"
+      },
+      {
+        "$ref": "#/texts/440"
+      },
+      {
+        "$ref": "#/texts/441"
+      },
+      {
+        "$ref": "#/groups/50"
+      },
+      {
+        "$ref": "#/texts/457"
+      },
+      {
+        "$ref": "#/groups/51"
+      },
+      {
+        "$ref": "#/texts/516"
+      },
+      {
+        "$ref": "#/groups/53"
+      },
+      {
+        "$ref": "#/groups/54"
       }
     ],
     "content_layer": "body",
@@ -29,7 +515,7 @@
     {
       "self_ref": "#/groups/0",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -85,7 +571,7 @@
     {
       "self_ref": "#/groups/1",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -117,7 +603,7 @@
     {
       "self_ref": "#/groups/2",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -137,7 +623,7 @@
     {
       "self_ref": "#/groups/3",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -181,7 +667,7 @@
     {
       "self_ref": "#/groups/4",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -201,7 +687,7 @@
     {
       "self_ref": "#/groups/5",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -221,7 +707,7 @@
     {
       "self_ref": "#/groups/6",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -241,7 +727,7 @@
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -261,7 +747,7 @@
     {
       "self_ref": "#/groups/8",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -305,7 +791,7 @@
     {
       "self_ref": "#/groups/9",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -331,7 +817,7 @@
     {
       "self_ref": "#/groups/10",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -357,7 +843,7 @@
     {
       "self_ref": "#/groups/11",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -383,7 +869,7 @@
     {
       "self_ref": "#/groups/12",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -415,7 +901,7 @@
     {
       "self_ref": "#/groups/13",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -435,7 +921,7 @@
     {
       "self_ref": "#/groups/14",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -461,7 +947,7 @@
     {
       "self_ref": "#/groups/15",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -517,7 +1003,7 @@
     {
       "self_ref": "#/groups/16",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -537,7 +1023,7 @@
     {
       "self_ref": "#/groups/17",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -563,7 +1049,7 @@
     {
       "self_ref": "#/groups/18",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -601,7 +1087,7 @@
     {
       "self_ref": "#/groups/19",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -633,7 +1119,7 @@
     {
       "self_ref": "#/groups/20",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -683,7 +1169,7 @@
     {
       "self_ref": "#/groups/21",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -703,7 +1189,7 @@
     {
       "self_ref": "#/groups/22",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -729,7 +1215,7 @@
     {
       "self_ref": "#/groups/23",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -770,7 +1256,7 @@
     {
       "self_ref": "#/groups/24",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -790,7 +1276,7 @@
     {
       "self_ref": "#/groups/25",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -810,7 +1296,7 @@
     {
       "self_ref": "#/groups/26",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -866,7 +1352,7 @@
     {
       "self_ref": "#/groups/27",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -952,7 +1438,7 @@
     {
       "self_ref": "#/groups/28",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1020,7 +1506,7 @@
     {
       "self_ref": "#/groups/29",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1040,7 +1526,7 @@
     {
       "self_ref": "#/groups/30",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1066,7 +1552,7 @@
     {
       "self_ref": "#/groups/31",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1116,7 +1602,7 @@
     {
       "self_ref": "#/groups/32",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1136,7 +1622,7 @@
     {
       "self_ref": "#/groups/33",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1162,7 +1648,7 @@
     {
       "self_ref": "#/groups/34",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1182,7 +1668,7 @@
     {
       "self_ref": "#/groups/35",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1238,7 +1724,7 @@
     {
       "self_ref": "#/groups/36",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1258,7 +1744,7 @@
     {
       "self_ref": "#/groups/37",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1278,7 +1764,7 @@
     {
       "self_ref": "#/groups/38",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1298,7 +1784,7 @@
     {
       "self_ref": "#/groups/39",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1336,7 +1822,7 @@
     {
       "self_ref": "#/groups/40",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1356,7 +1842,7 @@
     {
       "self_ref": "#/groups/41",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1388,7 +1874,7 @@
     {
       "self_ref": "#/groups/42",
       "parent": {
-        "$ref": "#/texts/391"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1414,7 +1900,7 @@
     {
       "self_ref": "#/groups/43",
       "parent": {
-        "$ref": "#/texts/398"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1434,7 +1920,7 @@
     {
       "self_ref": "#/groups/44",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1454,7 +1940,7 @@
     {
       "self_ref": "#/groups/45",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1486,7 +1972,7 @@
     {
       "self_ref": "#/groups/46",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1506,7 +1992,7 @@
     {
       "self_ref": "#/groups/47",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1526,7 +2012,7 @@
     {
       "self_ref": "#/groups/48",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1546,7 +2032,7 @@
     {
       "self_ref": "#/groups/49",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1584,7 +2070,7 @@
     {
       "self_ref": "#/groups/50",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1640,7 +2126,7 @@
     {
       "self_ref": "#/groups/51",
       "parent": {
-        "$ref": "#/texts/457"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1836,7 +2322,7 @@
     {
       "self_ref": "#/groups/53",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1856,7 +2342,7 @@
     {
       "self_ref": "#/groups/54",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [
         {
@@ -1877,95 +2363,7 @@
       "parent": {
         "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/1"
-        },
-        {
-          "$ref": "#/texts/2"
-        },
-        {
-          "$ref": "#/texts/4"
-        },
-        {
-          "$ref": "#/texts/10"
-        },
-        {
-          "$ref": "#/texts/391"
-        },
-        {
-          "$ref": "#/texts/398"
-        },
-        {
-          "$ref": "#/texts/402"
-        },
-        {
-          "$ref": "#/texts/403"
-        },
-        {
-          "$ref": "#/groups/44"
-        },
-        {
-          "$ref": "#/texts/407"
-        },
-        {
-          "$ref": "#/texts/408"
-        },
-        {
-          "$ref": "#/texts/409"
-        },
-        {
-          "$ref": "#/groups/45"
-        },
-        {
-          "$ref": "#/texts/417"
-        },
-        {
-          "$ref": "#/groups/46"
-        },
-        {
-          "$ref": "#/texts/421"
-        },
-        {
-          "$ref": "#/groups/47"
-        },
-        {
-          "$ref": "#/texts/425"
-        },
-        {
-          "$ref": "#/groups/48"
-        },
-        {
-          "$ref": "#/texts/429"
-        },
-        {
-          "$ref": "#/groups/49"
-        },
-        {
-          "$ref": "#/texts/439"
-        },
-        {
-          "$ref": "#/texts/440"
-        },
-        {
-          "$ref": "#/texts/441"
-        },
-        {
-          "$ref": "#/groups/50"
-        },
-        {
-          "$ref": "#/texts/457"
-        },
-        {
-          "$ref": "#/texts/516"
-        },
-        {
-          "$ref": "#/groups/53"
-        },
-        {
-          "$ref": "#/groups/54"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "title",
       "prov": [],
@@ -1975,11 +2373,11 @@
     {
       "self_ref": "#/texts/1",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
-      "label": "paragraph",
+      "label": "text",
       "prov": [],
       "orig": "Jeong Ryeol Choi, Salim Medjber, Salah Menouar, Ramazan Sever",
       "text": "Jeong Ryeol Choi, Salim Medjber, Salah Menouar, Ramazan Sever"
@@ -1987,13 +2385,9 @@
     {
       "self_ref": "#/texts/2",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/3"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2004,7 +2398,7 @@
     {
       "self_ref": "#/texts/3",
       "parent": {
-        "$ref": "#/texts/2"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2016,25 +2410,9 @@
     {
       "self_ref": "#/texts/4",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/5"
-        },
-        {
-          "$ref": "#/texts/6"
-        },
-        {
-          "$ref": "#/texts/7"
-        },
-        {
-          "$ref": "#/texts/8"
-        },
-        {
-          "$ref": "#/texts/9"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2045,7 +2423,7 @@
     {
       "self_ref": "#/texts/5",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2057,7 +2435,7 @@
     {
       "self_ref": "#/texts/6",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2069,7 +2447,7 @@
     {
       "self_ref": "#/texts/7",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2081,7 +2459,7 @@
     {
       "self_ref": "#/texts/8",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2093,7 +2471,7 @@
     {
       "self_ref": "#/texts/9",
       "parent": {
-        "$ref": "#/texts/4"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2105,19 +2483,9 @@
     {
       "self_ref": "#/texts/10",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/11"
-        },
-        {
-          "$ref": "#/texts/197"
-        },
-        {
-          "$ref": "#/texts/268"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2128,19 +2496,9 @@
     {
       "self_ref": "#/texts/11",
       "parent": {
-        "$ref": "#/texts/10"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/12"
-        },
-        {
-          "$ref": "#/texts/44"
-        },
-        {
-          "$ref": "#/texts/100"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2151,37 +2509,9 @@
     {
       "self_ref": "#/texts/12",
       "parent": {
-        "$ref": "#/texts/11"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/0"
-        },
-        {
-          "$ref": "#/texts/28"
-        },
-        {
-          "$ref": "#/texts/29"
-        },
-        {
-          "$ref": "#/texts/30"
-        },
-        {
-          "$ref": "#/groups/1"
-        },
-        {
-          "$ref": "#/texts/38"
-        },
-        {
-          "$ref": "#/groups/2"
-        },
-        {
-          "$ref": "#/texts/42"
-        },
-        {
-          "$ref": "#/texts/43"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2372,7 +2702,7 @@
     {
       "self_ref": "#/texts/28",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2384,7 +2714,7 @@
     {
       "self_ref": "#/texts/29",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2396,7 +2726,7 @@
     {
       "self_ref": "#/texts/30",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2499,7 +2829,7 @@
     {
       "self_ref": "#/texts/38",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2547,7 +2877,7 @@
     {
       "self_ref": "#/texts/42",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2559,7 +2889,7 @@
     {
       "self_ref": "#/texts/43",
       "parent": {
-        "$ref": "#/texts/12"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2571,67 +2901,9 @@
     {
       "self_ref": "#/texts/44",
       "parent": {
-        "$ref": "#/texts/11"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/3"
-        },
-        {
-          "$ref": "#/groups/4"
-        },
-        {
-          "$ref": "#/texts/59"
-        },
-        {
-          "$ref": "#/groups/5"
-        },
-        {
-          "$ref": "#/texts/63"
-        },
-        {
-          "$ref": "#/groups/6"
-        },
-        {
-          "$ref": "#/texts/67"
-        },
-        {
-          "$ref": "#/groups/7"
-        },
-        {
-          "$ref": "#/texts/71"
-        },
-        {
-          "$ref": "#/groups/8"
-        },
-        {
-          "$ref": "#/texts/83"
-        },
-        {
-          "$ref": "#/texts/84"
-        },
-        {
-          "$ref": "#/texts/85"
-        },
-        {
-          "$ref": "#/texts/86"
-        },
-        {
-          "$ref": "#/groups/9"
-        },
-        {
-          "$ref": "#/texts/92"
-        },
-        {
-          "$ref": "#/groups/10"
-        },
-        {
-          "$ref": "#/texts/98"
-        },
-        {
-          "$ref": "#/texts/99"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -2810,7 +3082,7 @@
     {
       "self_ref": "#/texts/59",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2858,7 +3130,7 @@
     {
       "self_ref": "#/texts/63",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2906,7 +3178,7 @@
     {
       "self_ref": "#/texts/67",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -2954,7 +3226,7 @@
     {
       "self_ref": "#/texts/71",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3098,7 +3370,7 @@
     {
       "self_ref": "#/texts/83",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3110,7 +3382,7 @@
     {
       "self_ref": "#/texts/84",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3122,7 +3394,7 @@
     {
       "self_ref": "#/texts/85",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3134,7 +3406,7 @@
     {
       "self_ref": "#/texts/86",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3206,7 +3478,7 @@
     {
       "self_ref": "#/texts/92",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3278,7 +3550,7 @@
     {
       "self_ref": "#/texts/98",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3290,7 +3562,7 @@
     {
       "self_ref": "#/texts/99",
       "parent": {
-        "$ref": "#/texts/44"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3302,94 +3574,9 @@
     {
       "self_ref": "#/texts/100",
       "parent": {
-        "$ref": "#/texts/11"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/11"
-        },
-        {
-          "$ref": "#/texts/106"
-        },
-        {
-          "$ref": "#/groups/12"
-        },
-        {
-          "$ref": "#/texts/114"
-        },
-        {
-          "$ref": "#/groups/13"
-        },
-        {
-          "$ref": "#/texts/118"
-        },
-        {
-          "$ref": "#/groups/14"
-        },
-        {
-          "$ref": "#/texts/124"
-        },
-        {
-          "$ref": "#/texts/125"
-        },
-        {
-          "$ref": "#/texts/126"
-        },
-        {
-          "$ref": "#/groups/15"
-        },
-        {
-          "$ref": "#/texts/142"
-        },
-        {
-          "$ref": "#/texts/143"
-        },
-        {
-          "$ref": "#/groups/16"
-        },
-        {
-          "$ref": "#/texts/147"
-        },
-        {
-          "$ref": "#/groups/17"
-        },
-        {
-          "$ref": "#/texts/153"
-        },
-        {
-          "$ref": "#/groups/18"
-        },
-        {
-          "$ref": "#/texts/163"
-        },
-        {
-          "$ref": "#/texts/164"
-        },
-        {
-          "$ref": "#/groups/19"
-        },
-        {
-          "$ref": "#/texts/172"
-        },
-        {
-          "$ref": "#/groups/20"
-        },
-        {
-          "$ref": "#/groups/21"
-        },
-        {
-          "$ref": "#/texts/189"
-        },
-        {
-          "$ref": "#/texts/190"
-        },
-        {
-          "$ref": "#/texts/191"
-        },
-        {
-          "$ref": "#/groups/22"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -3460,7 +3647,7 @@
     {
       "self_ref": "#/texts/106",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3556,7 +3743,7 @@
     {
       "self_ref": "#/texts/114",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3604,7 +3791,7 @@
     {
       "self_ref": "#/texts/118",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3676,7 +3863,7 @@
     {
       "self_ref": "#/texts/124",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3688,7 +3875,7 @@
     {
       "self_ref": "#/texts/125",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3700,7 +3887,7 @@
     {
       "self_ref": "#/texts/126",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3899,7 +4086,7 @@
     {
       "self_ref": "#/texts/142",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3911,7 +4098,7 @@
     {
       "self_ref": "#/texts/143",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -3959,7 +4146,7 @@
     {
       "self_ref": "#/texts/147",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4031,7 +4218,7 @@
     {
       "self_ref": "#/texts/153",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4151,7 +4338,7 @@
     {
       "self_ref": "#/texts/163",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4163,7 +4350,7 @@
     {
       "self_ref": "#/texts/164",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4259,7 +4446,7 @@
     {
       "self_ref": "#/texts/172",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4463,7 +4650,7 @@
     {
       "self_ref": "#/texts/189",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4475,7 +4662,7 @@
     {
       "self_ref": "#/texts/190",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4487,7 +4674,7 @@
     {
       "self_ref": "#/texts/191",
       "parent": {
-        "$ref": "#/texts/100"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4559,67 +4746,9 @@
     {
       "self_ref": "#/texts/197",
       "parent": {
-        "$ref": "#/texts/10"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/198"
-        },
-        {
-          "$ref": "#/texts/199"
-        },
-        {
-          "$ref": "#/groups/23"
-        },
-        {
-          "$ref": "#/texts/210"
-        },
-        {
-          "$ref": "#/texts/211"
-        },
-        {
-          "$ref": "#/texts/212"
-        },
-        {
-          "$ref": "#/texts/213"
-        },
-        {
-          "$ref": "#/texts/214"
-        },
-        {
-          "$ref": "#/texts/215"
-        },
-        {
-          "$ref": "#/texts/216"
-        },
-        {
-          "$ref": "#/texts/217"
-        },
-        {
-          "$ref": "#/texts/218"
-        },
-        {
-          "$ref": "#/texts/219"
-        },
-        {
-          "$ref": "#/groups/24"
-        },
-        {
-          "$ref": "#/texts/223"
-        },
-        {
-          "$ref": "#/groups/25"
-        },
-        {
-          "$ref": "#/texts/227"
-        },
-        {
-          "$ref": "#/groups/26"
-        },
-        {
-          "$ref": "#/groups/27"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -4630,7 +4759,7 @@
     {
       "self_ref": "#/texts/198",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4642,7 +4771,7 @@
     {
       "self_ref": "#/texts/199",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4774,7 +4903,7 @@
     {
       "self_ref": "#/texts/210",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4786,7 +4915,7 @@
     {
       "self_ref": "#/texts/211",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4798,7 +4927,7 @@
     {
       "self_ref": "#/texts/212",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4810,7 +4939,7 @@
     {
       "self_ref": "#/texts/213",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4822,7 +4951,7 @@
     {
       "self_ref": "#/texts/214",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4834,7 +4963,7 @@
     {
       "self_ref": "#/texts/215",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4846,7 +4975,7 @@
     {
       "self_ref": "#/texts/216",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4858,7 +4987,7 @@
     {
       "self_ref": "#/texts/217",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4870,7 +4999,7 @@
     {
       "self_ref": "#/texts/218",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4882,7 +5011,7 @@
     {
       "self_ref": "#/texts/219",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4930,7 +5059,7 @@
     {
       "self_ref": "#/texts/223",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -4978,7 +5107,7 @@
     {
       "self_ref": "#/texts/227",
       "parent": {
-        "$ref": "#/texts/197"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -5477,16 +5606,9 @@
     {
       "self_ref": "#/texts/268",
       "parent": {
-        "$ref": "#/texts/10"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/269"
-        },
-        {
-          "$ref": "#/texts/366"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -5497,106 +5619,9 @@
     {
       "self_ref": "#/texts/269",
       "parent": {
-        "$ref": "#/texts/268"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/28"
-        },
-        {
-          "$ref": "#/groups/29"
-        },
-        {
-          "$ref": "#/texts/292"
-        },
-        {
-          "$ref": "#/groups/30"
-        },
-        {
-          "$ref": "#/texts/298"
-        },
-        {
-          "$ref": "#/texts/299"
-        },
-        {
-          "$ref": "#/texts/300"
-        },
-        {
-          "$ref": "#/groups/31"
-        },
-        {
-          "$ref": "#/texts/314"
-        },
-        {
-          "$ref": "#/texts/315"
-        },
-        {
-          "$ref": "#/groups/32"
-        },
-        {
-          "$ref": "#/texts/319"
-        },
-        {
-          "$ref": "#/groups/33"
-        },
-        {
-          "$ref": "#/texts/325"
-        },
-        {
-          "$ref": "#/texts/326"
-        },
-        {
-          "$ref": "#/groups/34"
-        },
-        {
-          "$ref": "#/texts/330"
-        },
-        {
-          "$ref": "#/texts/331"
-        },
-        {
-          "$ref": "#/texts/332"
-        },
-        {
-          "$ref": "#/texts/333"
-        },
-        {
-          "$ref": "#/texts/334"
-        },
-        {
-          "$ref": "#/groups/35"
-        },
-        {
-          "$ref": "#/texts/350"
-        },
-        {
-          "$ref": "#/groups/36"
-        },
-        {
-          "$ref": "#/texts/354"
-        },
-        {
-          "$ref": "#/texts/355"
-        },
-        {
-          "$ref": "#/texts/356"
-        },
-        {
-          "$ref": "#/groups/37"
-        },
-        {
-          "$ref": "#/texts/360"
-        },
-        {
-          "$ref": "#/texts/361"
-        },
-        {
-          "$ref": "#/texts/362"
-        },
-        {
-          "$ref": "#/groups/38"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -5871,7 +5896,7 @@
     {
       "self_ref": "#/texts/292",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -5943,7 +5968,7 @@
     {
       "self_ref": "#/texts/298",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -5955,7 +5980,7 @@
     {
       "self_ref": "#/texts/299",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -5967,7 +5992,7 @@
     {
       "self_ref": "#/texts/300",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6142,7 +6167,7 @@
     {
       "self_ref": "#/texts/314",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6154,7 +6179,7 @@
     {
       "self_ref": "#/texts/315",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6202,7 +6227,7 @@
     {
       "self_ref": "#/texts/319",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6274,7 +6299,7 @@
     {
       "self_ref": "#/texts/325",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6286,7 +6311,7 @@
     {
       "self_ref": "#/texts/326",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6334,7 +6359,7 @@
     {
       "self_ref": "#/texts/330",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6346,7 +6371,7 @@
     {
       "self_ref": "#/texts/331",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6358,7 +6383,7 @@
     {
       "self_ref": "#/texts/332",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6370,7 +6395,7 @@
     {
       "self_ref": "#/texts/333",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6382,7 +6407,7 @@
     {
       "self_ref": "#/texts/334",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6574,7 +6599,7 @@
     {
       "self_ref": "#/texts/350",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6629,7 +6654,7 @@
     {
       "self_ref": "#/texts/354",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6641,7 +6666,7 @@
     {
       "self_ref": "#/texts/355",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6653,7 +6678,7 @@
     {
       "self_ref": "#/texts/356",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6701,7 +6726,7 @@
     {
       "self_ref": "#/texts/360",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6713,7 +6738,7 @@
     {
       "self_ref": "#/texts/361",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6725,7 +6750,7 @@
     {
       "self_ref": "#/texts/362",
       "parent": {
-        "$ref": "#/texts/269"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6773,34 +6798,9 @@
     {
       "self_ref": "#/texts/366",
       "parent": {
-        "$ref": "#/texts/268"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/39"
-        },
-        {
-          "$ref": "#/texts/376"
-        },
-        {
-          "$ref": "#/texts/377"
-        },
-        {
-          "$ref": "#/texts/378"
-        },
-        {
-          "$ref": "#/groups/40"
-        },
-        {
-          "$ref": "#/texts/382"
-        },
-        {
-          "$ref": "#/texts/383"
-        },
-        {
-          "$ref": "#/groups/41"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -6919,7 +6919,7 @@
     {
       "self_ref": "#/texts/376",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6931,7 +6931,7 @@
     {
       "self_ref": "#/texts/377",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6943,7 +6943,7 @@
     {
       "self_ref": "#/texts/378",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -6991,7 +6991,7 @@
     {
       "self_ref": "#/texts/382",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7003,7 +7003,7 @@
     {
       "self_ref": "#/texts/383",
       "parent": {
-        "$ref": "#/texts/366"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7099,16 +7099,9 @@
     {
       "self_ref": "#/texts/391",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/texts/392"
-        },
-        {
-          "$ref": "#/groups/42"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -7119,7 +7112,7 @@
     {
       "self_ref": "#/texts/392",
       "parent": {
-        "$ref": "#/texts/391"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7191,13 +7184,9 @@
     {
       "self_ref": "#/texts/398",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/43"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -7251,7 +7240,7 @@
     {
       "self_ref": "#/texts/402",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7263,7 +7252,7 @@
     {
       "self_ref": "#/texts/403",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7311,7 +7300,7 @@
     {
       "self_ref": "#/texts/407",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7323,7 +7312,7 @@
     {
       "self_ref": "#/texts/408",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7335,7 +7324,7 @@
     {
       "self_ref": "#/texts/409",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7438,7 +7427,7 @@
     {
       "self_ref": "#/texts/417",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7486,7 +7475,7 @@
     {
       "self_ref": "#/texts/421",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7534,7 +7523,7 @@
     {
       "self_ref": "#/texts/425",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7582,7 +7571,7 @@
     {
       "self_ref": "#/texts/429",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7702,7 +7691,7 @@
     {
       "self_ref": "#/texts/439",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7714,7 +7703,7 @@
     {
       "self_ref": "#/texts/440",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7726,7 +7715,7 @@
     {
       "self_ref": "#/texts/441",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "body",
@@ -7918,13 +7907,9 @@
     {
       "self_ref": "#/texts/457",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
-      "children": [
-        {
-          "$ref": "#/groups/51"
-        }
-      ],
+      "children": [],
       "content_layer": "body",
       "label": "section_header",
       "prov": [],
@@ -8746,7 +8731,7 @@
     {
       "self_ref": "#/texts/516",
       "parent": {
-        "$ref": "#/texts/0"
+        "$ref": "#/body"
       },
       "children": [],
       "content_layer": "furniture",

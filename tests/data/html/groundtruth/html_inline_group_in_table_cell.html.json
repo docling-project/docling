@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "name": "html_inline_group_in_table_cell",
   "origin": {
     "mimetype": "text/html",
@@ -143,7 +143,7 @@
     {
       "self_ref": "#/groups/6",
       "parent": {
-        "$ref": "#/tables/0"
+        "$ref": "#/groups/7"
       },
       "children": [
         {
@@ -151,13 +151,27 @@
         }
       ],
       "content_layer": "body",
-      "name": "rich_cell_group_1_0_5",
-      "label": "unspecified"
+      "name": "group",
+      "label": "inline"
     },
     {
       "self_ref": "#/groups/7",
       "parent": {
-        "$ref": "#/groups/8"
+        "$ref": "#/tables/0"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/6"
+        }
+      ],
+      "content_layer": "body",
+      "name": "rich_cell_group_1_0_5",
+      "label": "unspecified"
+    },
+    {
+      "self_ref": "#/groups/8",
+      "parent": {
+        "$ref": "#/groups/9"
       },
       "children": [
         {
@@ -175,13 +189,13 @@
       "label": "inline"
     },
     {
-      "self_ref": "#/groups/8",
+      "self_ref": "#/groups/9",
       "parent": {
         "$ref": "#/tables/0"
       },
       "children": [
         {
-          "$ref": "#/groups/7"
+          "$ref": "#/groups/8"
         }
       ],
       "content_layer": "body",
@@ -235,8 +249,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Page A ",
-      "text": "Page A ",
+      "orig": "Page A",
+      "text": "Page A",
       "hyperlink": "https://example.com/a"
     },
     {
@@ -248,8 +262,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and ",
-      "text": "and "
+      "orig": " and ",
+      "text": " and "
     },
     {
       "self_ref": "#/texts/5",
@@ -260,8 +274,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Page B ",
-      "text": "Page B ",
+      "orig": "Page B",
+      "text": "Page B",
       "hyperlink": "https://example.com/b"
     },
     {
@@ -273,8 +287,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "for details.",
-      "text": "for details."
+      "orig": " for details.",
+      "text": " for details."
     },
     {
       "self_ref": "#/texts/7",
@@ -285,8 +299,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Bold ",
-      "text": "Bold ",
+      "orig": "Bold",
+      "text": "Bold",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -304,8 +318,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "and ",
-      "text": "and "
+      "orig": " and ",
+      "text": " and "
     },
     {
       "self_ref": "#/texts/9",
@@ -316,8 +330,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "italic ",
-      "text": "italic ",
+      "orig": "italic",
+      "text": "italic",
       "formatting": {
         "bold": false,
         "italic": true,
@@ -335,8 +349,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "text",
-      "text": "text"
+      "orig": " text",
+      "text": " text"
     },
     {
       "self_ref": "#/texts/11",
@@ -373,7 +387,7 @@
     {
       "self_ref": "#/texts/13",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -389,7 +403,7 @@
     {
       "self_ref": "#/texts/14",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -406,7 +420,7 @@
     {
       "self_ref": "#/texts/15",
       "parent": {
-        "$ref": "#/groups/7"
+        "$ref": "#/groups/8"
       },
       "children": [],
       "content_layer": "body",
@@ -450,10 +464,10 @@
           "$ref": "#/groups/5"
         },
         {
-          "$ref": "#/groups/6"
+          "$ref": "#/groups/7"
         },
         {
-          "$ref": "#/groups/8"
+          "$ref": "#/groups/9"
         }
       ],
       "content_layer": "body",
@@ -629,7 +643,7 @@
             "row_section": false,
             "fillable": false,
             "ref": {
-              "$ref": "#/groups/6"
+              "$ref": "#/groups/7"
             }
           },
           {
@@ -658,7 +672,7 @@
             "row_section": false,
             "fillable": false,
             "ref": {
-              "$ref": "#/groups/8"
+              "$ref": "#/groups/9"
             }
           }
         ],

@@ -188,8 +188,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "bold ",
-      "text": "bold ",
+      "orig": "bold",
+      "text": "bold",
       "formatting": {
         "bold": true,
         "italic": false,
@@ -207,8 +207,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "paragraph.",
-      "text": "paragraph."
+      "orig": " paragraph.",
+      "text": " paragraph."
     }
   ],
   "pictures": [],

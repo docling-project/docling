@@ -15,7 +15,7 @@ item-0 at level 0: unspecified: group _root_
                 item-14 at level 8: list_item: 
                   item-15 at level 9: inline: group group
                     item-16 at level 10: text: More text 
-                    item-17 at level 10: text: with some links 
-                    item-18 at level 10: text: and more text.
+                    item-17 at level 10: text: with some links
+                    item-18 at level 10: text:  and more text.
             item-19 at level 6: list_item: Main navigation
     item-20 at level 2: list_item: My organisation

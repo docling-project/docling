@@ -11,6 +11,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     GroupItem,
+    InlineGroup,
 )
 
 from docling.backend.latex_backend import LatexDocumentBackend
@@ -44,6 +45,18 @@ def _parent_group_name(doc: DoclingDocument, item) -> str | None:
     return None
 
 
+def _tagged(doc: DoclingDocument) -> list:
+    """The items of the role groups, in the order they were added: a text, or the
+    inline group of a paragraph with inline math."""
+    tagged: list = []
+    for item in doc.texts:
+        parent = item.parent.resolve(doc) if item.parent else None
+        node = parent if isinstance(parent, InlineGroup) else item
+        if _parent_group_name(doc, node) is not None and node not in tagged:
+            tagged.append(node)
+    return tagged
+
+
 def test_latex_front_matter_keeps_roles_and_inline_math():
     source = rb"""\documentclass{article}
 \begin{document}
@@ -56,7 +69,7 @@ def test_latex_front_matter_keeps_roles_and_inline_math():
 \end{document}"""
     doc = _convert(source)
 
-    tagged = [item for item in doc.texts if _parent_group_name(doc, item) is not None]
+    tagged = _tagged(doc)
     assert [_parent_group_name(doc, item) for item in tagged] == [
         "authors",
         "authors",
@@ -71,11 +84,9 @@ def test_latex_front_matter_keeps_roles_and_inline_math():
     assert "11cm" not in doc.export_to_markdown()
 
     restored = DoclingDocument.model_validate_json(doc.model_dump_json())
-    assert [
-        _parent_group_name(restored, item)
-        for item in restored.texts
-        if _parent_group_name(restored, item) is not None
-    ] == [_parent_group_name(doc, item) for item in tagged]
+    assert [_parent_group_name(restored, item) for item in _tagged(restored)] == [
+        _parent_group_name(doc, item) for item in tagged
+    ]
     dclg = doc.export_to_doclang()
     assert "Present address:" in dclg
     assert "<latex__classification>" not in dclg
@@ -121,7 +132,9 @@ def test_latex_preamble_author_keeps_group_and_formula():
     doc = _convert(
         rb"\documentclass{article}\author{Jane $^1$}\begin{document}Body.\end{document}"
     )
-    authors = [item for item in doc.texts if _parent_group_name(doc, item) == "authors"]
+    authors = [
+        item for item in _tagged(doc) if _parent_group_name(doc, item) == "authors"
+    ]
     assert len(authors) == 1
     assert authors[0].children
     assert "<formula>^1</formula>" in doc.export_to_doclang()
@@ -144,7 +157,9 @@ def test_latex_author_inst_markers_are_inline_formulas():
 \end{document}"""
     doc = _convert(source)
 
-    authors = [item for item in doc.texts if _parent_group_name(doc, item) == "authors"]
+    authors = [
+        item for item in _tagged(doc) if _parent_group_name(doc, item) == "authors"
+    ]
     assert len(authors) == 2
     assert all(item.children for item in authors)
     dclg = doc.export_to_doclang()

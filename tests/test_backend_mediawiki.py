@@ -502,7 +502,8 @@ def test_unclosed_wiki_quote_formats_document_text() -> None:
 
     unclosed = texts("'''Bold to the end\nplain")
     assert unclosed == texts("'''Bold to the end'''\nplain")
-    assert ("plain", False) in unclosed
+    # The line break before "plain" is a space at the start of its run.
+    assert (" plain", False) in unclosed
 
 
 def test_reference_groups_and_forward_definitions() -> None:

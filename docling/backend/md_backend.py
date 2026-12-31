@@ -60,48 +60,16 @@ _MARKO_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
     import marko
     import marko.element
-    import marko.ext.gfm as _gfm
     import marko.inline
     from marko import Markdown
     from marko.ext.gfm import elements as _gfm_el
-    from marko.helpers import MarkoExtension
 
-    class _GfmParagraph(_gfm_el.Paragraph):
-        @classmethod
-        def break_paragraph(
-            cls, source: marko.source.Source, lazy: bool = False
-        ) -> bool:
-            if super().break_paragraph(source, lazy):
-                return True
-            if "Table" in source.parser.block_elements:
-                # Paragraph.parse consumes the line through source.match, so the
-                # probe must restore it or a lazy continuation line never advances.
-                prev_match = source.match
-                matched = source.parser.block_elements["Table"].match(source)
-                source.match = prev_match
-                if matched:
-                    source.reset()
-                    return True
-            return False
-
-    class _GfmStrikethrough(marko.inline.InlineElement):
-        """GFM double-tilde strikethrough element matching ``~~text~~``."""
-
-        pattern = re.compile(r"(?<!~)~~([^~]+)~~(?!~)")
-        priority = 5
-        parse_children = True
-        parse_group = 1
-
-    _GFM_EXTENSION = MarkoExtension(
-        elements=[
-            _GfmParagraph,
-            _GfmStrikethrough,
-            _gfm_el.Url,
-            _gfm_el.Table,
-            _gfm_el.TableRow,
-            _gfm_el.TableCell,
-        ],
-        renderer_mixins=_gfm.GFM.renderer_mixins,
+    from docling.backend.utils.markdown_inline import (
+        _GFM_EXTENSION,
+        _GfmStrikethrough,
+        _is_inline_html_break,
+        _Math,
+        _needs_inline_group,
     )
 
     _MARKO_AVAILABLE = True
@@ -142,43 +110,6 @@ _CreationPayload = Annotated[
     _HeadingCreationPayload | _ListItemCreationPayload,
     Field(discriminator="kind"),
 ]
-
-
-def _is_inline_html_break(element: marko.element.Element) -> bool:
-    """Recognize an opening HTML br tag already parsed and validated by Marko."""
-    return (
-        isinstance(element, marko.inline.InlineHTML)
-        and re.match(r"<br(?=[\s/>])", element.children, re.IGNORECASE) is not None
-    )
-
-
-def _only_plain_line_breaks(children: list) -> bool:
-    """Return True when children consist solely of RawText/Literal runs separated
-    by LineBreak nodes or inline HTML br tags, with at least one break present.
-
-    Such content is fully handled by the pending-line-break merge paths and does
-    not need an inline_group wrapper.
-
-    Args:
-        children: Inline child nodes of a marko Paragraph, Heading, or ListItem
-            paragraph to inspect.
-
-    Returns:
-        True if all children are plain-text runs joined only by line breaks,
-        False otherwise.
-    """
-    if not _MARKO_AVAILABLE:
-        return False
-    has_break = any(
-        isinstance(c, marko.inline.LineBreak) or _is_inline_html_break(c)
-        for c in children
-    )
-    return has_break and all(
-        isinstance(c, (marko.inline.RawText, marko.inline.Literal))
-        or isinstance(c, marko.inline.LineBreak)
-        or _is_inline_html_break(c)
-        for c in children
-    )
 
 
 # As in Pandoc, an opening `---` followed by a blank line is a thematic break,
@@ -447,6 +378,9 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         def _node_text(node) -> str:
             if isinstance(node, marko.inline.CodeSpan):
                 return str(node.children)
+            if isinstance(node, _Math):
+                # The cell text writes a formula as $...$, as the HTML backend does.
+                return f"${node.tex}$"
             if isinstance(node.children, str):
                 return _decode_char_references(node.children)
             return "".join(_node_text(c) for c in node.children)
@@ -477,6 +411,7 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             marko.inline.AutoLink,
             marko.inline.Image,
             _GfmStrikethrough,
+            _Math,
         )
 
         def _check(node) -> bool:
@@ -544,6 +479,12 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                             hyperlink=None,
                         )
 
+                    if len(inline_refs) == 1 and doc.groups[-1] is inline_group:
+                        # One run is one item, without an InlineGroup (see AGENTS.md).
+                        item = inline_refs[0].resolve(doc)
+                        item.parent = cell_group.get_ref()
+                        cell_group.children = [item.get_ref()]
+                        doc.groups.pop()
                     if inline_refs:
                         doc.add_table_cell(
                             table_item=docling_table,
@@ -672,6 +613,16 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 item = doc.add_code(
                     parent=inline_parent,
                     text=snippet,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
+                )
+                collected_refs.append(item.get_ref())
+
+        elif isinstance(element, _Math):
+            if element.tex:
+                item = doc.add_formula(
+                    parent=inline_parent,
+                    text=element.tex,
                     formatting=formatting,
                     hyperlink=hyperlink,
                 )
@@ -880,8 +831,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 element.children[0].children,  # type: ignore
             )
 
-            if len(element.children) > 1 and not _only_plain_line_breaks(
-                element.children
+            if _needs_inline_group(
+                element.children, owner=True
             ):  # inline group will be created further down
                 parent_item = self._create_heading_item(
                     doc=doc,
@@ -935,8 +886,8 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             # Skip the inline_group path for items whose children are plain text
             # runs separated by line breaks; the pending-line-break merge paths
             # will produce a single list_item with the correct joined text.
-            if len(non_list_children) > 1 and not _only_plain_line_breaks(
-                non_list_children
+            if _needs_inline_group(
+                non_list_children, owner=True
             ):  # inline group will be created further down
                 parent_ref: str | None = parent_item.self_ref if parent_item else None
                 parent_item = self._create_list_item(
@@ -1149,6 +1100,42 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             self._pending_hard_line_breaks = 0
             self._pending_soft_line_break = False
 
+        elif isinstance(element, _Math):
+            _log.debug(" - Math: %s", element.tex)
+            if element.tex:
+                if self._pending_hard_line_breaks or self._pending_soft_line_break:
+                    # The break separator never goes inside the formula.
+                    doc.add_text(
+                        label=DocItemLabel.TEXT,
+                        parent=parent_item,
+                        text="\n" * self._pending_hard_line_breaks
+                        if self._pending_hard_line_breaks
+                        else " ",
+                    )
+                if creation_stack:
+                    # A heading or list item that starts with a formula: the item
+                    # holds its runs in a leading InlineGroup (see AGENTS.md).
+                    parent_item = self._flush_creation_stack(
+                        doc=doc,
+                        creation_stack=creation_stack,
+                        snippet_text="",
+                        parent_item=parent_item,
+                        list_ordered_flag_by_ref=list_ordered_flag_by_ref,
+                        list_start_by_ref=list_start_by_ref,
+                        list_item_counter_by_ref=list_item_counter_by_ref,
+                        list_last_item_by_ref=list_last_item_by_ref,
+                        formatting=None,
+                        hyperlink=None,
+                    )
+                doc.add_formula(
+                    parent=parent_item,
+                    text=element.tex,
+                    formatting=formatting,
+                    hyperlink=hyperlink,
+                )
+                self._pending_hard_line_breaks = 0
+                self._pending_soft_line_break = False
+
         elif (
             isinstance(element, marko.block.CodeBlock | marko.block.FencedCode)
             and len(element.children) > 0
@@ -1214,10 +1201,15 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
                 _log.debug("Some other element: %s", type(element).__name__)
 
         element_children = getattr(element, "children", [])
-        if (
-            isinstance(element, marko.block.Paragraph | marko.block.Heading)
-            and len(element_children) > 1
-            and not _only_plain_line_breaks(element_children)
+        headings = marko.block.Heading | marko.block.SetextHeading
+        if isinstance(element, marko.block.Paragraph | headings) and (
+            _needs_inline_group(
+                element_children,
+                # A paragraph holds a sole formula as itself, but in a
+                # list item it is the text of the item.
+                owner=isinstance(element, headings)
+                or isinstance(parent_item, ListItem),
+            )
         ):
             parent_item = doc.add_inline_group(parent=parent_item)
 

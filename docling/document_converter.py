@@ -73,6 +73,7 @@ from docling.datamodel.backend_options import (
     CalendarBackendOptions,
     CsvBackendOptions,
     DeclarativeBackendOptions,
+    DoclingJSONBackendOptions,
     EbcdicBackendOptions,
     EmailBackendOptions,
     EpubBackendOptions,
@@ -292,13 +293,15 @@ class DclxFormatOption(FormatOption):
 class DoclingJSONFormatOption(FormatOption):
     """Format option for DoclingDocument JSON input.
 
+    Set ``DoclingJSONBackendOptions(normalize=False)`` to keep the saved
+    paragraph labels and caption links.
     Image references pointing at local files are dropped from the input unless
     ``backend_options.enable_local_fetch`` is set.
     """
 
     pipeline_cls: Type = SimplePipeline
     backend: Type[AbstractDocumentBackend] = DoclingJSONBackend
-    backend_options: DeclarativeBackendOptions | None = None
+    backend_options: DoclingJSONBackendOptions | DeclarativeBackendOptions | None = None
 
 
 class XBRLFormatOption(FormatOption):

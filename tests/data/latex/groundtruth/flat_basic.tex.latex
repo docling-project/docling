@@ -1,0 +1,26 @@
+\title{Title}
+
+\documentclass{article}
+\usepackage[normalem]{ulem}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\begin{document}
+
+\maketitle
+
+\section{The \textit{Heading}}
+
+Plain paragraph.
+
+The \textbf{scale} describes \href{https://x.org/t}{time}.
+
+\begin{itemize}
+\item A \textbf{bold} item
+\end{itemize}
+
+\subsection{Sub}
+
+Under \textbf{sub}.
+
+\end{document}

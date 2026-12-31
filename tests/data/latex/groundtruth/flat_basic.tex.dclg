@@ -1,0 +1,28 @@
+<doclang version="0.11">
+  <text>
+    <layer value="furniture"/>
+    \documentclass{article}
+  </text>
+  <text>
+    <layer value="furniture"/>
+    \usepackage[normalem]{ulem}
+  </text>
+  <text>
+    <layer value="furniture"/>
+    \usepackage{listings}
+  </text>
+  <text>
+    <layer value="furniture"/>
+    \usepackage{hyperref}
+  </text>
+  <heading>Title</heading>
+  <heading level="2">The <italic>Heading</italic></heading>
+  <text>Plain paragraph.</text>
+  <text>The <bold>scale</bold> describes <text><href uri="https://x.org/t"/>time</text>.</text>
+  <list>
+    <ldiv/>
+    A <bold>bold</bold> item
+  </list>
+  <heading level="3">Sub</heading>
+  <text>Under <bold>sub</bold>.</text>
+</doclang>
