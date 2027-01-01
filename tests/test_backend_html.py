@@ -1215,6 +1215,74 @@ def test_figure_keeps_one_caption(figure: str):
     assert [t.text for t in doc.texts if t.label == DocItemLabel.CAPTION] == ["cap"]
 
 
+@pytest.mark.parametrize(
+    ("figure", "expected"),
+    [
+        # Sub-figures with their own captions, as in the HTML papers of arXiv
+        (
+            '<figure><figure><img src="a.png"/><figcaption>(a)</figcaption></figure>'
+            '<figure><img src="b.png"/><figcaption>(b)</figcaption></figure>'
+            "<figcaption>Figure 1</figcaption></figure>",
+            [["(a)"], ["(b)"]],
+        ),
+        # Images without a caption of their own, as in a WordPress gallery
+        (
+            '<figure><figure><img src="a.png"/></figure>'
+            '<figure><img src="b.png"/></figure>'
+            "<figcaption>Figure 1</figcaption></figure>",
+            [[], []],
+        ),
+        # An image placed directly in the outer figure still claims its caption
+        (
+            '<figure><img src="a.png"/>'
+            '<figure><img src="b.png"/><figcaption>(b)</figcaption></figure>'
+            "<figcaption>Figure 1</figcaption></figure>",
+            [["Figure 1"], ["(b)"]],
+        ),
+    ],
+)
+def test_figure_with_nested_figures_keeps_its_caption(
+    figure: str, expected: list[list[str]]
+):
+    html = f"<html><body><h1>Title</h1>{figure}<p>After</p></body></html>".encode()
+    doc = _convert_html(html)
+
+    assert [
+        [caption.resolve(doc).text for caption in picture.captions]
+        for picture in doc.pictures
+    ] == expected
+    captions = [t for t in doc.texts if t.text == "Figure 1"]
+    assert [t.label for t in captions] == [DocItemLabel.CAPTION]
+    # The caption stays in the section of its figure, before the next paragraph
+    markdown = doc.export_to_markdown()
+    assert markdown.count("Figure 1") == 1
+    assert markdown.index("Figure 1") < markdown.index("After")
+
+
+def test_caption_of_nested_figures_stays_in_its_list_item_and_table_cell():
+    figure = (
+        '<figure><figure><img src="a.png"/><figcaption>(a)</figcaption></figure>'
+        "<figcaption>Figure 1</figcaption></figure>"
+    )
+
+    doc = _convert_html(
+        f"<html><body><h1>Title</h1><ul><li>{figure}</li></ul></body></html>".encode()
+    )
+    item = next(t for t in doc.texts if t.label == DocItemLabel.LIST_ITEM)
+    assert item.text == "Figure 1"
+    assert [c.resolve(doc).text for c in doc.pictures[0].captions] == ["(a)"]
+
+    doc = _convert_html(
+        b"<html><body><h1>Title</h1><table><tr>"
+        + f"<td>{figure}</td><td>other</td>".encode()
+        + b"</tr></table></body></html>"
+    )
+    cell = doc.tables[0].data.table_cells[0]
+    assert isinstance(cell, RichTableCell)
+    children = [c.resolve(doc) for c in cell.ref.resolve(doc).children]
+    assert [getattr(child, "text", None) for child in children] == [None, "Figure 1"]
+
+
 def test_figure_later_image_falls_back_to_its_alt_text():
     html = (
         b"<html><body><h1>Title</h1>"

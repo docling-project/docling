@@ -2890,9 +2890,11 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             and tag.name == "figcaption"
             and isinstance(tag.parent, Tag)
             and tag.parent.name == "figure"
-            and tag.parent.find("img") is not None
+            and any(
+                img.find_parent("figure") is tag.parent for img in tag.parent("img")
+            )
         ):
-            # The nested picture will emit its own caption.
+            # The picture will emit the caption of its closest figure.
             return AnnotatedTextList()
         # The attribute carries the TeX source. The children can show a preview.
         tex = tag.get("data-math-tex") if tag.name == "span" else None
@@ -3908,24 +3910,23 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             # so _emit_image can find it and link it to the PictureItem.
             added_refs.extend(self._walk(tag, doc, skip_tags=frozenset({"figcaption"})))
 
-            # 2. Check if an image was produced. If so, _emit_image handled the caption.
-            any_image_produced = any(
-                isinstance(ref.resolve(doc), PictureItem) for ref in added_refs
-            )
-
-            # 3. If no image was produced, manually handle the <figcaption>
-            # and link it to the first item (e.g., a table).
-            if not any_image_produced and id(tag) not in self._captioned_figure_ids:
+            # 2. An image claims the <figcaption> of its closest figure only. If
+            # no image claimed the caption of this figure, for example because its
+            # images are in nested figures, emit it here and link it to the first
+            # item if that is a table.
+            if id(tag) not in self._captioned_figure_ids:
                 caption_tag = tag.find("figcaption", recursive=False)
                 if isinstance(caption_tag, Tag):
                     # Emit the caption as a standalone item under the current parent
                     cap_item = self._emit_caption(caption_tag, doc)
 
-                    # Populate the captions list on the TableItem if present
-                    if cap_item is not None and added_refs:
-                        first_item = added_refs[0].resolve(doc)
+                    if cap_item is not None:
+                        first_item = added_refs[0].resolve(doc) if added_refs else None
                         if isinstance(first_item, TableItem):
                             first_item.captions.append(cap_item.get_ref())
+                        else:
+                            # Return the caption, so that it stays in a table cell
+                            added_refs.append(cap_item.get_ref())
 
         elif tag_name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             heading_refs = self._handle_heading(tag, doc)
