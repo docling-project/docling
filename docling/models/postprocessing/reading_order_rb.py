@@ -95,6 +95,11 @@ _AXIS_ALIGNMENT_TOLERANCE = 1.0e-3
 # never produce trustworthy page separators. Above this count the page is
 # skipped: reading order falls back to the pre-separator behavior.
 _MAX_SEPARATOR_CANDIDATES = 5000
+_MARGINAL_HEADER_MAX_WIDTH_NORM = 0.25
+_MARGINAL_HEADER_MAX_RIGHT_NORM = 0.4
+_MARGINAL_HEADER_MAX_GAP_NORM = 0.1
+_MARGINAL_TABLE_MIN_WIDTH_NORM = 0.4
+_MARGINAL_HEADER_TOP_TOLERANCE_NORM = 0.025
 
 
 def _as_bottom_left_box(bbox: BoundingBox, page_size: Size) -> BoundingBox:
@@ -706,6 +711,7 @@ class ReadingOrderPredictor:
             # redo with dilated provs
             self._init_ud_maps(dilated_page_elements, state)
 
+        self._link_marginal_section_headers(page_elements, state)
         self._find_heads(page_elements, state)
 
         self._sort_ud_maps(page_elements, state)
@@ -1091,6 +1097,112 @@ class ReadingOrderPredictor:
             if element.r <= separator.l < x1:
                 x1 = min(x1, separator.l)
         return x0, x1
+
+    def _link_marginal_section_headers(
+        self,
+        page_elems: List[ReadingOrderNode],
+        state: _ReadingOrderPredictorState,
+    ) -> None:
+        """Link marginal section headers to the table beside them.
+
+        A narrow section header in the left margin can otherwise be
+        traversed as a separate column, emitting every such header
+        before the tables they label. Pair a header with a table only
+        when the geometry is unambiguous, then splice the header into
+        the table chain immediately before its table. Coordinates are
+        in bottom-left origin here, so ``t`` is above ``b``.
+        """
+        candidates: Dict[int, List[int]] = {}
+        for header_idx, header in enumerate(page_elems):
+            if not isinstance(header, PageElement):
+                continue
+            if header.label != DocItemLabel.SECTION_HEADER:
+                continue
+            page_width = header.page_size.width
+            page_height = header.page_size.height
+            if page_width <= 0 or page_height <= 0:
+                continue
+            if header.width > _MARGINAL_HEADER_MAX_WIDTH_NORM * page_width:
+                continue
+            if header.r > _MARGINAL_HEADER_MAX_RIGHT_NORM * page_width:
+                continue
+            top_tolerance = max(
+                1.5 * header.height,
+                _MARGINAL_HEADER_TOP_TOLERANCE_NORM * page_height,
+            )
+            tables: List[int] = []
+            for table_idx, table in enumerate(page_elems):
+                if not isinstance(table, PageElement):
+                    continue
+                if table.label != DocItemLabel.TABLE:
+                    continue
+                if table.width < _MARGINAL_TABLE_MIN_WIDTH_NORM * page_width:
+                    continue
+                gap = table.l - header.r
+                if gap < 0 or gap > _MARGINAL_HEADER_MAX_GAP_NORM * page_width:
+                    continue
+                if min(header.t, table.t) <= max(header.b, table.b):
+                    continue
+                if header.b < table.b:
+                    continue
+                if abs(header.t - table.t) > top_tolerance:
+                    continue
+                if self._has_page_element_between(
+                    page_elems,
+                    left_index=header_idx,
+                    right_index=table_idx,
+                ):
+                    continue
+                tables.append(table_idx)
+            if len(tables) == 1:
+                candidates[header_idx] = tables
+
+        # A table claimed by more than one header is ambiguous.
+        table_claims: Dict[int, int] = {}
+        for tables in candidates.values():
+            table_claims[tables[0]] = table_claims.get(tables[0], 0) + 1
+        pairs = {
+            header_idx: tables[0]
+            for header_idx, tables in candidates.items()
+            if table_claims[tables[0]] == 1
+        }
+        if not pairs:
+            return
+
+        paired_headers = set(pairs)
+        # Snapshot table predecessors before adding header edges, so a
+        # paired header is not reintroduced as another header's
+        # predecessor through its own table.
+        table_predecessors = {
+            header_idx: [
+                pred_idx
+                for pred_idx in state.up_map.get(table_idx, [])
+                if pred_idx not in paired_headers
+            ]
+            for header_idx, table_idx in pairs.items()
+        }
+
+        def add_edge(src_idx: int, dst_idx: int) -> None:
+            if dst_idx not in state.dn_map.setdefault(src_idx, []):
+                state.dn_map[src_idx].append(dst_idx)
+            if src_idx not in state.up_map.setdefault(dst_idx, []):
+                state.up_map[dst_idx].append(src_idx)
+
+        def remove_edge(src_idx: int, dst_idx: int) -> None:
+            if dst_idx in state.dn_map.get(src_idx, []):
+                state.dn_map[src_idx].remove(dst_idx)
+            if src_idx in state.up_map.get(dst_idx, []):
+                state.up_map[dst_idx].remove(src_idx)
+
+        for header_idx in paired_headers:
+            for other_idx in paired_headers:
+                if other_idx != header_idx:
+                    remove_edge(header_idx, other_idx)
+
+        for header_idx, table_idx in pairs.items():
+            for pred_idx in table_predecessors[header_idx]:
+                add_edge(pred_idx, header_idx)
+            add_edge(header_idx, table_idx)
 
     def _find_heads(
         self, page_elems: List[ReadingOrderNode], state: _ReadingOrderPredictorState

@@ -1350,3 +1350,82 @@ def test_build_page_separators_merges_fragments_below_candidate_cap() -> None:
 
     assert len(separators) == 5
     assert all(s.orientation == "horizontal" for s in separators)
+
+
+# ----------------------------------------------------------------------
+# Regression tests for marginal section headers beside tables in
+# ReadingOrderPredictor._link_marginal_section_headers.
+#
+# Shapes are from issue #6100 (595.32 x 841.92 page, top-left
+# coordinates): a narrow header in the left margin labels the wide
+# table beside it, but traversal treated the header strip as its
+# own column and emitted both headers before both tables.
+# ----------------------------------------------------------------------
+
+_MARGINAL_PAGE_SIZE = Size(width=595.32, height=841.92)
+
+
+def _marginal_el(cid, label, left, top, right, bottom, text=""):
+    # Issue coordinates are top-left origin; _predict_page converts.
+    return PageElement(
+        cid=cid,
+        text=text,
+        page_no=1,
+        page_size=_MARGINAL_PAGE_SIZE,
+        label=label,
+        l=left,
+        r=right,
+        t=top,
+        b=bottom,
+        coord_origin=CoordOrigin.TOPLEFT,
+    )
+
+
+def _marginal_header(cid, top, bottom, right=101.91, text="Buttons"):
+    return _marginal_el(
+        cid, DocItemLabel.SECTION_HEADER, 60.36, top, right, bottom, text
+    )
+
+
+def _marginal_table(cid, left, top, right, bottom):
+    return _marginal_el(cid, DocItemLabel.TABLE, left, top, right, bottom)
+
+
+def test_marginal_section_headers_interleave_with_tables():
+    elements = [
+        _marginal_header(0, 105.12, 127.30, right=119.65, text="Field description"),
+        _marginal_header(1, 469.73, 479.91),
+        _marginal_table(2, 139.51, 97.34, 530.69, 444.24),
+        _marginal_table(3, 139.11, 461.50, 530.32, 614.68),
+    ]
+    order = [
+        elem.cid for elem in ReadingOrderPredictor().predict_reading_order(elements)
+    ]
+    assert order == [0, 2, 1, 3]
+
+
+def test_marginal_section_header_after_unheaded_table():
+    elements = [
+        _marginal_table(0, 139.45, 99.03, 530.45, 220.80),
+        _marginal_header(1, 245.40, 255.58),
+        _marginal_table(2, 137.14, 243.30, 528.20, 686.72),
+    ]
+    order = [
+        elem.cid for elem in ReadingOrderPredictor().predict_reading_order(elements)
+    ]
+    assert order == [0, 1, 2]
+
+
+def test_unaligned_marginal_section_headers_are_not_linked():
+    # Same shapes, but both headers sit well below their tables' tops,
+    # so neither is top-aligned and the column order is left alone.
+    elements = [
+        _marginal_header(0, 250.0, 272.18, right=119.65, text="Field description"),
+        _marginal_header(1, 540.0, 550.18),
+        _marginal_table(2, 139.51, 97.34, 530.69, 444.24),
+        _marginal_table(3, 139.11, 461.50, 530.32, 614.68),
+    ]
+    order = [
+        elem.cid for elem in ReadingOrderPredictor().predict_reading_order(elements)
+    ]
+    assert order == [0, 1, 2, 3]
