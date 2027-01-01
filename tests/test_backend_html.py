@@ -293,11 +293,7 @@ def test_table_header_rowspan_without_body_does_not_crash():
     assert [cell.text for cell in doc.tables[0].data.table_cells] == ["h"]
 
 
-def test_table_zero_span_defaults_to_one():
-    # `colspan="0"` and `rowspan="0"` pass the numeric guard in _get_cell_spans,
-    # so the span reaches the grid as 0 and the cell covers no grid position at
-    # all: its text drops out of the table and the cells after it shift into the
-    # place it should have taken.
+def test_table_zero_colspan_defaults_to_one():
     src = b'<table><tr><td colspan="0">A</td><td>B</td></tr></table>'
     in_doc = InputDocument(
         path_or_stream=BytesIO(src),
@@ -313,22 +309,77 @@ def test_table_zero_span_defaults_to_one():
         ["A", "B"]
     ]
 
-    src = (
+
+def test_table_zero_rowspan_in_implicit_row_group():
+    doc = _convert_html(
         b'<table><tr><td rowspan="0">A</td><td>B</td></tr>'
         b"<tr><td>C</td><td>D</td></tr></table>"
     )
-    in_doc = InputDocument(
-        path_or_stream=BytesIO(src),
-        format=InputFormat.HTML,
-        backend=HTMLDocumentBackend,
-        filename="t.html",
-    )
-    doc = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(src)).convert()
 
-    assert len(doc.tables) == 1
     assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [
-        ["A", "B"],
-        ["C", "D"],
+        ["A", "B", ""],
+        ["A", "C", "D"],
+    ]
+
+
+@pytest.mark.parametrize("span", ["0", "99"])
+def test_table_rowspan_stops_at_the_row_group(span: str) -> None:
+    doc = _convert_html(
+        f"""<table>
+        <thead><tr><th>Region</th><th>Month</th><th>Sales</th></tr></thead>
+        <tfoot><tr><td>Total</td><td>All</td><td>45</td></tr></tfoot>
+        <tbody><tr><th scope="rowgroup" rowspan="{span}">North</th><td>Jan</td><td>10</td></tr>
+        <tr><td>Feb</td><td>15</td></tr>
+        <tbody><tr><th>South</th><td>Mar</td><td>20</td></tr></tbody>
+        </table>""".encode()
+    )
+
+    data = doc.tables[0].data
+    expected = [
+        ["Region", "Month", "Sales"],
+        ["North", "Jan", "10"],
+        ["North", "Feb", "15"],
+        ["South", "Mar", "20"],
+        ["Total", "All", "45"],
+    ]
+    assert [[cell.text for cell in row] for row in data.grid] == expected
+    north = data.grid[1][0]
+    assert north.row_header and north.row_span == 2
+    assert (north.start_row_offset_idx, north.end_row_offset_idx) == (1, 3)
+    lines = doc.export_to_markdown().splitlines()
+    assert [
+        [value.strip() for value in line.strip("|").split("|")] for line in lines[2:]
+    ] == expected[1:]
+
+
+@pytest.mark.parametrize("spans", [("0", "0"), ("4", "3")])
+def test_table_rows_after_a_run_of_row_headers_stay_apart(
+    spans: tuple[str, str],
+) -> None:
+    doc = _convert_html(
+        f"""<table>
+        <tr><th rowspan="{spans[0]}">2026</th></tr>
+        <tr><th rowspan="{spans[1]}">North</th></tr>
+        <tr><td>Jan</td><td>10</td></tr>
+        <tr><td>Feb</td><td>15</td></tr>
+        </table>""".encode()
+    )
+
+    assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [
+        ["2026", "", "", ""],
+        ["2026", "North", "Jan", "10"],
+        ["2026", "North", "Feb", "15"],
+    ]
+
+
+def test_table_row_group_does_not_share_a_header_or_empty_row() -> None:
+    doc = _convert_html(
+        b'<table><thead><tr><th rowspan="3">Price</th></tr></thead>'
+        b"<tbody><tr></tr><tr><td>12</td></tr></tbody></table>"
+    )
+    assert [[cell.text for cell in row] for row in doc.tables[0].data.grid] == [
+        ["Price"],
+        ["12"],
     ]
 
 

@@ -45,7 +45,8 @@ In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formul
 item from the attribute value. The span can contain a visible preview.
 
 HTML tables support omitted end tags for `<thead>`, `<tbody>`, `<tfoot>`, and
-`<colgroup>` at table group boundaries.
+`<colgroup>` at table group boundaries. A cell with `rowspan="0"` spans the
+remaining rows of its row group. A longer span stops at the group boundary.
 
 In Markdown prose, inline HTML `<br>` tags become hard line breaks in paragraphs,
 headings, and list items. Code spans, code blocks, and escaped tags stay literal.
