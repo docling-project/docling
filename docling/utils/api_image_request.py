@@ -128,12 +128,12 @@ def _extract_response_usage(
     return _extract_response_value(response_payload, usage_response_key)
 
 
-def _extract_total_tokens(usage: Any) -> int | None:
+def _extract_total_tokens(usage: Any, *, fallback: int | None = None) -> int | None:
     if isinstance(usage, dict):
         total_tokens = usage.get("total_tokens")
         if isinstance(total_tokens, int):
             return total_tokens
-    return None
+    return fallback
 
 
 def _response_preview(text: str, *, limit: int = 500) -> str:
@@ -440,7 +440,7 @@ def api_image_request_streaming(
                     tool_calls: dict[int, OpenAiToolCall] = {}
                     text = ""
                     usage_payload = None
-                    num_tokens = None
+                    standard_num_tokens = None
                     finish_reason = None
                     # Servers send logprobs per chunk; collect them so the streamed
                     # result exposes the same OpenAiResponseLogprobs as a non-streamed one.
@@ -467,7 +467,9 @@ def api_image_request_streaming(
                             stop_reason = VlmStopReason.INFERENCE_ERROR
                         return ApiImageStreamingRequestResult(
                             text=generated_text,
-                            num_tokens=num_tokens,
+                            num_tokens=_extract_total_tokens(
+                                usage_payload, fallback=standard_num_tokens
+                            ),
                             usage=usage_payload,
                             logprobs=logprobs,
                             error=error,
@@ -530,7 +532,10 @@ def api_image_request_streaming(
                         usage = _extract_response_usage(obj, usage_key)
                         if usage is not None:
                             usage_payload = usage
-                            num_tokens = _extract_total_tokens(usage)
+                        # Match the non-streaming fallback when usage arrives separately.
+                        standard_num_tokens = _extract_total_tokens(
+                            obj.get("usage"), fallback=standard_num_tokens
+                        )
 
                         if raw_logprobs:
                             try:
