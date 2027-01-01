@@ -25,6 +25,7 @@ from docling_core.types.doc import (
     PictureItem,
 )
 from docling_core.types.doc.document import BoundingBox, ProvenanceItem, Size
+from docling_core.types.io import DocumentStream
 from PIL import Image as PILImage
 from pydantic import ValidationError
 
@@ -2998,6 +2999,126 @@ async def test_post_transport_error_does_not_retry_async() -> None:
         )
 
     assert call_count == 1
+
+
+@pytest.mark.parametrize("endpoint", ["convert", "chunk"])
+def test_sync_path_upload_closes_handle_on_success(
+    endpoint: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
+    payload = b"%PDF-1.4\nsync path upload payload\n"
+    sample = tmp_path / "sample.pdf"
+    sample.write_bytes(payload)
+
+    opened_handles: list[io.IOBase] = []
+    real_open = Path.open
+
+    def tracking_open(self: Path, *args: object, **kwargs: object) -> object:
+        handle = real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self == sample:
+            opened_handles.append(handle)  # type: ignore[arg-type]
+        return handle
+
+    monkeypatch.setattr(Path, "open", tracking_open)
+
+    captured_bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(request.read())
+        if len(captured_bodies) == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(
+            200,
+            json={
+                "task_id": "task-path-upload",
+                "task_type": endpoint,
+                "task_status": "pending",
+            },
+        )
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        if endpoint == "convert":
+            job = client.submit(sample, target=InBodyTarget())
+        else:
+            job = client.submit_chunk(sample, chunker=ChunkerKind.HYBRID)
+
+    assert job.task_id == "task-path-upload"
+    assert len(captured_bodies) == 2
+    assert payload in captured_bodies[0]
+    assert payload in captured_bodies[1]
+    assert len(opened_handles) == 1
+    assert opened_handles[0].closed
+
+
+def test_sync_path_upload_closes_handle_on_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = tmp_path / "sample.pdf"
+    sample.write_bytes(b"%PDF-1.4\nerror payload\n")
+
+    opened_handles: list[io.IOBase] = []
+    real_open = Path.open
+
+    def tracking_open(self: Path, *args: object, **kwargs: object) -> object:
+        handle = real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self == sample:
+            opened_handles.append(handle)  # type: ignore[arg-type]
+        return handle
+
+    monkeypatch.setattr(Path, "open", tracking_open)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"detail": "bad request"})
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        with pytest.raises(ServiceError):
+            client.submit(sample, target=InBodyTarget())
+        with pytest.raises(ServiceError):
+            client.submit_chunk(sample, chunker=ChunkerKind.HYBRID)
+
+    assert len(opened_handles) == 2
+    assert all(handle.closed for handle in opened_handles)
+
+
+@pytest.mark.parametrize("endpoint", ["convert", "chunk"])
+def test_sync_document_stream_upload_does_not_close_caller_stream(
+    endpoint: str,
+) -> None:
+    payload = b"%PDF-1.4\nsync stream payload\n"
+    buf = io.BytesIO(payload)
+    stream = DocumentStream(name="stream.pdf", stream=buf)
+    captured_bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_bodies.append(request.read())
+        return httpx.Response(
+            200,
+            json={
+                "task_id": "task-stream-upload",
+                "task_type": endpoint,
+                "task_status": "pending",
+            },
+        )
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        if endpoint == "convert":
+            job = client.submit(stream, target=InBodyTarget())
+        else:
+            job = client.submit_chunk(stream, chunker=ChunkerKind.HYBRID)
+
+    assert job.task_id == "task-stream-upload"
+    assert len(captured_bodies) == 1
+    assert payload in captured_bodies[0]
+    assert not buf.closed
 
 
 # --- Path-prefix URL tests ---
