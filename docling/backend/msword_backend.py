@@ -2095,7 +2095,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         The ``w:startOverride`` of the numbering instance has priority over the
         ``w:start`` of the level (ECMA-376 Part 1, 17.9.27). An override without
         an integer value from 0 to ``_MAX_START_OVERRIDE`` is ignored, and the
-        ``w:start`` of the level applies.
+        ``w:start`` of the level applies. A level without ``w:start`` starts
+        at 0 (ECMA-376 Part 1, 17.9.25).
         """
         level = self._get_numbering_level(numid, ilvl)
         if level is not None:
@@ -2111,6 +2112,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 val = start_element.get(self.XML_KEY)
                 if val is not None:
                     return int(val)
+            return 0
         return 1
 
     def _get_list_counter(self, numid: int, ilvl: int) -> int:
@@ -2122,7 +2124,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         self.list_counters[key] += 1
         # Reset sub-level counters since parent level advanced
         for k in [k for k in self.list_counters if k[0] == numid and k[1] > ilvl]:
-            self.list_counters[k] = 0
+            self.list_counters[k] = self._get_start_value(numid, k[1]) - 1
         return self.list_counters[key]
 
     def _reset_list_counters_for_new_sequence(self, numid: int):
@@ -2130,7 +2132,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # Reset all counters for this numid
         keys_to_reset = [key for key in self.list_counters.keys() if key[0] == numid]
         for key in keys_to_reset:
-            self.list_counters[key] = 0
+            self.list_counters[key] = self._get_start_value(numid, key[1]) - 1
 
     def _build_enum_marker(self, numid: int, ilvl: int) -> str:
         """Build enumeration marker from the lvlText template (e.g. 'Proposal %1:').
