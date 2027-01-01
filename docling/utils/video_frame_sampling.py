@@ -625,7 +625,9 @@ class SimpleSceneChangeFrameSampler:
         if len(timestamps) < 2:
             return []
 
-        w = max(1, self.smooth_window)
+        # With mode="same", NumPy returns a result as long as the larger input.
+        # Keep the smoothed signal aligned with the original frame differences.
+        w = min(len(diffs), max(1, self.smooth_window))
         smoothed = np.convolve(diffs, np.ones(w) / w, mode="same")
 
         min_dist = max(1, int(self.min_scene_duration_seconds * self.probe_fps))
