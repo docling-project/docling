@@ -651,8 +651,27 @@ Notes:
 - FFmpeg is not needed for audio files, the server decodes them. (The video pipeline still uses it to extract the
   audio track.)
 - The server must return timed segments (`verbose_json`). An answer without them fails the conversion with a message
-  saying so. Speaker labels are not part of the OpenAI transcription API, so the items have no speaker.
+  saying so. If a segment includes a `speaker` name or integer ID, Docling stores it in `TrackSource.voice`.
+  Segments without a label keep `voice=None`. Video sentence merging respects changes of speaker.
 - The request waits up to `timeout` seconds (600 by default), which long recordings may need to exceed.
+
+#### Keeping speaker labels from FunASR
+
+For a local interview, start a [FunASR server](https://github.com/modelscope/FunASR) with
+`funasr-server --host 127.0.0.1 --model sensevoice --device cpu`. In the example above, use the following
+`asr_options` in `AsrPipelineOptions` and keep `enable_remote_services=True`:
+
+```python
+asr_options = ApiAsrOptions(
+    url="http://127.0.0.1:8000/v1/audio/transcriptions",
+    model="sensevoice",
+    params={"spk": True},
+)
+```
+
+The first request with `spk=True` loads the speaker model. Use `result.document.export_to_vtt()` to get
+timed captions with voice tags such as `<v SPK0>`. These are anonymous labels within the recording. For video,
+leave local diarization disabled to keep the labels returned by the server.
 
 ### From the command line
 

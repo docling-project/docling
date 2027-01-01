@@ -990,6 +990,15 @@ class _ApiAsrModel:
             ) from err
 
     @staticmethod
+    def _speaker_label(value: object) -> str | None:
+        """Accept an optional name or integer ID, including speaker zero."""
+        if isinstance(value, str):
+            return " ".join(value.split()) or None
+        if isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
+        return None
+
+    @staticmethod
     def _to_conversation(answer: dict) -> list[_ConversationItem]:
         segments = answer.get("segments")
         if not isinstance(segments, list):
@@ -1027,6 +1036,7 @@ class _ApiAsrModel:
                     start_time=start,
                     end_time=end,
                     text=str(seg.get("text", "")).strip(),
+                    speaker=_ApiAsrModel._speaker_label(seg.get("speaker")),
                     words=words,
                 )
             )
@@ -1073,10 +1083,10 @@ class _ApiAsrModel:
 def _merge_into_sentences(
     items: list["_ConversationItem"],
 ) -> list["_ConversationItem"]:
-    """Merge Whisper segments into complete sentences.
+    """Merge consecutive segments within a single speaker turn.
 
-    Consecutive segments are merged until a sentence-ending punctuation
-    mark (. ? ! or its full-width CJK form) is found. The merged item spans
+    Stop at a change of speaker or a sentence-ending punctuation
+    mark (. ? ! or its full-width CJK form). The merged item spans
     the full time range of all contributing segments and concatenates their
     text.
 
@@ -1087,7 +1097,7 @@ def _merge_into_sentences(
         items: ASR segments in chronological order.
 
     Returns:
-        One merged item per sentence.
+        One merged item per sentence or speaker change.
     """
     if not items:
         return []
@@ -1096,6 +1106,9 @@ def _merge_into_sentences(
     current: _ConversationItem | None = None
 
     for item in items:
+        if current is not None and current.speaker != item.speaker:
+            merged.append(current)
+            current = None
         if current is None:
             current = _ConversationItem(
                 start_time=item.start_time,
