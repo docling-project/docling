@@ -2345,8 +2345,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Motivated by previous works that connect galaxy imaging with their physical properties [2019MNRAS.484.4683W,2020arXiv200912318W,2021MNRAS.506.3313G,2021ApJ...914..142H], we train the SFNet to predict spectroscopic line fluxes (Section [ssec:ionization]) and gas-phase metallicity ([ssec:metallicity]) directly from image cutouts. We identify the learned features using their sparse activation index, e.g., SL17 for the 17th feature of a SFNet trained to predict spectral lines fluxes, or Z256 for the 256th feature of a SFNet trained to predict gas-phase metallicity. Feature activations are scaled between 0 and 1, and we refer to these example activation strengths as ",
-      "text": "Motivated by previous works that connect galaxy imaging with their physical properties [2019MNRAS.484.4683W,2020arXiv200912318W,2021MNRAS.506.3313G,2021ApJ...914..142H], we train the SFNet to predict spectroscopic line fluxes (Section [ssec:ionization]) and gas-phase metallicity ([ssec:metallicity]) directly from image cutouts. We identify the learned features using their sparse activation index, e.g., SL17 for the 17th feature of a SFNet trained to predict spectral lines fluxes, or Z256 for the 256th feature of a SFNet trained to predict gas-phase metallicity. Feature activations are scaled between 0 and 1, and we refer to these example activation strengths as "
+      "orig": "Motivated by previous works that connect galaxy imaging with their physical properties [2019MNRAS.484.4683W,2020arXiv200912318W,2021MNRAS.506.3313G,2021ApJ...914..142H], we train the SFNet to predict spectroscopic line fluxes (Section [ssec:ionization]) and gas-phase metallicity ([ssec:metallicity]) directly from image cutouts. We identify the learned features using their sparse activation index, e.g., SL 17 for the 17th feature of a SFNet trained to predict spectral lines fluxes, or Z 256 for the 256th feature of a SFNet trained to predict gas-phase metallicity. Feature activations are scaled between 0 and 1, and we refer to these example activation strengths as ",
+      "text": "Motivated by previous works that connect galaxy imaging with their physical properties [2019MNRAS.484.4683W,2020arXiv200912318W,2021MNRAS.506.3313G,2021ApJ...914..142H], we train the SFNet to predict spectroscopic line fluxes (Section [ssec:ionization]) and gas-phase metallicity ([ssec:metallicity]) directly from image cutouts. We identify the learned features using their sparse activation index, e.g., SL 17 for the 17th feature of a SFNet trained to predict spectral lines fluxes, or Z 256 for the 256th feature of a SFNet trained to predict gas-phase metallicity. Feature activations are scaled between 0 and 1, and we refer to these example activation strengths as "
     },
     {
       "self_ref": "#/texts/81",
@@ -2542,8 +2542,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "The eight most frequently activated features explain 99.99% of the variance in the dataset, but there is significant correlation between them. The four most frequently activated features can still explain 91.6% of the variance; therefore, we restrict our investigation to these top four activations that correspond to features SL17, SL138, SL157, and SL322.",
-      "text": "The eight most frequently activated features explain 99.99% of the variance in the dataset, but there is significant correlation between them. The four most frequently activated features can still explain 91.6% of the variance; therefore, we restrict our investigation to these top four activations that correspond to features SL17, SL138, SL157, and SL322."
+      "orig": "The eight most frequently activated features explain 99.99% of the variance in the dataset, but there is significant correlation between them. The four most frequently activated features can still explain 91.6% of the variance; therefore, we restrict our investigation to these top four activations that correspond to features SL 17, SL 138, SL 157, and SL 322.",
+      "text": "The eight most frequently activated features explain 99.99% of the variance in the dataset, but there is significant correlation between them. The four most frequently activated features can still explain 91.6% of the variance; therefore, we restrict our investigation to these top four activations that correspond to features SL 17, SL 138, SL 157, and SL 322."
     },
     {
       "self_ref": "#/texts/97",
@@ -2618,8 +2618,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " space, but they all peak in distinct locations. For example, the locus of points for SL17 appear to be at higher [N2]/H",
-      "text": " space, but they all peak in distinct locations. For example, the locus of points for SL17 appear to be at higher [N2]/H"
+      "orig": " space, but they all peak in distinct locations. For example, the locus of points for SL 17 appear to be at higher [N2]/H",
+      "text": " space, but they all peak in distinct locations. For example, the locus of points for SL 17 appear to be at higher [N2]/H"
     },
     {
       "self_ref": "#/texts/103",
@@ -2666,8 +2666,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": ", indicating harder ionizing radiation and higher gas density [based on nebular diagnostics, e.g., 2019ARAA..57..511K]. Meanwhile, the opposite appears to be true for SL138 (or at least, for non-AGN with high ",
-      "text": ", indicating harder ionizing radiation and higher gas density [based on nebular diagnostics, e.g., 2019ARAA..57..511K]. Meanwhile, the opposite appears to be true for SL138 (or at least, for non-AGN with high "
+      "orig": ", indicating harder ionizing radiation and higher gas density [based on nebular diagnostics, e.g., 2019ARAA..57..511K]. Meanwhile, the opposite appears to be true for SL 138 (or at least, for non-AGN with high ",
+      "text": ", indicating harder ionizing radiation and higher gas density [based on nebular diagnostics, e.g., 2019ARAA..57..511K]. Meanwhile, the opposite appears to be true for SL 138 (or at least, for non-AGN with high "
     },
     {
       "self_ref": "#/texts/107",
@@ -2778,8 +2778,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " Morphology Physical interpretation SL17  62.9%  very blue, compact or merging  extreme star formation, hard ionizing radiation SL138  87.0%  low surface brightness, face-on  low gas density, soft ionizing radiation SL157  95.8%  red, elliptical  old stellar populations, high mass, high metallicity SL322  62.9%  blue, irregular  low mass, low metallicity, star-forming Z61  99.6%  red, face-on, bright core  high metallicity Z256  87.9%  blue, edge-on disks  low metallicity",
-      "text": " Morphology Physical interpretation SL17  62.9%  very blue, compact or merging  extreme star formation, hard ionizing radiation SL138  87.0%  low surface brightness, face-on  low gas density, soft ionizing radiation SL157  95.8%  red, elliptical  old stellar populations, high mass, high metallicity SL322  62.9%  blue, irregular  low mass, low metallicity, star-forming Z61  99.6%  red, face-on, bright core  high metallicity Z256  87.9%  blue, edge-on disks  low metallicity"
+      "orig": " Morphology Physical interpretation SL 17  62.9%  very blue, compact or merging  extreme star formation, hard ionizing radiation SL 138  87.0%  low surface brightness, face-on  low gas density, soft ionizing radiation SL 157  95.8%  red, elliptical  old stellar populations, high mass, high metallicity SL 322  62.9%  blue, irregular  low mass, low metallicity, star-forming Z 61  99.6%  red, face-on, bright core  high metallicity Z 256  87.9%  blue, edge-on disks  low metallicity",
+      "text": " Morphology Physical interpretation SL 17  62.9%  very blue, compact or merging  extreme star formation, hard ionizing radiation SL 138  87.0%  low surface brightness, face-on  low gas density, soft ionizing radiation SL 157  95.8%  red, elliptical  old stellar populations, high mass, high metallicity SL 322  62.9%  blue, irregular  low mass, low metallicity, star-forming Z 61  99.6%  red, face-on, bright core  high metallicity Z 256  87.9%  blue, edge-on disks  low metallicity"
     },
     {
       "self_ref": "#/texts/116",
@@ -2891,8 +2891,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " dex using only two image features, Z61 and Z256, which are activated 99.6% and 87.9% of the time respectively. If we also incorporate the third and fourth most frequent activations (40.2% and 11.9%, respectively), then we can achieve ",
-      "text": " dex using only two image features, Z61 and Z256, which are activated 99.6% and 87.9% of the time respectively. If we also incorporate the third and fourth most frequent activations (40.2% and 11.9%, respectively), then we can achieve "
+      "orig": " dex using only two image features, Z 61 and Z 256, which are activated 99.6% and 87.9% of the time respectively. If we also incorporate the third and fourth most frequent activations (40.2% and 11.9%, respectively), then we can achieve ",
+      "text": " dex using only two image features, Z 61 and Z 256, which are activated 99.6% and 87.9% of the time respectively. If we also incorporate the third and fourth most frequent activations (40.2% and 11.9%, respectively), then we can achieve "
     },
     {
       "self_ref": "#/texts/125",
@@ -2943,8 +2943,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "In the bottom two rows of Table [tab:features], we describe the two main features used to predict metallicity. Z61 is associated with galaxies with prominent red bulges and is linked to higher metallicity. It activates strongly for red ellipticals or face-on disk galaxies (often with two loosely wound spiral arms; see, e.g., [2019MNRAS.487.1808M] for more on the correlations between galaxy properties and spiral arm pitch angle).  Feature Z256 is associated with blue, edge-on disk galaxies and lower metallicity. [2004ApJ...613..898T] noted that metal-poor galaxies tended to have highly inclined disk morphologies, and attributed this effect to observational bias. SDSS spectroscopic fibers collect light from lower-",
-      "text": "In the bottom two rows of Table [tab:features], we describe the two main features used to predict metallicity. Z61 is associated with galaxies with prominent red bulges and is linked to higher metallicity. It activates strongly for red ellipticals or face-on disk galaxies (often with two loosely wound spiral arms; see, e.g., [2019MNRAS.487.1808M] for more on the correlations between galaxy properties and spiral arm pitch angle).  Feature Z256 is associated with blue, edge-on disk galaxies and lower metallicity. [2004ApJ...613..898T] noted that metal-poor galaxies tended to have highly inclined disk morphologies, and attributed this effect to observational bias. SDSS spectroscopic fibers collect light from lower-"
+      "orig": "In the bottom two rows of Table [tab:features], we describe the two main features used to predict metallicity. Z 61 is associated with galaxies with prominent red bulges and is linked to higher metallicity. It activates strongly for red ellipticals or face-on disk galaxies (often with two loosely wound spiral arms; see, e.g., [2019MNRAS.487.1808M] for more on the correlations between galaxy properties and spiral arm pitch angle).  Feature Z 256 is associated with blue, edge-on disk galaxies and lower metallicity. [2004ApJ...613..898T] noted that metal-poor galaxies tended to have highly inclined disk morphologies, and attributed this effect to observational bias. SDSS spectroscopic fibers collect light from lower-",
+      "text": "In the bottom two rows of Table [tab:features], we describe the two main features used to predict metallicity. Z 61 is associated with galaxies with prominent red bulges and is linked to higher metallicity. It activates strongly for red ellipticals or face-on disk galaxies (often with two loosely wound spiral arms; see, e.g., [2019MNRAS.487.1808M] for more on the correlations between galaxy properties and spiral arm pitch angle).  Feature Z 256 is associated with blue, edge-on disk galaxies and lower metallicity. [2004ApJ...613..898T] noted that metal-poor galaxies tended to have highly inclined disk morphologies, and attributed this effect to observational bias. SDSS spectroscopic fibers collect light from lower-"
     },
     {
       "self_ref": "#/texts/129",
@@ -3109,8 +3109,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "These linear relations are so simple that we can directly interpret them. The Z61 and Z256 features used to predict ",
-      "text": "These linear relations are so simple that we can directly interpret them. The Z61 and Z256 features used to predict "
+      "orig": "These linear relations are so simple that we can directly interpret them. The Z 61 and Z 256 features used to predict ",
+      "text": "These linear relations are so simple that we can directly interpret them. The Z 61 and Z 256 features used to predict "
     },
     {
       "self_ref": "#/texts/142",
@@ -3133,8 +3133,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " directly correspond to higher and lower metallicity. Interestingly, both can be activated at the same time—and in fact, both are non-zero for the majority of galaxies in the validation set, demonstrating the physical interplay between these morphological features and metallicity. For predicting spectral lines, features SL17 and SL157 positively correlate with both [N2]/H",
-      "text": " directly correspond to higher and lower metallicity. Interestingly, both can be activated at the same time—and in fact, both are non-zero for the majority of galaxies in the validation set, demonstrating the physical interplay between these morphological features and metallicity. For predicting spectral lines, features SL17 and SL157 positively correlate with both [N2]/H"
+      "orig": " directly correspond to higher and lower metallicity. Interestingly, both can be activated at the same time—and in fact, both are non-zero for the majority of galaxies in the validation set, demonstrating the physical interplay between these morphological features and metallicity. For predicting spectral lines, features SL 17 and SL 157 positively correlate with both [N2]/H",
+      "text": " directly correspond to higher and lower metallicity. Interestingly, both can be activated at the same time—and in fact, both are non-zero for the majority of galaxies in the validation set, demonstrating the physical interplay between these morphological features and metallicity. For predicting spectral lines, features SL 17 and SL 157 positively correlate with both [N2]/H"
     },
     {
       "self_ref": "#/texts/144",
@@ -3181,8 +3181,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "; we might interpret these morphological features as indicators of spectral hardness and low ionization (nuclear) emission-line regions, respectively. Meanwhile, S322 correlates with [O3]/H",
-      "text": "; we might interpret these morphological features as indicators of spectral hardness and low ionization (nuclear) emission-line regions, respectively. Meanwhile, S322 correlates with [O3]/H"
+      "orig": "; we might interpret these morphological features as indicators of spectral hardness and low ionization (nuclear) emission-line regions, respectively. Meanwhile, S 322 correlates with [O3]/H",
+      "text": "; we might interpret these morphological features as indicators of spectral hardness and low ionization (nuclear) emission-line regions, respectively. Meanwhile, S 322 correlates with [O3]/H"
     },
     {
       "self_ref": "#/texts/148",
@@ -3266,8 +3266,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": "Previous works have found that a CNN trained on optical image cutouts can successfully classify AGN from star-forming galaxies with an accuracy [e.g., 2021ApJ...914..142H,2022arXiv221207881G,Doorenbos+2024]. We test how well the interpretable SFNet from Section [ssec:ionization] can also identify AGN. By optimizing a linear support vector machine (SVM) classifier on SL17, SL138, SL157, and SL322 from the training dataset, we can classify AGN with a validation accuracy of 0.85 and F1 score of 0.72.",
-      "text": "Previous works have found that a CNN trained on optical image cutouts can successfully classify AGN from star-forming galaxies with an accuracy [e.g., 2021ApJ...914..142H,2022arXiv221207881G,Doorenbos+2024]. We test how well the interpretable SFNet from Section [ssec:ionization] can also identify AGN. By optimizing a linear support vector machine (SVM) classifier on SL17, SL138, SL157, and SL322 from the training dataset, we can classify AGN with a validation accuracy of 0.85 and F1 score of 0.72."
+      "orig": "Previous works have found that a CNN trained on optical image cutouts can successfully classify AGN from star-forming galaxies with an accuracy [e.g., 2021ApJ...914..142H,2022arXiv221207881G,Doorenbos+2024]. We test how well the interpretable SFNet from Section [ssec:ionization] can also identify AGN. By optimizing a linear support vector machine (SVM) classifier on SL 17, SL 138, SL 157, and SL 322 from the training dataset, we can classify AGN with a validation accuracy of 0.85 and F1 score of 0.72.",
+      "text": "Previous works have found that a CNN trained on optical image cutouts can successfully classify AGN from star-forming galaxies with an accuracy [e.g., 2021ApJ...914..142H,2022arXiv221207881G,Doorenbos+2024]. We test how well the interpretable SFNet from Section [ssec:ionization] can also identify AGN. By optimizing a linear support vector machine (SVM) classifier on SL 17, SL 138, SL 157, and SL 322 from the training dataset, we can classify AGN with a validation accuracy of 0.85 and F1 score of 0.72."
     },
     {
       "self_ref": "#/texts/155",
@@ -4608,8 +4608,8 @@
       "content_layer": "body",
       "label": "text",
       "prov": [],
-      "orig": " for the two primary SFNet features, Z61 and Z256, respectively. These low coefficients of determination suggest that our SFNet extracts different morphological features than Zoobot.",
-      "text": " for the two primary SFNet features, Z61 and Z256, respectively. These low coefficients of determination suggest that our SFNet extracts different morphological features than Zoobot."
+      "orig": " for the two primary SFNet features, Z 61 and Z 256, respectively. These low coefficients of determination suggest that our SFNet extracts different morphological features than Zoobot.",
+      "text": " for the two primary SFNet features, Z 61 and Z 256, respectively. These low coefficients of determination suggest that our SFNet extracts different morphological features than Zoobot."
     },
     {
       "self_ref": "#/texts/262",
