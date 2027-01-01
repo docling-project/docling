@@ -37,6 +37,11 @@ def draw_clusters(
                 cy0 *= scale_y
                 cy1 *= scale_y
 
+                if cy1 < cy0:
+                    cy0, cy1 = cy1, cy0
+                if cx1 < cx0:
+                    cx0, cx1 = cx1, cx0
+
                 draw.rectangle(
                     [(cx0, cy0), (cx1, cy1)],
                     outline=None,
