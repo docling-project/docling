@@ -612,6 +612,7 @@ class ConversionAssets(BaseModel):
 class ConversionResult(ConversionAssets):
     input: InputDocument
     assembled: AssembledUnit = AssembledUnit()
+    document_without_table_structure: DoclingDocument | None = None
 
     # PDF bookmark/ToC outline, surfaced from the backend for the heading-hierarchy stage.
     # Private transient plumbing: a Pydantic private attr (not a model field, never serialized);

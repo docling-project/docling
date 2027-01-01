@@ -64,6 +64,7 @@ Useful `PdfPipelineOptions` / base fields:
 |---|---|
 | `do_ocr` | Run OCR (default engine EasyOCR) |
 | `do_table_structure` | Detect table structure |
+| `generate_document_without_table_structure` | Also return the `do_table_structure=False` document in `result.document_without_table_structure`, from the same layout pass; off by default |
 | `extract_form_fields` | Convert docling-parse PDF widgets (AcroForm) into fillable fields with keys from printed text |
 | `form_field_keying` | Choose field keys with a tree classifier over geometric and word candidates (default) or the geometric integer program |
 | `do_code_enrichment` / `do_formula_enrichment` | Enrich code / formulas |

@@ -290,6 +290,30 @@ doc_converter = DocumentConverter(
 )
 ```
 
+If you need the document with table structure and also the document that `do_table_structure=False` gives, set `generate_document_without_table_structure=True`. PDF parsing, OCR and the layout model run one time for both documents.
+
+```python
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+
+pipeline_options = PdfPipelineOptions(
+    do_table_structure=True,
+    generate_document_without_table_structure=True,
+)
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+    }
+)
+result = doc_converter.convert("report.pdf")
+structured = result.document
+unstructured = result.document_without_table_structure
+```
+
+Enabled enrichment models run on each document. This option cannot be combined with `extract_form_fields`, and `ConversionResult.save()` does not write the second document.
+
 
 ### Use visible PDF rules for reading order
 

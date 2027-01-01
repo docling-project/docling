@@ -2546,6 +2546,18 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = True
+    generate_document_without_table_structure: Annotated[
+        bool,
+        Field(
+            description=(
+                "Also produce the document that `do_table_structure=False` gives, in "
+                "`ConversionResult.document_without_table_structure`. PDF parsing, OCR and the layout model run "
+                "one time for both documents. Enabled enrichment models run on each document. Has no effect when "
+                "`do_table_structure=False`, and cannot be combined with `extract_form_fields`. Only used by "
+                "`StandardPdfPipeline`."
+            )
+        ),
+    ] = False
     extract_form_fields: Annotated[
         bool,
         Field(

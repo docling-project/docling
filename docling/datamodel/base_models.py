@@ -616,6 +616,9 @@ class Page(BaseModel):
     # Whether the page's PDF text layer is broken; read by the OCR stage to replace
     # it (OcrOptions.replace_broken_text_layer).
     _broken_text_layer: bool = PrivateAttr(default=False)
+    # The page's tables as they were before the table structure stage, by cluster id
+    # (PdfPipelineOptions.generate_document_without_table_structure).
+    _tables_without_structure: dict[int, Table] = PrivateAttr(default_factory=dict)
     _default_image_scale: float = 1.0  # Default image scale for external usage.
     _image_cache: dict[
         float, Image

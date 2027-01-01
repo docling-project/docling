@@ -38,6 +38,8 @@ class LayoutCropVlmPipeline(StandardPdfPipeline):
     def __init__(self, pipeline_options: LayoutCropVlmPipelineOptions) -> None:
         super().__init__(pipeline_options)
         self.pipeline_options: LayoutCropVlmPipelineOptions = pipeline_options
+        # This pipeline has no table structure stage.
+        self._keep_unstructured_tables = False
 
     def _init_models(self) -> None:
         super()._init_models()

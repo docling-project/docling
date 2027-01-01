@@ -52,6 +52,8 @@ from docling.datamodel.base_models import (
     ErrorItem,
     FailureCategory,
     Page,
+    PageElement,
+    Table,
 )
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.pipeline_options import (
@@ -59,7 +61,9 @@ from docling.datamodel.pipeline_options import (
     LayoutPostprocessorOptions,
     ThreadedPdfPipelineOptions,
 )
+from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import settings
+from docling.models.base_layout_model import TABLE_LABELS
 from docling.models.factories import (
     get_layout_factory,
     get_ocr_factory,
@@ -627,6 +631,17 @@ class StandardPdfPipeline(ConvertPipeline):
         # Reused model threads: PyTorch never frees per-thread state when a thread exits (#2788)
         self._idle_model_threads: list[dict[str, ThreadPoolExecutor]] = []
         self._model_threads_lock = threading.Lock()
+        self._keep_unstructured_tables = (
+            pipeline_options.do_table_structure
+            and pipeline_options.generate_document_without_table_structure
+        )
+        if self._keep_unstructured_tables and pipeline_options.extract_form_fields:
+            # The form field stage places and keys widgets by the table structure,
+            # so its result does not fit the document without that structure.
+            raise ValueError(
+                "generate_document_without_table_structure cannot be combined with "
+                "extract_form_fields."
+            )
 
         # initialise heavy models once
         self._init_models()
@@ -778,6 +793,30 @@ class StandardPdfPipeline(ConvertPipeline):
                 return False
         return True
 
+    @staticmethod
+    def _snapshot_tables(item: ThreadedItem) -> None:
+        """Keep the page's tables as they are before the table structure stage.
+
+        That stage can add children to a table cluster (`keep_table_text_as_child`),
+        so the cluster is copied here and not taken from the assembled page.
+        """
+        page = item.payload
+        if page is None or page.predictions.layout is None:
+            return
+        page._tables_without_structure = {
+            cluster.id: Table(
+                label=cluster.label,
+                id=cluster.id,
+                text="",
+                otsl_seq=[],
+                table_cells=[],
+                cluster=cluster.model_copy(),
+                page_no=page.page_no,
+            )
+            for cluster in page.predictions.layout.clusters
+            if cluster.label in TABLE_LABELS
+        }
+
     def _release_page_resources(self, item: ThreadedItem) -> None:
         page = item.payload
         if page is None:
@@ -859,6 +898,9 @@ class StandardPdfPipeline(ConvertPipeline):
             batch_timeout=opts.batch_polling_interval_seconds,
             queue_max_size=opts.queue_max_size,
             shutdown_timeout=opts.stage_shutdown_timeout_seconds,
+            postprocess=(
+                self._snapshot_tables if self._keep_unstructured_tables else None
+            ),
             timed_out_run_ids=timed_out_run_ids,
             model_executor=model_threads["layout_postprocess"],
         )
@@ -1201,84 +1243,18 @@ class StandardPdfPipeline(ConvertPipeline):
             conv_res.assembled = AssembledUnit(
                 elements=elements, headers=headers, body=body
             )
-            time_budget_s: float | None = None
-            if (
-                self.pipeline_options.document_timeout is not None
-                and conv_res._conversion_deadline is not None
-            ):
-                # Remaining document budget for the reading-order stage, so
-                # that page separator extraction aborts instead of blocking
-                # the conversion once the timeout is exceeded.
-                time_budget_s = conv_res._conversion_deadline - time.monotonic()
-            conv_res.document = self.reading_order_model(
-                conv_res, time_budget_s=time_budget_s
+            unstructured_res = (
+                self._without_table_structure(conv_res)
+                if self._keep_unstructured_tables
+                else None
             )
-            conv_res.document = self.heading_hierarchy_model(conv_res)
-            conv_res.document = self.script_position_model(conv_res)
+            self._create_document(conv_res)
+            if unstructured_res is not None:
+                self._create_document(unstructured_res)
+                conv_res.document_without_table_structure = unstructured_res.document
             if not self.pipeline_options.generate_parsed_pages:
                 for p in conv_res.pages:
                     p.parsed_page = None
-
-            # Generate page images in the output
-            if self.pipeline_options.generate_page_images:
-                for page in conv_res.pages:
-                    assert page.image is not None
-                    page_no = page.page_no
-                    conv_res.document.pages[page_no].image = ImageRef.from_pil(
-                        page.image, dpi=int(72 * self.pipeline_options.images_scale)
-                    )
-
-            # Generate images of the requested element types
-            with warnings.catch_warnings():  # deprecated generate_table_images
-                warnings.filterwarnings("ignore", category=DeprecationWarning)
-                if (
-                    self.pipeline_options.generate_picture_images
-                    or self.pipeline_options.generate_table_images
-                ):
-                    scale = self.pipeline_options.images_scale
-                    for element, _level in conv_res.document.iterate_items():
-                        if not isinstance(element, DocItem) or len(element.prov) == 0:
-                            continue
-                        if (
-                            isinstance(element, PictureItem)
-                            and self.pipeline_options.generate_picture_images
-                        ) or (
-                            isinstance(element, TableItem)
-                            and self.pipeline_options.generate_table_images
-                        ):
-                            page_ix = element.prov[0].page_no
-                            page = next(
-                                (p for p in conv_res.pages if p.page_no == page_ix),
-                                cast("Page", None),
-                            )
-                            assert page is not None
-                            assert page.size is not None
-                            assert page.image is not None
-
-                            cropped_im = None
-                            embedded_image = False
-                            if (
-                                isinstance(element, PictureItem)
-                                and self.pipeline_options.use_embedded_picture_images
-                                and page._backend is not None
-                            ):
-                                cropped_im = page._backend.get_embedded_image(
-                                    element.prov[0].bbox
-                                )
-                                embedded_image = cropped_im is not None
-                            if cropped_im is None:
-                                crop_bbox = (
-                                    element.prov[0]
-                                    .bbox.scaled(scale=scale)
-                                    .to_top_left_origin(
-                                        page_height=page.size.height * scale
-                                    )
-                                )
-                                cropped_im = page.image.crop(crop_bbox.as_tuple())
-                            element.image = ImageRef.from_pil(
-                                cropped_im,
-                                dpi=(72 if embedded_image else int(72 * scale)),
-                            )
 
             # Aggregate confidence values for document:
             if len(conv_res.pages) > 0:
@@ -1310,13 +1286,122 @@ class StandardPdfPipeline(ConvertPipeline):
                         )
                     )
 
-            # Add failed pages to DoclingDocument.pages to preserve page numbering
-            # This ensures page break markers are generated for skipped/failed pages
-            self._add_failed_pages_to_document(
-                conv_res, expected_page_nos=self._get_expected_page_nos(conv_res)
-            )
-
         return conv_res
+
+    @staticmethod
+    def _without_table_structure(conv_res: ConversionResult) -> ConversionResult:
+        """A view of the conversion whose assembled tables have no structure.
+
+        It shares the pages, errors and timings with `conv_res`.
+        """
+        tables = {
+            (page.page_no, cluster_id): table
+            for page in conv_res.pages
+            for cluster_id, table in page._tables_without_structure.items()
+        }
+
+        def swap(elements: list[PageElement]) -> list[PageElement]:
+            return [
+                tables[element.page_no, element.cluster.id]
+                if isinstance(element, Table)
+                else element
+                for element in elements
+            ]
+
+        assembled = conv_res.assembled
+        return conv_res.model_copy(
+            update={
+                "assembled": AssembledUnit(
+                    elements=swap(assembled.elements),
+                    headers=assembled.headers,
+                    body=swap(assembled.body),
+                )
+            }
+        )
+
+    def _create_document(self, conv_res: ConversionResult) -> None:
+        """Set `conv_res.document` from the assembled elements."""
+        time_budget_s: float | None = None
+        if (
+            self.pipeline_options.document_timeout is not None
+            and conv_res._conversion_deadline is not None
+        ):
+            # Remaining document budget for the reading-order stage, so
+            # that page separator extraction aborts instead of blocking
+            # the conversion once the timeout is exceeded.
+            time_budget_s = conv_res._conversion_deadline - time.monotonic()
+        conv_res.document = self.reading_order_model(
+            conv_res, time_budget_s=time_budget_s
+        )
+        conv_res.document = self.heading_hierarchy_model(conv_res)
+        conv_res.document = self.script_position_model(conv_res)
+
+        # Generate page images in the output
+        if self.pipeline_options.generate_page_images:
+            for page in conv_res.pages:
+                assert page.image is not None
+                page_no = page.page_no
+                conv_res.document.pages[page_no].image = ImageRef.from_pil(
+                    page.image, dpi=int(72 * self.pipeline_options.images_scale)
+                )
+
+        # Generate images of the requested element types
+        with warnings.catch_warnings():  # deprecated generate_table_images
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            if (
+                self.pipeline_options.generate_picture_images
+                or self.pipeline_options.generate_table_images
+            ):
+                scale = self.pipeline_options.images_scale
+                for element, _level in conv_res.document.iterate_items():
+                    if not isinstance(element, DocItem) or len(element.prov) == 0:
+                        continue
+                    if (
+                        isinstance(element, PictureItem)
+                        and self.pipeline_options.generate_picture_images
+                    ) or (
+                        isinstance(element, TableItem)
+                        and self.pipeline_options.generate_table_images
+                    ):
+                        page_ix = element.prov[0].page_no
+                        page = next(
+                            (p for p in conv_res.pages if p.page_no == page_ix),
+                            cast("Page", None),
+                        )
+                        assert page is not None
+                        assert page.size is not None
+                        assert page.image is not None
+
+                        cropped_im = None
+                        embedded_image = False
+                        if (
+                            isinstance(element, PictureItem)
+                            and self.pipeline_options.use_embedded_picture_images
+                            and page._backend is not None
+                        ):
+                            cropped_im = page._backend.get_embedded_image(
+                                element.prov[0].bbox
+                            )
+                            embedded_image = cropped_im is not None
+                        if cropped_im is None:
+                            crop_bbox = (
+                                element.prov[0]
+                                .bbox.scaled(scale=scale)
+                                .to_top_left_origin(
+                                    page_height=page.size.height * scale
+                                )
+                            )
+                            cropped_im = page.image.crop(crop_bbox.as_tuple())
+                        element.image = ImageRef.from_pil(
+                            cropped_im,
+                            dpi=(72 if embedded_image else int(72 * scale)),
+                        )
+
+        # Add failed pages to DoclingDocument.pages to preserve page numbering
+        # This ensures page break markers are generated for skipped/failed pages
+        self._add_failed_pages_to_document(
+            conv_res, expected_page_nos=self._get_expected_page_nos(conv_res)
+        )
 
     def _add_failed_pages_to_document(
         self, conv_res: ConversionResult, expected_page_nos: list[int]
@@ -1355,6 +1440,18 @@ class StandardPdfPipeline(ConvertPipeline):
             len(missing_page_nos),
             sorted(missing_page_nos),
         )
+
+    # ---------------------------------------------------------------- enrich
+    def _enrich_document(self, conv_res: ConversionResult) -> ConversionResult:
+        conv_res = super()._enrich_document(conv_res)
+        if conv_res.document_without_table_structure is not None:
+            unstructured_res = conv_res.model_copy(
+                update={"document": conv_res.document_without_table_structure}
+            )
+            # The caller sees the progress of the main document only.
+            unstructured_res._progress = ProgressReporter()
+            super()._enrich_document(unstructured_res)
+        return conv_res
 
     # ---------------------------------------------------------------- misc
     @classmethod
