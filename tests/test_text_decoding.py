@@ -103,7 +103,12 @@ def test_non_western_single_byte_without_encoding_raises(encoding, sample):
         "Déjà vu à Paris, café et crème brûlée.",
         "Große Straße und Übung für Öl.",
         "Distance is 10 Å at 50 µ.",
+        "Hvað gerir þú í dag? Ég fer heim þá og þó.",
+        "id,name,answer\r\n1,Jón,þú\r\n2,Anna,þá\r\n3,Björn,þó\r\n",
+        "Summary: Notes were found scattered çà across the folder. Total files: 42.",
+        "locale,extra_letters\r\nda-DK,æøå\r\nsv-SE,åäö\r\nde-DE,äöüß\r\n",
+        "Anexo 1ºª: datos generales",
     ],
 )
 def test_western_cp1252_with_single_letter_non_ascii_words_allowed(sample):
-    assert decode_text(BytesIO(sample.encode("cp1252"))) == sample
+    assert decode_text(BytesIO(sample.encode("cp1252"))) == sample.replace("\r\n", "\n")

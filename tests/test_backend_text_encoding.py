@@ -202,8 +202,8 @@ def test_cp1252_fallback_warns(fmt, suffix, text, tmp_path, caplog):
 def test_requested_encoding_is_used_instead_of_guessing(fmt, suffix, text, tmp_path):
     """An encoding the chain cannot reach is read correctly when it is declared.
 
-    KOI8-R is inside cp1252's repertoire, so the guess would produce mojibake
-    with no error; this is the only way to get the text itself.
+    KOI8-R is inside cp1252's repertoire, so guessing cp1252 raises
+    DocumentLoadError; declaring encoding="koi8-r" decodes the text itself.
     """
     cyrillic_text = text.replace(ACCENTED, CYRILLIC)
     raw = cyrillic_text.encode("koi8-r")
@@ -304,7 +304,8 @@ def test_damaged_bom_document_reports_decode_error(
 @pytest.mark.parametrize("fmt, suffix, text", FORMATS)
 def test_non_western_single_byte_raises(fmt, suffix, text, encoding, tmp_path):
     """Non-Western single-byte encodings decode to cp1252 mojibake and must fail."""
-    raw = text.replace(ACCENTED, CYRILLIC).encode(encoding)
+    sample = f"{CYRILLIC} данные"
+    raw = text.replace(ACCENTED, sample).encode(encoding)
     for error in _both_routes_raise(fmt, suffix, raw, tmp_path):
         assert "neither UTF-8 nor cp1252" in str(error)
         assert "encoding" in str(error)
