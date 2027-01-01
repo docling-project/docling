@@ -24,10 +24,10 @@ def _add_runs(paragraph, runs: list[tuple[str, str | None]]) -> None:
 
 
 def test_pptx_symbol_font_characters_are_mapped_to_unicode(tmp_path: Path):
-    """A character inserted from the Symbol font is output as its Unicode symbol.
+    """A character inserted from a symbol font is output as its Unicode symbol.
 
     PowerPoint stores it as a private-use code point (U+F000-U+F0FF) in a run
-    whose ``a:sym`` font is Symbol, so an arrow or a Greek letter came out as
+    whose ``a:sym`` font is the symbol font, so an arrow or a Greek letter came out as
     an unreadable private-use character.
     """
     prs = Presentation()
@@ -39,6 +39,10 @@ def test_pptx_symbol_font_characters_are_mapped_to_unicode(tmp_path: Path):
     )
     _add_runs(
         box.text_frame.add_paragraph(), [("\uf061", "Symbol"), (" = 0.05", "Symbol")]
+    )
+    _add_runs(
+        box.text_frame.add_paragraph(),
+        [("\uf0fc", "Wingdings"), (" passed", "Wingdings")],
     )
     table = slide.shapes.add_table(1, 1, Inches(1), Inches(3), Inches(4), Inches(1))
     _add_runs(
@@ -55,7 +59,7 @@ def test_pptx_symbol_font_characters_are_mapped_to_unicode(tmp_path: Path):
     doc = get_converter().convert(pptx_path).document
 
     body = [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY]
-    assert body == ["A \u2192 b", "\u03b1 = 0.05"]
+    assert body == ["A \u2192 b", "\u03b1 = 0.05", "\u2713 passed"]
     assert doc.tables[0].data.table_cells[0].text == "\u03b2 risk"
     notes = [
         item.text for item in doc.texts if item.content_layer == ContentLayer.NOTES

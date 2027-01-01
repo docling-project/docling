@@ -3299,7 +3299,7 @@ def test_body_level_alternate_content_with_no_usable_branch_adds_nothing(tmp_pat
 
 
 def test_symbol_font_glyphs(docx_paths):
-    """w:sym characters are kept and Symbol font text is mapped to Unicode."""
+    """w:sym characters are kept and symbol font text is mapped to Unicode."""
     name = "docx_symbol_font_glyphs.docx"
     path = next(item for item in docx_paths if item.name == name)
     doc = get_converter().convert(path).document
@@ -3320,12 +3320,19 @@ def test_symbol_font_glyphs(docx_paths):
     assert payloads["T6 Symbol ASCII greek"] == (
         "\N{GREEK SMALL LETTER ALPHA} \N{GREEK SMALL LETTER BETA} \N{GREEK SMALL LETTER PI}"
     )
-    # w:sym is no longer dropped: mapped for Symbol, kept unchanged otherwise
+    # w:sym is no longer dropped
     assert payloads["S2 sym Symbol F061"] == "\N{GREEK SMALL LETTER ALPHA}"
-    assert payloads["S1 sym Wingdings F06C"] == "\uf06c"
-    assert payloads["S3 sym Wingdings F0E8"] == "\uf0e8"
+    assert payloads["S1 sym Wingdings F06C"] == "\N{MEDIUM BLACK CIRCLE}"
+    heavy_arrow = "\N{WIDE-HEADED RIGHTWARDS HEAVY BARB ARROW}"
+    assert payloads["S3 sym Wingdings F0E8"] == heavy_arrow
+    # Wingdings text, stored as the PUA code point or as the plain byte
+    assert payloads["T2 Wingdings F0A7"] == "\N{BLACK SMALL SQUARE}"
+    assert payloads["T3 Wingdings F0E8"] == heavy_arrow
+    assert (
+        payloads["T4 Wingdings 8D"]
+        == "\N{DINGBAT NEGATIVE CIRCLED SANS-SERIF DIGIT TWO}"
+    )
     # text in other fonts is unchanged
-    assert payloads["T2 Wingdings F0A7"] == "\uf0a7"
     assert payloads["C1 Arial"] == "\N{LATIN SMALL LETTER E WITH ACUTE} a b p"
 
 
@@ -3351,7 +3358,34 @@ def test_symbol_only_header_footer_is_kept(tmp_path):
     header_texts, footer_texts = _header_footer_texts(doc)
 
     assert header_texts == ["\N{COPYRIGHT SIGN}"]
-    assert footer_texts == ["\uf0fc"]
+    assert footer_texts == ["\N{CHECK MARK}"]
+
+
+@pytest.mark.parametrize(
+    ("font", "text", "expected"),
+    [
+        pytest.param(
+            "Wingdings", "\xfc\xa0", "\N{CHECK MARK}\xa0", id="no-break-space"
+        ),
+        pytest.param(
+            "Symbol", "a\xa0", "\N{GREEK SMALL LETTER ALPHA}\xa0", id="symbol"
+        ),
+        pytest.param("Wingdings", "\uf0ff", "\uf0ff", id="windows-logo"),
+        pytest.param("Wingdings 2", "\uf050", "\uf050", id="font-without-table"),
+    ],
+)
+def test_symbol_font_text_without_mapping_is_kept(tmp_path, font, text, expected):
+    """No-break spaces and characters without a Unicode equivalent are kept."""
+    docx_path = tmp_path / "symbol_font_text.docx"
+    document = Document()
+    paragraph = document.add_paragraph("[")
+    paragraph.add_run(text).font.name = font
+    paragraph.add_run("]")
+    document.save(docx_path)
+
+    doc = get_converter().convert(docx_path).document
+
+    assert [item.text for item in doc.texts] == [f"[{expected}]"]
 
 
 def test_sym_with_invalid_char_is_skipped(tmp_path):
