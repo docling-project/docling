@@ -3849,3 +3849,23 @@ def test_details_in_table_cell_stays_in_the_cell(details: str):
     assert markdown.count("Run it twice") == 1
     assert "exampleRun" not in markdown
     assert markdown.rstrip().endswith("After the table")
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<html><body><h1>Law</h1><p>Menu</p></body>"
+        "<div><h2>Art. 1</h2><p>Text</p></div></html>",
+        "<html><body><h1>Law</h1><p>Menu</p></html>"
+        "<div><h2>Art. 1</h2><p>Text</p></div></body></html>",
+        "<html><body><h1>Law</h1><p>Menu</p></body>"
+        "<body><h2>Art. 1</h2><p>Text</p></body></html>",
+    ],
+    ids=["after-body", "after-html", "second-body"],
+)
+def test_content_after_the_end_of_the_body_is_kept(html: str):
+    # A browser shows the content that follows a stray </body> or </html>. It was
+    # dropped, so pages with a misplaced end tag lost most of their text.
+    doc = _convert_html(html.encode())
+
+    assert doc.export_to_markdown() == "# Law\n\nMenu\n\n## Art. 1\n\nText"

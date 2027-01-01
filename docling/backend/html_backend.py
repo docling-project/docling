@@ -1151,6 +1151,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         # remove any hidden tag
         for tag in self.soup(hidden=True):
             tag.decompose()
+        HTMLDocumentBackend._move_trailing_content_into_body(self.soup)
         HTMLDocumentBackend._close_implied_end_tags(self.soup)
         # fix flow content that is not permitted inside <p>
         HTMLDocumentBackend._fix_invalid_paragraph_structure(self.soup)
@@ -2015,6 +2016,38 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             bbox=bbox,
             charspan=(0, len(text)),
         )
+
+    @staticmethod
+    def _move_trailing_content_into_body(soup: BeautifulSoup) -> None:
+        """Move the content that follows the body into it, as a browser would.
+
+        A stray `</body>` or `</html>` does not end the page in a browser, but
+        `html.parser` closes the body there and leaves the rest outside of it.
+
+        Args:
+            soup: The HTML document. The DOM may be rewritten.
+        """
+        body = soup.body
+        if body is None:
+            return
+        trailing = [
+            node
+            for ancestor in (body, *body.parents)
+            for node in ancestor.next_siblings
+        ]
+        if trailing and type(trailing[-1]) is NavigableString:
+            # `html.parser` returns an end tag cut off by the end of the file as
+            # text. A browser drops it.
+            text = trailing.pop()
+            trailing.append(NavigableString(re.sub(r"</[a-zA-Z][^<>]*$", "", text)))
+            text.extract()
+        for node in trailing:
+            if isinstance(node, Tag) and node.name == "body":
+                # A second <body> start tag does not open a new element.
+                body.extend(list(node.contents))
+                node.decompose()
+            else:
+                body.append(node)
 
     @staticmethod
     def _close_implied_end_tags(soup: BeautifulSoup) -> None:
