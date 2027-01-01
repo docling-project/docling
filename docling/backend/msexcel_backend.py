@@ -1219,9 +1219,10 @@ def _load_workbook(filename: str | BytesIO, limits: ArchiveLimits) -> ExcelReade
 
     Merged cell and hyperlink ranges are clipped so that they cover a bounded
     number of cells. Before the worksheets are read, each sheet reference
-    counts against ``max_total_bytes``. Pivot caches are not read.
+    counts against ``max_total_bytes``. Pivot caches and links to other workbooks
+    are not read.
     """
-    reader = ExcelReader(filename, data_only=True)
+    reader = ExcelReader(filename, data_only=True, keep_links=False)
     read_worksheets = reader.read_worksheets
 
     def read_bounded_worksheets() -> None:
