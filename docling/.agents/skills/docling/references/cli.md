@@ -78,6 +78,8 @@ Audio and video files use `--asr-model` without `--pipeline`.
 docling report.pdf --pipeline vlm --output /tmp/
 docling report.pdf --vlm-model granite_docling --output /tmp/
 docling report.pdf --vlm-model granite_docling_v2_500m --output /tmp/
+docling report.pdf --vlm-model granite_docling_v2_500m --doclang-hybrid --output /tmp/
+docling convert report.pdf --doclang-native-first --image-export-mode embedded --output /tmp/
 docling report.pdf --vlm-model granite_docling_v2_2b --output /tmp/
 docling report.pdf --vlm-model granite_docling_v2_2b --doclang-tasks table,layout --output /tmp/
 docling report.pdf --vlm-model smoldocling --output /tmp/
