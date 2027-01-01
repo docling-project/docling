@@ -241,6 +241,12 @@ _VISIBLE_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset(
         "japaneseCounting",
         "decimalFullWidth",
         "decimalEnclosedCircle",
+        "ganada",
+        "chosung",
+        "koreanDigital",
+        "koreanDigital2",
+        "koreanCounting",
+        "koreanLegal",
     }
 )
 """OOXML numFmt values that produce visible list/heading markers."""
@@ -591,6 +597,86 @@ def _int_to_japanese_counting_marker(value: int) -> str:
     return text
 
 
+# Korean numFmt rendering. The character sets are the ones Word writes
+# ([MS-DOCX] 2.4, numFmt Extensions). The rules follow the markers that Word
+# renders for 1-30 (koreanCounting), 1-20 (koreanDigital, koreanDigital2) and
+# 1-12 (koreanLegal), as recorded in LibreOffice bug tdf#143526. Values above
+# those ranges follow LibreOffice 26.8, which that bug aligned with Word.
+_GANADA_SYLLABLES: Final[str] = "가나다라마바사아자차카타파하"
+_CHOSUNG_CONSONANTS: Final[str] = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
+_KOREAN_DIGITS: Final[str] = "일이삼사오육칠팔구"
+_KOREAN_DIGITAL_DIGITS: Final[str] = "영" + _KOREAN_DIGITS
+_KOREAN_DIGITAL2_DIGITS: Final[str] = "零" + _CJK_DIGITS
+_KOREAN_NATIVE_ONES: Final[tuple[str, ...]] = (
+    "하나",
+    "둘",
+    "셋",
+    "넷",
+    "다섯",
+    "여섯",
+    "일곱",
+    "여덟",
+    "아홉",
+)
+_KOREAN_NATIVE_TENS: Final[tuple[str, ...]] = (
+    "열",
+    "스물",
+    "서른",
+    "마흔",
+    "쉰",
+    "예순",
+    "일흔",
+    "여든",
+    "아흔",
+)
+_KOREAN_COUNTING_LIMIT: Final[int] = 10_000
+"""Counters from this value on stay decimal: no reference covers them."""
+
+
+def _int_to_cyclic_marker(value: int, symbols: str) -> str:
+    """Map 1..len(symbols) to one symbol each and start again after the last.
+
+    ganada and chosung have 14 symbols, so 15 is 가 (ㄱ) again. Values below 1
+    stay decimal.
+    """
+    if value < 1:
+        return str(value)
+    return symbols[(value - 1) % len(symbols)]
+
+
+def _int_to_korean_counting_marker(value: int) -> str:
+    """Render koreanCounting with Sino-Korean numerals (십, 이십일, 백, 천일).
+
+    A digit 1 is omitted before 십, 백 and 천, and no zero is written inside a
+    number.
+    """
+    if not 1 <= value < _KOREAN_COUNTING_LIMIT:
+        return str(value)
+    parts: list[str] = []
+    for unit_value, unit in ((1000, "천"), (100, "백"), (10, "십")):
+        digit, value = divmod(value, unit_value)
+        if digit > 0:
+            parts.append((_KOREAN_DIGITS[digit - 1] if digit > 1 else "") + unit)
+    if value > 0:
+        parts.append(_KOREAN_DIGITS[value - 1])
+    return "".join(parts)
+
+
+def _int_to_korean_legal_marker(value: int) -> str:
+    """Render koreanLegal with native Korean numerals (하나, 열둘, 스물, 아흔아홉).
+
+    Native numerals stop at 99. From 100 the Sino-Korean numerals of
+    koreanCounting are used.
+    """
+    if not 1 <= value < 100:
+        return _int_to_korean_counting_marker(value)
+    tens, ones = divmod(value, 10)
+    text = _KOREAN_NATIVE_TENS[tens - 1] if tens > 0 else ""
+    if ones > 0:
+        text += _KOREAN_NATIVE_ONES[ones - 1]
+    return text
+
+
 _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
     "chineseCounting": _int_to_chinese_counting_marker,
     "chineseCountingThousand": _int_to_chinese_counting_thousand_marker,
@@ -614,6 +700,16 @@ _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
     "decimalEnclosedCircle": lambda value: _int_to_sequence_marker(
         value, _ENCLOSED_CIRCLE_NUMBERS
     ),
+    "ganada": lambda value: _int_to_cyclic_marker(value, _GANADA_SYLLABLES),
+    "chosung": lambda value: _int_to_cyclic_marker(value, _CHOSUNG_CONSONANTS),
+    "koreanDigital": lambda value: _int_to_positional_marker(
+        value, _KOREAN_DIGITAL_DIGITS
+    ),
+    "koreanDigital2": lambda value: _int_to_positional_marker(
+        value, _KOREAN_DIGITAL2_DIGITS
+    ),
+    "koreanCounting": _int_to_korean_counting_marker,
+    "koreanLegal": _int_to_korean_legal_marker,
 }
 """East Asian ``w:numFmt`` values mapped to their counter renderers."""
 
