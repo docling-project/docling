@@ -1024,6 +1024,13 @@ def convert(  # noqa: C901
             ),
         ),
     ] = None,
+    doclang_hybrid: Annotated[
+        bool,
+        typer.Option(
+            "--doclang-hybrid",
+            help="Reconcile full-page DocLang using visible PDF text and targeted formula crops.",
+        ),
+    ] = False,
     trust_remote_code: Annotated[
         bool,
         typer.Option(
@@ -1669,11 +1676,14 @@ def convert(  # noqa: C901
     parsed_doclang_tasks = (
         _parse_doclang_tasks(doclang_tasks) if doclang_tasks is not None else None
     )
-    if parsed_doclang_tasks is not None and pipeline != ProcessingPipeline.VLM:
+    doclang_option = "--doclang-hybrid" if doclang_hybrid else "--doclang-tasks"
+    if (
+        parsed_doclang_tasks is not None or doclang_hybrid
+    ) and pipeline != ProcessingPipeline.VLM:
         raise typer.BadParameter(
-            "--doclang-tasks needs a doclang --vlm-model, such as "
+            f"{doclang_option} needs a doclang --vlm-model, such as "
             "granite_docling_v2_2b.",
-            param_hint="--doclang-tasks",
+            param_hint=doclang_option,
         )
 
     if pipeline == ProcessingPipeline.ASR:
@@ -2164,20 +2174,21 @@ def convert(  # noqa: C901
             # Use the new preset system
             try:
                 if (
-                    parsed_doclang_tasks is not None
-                    and VlmConvertOptions.get_preset(
-                        vlm_model
-                    ).model_spec.response_format
-                    != ResponseFormat.DOCLANG
-                ):
+                    parsed_doclang_tasks is not None or doclang_hybrid
+                ) and VlmConvertOptions.get_preset(
+                    vlm_model
+                ).model_spec.response_format != ResponseFormat.DOCLANG:
                     raise typer.BadParameter(
                         f"--vlm-model {vlm_model} does not use the doclang format. "
                         "Use a doclang preset, such as granite_docling_v2_2b.",
-                        param_hint="--doclang-tasks",
+                        param_hint=doclang_option,
                     )
                 pipeline_options.vlm_options = VlmConvertOptions.from_preset(
                     vlm_model,
-                    doclang=DocLangOptions(tasks=parsed_doclang_tasks),
+                    doclang=DocLangOptions(
+                        tasks=parsed_doclang_tasks,
+                        hybrid=doclang_hybrid,
+                    ),
                 )
                 if vlm_max_new_tokens is not None:
                     pipeline_options.vlm_options.model_spec.max_new_tokens = (
