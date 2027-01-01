@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 import logging
 import os
 import re
@@ -41,7 +42,7 @@ from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
 from docling.backend.msword_backend import MsWordDocumentBackend
 from docling.backend.utils.archive_limits import ArchiveLimitError, ArchiveLimits
 from docling.datamodel.backend_options import MsWordBackendOptions
-from docling.datamodel.base_models import DocumentStream, InputFormat
+from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.datamodel.document import (
     ConversionResult,
     DoclingDocument,
@@ -52,6 +53,7 @@ from docling.datamodel.document import (
 from docling.document_converter import DocumentConverter, WordFormatOption
 
 from .test_backend_pptx_charts import _save_category_levels
+from .test_backend_pptx_strict import _write_strict_utf16
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
 
@@ -865,6 +867,19 @@ def test_transitional_docx_skips_strict_normalization(monkeypatch):
     assert MsWordDocumentBackend.load_msword_file(transitional_path, "hash") is not None
     stream = BytesIO(transitional_path.read_bytes())
     assert MsWordDocumentBackend.load_msword_file(stream, "hash") is not None
+
+
+def test_docx_strict_utf16_matches_original(tmp_path: Path) -> None:
+    original = Path("./tests/data/docx/sources/Strict.docx")
+    source = tmp_path / "Strict.docx"
+    _write_strict_utf16(original, source, "UTF-16LE", codecs.BOM_UTF16_LE)
+
+    converter = get_converter()
+    expected = converter.convert(original).document.export_to_markdown()
+    result = converter.convert(source)
+
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.document.export_to_markdown() == expected
 
 
 def test_strict_ooxml_detection_reads_root_rels():

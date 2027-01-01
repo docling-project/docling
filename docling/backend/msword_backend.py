@@ -68,6 +68,12 @@ from docling.backend.utils.charts import (
     read_chart_category_levels,
 )
 from docling.backend.utils.image import normalize_image_for_png
+from docling.backend.utils.strict_ooxml import (
+    _is_safe_zip_member,
+    _is_strict_ooxml,
+    _normalize_strict_ooxml,
+    _strict_ns_to_transitional,
+)
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import FormatToMimeType
@@ -149,15 +155,6 @@ the child of ``c:plotArea``). These tag names are shared across OOXML Office
 formats. Chart types not listed fall back to ``OTHER_CHART``.
 """
 
-_STRICT_OOXML_NS_PREFIX: Final[str] = "http://purl.oclc.org/ooxml/"
-"""Common prefix of all Strict OOXML namespace and relationship URIs."""
-
-_TRANSITIONAL_NS_HOST: Final[str] = "http://schemas.openxmlformats.org/"
-"""Host segment of all Transitional OOXML namespace URIs."""
-
-_STRICT_OOXML_MARKER: Final[bytes] = b"purl.oclc.org/ooxml"
-"""Byte string present in every Strict OOXML part that carries a Strict namespace URI."""
-
 _OPC_RELS_NS: Final[str] = (
     "http://schemas.openxmlformats.org/package/2006/relationships"
 )
@@ -197,29 +194,10 @@ _OOXML_NAMESPACES: Final[dict[str, str]] = {
     "w14": _W14_NS,
 }
 
-_OOXML_ROOT_RELS: Final[str] = "_rels/.rels"
-"""OPC root relationships part; its ``officeDocument`` type identifies Strict vs Transitional."""
-
-_MAX_ROOT_RELS_SIZE: Final[int] = 64 * 1024
-"""Read cap (64 KiB) for ``_rels/.rels`` during Strict detection (the part is typically ~500 bytes)."""
-
 _DEFAULT_ARCHIVE_LIMITS: Final[ArchiveLimits] = ArchiveLimits.from_options(
     MsWordBackendOptions()
 )
 """Decompressed size limits for a .docx package, from the ``MsWordBackendOptions`` defaults."""
-
-_STRICT_OOXML_NS_OVERRIDES: Final[dict[str, str]] = {
-    "http://purl.oclc.org/ooxml/descriptions/base": "http://descriptions.openxmlformats.org/description/base",
-    "http://purl.oclc.org/ooxml/descriptions/full": "http://descriptions.openxmlformats.org/description/full",
-    "http://purl.oclc.org/ooxml/officeDocument/relationships/customXml": "http://schemas.openxmlformats.org/officeDocument/2006/customXml",
-    "http://purl.oclc.org/ooxml/officeDocument/relationships/metadata/thumbnail": "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail",
-}
-"""Strict namespace URIs whose Transitional equivalents are irregular (Open XML SDK NamespaceIdMap)."""
-
-_STRICT_OOXML_NS_RE: Final = re.compile(
-    r"http://purl\.oclc\.org/ooxml/[A-Za-z0-9_./-]+"
-)
-"""Matches Strict OOXML namespace/relationship URIs."""
 
 _MAX_HEADING_LEVEL: Final[int] = 9
 """OOXML headings are 1-9. Values outside that range are clamped."""
@@ -647,46 +625,6 @@ def _trim_run_edges(
     )
 
 
-def _strict_ns_to_transitional(strict_ns: str) -> str:
-    """Map a single Strict OOXML namespace/relationship URI to its Transitional form."""
-    if strict_ns in _STRICT_OOXML_NS_OVERRIDES:
-        return _STRICT_OOXML_NS_OVERRIDES[strict_ns]
-    rest = strict_ns[len(_STRICT_OOXML_NS_PREFIX) :]
-    rest = rest.replace("extendedProperties", "extended-properties")
-    rest = rest.replace("customProperties", "custom-properties")
-    segment, separator, tail = rest.partition("/")
-    if not separator:
-        return f"{_TRANSITIONAL_NS_HOST}{segment}/2006"
-    return f"{_TRANSITIONAL_NS_HOST}{segment}/2006/{tail}"
-
-
-def _is_strict_ooxml(archive: zipfile.ZipFile) -> bool:
-    """Cheaply decide whether an open .docx archive is a Strict OOXML package.
-
-    Only the small package root relationships part (``_rels/.rels``) is read, so
-    the common Transitional case does not pay for decompressing the whole file.
-    """
-    try:
-        with archive.open(_OOXML_ROOT_RELS) as root_rels:
-            return _STRICT_OOXML_MARKER in root_rels.read(_MAX_ROOT_RELS_SIZE)
-    except KeyError:
-        # No root relationships: not a well-formed OOXML package. Let python-docx
-        # deal with it on the unchanged path.
-        return False
-
-
-def _is_safe_zip_member(name: str) -> bool:
-    """Return whether a zip member name stays inside the archive root.
-
-    Guards against zip-slip: absolute paths, drive-letter paths and ``..``
-    traversal are rejected.
-    """
-    normalized = name.replace("\\", "/")
-    if normalized.startswith("/") or (len(normalized) > 1 and normalized[1] == ":"):
-        return False
-    return not any(part == ".." for part in normalized.split("/"))
-
-
 def _has_fragment_only_rels(archive: zipfile.ZipFile, limits: ArchiveLimits) -> bool:
     """Return True if any ``*.rels`` part contains a fragment-only relationship target.
 
@@ -858,42 +796,6 @@ def _sanitize_docx(archive: zipfile.ZipFile, limits: ArchiveLimits) -> BytesIO:
             target.writestr(info, content)
     sanitized.seek(0)
     return sanitized
-
-
-def _normalize_strict_ooxml(archive: zipfile.ZipFile, limits: ArchiveLimits) -> BytesIO:
-    """Rewrite an open Strict OOXML package to Transitional namespaces in memory.
-
-    Only XML/relationship parts that actually carry a Strict namespace are
-    decoded and rewritten; every other member (images, fonts, ...) is copied
-    through with its original compression, avoiding a needless decode pass. Each
-    member is decompressed exactly once. The archive is validated against
-    zip-slip and checked against the decompressed size ``limits`` before it is
-    read.
-
-    Fragment-only relationship targets are also removed in this pass (see
-    ``_remove_fragment_only_rels``), so a combined Strict + fragment-only
-    document is handled in a single archive traversal.
-    """
-    for info in archive.infolist():
-        if not _is_safe_zip_member(info.filename):
-            raise SecurityError(f"ZIP slip attempt: {info.filename}")
-    check_archive_limits(archive, limits)
-    normalized = BytesIO()
-    with zipfile.ZipFile(normalized, "w", zipfile.ZIP_DEFLATED) as target:
-        for info in archive.infolist():
-            content = read_member(archive, info, limits.max_file_bytes)
-            if info.filename.endswith((".xml", ".rels")) and (
-                _STRICT_OOXML_MARKER in content
-            ):
-                content = _STRICT_OOXML_NS_RE.sub(
-                    lambda match: _strict_ns_to_transitional(match.group(0)),
-                    content.decode("utf-8"),
-                ).encode("utf-8")
-            if info.filename.endswith(".rels"):
-                content = _remove_fragment_only_rels(content)
-            target.writestr(info, content)
-    normalized.seek(0)
-    return normalized
 
 
 def _normalize_list_style_types(docx_obj: DocxDocument) -> None:
@@ -1318,7 +1220,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         archive, limits
                     )
                     if is_strict:
-                        return Document(_normalize_strict_ooxml(archive, limits))
+                        return Document(
+                            _normalize_strict_ooxml(
+                                archive, limits, _remove_fragment_only_rels
+                            )
+                        )
                     if has_fragment_rels:
                         return Document(_sanitize_docx(archive, limits))
                     if _has_alt_main_part(archive, limits):
@@ -1332,7 +1238,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                         archive, limits
                     )
                     if is_strict:
-                        return Document(_normalize_strict_ooxml(archive, limits))
+                        return Document(
+                            _normalize_strict_ooxml(
+                                archive, limits, _remove_fragment_only_rels
+                            )
+                        )
                     if has_fragment_rels:
                         return Document(_sanitize_docx(archive, limits))
                     if _has_alt_main_part(archive, limits):
