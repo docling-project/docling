@@ -280,11 +280,19 @@ class ListItemMarkerProcessor:
     def update_list_items_in_place(
         self, doc: DoclingDocument, allow_textitem: bool = False
     ) -> DoclingDocument:
-        for item, level in doc.iterate_items():
+        replacements: list[tuple[NodeItem, NodeItem]] = []
+        for item, _ in doc.iterate_items():
             if isinstance(item, ListItem):
-                item = self.process_list_item(item)
+                new_item = self.process_list_item(item)
+                if new_item is not item:
+                    replacements.append((item, new_item))
             elif allow_textitem and isinstance(item, TextItem):
-                item = self.process_text_item(item)
+                new_item = self.process_text_item(item)
+                if new_item is not item:
+                    replacements.append((item, new_item))
+
+        for old_item, new_item in replacements:
+            doc.replace_item(old_item=old_item, new_item=new_item)
 
         return doc
 
