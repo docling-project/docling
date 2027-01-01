@@ -1411,6 +1411,46 @@ def test_cli_directory_includes_gif_images(tmp_path, monkeypatch):
     assert sorted(path.name for path in captured["paths"]) == ["photo.gif", "photo.png"]
 
 
+@pytest.mark.parametrize(
+    ("filename", "input_format"),
+    [("talk.mp4", InputFormat.VIDEO), ("book.tar.gz", InputFormat.METS_GBS)],
+)
+def test_cli_passes_artifacts_path_to_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    filename: str,
+    input_format: InputFormat,
+) -> None:
+    source = tmp_path / filename
+    source.write_bytes(b"content")
+    models = tmp_path / "models"
+    models.mkdir()
+    result, captured = _invoke_cli_with_fake_converter(
+        monkeypatch,
+        [
+            str(source),
+            "--artifacts-path",
+            str(models),
+            "--enable-remote-services",
+            "--allow-external-plugins",
+            "--device",
+            "cpu",
+            "--num-threads",
+            "8",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    options = captured["format_options"][input_format].pipeline_options
+    assert options.artifacts_path == models
+    assert options.enable_remote_services
+    assert options.allow_external_plugins
+    assert options.accelerator_options.device == AcceleratorDevice.CPU
+    assert options.accelerator_options.num_threads == 8
+
+
 def test_cli_applies_video_options_to_videos_in_a_directory(tmp_path, monkeypatch):
     """Video options apply when the video is found by expanding a directory."""
     captured: dict[InputFormat, Any] = {}
