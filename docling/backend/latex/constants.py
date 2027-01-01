@@ -24,8 +24,46 @@ MACROS_INLINE_VERBATIM = frozenset(["%", "$", "&", "#", "_", "{", "}", "~"])
 
 MACROS_TEXT_FORMATTING = frozenset(["textbf", "textit", "emph", "texttt", "underline"])
 
-MACROS_CITATION_VARIANTS = frozenset(
-    ["citealt", "citeauthor", "citeyear", "pageref", "autoref", "cref", "Cref", "vref"]
+# Citation commands of biblatex. pylatexenc does not know them.
+MACROS_BIBLATEX_CITATION = frozenset(
+    [
+        "parencite",
+        "Parencite",
+        "textcite",
+        "Textcite",
+        "autocite",
+        "Autocite",
+        "smartcite",
+        "Smartcite",
+        "footcite",
+        "footcitetext",
+        "supercite",
+        "fullcite",
+        "footfullcite",
+        "citetitle",
+        "citedate",
+        "citeurl",
+    ]
+)
+
+MACROS_CITATION_VARIANTS = MACROS_BIBLATEX_CITATION | frozenset(
+    [
+        "citealt",
+        "citealp",
+        "citeauthor",
+        "citeyear",
+        "citeyearpar",
+        "Citet",
+        "Citep",
+        "Citealt",
+        "Citealp",
+        "Citeauthor",
+        "pageref",
+        "autoref",
+        "cref",
+        "Cref",
+        "vref",
+    ]
 )
 
 MACROS_CITATION = frozenset(["cite", "citep", "citet", "ref", "eqref"]) | (

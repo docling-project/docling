@@ -9,7 +9,10 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
+from docling.backend.latex.constants import (
+    MACROS_BIBLATEX_CITATION,
+    MACROS_GLOSSARY_FIELDS,
+)
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
@@ -264,6 +267,13 @@ def _build_context_db() -> Any:
             MacroSpec("Cref", "*{"),
             MacroSpec("vref", "*{"),
         ],
+        prepend=True,
+    )
+    # \parencite[prenote][postnote]{key} and the like. Unregistered, the notes and
+    # the key would stay in the body and be read as text.
+    db.add_context_category(
+        "docling-biblatex",
+        macros=[MacroSpec(name, "*[[{") for name in MACROS_BIBLATEX_CITATION],
         prepend=True,
     )
     db.add_context_category(
