@@ -122,6 +122,8 @@ class PageAssembleModel(BasePageModel):
         if len(lines) == 0:
             return ""
 
+        lines = list(lines)
+
         for ix, line in enumerate(lines[1:]):
             prev_line = lines[ix]
 
