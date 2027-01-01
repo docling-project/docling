@@ -89,6 +89,35 @@ def chart_points_to_list(
     return values
 
 
+def align_to_categories(
+    values: list[str], labels: list[str], categories: list[str]
+) -> list[str]:
+    """Put the values of a second category axis in the row order of the table.
+
+    A combination chart can draw one plot against its own category axis, with
+    the same labels as the first axis in a different order. The label of a value
+    then gives its row, not its position.
+
+    The values keep their position when the labels are not the same set, or when
+    a label occurs more than once, because the label then does not give one row.
+    They also keep it when there are more values than labels.
+
+    Args:
+        values: The values of a series, one per label.
+        labels: The labels of the category axis of the series.
+        categories: The labels of the table rows.
+
+    Returns:
+        The values, one per table row.
+    """
+    if labels == categories or len(values) > len(labels):
+        return values
+    if len(set(labels)) < len(labels) or sorted(labels) != sorted(categories):
+        return values
+    by_label = dict(zip(labels, values))
+    return [by_label.get(category, "") for category in categories]
+
+
 @dataclass(frozen=True)
 class ChartContent:
     """The kind, title and data of a native chart.
