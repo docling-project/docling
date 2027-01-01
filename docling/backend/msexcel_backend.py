@@ -251,6 +251,15 @@ def _format_excel_value(value: Any, number_format: str) -> str:
         return str(value)
     if isinstance(value, str):
         return value
+    if (
+        isinstance(value, float)
+        and value.is_integer()
+        and abs(value) < 1e16
+        and "." not in number_format
+    ):
+        # Apache POI, for example, stores whole numbers as "2024.0". A format with
+        # decimal places, such as "0.0", can display the ".0", so it keeps it.
+        value = int(value)
 
     if (
         len(number_format) > _MAX_NUMBER_FORMAT_CHARS
