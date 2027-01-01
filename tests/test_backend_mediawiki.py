@@ -90,14 +90,16 @@ def _archive(mode: str, members: dict[str, bytes]) -> bytes:
 
 
 @pytest.mark.parametrize("as_stream", [False, True], ids=["path", "stream"])
+# mtime=0: the gzip header holds the time, and the test ids hold the bytes, so
+# pytest-xdist workers that collect at different seconds disagree.
 @pytest.mark.parametrize(
     ("name", "contents"),
     [
         ("page.wiki", WIKITEXT.encode()),
         ("page.WIKITEXT", WIKITEXT.encode("utf-16")),
-        ("page.wiki.gz", gzip.compress(WIKITEXT.encode())),
+        ("page.wiki.gz", gzip.compress(WIKITEXT.encode(), mtime=0)),
         ("export.xml", _export()),
-        ("export.xml.gz", gzip.compress(_export())),
+        ("export.xml.gz", gzip.compress(_export(), mtime=0)),
     ],
 )
 def test_mediawiki_preserves_structure(
@@ -297,10 +299,10 @@ def test_mediawiki_rejects_a_dtd() -> None:
 @pytest.mark.parametrize(
     ("name", "contents", "option", "limit"),
     [
-        ("large.wiki.gz", gzip.compress(b"A" * 48), "max_total_bytes", 32),
+        ("large.wiki.gz", gzip.compress(b"A" * 48, mtime=0), "max_total_bytes", 32),
         ("large.wiki", b"A" * 48, "max_file_bytes", 32),
         ("large.wiki", ("é" * 48).encode(), "max_page_chars", 32),
-        ("large.xml.gz", gzip.compress(_export()), "max_total_bytes", 32),
+        ("large.xml.gz", gzip.compress(_export(), mtime=0), "max_total_bytes", 32),
         ("large.xml", _export(), "max_page_chars", 32),
     ],
 )
@@ -380,6 +382,34 @@ def test_xml_reader_discards_unknown_elements(section: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{{convert|12|km|mi}}", "12 km"),
+        ("{{convert|12|km|0|abbr=on}}", "12 km"),
+        ("{{convert|5|-|10|km}}", "5-10 km"),
+        ("{{convert|5|&ndash;|10|km}}", "5-10 km"),
+        ("{{convert|100|to|200|mi|km}}", "100 to 200 mi"),
+        ("{{cvt|3|and|4|m}}", "3 and 4 m"),
+        ("{{convert|2|x|4|in}}", "2 \u00d7 4 in"),
+        ("{{convert|5|+/-|1|°C}}", "5 ± 1 °C"),
+        ("{{convert|1|,|2|, and|3|m}}", "1, 2, and 3 m"),
+        ("{{convert|6|ft|2|in|m}}", "6 ft 2 in"),
+        ("{{convert|2|yd|1|ft|8|in}}", "2 yd 1 ft 8 in"),
+        ("{{convert|11|st|4|lb|kg}}", "11 st 4 lb"),
+        ("{{convert|5|to|6|ft|2|in|m}}", "5 to 6 ft 2 in"),
+    ],
+)
+def test_convert_template_keeps_the_whole_measurement(
+    source: str, expected: str
+) -> None:
+    # Docling writes an en dash between two values as a plain hyphen.
+    result = DocumentConverter().convert_string(
+        f"Lead {source} end.", format=InputFormat.MEDIAWIKI
+    )
+    assert result.document.export_to_markdown() == f"Lead {expected} end."
+
+
 def test_infobox_and_common_templates_preserve_content() -> None:
     source = """{{Infobox person
 | name = Alice Example
@@ -401,6 +431,30 @@ Lead {{lang|fr|bonjour}} and {{convert|12|km|mi}}.
     assert "bonjour" in markdown and "12 km" in markdown
     assert "Source title" not in markdown
     assert result.document.tables
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{{transl|ar|qalam}}",
+        "{{transl|ar|ALA|qalam}}",
+        "{{transliteration|ar|DIN|qalam}}",
+        "{{Transl|ar|ISO|qalam|italic=no}}",
+        "{{transl|3=qalam|1=ar|2=ALA}}",
+        "{{transl|ar|ALA|qalam|extra}}",
+        "{{transl|ar|ALA|qalam|}}",
+        "{{transl|ar|ALA|3=qalam}}",
+    ],
+)
+def test_transliteration_template_keeps_its_text(template: str) -> None:
+    # The scheme (ALA, DIN, ISO) is an optional parameter before the text.
+    # Before, a template with a scheme showed the scheme instead of the text.
+    source = f"The word {template} means pen."
+    result = DocumentConverter().convert_string(source, format=InputFormat.MEDIAWIKI)
+
+    assert result.document.export_to_text().split() == (
+        "The word qalam means pen.".split()
+    )
 
 
 def test_reference_modes_and_empty_sections() -> None:
@@ -449,6 +503,60 @@ def test_wiki_quote_state_does_not_consume_following_sections() -> None:
     assert "Normal text and *real italics*." in markdown
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("'''bold to end of line\nplain", "<p><b>bold to end of line</b>\nplain</p>"),
+        ("''italic to end\nplain", "<p><i>italic to end</i>\nplain</p>"),
+        ("'''''both to end\nplain", "<p><b><i>both to end</i></b>\nplain</p>"),
+        ("Text ''italic to the end", "<p>Text <i>italic to the end</i></p>"),
+        ("'''bold start\nnext line'''", "<p><b>bold start</b>\nnext line</p>"),
+        (
+            "* '''term to end\n* next",
+            "<ul><li><b>term to end</b></li><li>next</li></ul>",
+        ),
+        ("'''a ''b'' c", "<p><b>a <i>b</i> c</b></p>"),
+        ("'''''a'' b", "<p><b><i>a</i> b</b></p>"),
+        # With an odd number of both kinds, a bold quote is an apostrophe and
+        # italics, as before.
+        ("L'''amour'' est", "<p>L'<i>amour</i> est</p>"),
+    ],
+)
+def test_unclosed_wiki_quote_ends_at_line_end(source: str, expected: str) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == expected
+
+
+def test_unclosed_wiki_quote_keeps_enclosing_markup() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(
+        "[[Target|''label]] after\n\n== '''Heading ==\n\n"
+        "{|\n| '''one || two\n|}\n\n; '''term : definition"
+    )
+    assert '<a href="Target">' in html
+    assert "</a> after" in html
+    assert "</h2>" in html
+    assert html.count("<td>") == 2
+    assert "<dd>definition</dd>" in html
+
+
+def test_unclosed_wiki_quote_formats_document_text() -> None:
+    converter = DocumentConverter()
+
+    def texts(source: str) -> list[tuple[str, bool]]:
+        doc = converter.convert_string(source, format=InputFormat.MEDIAWIKI).document
+        return [
+            (item.text, bool(item.formatting and item.formatting.bold))
+            for item in doc.texts
+        ]
+
+    unclosed = texts("'''Bold to the end\nplain")
+    assert unclosed == texts("'''Bold to the end'''\nplain")
+    assert ("plain", False) in unclosed
+
+
 def test_reference_groups_and_forward_definitions() -> None:
     from docling.backend.xml.mediawiki.render import render_wikitext
 
@@ -477,6 +585,39 @@ def test_headings_before_lists_and_empty_descendants() -> None:
     assert "Empty" not in html and "Final" not in html
     assert html.index("<h2>Parent</h2>") < html.index("<h3>Populated</h3>")
     assert html.index("<h3>Populated</h3>") < html.index("<ul>")
+
+
+@pytest.mark.parametrize(
+    ("source", "paragraph"),
+    [
+        ("[[File:Flag.svg|20px]] France", "France"),
+        ("Capital [[Image:Seal.png|20px]] city", "city"),
+        (
+            "{{Infobox person|name=Ada}} '''Ada''' was a writer.",
+            "<b>Ada</b> was a writer.",
+        ),
+        ("<div>Note</div> More text", "More text"),
+    ],
+    ids=["file", "image", "infobox", "div"],
+)
+def test_text_after_a_block_on_the_same_line_is_not_preformatted(
+    source: str, paragraph: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    html = render_wikitext(source)
+    assert "<pre>" not in html
+    assert f"<p>{paragraph}</p>" in html
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert not [item for item in doc.texts if isinstance(item, CodeItem)]
+
+
+def test_indented_line_after_a_block_is_still_preformatted() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext("[[File:Flag.svg|20px]] \n code") == (
+        '<figure><img alt="Flag.svg"></figure><pre>code</pre>'
+    )
 
 
 @pytest.mark.parametrize(
@@ -622,6 +763,71 @@ def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     cell = doc.tables[0].data.grid[0][0]
     assert isinstance(cell, RichTableCell)
     assert cell.ref.resolve(doc).children == [formula.get_ref()]
+
+
+@pytest.mark.parametrize(
+    ("source", "names", "rest"),
+    [
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n==Next==\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h2>Next</h2><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure>',
+        ),
+        (
+            "==Gallery==\n[[File:Example.jpg]]\n\n===Sub===\nText.",
+            ["Example.jpg"],
+            '<figure><img alt="Example.jpg"></figure><h3>Sub</h3><p>Text.</p>',
+        ),
+        (
+            "==Gallery==\n* [[File:A.jpg]]\n* [[File:B.jpg]]\n\n==Next==\nText.",
+            ["A.jpg", "B.jpg"],
+            '<ul><li><figure><img alt="A.jpg"></figure></li>'
+            '<li><figure><img alt="B.jpg"></figure></li></ul>'
+            "<h2>Next</h2><p>Text.</p>",
+        ),
+    ],
+    ids=["next_heading", "page_end", "subheading", "list"],
+)
+def test_picture_only_section_keeps_its_heading_and_pictures(
+    source: str, names: list[str], rest: str
+) -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert render_wikitext(source) == "<h2>Gallery</h2>" + rest
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == names
+
+
+def test_picture_only_table_keeps_its_section_and_pictures() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    source = (
+        "==Gallery==\n{|\n| [[File:A.jpg]]\n| [[File:B.jpg]]\n|}\n\n==Next==\nText."
+    )
+    html = render_wikitext(source)
+    assert html.startswith("<h2>Gallery</h2><table>")
+    assert html.count("<img") == 2
+
+    doc = _converter().convert_string(source, format=InputFormat.MEDIAWIKI).document
+    assert doc.export_to_markdown().startswith("## Gallery\n\n")
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["A.jpg", "B.jpg"]
+
+
+def test_section_without_text_or_pictures_still_vanishes() -> None:
+    from docling.backend.xml.mediawiki.render import render_wikitext
+
+    assert (
+        render_wikitext("==Empty==\n* \n\n==Next==\nText.")
+        == "<h2>Next</h2><p>Text.</p>"
+    )
+    assert render_wikitext("==Empty==\n") == ""
 
 
 def test_inline_reference_budget_counts_each_reuse() -> None:
@@ -815,3 +1021,37 @@ def test_mediawiki_parser_limits_recover_per_page(
     assert ambiguous in texts
     assert "Last paragraph with *emphasis*." in result.document.export_to_markdown()
     assert "Ambiguous markup' exceeded the tokenizer work limit" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "target", "link"),
+    [
+        ("#REDIRECT [[Other page]]\n", "Other page", "Other_page"),
+        (
+            "  #redirect:[[Other page#Section|shown]]\n\n[[Category:Redirects]]\n",
+            "Other page#Section",
+            "Other_page#Section",
+        ),
+    ],
+)
+def test_redirect_page_links_to_its_target(wikitext: str, target: str, link: str):
+    # Before, the leading "#" made the directive a numbered list item.
+    stream = DocumentStream(name="redirect.wiki", stream=BytesIO(wikitext.encode()))
+
+    doc = _converter().convert(stream).document
+
+    assert [(t.label, t.text) for t in doc.texts] == [
+        (DocItemLabel.TEXT, "Redirect to: "),
+        (DocItemLabel.TEXT, target),
+    ]
+    assert str(doc.texts[1].hyperlink) == link
+
+
+def test_redirect_directive_after_the_start_stays_a_list_item():
+    stream = DocumentStream(
+        name="list.wiki", stream=BytesIO(b"Text\n#REDIRECT [[B]]\n")
+    )
+
+    doc = _converter().convert(stream).document
+
+    assert DocItemLabel.LIST_ITEM in [t.label for t in doc.texts]

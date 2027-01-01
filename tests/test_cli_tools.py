@@ -131,8 +131,9 @@ def test_download_defaults_to_the_predefined_model_set(tmp_path, recorded_downlo
         "with_code_formula",
         "with_picture_classifier",
         "with_rapidocr",
+        "with_form_field_classifier",
     }
-    assert len(_default_models) == 5
+    assert len(_default_models) == 6
 
 
 def test_download_all_selects_every_available_model(tmp_path, recorded_download):

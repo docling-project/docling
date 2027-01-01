@@ -15,6 +15,11 @@ from docling.datamodel.asr_model_specs import (
     _WHISPER_S2T_PRESETS,
     _whisper_s2t_compute_type,
 )
+from docling.datamodel.form_field_model_specs import (
+    FORM_FIELD_CLASSIFIER_FOLDER,
+    FORM_FIELD_CLASSIFIER_REPO_ID,
+    FORM_FIELD_CLASSIFIER_REVISION,
+)
 from docling.datamodel.pipeline_options import (
     LayoutObjectDetectionOptions,
     VlmConvertOptions,
@@ -192,7 +197,7 @@ def _download_whisper_s2t_models(
                 )
 
 
-def download_models(
+def download_models(  # noqa: C901
     output_dir: Optional[Path] = None,
     *,
     force: bool = False,
@@ -200,6 +205,7 @@ def download_models(
     with_layout: bool = True,
     with_tableformer: bool = True,
     with_tableformer_v2: bool = False,
+    with_form_field_classifier: bool = True,
     with_code_formula: bool = True,
     with_picture_classifier: bool = True,
     with_smolvlm: bool = False,
@@ -290,6 +296,16 @@ def download_models(
         _log.info("Downloading TableFormerV2 model...")
         TableStructureModelV2.download_models(
             local_dir=output_dir / TableStructureModelV2._model_repo_folder,
+            force=force,
+            progress=progress,
+        )
+
+    if with_form_field_classifier:
+        _log.info("Downloading form field classifier model...")
+        download_hf_model(
+            repo_id=FORM_FIELD_CLASSIFIER_REPO_ID,
+            revision=FORM_FIELD_CLASSIFIER_REVISION,
+            local_dir=output_dir / FORM_FIELD_CLASSIFIER_FOLDER,
             force=force,
             progress=progress,
         )

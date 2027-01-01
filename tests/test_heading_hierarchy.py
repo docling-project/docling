@@ -175,6 +175,83 @@ def test_ambiguous_single_letter_resolves_alpha_in_alpha_context():
     assert levels == {0: 1, 1: 1, 2: 1}  # same scheme -> same level
 
 
+def test_ambiguous_letter_continuing_roman_sections_stays_roman():
+    # IEEE-style paper: Roman sections with lettered subsections. "V." follows "IV."
+    # and must stay a section, although the document also has alpha markers.
+    levels = _levels(
+        [
+            "I. Introduction",
+            "II. Related Work",
+            "A. Prior Art",
+            "B. Baselines",
+            "III. Method",
+            "A. Setup",
+            "B. Model",
+            "C. Training",
+            "IV. Experiments",
+            "A. Data",
+            "V. Conclusion",
+        ]
+    )
+    assert levels == {
+        0: 1,
+        1: 1,
+        2: 2,
+        3: 2,
+        4: 1,
+        5: 2,
+        6: 2,
+        7: 2,
+        8: 1,
+        9: 2,
+        10: 1,
+    }
+
+
+def test_roman_list_starting_after_h_stays_roman():
+    # "(i)" follows "(h)", but "(ii)" right after it shows that "(i)" starts a
+    # nested Roman list: all three Roman items share one level below "(a)".."(h)".
+    texts = [f"({c}) Item" for c in "abcdefgh"] + ["(i) One", "(ii) Two", "(iii) Three"]
+    levels = _levels(texts)
+    assert levels == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2, 10: 2}
+
+
+def test_many_ambiguous_markers_resolve_in_linear_time():
+    # Long Roman/alpha outlines are resolved with one look-ahead pass, not one
+    # scan of the remaining headings per ambiguous letter.
+    sections = ["I. One", "II. Two", "III. Three", "IV. Four", "V. Five"]
+    texts = [*sections, *(["A. Item", "B. Item", "C. Item"] * 20_000)]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(5)] == [1] * 5
+    assert {levels[i] for i in range(5, len(texts))} == {2}
+
+
+def test_ambiguous_letter_continuing_the_alphabet_stays_alpha():
+    # "I." right after "H." is the ninth letter, not Roman one, in a document
+    # that also has Roman sections.
+    texts = ["I. Scope", *(f"{c}. Item" for c in "ABCDEFGHIJ"), "II. Annex"]
+    levels = _levels(texts)
+    assert levels == {0: 1, **dict.fromkeys(range(1, 11), 2), 11: 1}
+
+
+def test_roman_sections_restarting_after_eight_letters_stay_roman():
+    # "A." right after "I. Duties" shows that "I." opens the sections of "PART 2".
+    letters = [f"{c}. Item" for c in "ABCDEFGH"]
+    texts = ["PART 1", "I. Scope", "II. Terms", *letters]
+    texts += ["PART 2", "I. Duties", "A. Item", "B. Item", "II. Fees"]
+    levels = _levels(texts)
+    assert [levels[i] for i in range(11, 16)] == [1, 2, 3, 3, 2]
+
+
+def test_next_numeral_shows_whether_i_after_h_opens_a_roman_list():
+    # "(iii)" continues no earlier list, so "(i)" opens one, although "(ii)" is missing.
+    texts = [*(f"({c}) Item" for c in "abcdefgh"), "(i) One", "(iii) Three"]
+    assert _levels(texts) == {**dict.fromkeys(range(8), 1), 8: 2, 9: 2}
+    # "III." continues "II.", so the "I." before it is the ninth letter.
+    texts = ["I. Scope", "II. Terms", *(f"{c}. Item" for c in "ABCDEFGHI"), "III. Fees"]
+    assert _levels(texts) == {0: 1, 1: 1, **dict.fromkeys(range(2, 11), 2), 11: 1}
+
+
 def test_keyword_part_and_article():
     assert _parse_marker("PART I").family == "part"
     assert _parse_marker("Article 1 - Scope").family == "article"
@@ -273,6 +350,47 @@ def test_non_marker_text_is_ignored():
     assert _parse_marker("Y-axis") is None
     assert _parse_marker("X-ray Imaging") is None
     assert _parse_marker("1.5-fold increase") is None
+    for text in (
+        "Chapter Idea",
+        "Article Introduction",
+        "Part Views",
+        "Article Civil Procedure",
+        "Section Overview",
+        "2024 Annual Financial Report",
+        "2024-2025 Budget",
+        "10-K Filing",
+        "1.5-fold increase",
+        "Dr. Smith",
+        "In: Review",
+        "X-ray Imaging",
+    ):
+        assert _strip_marker(text) == text
+    assert _strip_marker("Chapter 2D Powers") == "Powers"
+    assert _strip_marker("Chapter: Scope") == "Scope"
+    assert _strip_marker("  Chapter 1 Scope") == "Scope"
+    assert _strip_marker("IV. Scope") == "Scope"
+    assert _match_score("Chapter Idea", "ea") < 0.8
+    assert _match_score("Part Views", "ews") < 0.8
+
+
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        ("1 API", "API"),
+        ("12 Results", "Results"),
+        ("101 Scope", "Scope"),
+        ("1 引言", "引言"),
+    ],
+)
+def test_bare_section_number_is_stripped_for_matching(heading, title):
+    # Bookmarks often have the title without the number, for example from LaTeX.
+    assert _strip_marker(heading) == title
+    assert _match_score(heading, title) == pytest.approx(1.0)
+
+
+def test_exact_title_after_a_bare_number_beats_a_longer_title():
+    longer = _match_score("Methods and Materials", "Methods")
+    assert _match_score("2 Methods", "Methods") > longer
 
 
 def test_numbering_delimiter_variants():
@@ -790,6 +908,95 @@ def test_font_names_without_styling_rank_by_size_only():
     )
 
     assert levels == [1, 2, 2]
+
+
+def _numbered_and_styled_levels(rows) -> list[int]:
+    """Level of each heading from ``(text, height)`` rows, with numbering and style both on."""
+    doc = DoclingDocument(name="t")
+    cells = []
+    for i, (text, height) in enumerate(rows):
+        top = 40 * i
+        doc.add_heading(
+            text=text,
+            prov=ProvenanceItem(
+                page_no=1,
+                charspan=(0, len(text)),
+                bbox=_bbox(100, top, 500, top + height),
+            ),
+        )
+        cells.append(_cell(text, 100, top, 500, top + height))
+
+    HeadingHierarchyModel(
+        options=HeadingHierarchyOptions(enabled=True)
+    ).assign_heading_levels(doc, parsed_pages={1: _segmented_page(cells)})
+    return [heading.level for heading in doc.texts]
+
+
+def test_unnumbered_heading_styled_between_two_numbering_levels_holds_the_lower_one():
+    # The example of #5790: the title of a sub-document whose numbering restarts. Style alone
+    # ranks it 3rd, the same value as the numbering level of the Arabic sections, so it used to
+    # become their sibling instead of their parent.
+    levels = _numbered_and_styled_levels(
+        [
+            ("PART 2", 24),
+            ("II. General Terms", 18),
+            ("12. Governing Law", 12),
+            ("Supplementary Terms for Product X", 15),
+            ("1. Scope", 12),
+            ("2. Exclusions", 12),
+            ("3. Claims", 12),
+        ]
+    )
+
+    assert levels == [1, 2, 3, 2, 3, 3, 3]
+
+
+def test_unnumbered_headings_take_the_level_of_numbered_headings_in_their_style():
+    # "References" has the style of the numbered sections, so it is their peer and not a child
+    # of "2. Results". The title is more prominent than every numbered heading and takes the
+    # top level, so the numbered headings keep their levels.
+    levels = _numbered_and_styled_levels(
+        [
+            ("A Study of Heading Levels", 24),
+            ("1. Introduction", 16),
+            ("1.1 Background", 12),
+            ("2. Results", 16),
+            ("References", 16),
+            ("Notation", 10),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1, 1, 3]
+
+
+def test_unnumbered_heading_with_the_style_of_the_top_level_does_not_shift_numbering():
+    # With uniform styling the unnumbered heading is a peer of the top numbering level. Placing
+    # it above would make every numbered section a child of "Recitals".
+    levels = _numbered_and_styled_levels(
+        [
+            ("Recitals", 12),
+            ("1. Definitions", 12),
+            ("1.1 Scope", 12),
+            ("2. Term", 12),
+        ]
+    )
+
+    assert levels == [1, 1, 2, 1]
+
+
+def test_one_numbered_heading_does_not_set_the_scale_for_the_unnumbered_ones():
+    # "U.S." reads as the alpha marker "U.". If that one heading anchored the scale, every more
+    # prominent heading would collapse onto its level and the style hierarchy would be lost.
+    levels = _numbered_and_styled_levels(
+        [
+            ("Who Must File", 20),
+            ("Filing Requirements", 16),
+            ("U.S. Citizens Living Abroad", 12),
+            ("Deceased Persons", 12),
+        ]
+    )
+
+    assert [levels[0], levels[1], levels[3]] == [1, 2, 3]
 
 
 def _finished_page(cells, clusters) -> Page:

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import codecs
 import logging
 import re
 from dataclasses import dataclass, replace
@@ -500,8 +501,17 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
 
             codepage = message.properties.int_prop_value(0x3FFD)  # PID_MESSAGE_CODEPAGE
             if codepage is None:
+                # python-oxmsg decodes the body with the internet code page.
+                codepage = message.properties.int_prop_value(0x3FDE)
+            if codepage is None:
                 return None
             encoding = encoding_from_codepage(codepage)
+            try:
+                codecs.lookup(encoding)
+            except LookupError:
+                # python-oxmsg names some code pages differently from Python,
+                # e.g. 950 is "windows-950", which Python knows as "cp950".
+                encoding = f"cp{codepage}"
             stream_name = f"__substg1.0_{PID_BODY:04X}{PTYP_STRING8:04X}"
             with olefile.OleFileIO(data) as ole:
                 if not ole.exists(stream_name):
@@ -596,6 +606,29 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
                 email_message[header] = EmailDocumentBackend._header_safe(
                     ", ".join(grouped[header])
                 )
+
+        # A .msg has no Reply-To recipient rows. Received messages keep the
+        # original RFC 822 headers (PidTagTransportMessageHeaders), which
+        # carry Reply-To with its addresses; drafts have none.
+        try:
+            reply_to = next(
+                (
+                    value
+                    for name, value in message.message_headers.items()
+                    if name.lower() == "reply-to"
+                ),
+                "",
+            ).rstrip("\x00")
+        except (UnicodeDecodeError, LookupError):
+            reply_to = ""
+            _log.warning("Could not decode .msg transport headers")
+        if reply_to:
+            try:
+                email_message["Reply-To"] = EmailDocumentBackend._header_safe(reply_to)
+            except (AttributeError, IndexError, ValueError):
+                # EmailMessage parses the value, and the standard library parser
+                # raises these on some malformed addresses.
+                _log.warning("Could not parse .msg Reply-To header")
 
         if isinstance(message.sent_date, datetime):
             email_message["Date"] = format_datetime(message.sent_date)
@@ -868,6 +901,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         )
         to_text = self._format_addresses(self.mail.to, fallback="")
         cc_text = self._format_addresses(self.mail.cc, fallback="")
+        reply_to_text = self._format_addresses(self.mail.reply_to, fallback="")
         date_text = self._get_date_text()
         calendar_parts = (
             self._get_calendar_parts()
@@ -885,6 +919,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             doc.add_text(label=DocItemLabel.TEXT, text=f"To: {to_text}")
         if cc_text:
             doc.add_text(label=DocItemLabel.TEXT, text=f"Cc: {cc_text}")
+        if reply_to_text:
+            doc.add_text(label=DocItemLabel.TEXT, text=f"Reply-To: {reply_to_text}")
         if date_text:
             doc.add_text(label=DocItemLabel.TEXT, text=f"Date: {date_text}")
         for body_paragraph in body_paragraphs:

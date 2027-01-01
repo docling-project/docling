@@ -1048,14 +1048,14 @@ class _DocumentConversionInput(BaseModel):
                 return InputFormat.XML_DOCLANG
             if _DocumentConversionInput._has_dclx_extension(obj.name):
                 return InputFormat.DCLX
+            # Sniff the head of the document, not whatever follows the current
+            # position: the backends read a stream from its start, and a stream
+            # that was just written or already converted is left at its end.
+            obj.stream.seek(0)
             content = obj.stream.read(_CONTENT_SNIFF_BYTES)
             obj.stream.seek(0)
             mime = filetype.guess_mime(content)
-            obj_ext = (
-                obj.name.rsplit(".", 1)[-1]
-                if ("." in obj.name and not obj.name.startswith("."))
-                else ""
-            )
+            obj_ext = PurePath(obj.name).suffix[1:]
             if mime is None:
                 mime = _DocumentConversionInput._mime_from_extension(obj_ext.lower())
             if mime is not None and mime.lower() == "application/zip":
@@ -1087,7 +1087,18 @@ class _DocumentConversionInput(BaseModel):
         if not mime or mime.lower() == "application/octet-stream":
             if detected_afp := _DocumentConversionInput._detect_afp(content):
                 mime = detected_afp
-        mime = mime or _DocumentConversionInput._detect_html_xhtml(content)
+        # Keep XML examples in plain-text files on the Markdown path.
+        markup_head = content
+        if (
+            content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+            and not content.startswith(codecs.BOM_UTF32_LE)
+            and (obj_ext or "").lower() not in FormatToExtensions[InputFormat.MD]
+        ):
+            # The markup probes match ASCII bytes. The sample may split a surrogate pair.
+            markup_head = content.decode("utf-16", errors="replace").encode("utf-8")
+        mime = mime or _DocumentConversionInput._detect_html_xhtml(markup_head)
+        if mime in {"application/xml", "application/xhtml+xml", "text/html"}:
+            content = markup_head
         mime = mime or _DocumentConversionInput._detect_latex(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_calendar(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_csv(content)
@@ -1206,11 +1217,8 @@ class _DocumentConversionInput(BaseModel):
         input_format: Optional[InputFormat] = None
 
         if mime in {"application/xml", "application/xhtml+xml"}:
-            # ``content`` is a truncated head of the document (see _guess_format),
-            # so it can end mid-codepoint even for well-formed UTF-8, and an XML
-            # document may legitimately declare a non-UTF-8 encoding. Every marker
-            # matched below is ASCII, so replacing undecodable bytes cannot change
-            # the outcome -- while a strict decode would abort the whole batch.
+            # The prefix can end mid-character or use a legacy encoding.
+            # Replacement keeps the ASCII markers available for detection.
             content_str = content.decode("utf-8", errors="replace")
 
             if InputFormat.XML_XBRL in formats and (
@@ -1343,15 +1351,7 @@ class _DocumentConversionInput(BaseModel):
     def _detect_html_xhtml(
         content: bytes,
     ) -> Optional[Literal["application/xhtml+xml", "application/xml", "text/html"]]:
-        """Guess the mime type of an XHTML, HTML, or XML file from its content.
-
-        Args:
-            content: A short piece of a document from its beginning.
-
-        Returns:
-            The mime type of an XHTML, HTML, or XML file, or None if the content does
-              not match any of these formats.
-        """
+        """Detect XHTML, HTML, or XML from the start of a document."""
         content_str = content.decode("ascii", errors="ignore").lower()
         # Remove XML comments
         content_str = re.sub(r"<!--(.*?)-->", "", content_str, flags=re.DOTALL)
