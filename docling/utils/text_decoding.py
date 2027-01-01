@@ -5,6 +5,7 @@
 
 import codecs
 import logging
+import re
 from io import BytesIO
 from pathlib import Path
 from typing import Final, Optional, Union
@@ -139,11 +140,10 @@ def _decode_bytes(raw: bytes, encoding: Optional[str] = None) -> str:
         try:
             text = raw.decode(_FALLBACK_ENCODING)
         except UnicodeDecodeError as fallback_error:
-            raise DocumentLoadError(
-                f"The document is neither UTF-8 nor {_FALLBACK_ENCODING}, and its "
-                f"encoding is not declared, so it cannot be decoded reliably. "
-                f"{_SET_ENCODING_HINT}"
-            ) from fallback_error
+            raise _unreliable_encoding_error() from fallback_error
+
+        if _looks_like_non_western_mojibake(text):
+            raise _unreliable_encoding_error() from utf8_error
 
         _log.warning(
             "Document is not UTF-8; decoded it as %s. Text in any other "
@@ -152,6 +152,58 @@ def _decode_bytes(raw: bytes, encoding: Optional[str] = None) -> str:
             _SET_ENCODING_HINT,
         )
         return text
+
+
+def _unreliable_encoding_error() -> DocumentLoadError:
+    return DocumentLoadError(
+        f"The document is neither UTF-8 nor {_FALLBACK_ENCODING}, and its "
+        f"encoding is not declared, so it cannot be decoded reliably. "
+        f"{_SET_ENCODING_HINT}"
+    )
+
+
+_LETTER_WORD_RE: Final = re.compile(r"[^\W\d_]+")
+
+
+_MIN_MOJIBAKE_WORD_LEN: Final = 3
+_MIN_PURE_CHARS_WHEN_ASCII_DOMINATES: Final = 12
+
+
+def _looks_like_non_western_mojibake(text: str) -> bool:
+    """Return True when non-ASCII letter words lack ASCII letters.
+
+    Western European languages encoded in cp1252 almost always pair accented
+    letters with ASCII letters in multi-letter words (for example, ``café`` or
+    ``Größe``). Non-Western single-byte encodings such as cp1251, KOI8-R,
+    cp1253, cp1255, and cp1256 decode under cp1252 to words of 3 or more
+    letters consisting solely of non-ASCII letters. Requiring a character floor
+    when ASCII words outnumber non-ASCII words prevents short Western tokens
+    (such as ``þú``, ``çà``, ``ºª``, or isolated ``äöü``) from failing valid
+    cp1252 files.
+    """
+    ascii_words = 0
+    non_ascii_words = 0
+    pure_non_ascii_words = 0
+    pure_non_ascii_chars = 0
+    for match in _LETTER_WORD_RE.finditer(text):
+        word = match.group()
+        if word.isascii():
+            ascii_words += 1
+            continue
+        if len(word) < _MIN_MOJIBAKE_WORD_LEN:
+            continue
+        non_ascii_words += 1
+        if not any(ch.isascii() for ch in word):
+            pure_non_ascii_words += 1
+            pure_non_ascii_chars += len(word)
+    if non_ascii_words == 0 or pure_non_ascii_words * 2 <= non_ascii_words:
+        return False
+    if (
+        ascii_words > non_ascii_words
+        and pure_non_ascii_chars < _MIN_PURE_CHARS_WHEN_ASCII_DOMINATES
+    ):
+        return False
+    return True
 
 
 def decode_text(
