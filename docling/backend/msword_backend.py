@@ -5476,8 +5476,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 continue
             try:
                 root = docx_parse_xml(matches[0].target_part.blob)
-            except Exception:
-                _log.warning(f"Failed to parse {tag_name}s part")
+            except Exception as e:
+                self._record_error(f"Failed to parse {tag_name}s part: {e}")
                 continue
             _strip_xml_comment_nodes(root)
 
