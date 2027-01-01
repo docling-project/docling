@@ -122,6 +122,59 @@ def test_transform_nemotron_bbox_undoes_centered_padding() -> None:
     assert bbox.b == pytest.approx(792)
 
 
+def test_transform_nemotron_bbox_downscales_normal_aspect_ratio() -> None:
+    # 2448x3168 -> resized to 1582x2048 (pad_left=41, pad_top=0)
+    bbox = transform_nemotron_bbox(
+        (41 / 1664, 0.0, (41 + 1582) / 1664, 1.0),
+        inference_image_size=Size(width=2448, height=3168),
+        original_page_size=Size(width=612, height=792),
+    )
+
+    assert bbox.l == pytest.approx(0)
+    assert bbox.t == pytest.approx(0)
+    assert bbox.r == pytest.approx(612)
+    assert bbox.b == pytest.approx(792)
+
+
+@pytest.mark.parametrize(
+    "inference_size",
+    [
+        Size(width=4000, height=1),
+        Size(width=1, height=4000),
+    ],
+)
+def test_transform_nemotron_bbox_handles_extreme_aspect_ratios(
+    inference_size: Size,
+) -> None:
+    import math
+
+    page_size = Size(width=612, height=792)
+    bbox = transform_nemotron_bbox(
+        (0.1, 0.2, 0.9, 0.8),
+        inference_image_size=inference_size,
+        original_page_size=page_size,
+    )
+
+    assert all(math.isfinite(coord) for coord in (bbox.l, bbox.t, bbox.r, bbox.b))
+    assert 0 <= bbox.l <= bbox.r <= page_size.width
+    assert 0 <= bbox.t <= bbox.b <= page_size.height
+
+
+def test_transform_nemotron_bbox_rejects_non_positive_inference_size() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        transform_nemotron_bbox(
+            (0.1, 0.2, 0.9, 0.8),
+            inference_image_size=Size(width=0, height=100),
+            original_page_size=Size(width=612, height=792),
+        )
+    with pytest.raises(ValueError, match="positive"):
+        transform_nemotron_bbox(
+            (0.1, 0.2, 0.9, 0.8),
+            inference_image_size=Size(width=100, height=0),
+            original_page_size=Size(width=612, height=792),
+        )
+
+
 def test_nemotron_latex_table_is_parsed_through_latex_backend() -> None:
     latex = r"""\begin{tabular}{ccc}
 **Model** & **RMSE** & **PI**\\
