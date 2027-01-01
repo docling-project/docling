@@ -373,6 +373,48 @@ def test_cli_output_file_rejects_multiple_inputs(tmp_path):
     assert "--output-file requires exactly one input document" in result.output
 
 
+def _write_zip(path: Path, members: dict[str, str]) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in members.items():
+            archive.writestr(name, text)
+    return path
+
+
+def test_cli_output_file_rejects_a_zip_with_several_documents(tmp_path):
+    """A ZIP is one input path but can hold several documents.
+
+    Each document was written to the same --output-file, so only the last one
+    was kept and the run still exited with 0.
+    """
+    source = _write_zip(
+        tmp_path / "bundle.zip",
+        {"first.md": "# First report", "second.md": "# Second report"},
+    )
+    output_file = tmp_path / "out.md"
+
+    result = runner.invoke(
+        app,
+        [str(source), "--from", "md", "--to", "md", "--output-file", str(output_file)],
+    )
+
+    assert result.exit_code != 0
+    assert "--output-file requires exactly one input document" in result.output
+    assert not output_file.exists()
+
+
+def test_cli_output_file_accepts_a_zip_with_one_document(tmp_path):
+    source = _write_zip(tmp_path / "bundle.zip", {"only.md": "# Only report"})
+    output_file = tmp_path / "out.md"
+
+    result = runner.invoke(
+        app,
+        [str(source), "--from", "md", "--to", "md", "--output-file", str(output_file)],
+    )
+
+    assert result.exit_code == 0
+    assert "Only report" in output_file.read_text(encoding="utf-8")
+
+
 def test_cli_exports_latex(tmp_path):
     source = tmp_path / "input.md"
     source.write_text(

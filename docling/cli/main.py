@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -223,6 +223,26 @@ class ExportSummary:
         if fail_on == FailOn.PARTIAL:
             return self.failure > 0 or self.partial_success > 0
         return self.failure > 0
+
+
+def _single_result(results: Iterable[ConversionResult]) -> Iterator[ConversionResult]:
+    """Yield the only conversion result, for ``--output-file``.
+
+    One input can still hold several documents, such as a ZIP archive with
+    several members. The second result is read before the first one is yielded,
+    so the run stops before anything is written to the output file.
+    """
+    result_iter = iter(results)
+    first = next(result_iter, None)
+    if next(result_iter, None) is not None:
+        err_console.print(
+            "[red]Error: --output-file requires exactly one input document, but "
+            "the input holds more than one, such as a ZIP archive with several "
+            "files.[/red]"
+        )
+        raise typer.Abort()
+    if first is not None:
+        yield first
 
 
 def _is_http_url(source: str) -> bool:
@@ -2333,6 +2353,8 @@ def convert(  # noqa: C901
                 raises_on_error=abort_on_error,
                 page_range=parsed_page_range,
             )
+            if output_file is not None:
+                conv_results = _single_result(conv_results)
 
             export_output_dir = (
                 output_file.parent if output_file is not None else output
