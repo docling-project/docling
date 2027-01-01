@@ -101,7 +101,7 @@ def test_latex_lstlisting_environment():
 
 
 @pytest.mark.parametrize("lead", ["", "   ", "\n   "])
-@pytest.mark.parametrize("env_name", ["verbatim", "lstlisting"])
+@pytest.mark.parametrize("env_name", ["verbatim", "verbatim*", "lstlisting"])
 def test_latex_code_environment_keeps_first_line_indentation(env_name, lead):
     """Indentation on the first code line is content, not padding.
 
@@ -219,6 +219,7 @@ def _convert(latex_content):
 @pytest.mark.parametrize(
     "opening",
     [
+        "\\begin{verbatim*}",
         "\\begin{lstlisting}",
         "\\begin{lstlisting}[language=bash,caption={array[0]}]",
         "\\begin{minted}{bash}",
@@ -256,6 +257,46 @@ def test_latex_code_environment_does_not_end_the_document(opening, code):
         (DocItemLabel.CODE, code),
         (DocItemLabel.SECTION_HEADER, "Next"),
         (DocItemLabel.TEXT, "After."),
+    ]
+
+
+def test_latex_verbatim_star_environment():
+    """The core LaTeX verbatim* environment preserves literal text as code."""
+    latex_content = rb"""
+    \documentclass{article}
+    \begin{document}
+    Before.
+    \begin{verbatim*}
+    \textbf{literal} % keep comment
+    \newcommand{\example}{not furniture}
+    \end{verbatim*}
+    \begin{tabular}{ll}
+    Run \begin{verbatim*}echo $HOME & wait\end{verbatim*} & shell \\
+    \end{tabular}
+    After.
+    \end{document}
+    """
+    doc = _convert(latex_content)
+
+    body = [
+        (t.label, t.text) for t in doc.texts if t.content_layer == ContentLayer.BODY
+    ]
+    assert body == [
+        (DocItemLabel.TEXT, "Before."),
+        (
+            DocItemLabel.CODE,
+            "    \\textbf{literal} % keep comment\n"
+            "    \\newcommand{\\example}{not furniture}",
+        ),
+        (DocItemLabel.TEXT, "After."),
+    ]
+    furniture_texts = [
+        t.text for t in doc.texts if t.content_layer == ContentLayer.FURNITURE
+    ]
+    assert not any("\\newcommand{\\example}" in text for text in furniture_texts)
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "Run echo $HOME & wait",
+        "shell",
     ]
 
 

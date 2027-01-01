@@ -217,7 +217,7 @@ class EnvironmentHandlerMixin:
         elif node.envname == "tikzpicture":
             self._process_tikzpicture(node, doc, parent, formatting, text_label)
 
-        elif node.envname in ["verbatim", "lstlisting", "minted"]:
+        elif node.envname in ["verbatim", "verbatim*", "lstlisting", "minted"]:
             verbatim = node.latex_verbatim()
             code_text = self._extract_verbatim_content(verbatim, node.envname)
             language = self._code_environment_language(verbatim, node.envname)
