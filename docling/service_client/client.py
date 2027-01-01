@@ -2609,19 +2609,10 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         Failures to download or reconstruct degrade gracefully into a FAILURE
         ConversionResult so convert_all() can keep processing other documents.
         """
-        # convert()/convert_all() submit one source per task, so the relevant
-        # per-document item is the single (first) entry when present.
-        if not response.documents:
-            return self._build_failed_conversion_result(
-                descriptor=descriptor,
-                limits=limits,
-                error_message="Presigned result contained no documents.",
-                status=ConversionStatus.FAILURE,
-            )
-        item = response.documents[0]
-        failed_result = self._failed_item_result(item, descriptor, limits)
+        failed_result = self._failed_presigned_result(response, descriptor, limits)
         if failed_result is not None:
             return failed_result
+        item = response.documents[0]
         try:
             artifact_type, artifact = self._select_artifact(item)
             content = self._download_artifact_bytes(str(artifact.uri))
@@ -2643,17 +2634,10 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         descriptor: _SourceDescriptor,
         limits: DocumentLimits,
     ) -> ConversionResult:
-        if not response.documents:
-            return self._build_failed_conversion_result(
-                descriptor=descriptor,
-                limits=limits,
-                error_message="Presigned result contained no documents.",
-                status=ConversionStatus.FAILURE,
-            )
-        item = response.documents[0]
-        failed_result = self._failed_item_result(item, descriptor, limits)
+        failed_result = self._failed_presigned_result(response, descriptor, limits)
         if failed_result is not None:
             return failed_result
+        item = response.documents[0]
         try:
             artifact_type, artifact = self._select_artifact(item)
             content = await self._download_artifact_bytes_async(str(artifact.uri))
@@ -2678,12 +2662,31 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
             return str(exc)
         return f"Failed to reconstruct document from presigned artifacts: {exc}"
 
-    def _failed_item_result(
+    def _failed_presigned_result(
         self,
-        item: DocumentArtifactItem,
+        response: PresignedUrlConvertResponse,
         descriptor: _SourceDescriptor,
         limits: DocumentLimits,
     ) -> ConversionResult | None:
+        # One source can produce several documents, but convert() and
+        # convert_all() return only one result per source.
+        count = len(response.documents)
+        if count != 1:
+            message = "Presigned result contained no documents."
+            if count > 1:
+                message = (
+                    f"Presigned result contained {count} documents. "
+                    "The client returns one document per source. "
+                    "Convert the files separately."
+                )
+            return self._build_failed_conversion_result(
+                descriptor=descriptor,
+                limits=limits,
+                error_message=message,
+                status=ConversionStatus.FAILURE,
+            )
+
+        item = response.documents[0]
         # A server-side FAILURE produces no document artifact to download, so
         # preserve the server's real status/errors instead of masking them with
         # a generic "no artifact" message from the materialization path.
