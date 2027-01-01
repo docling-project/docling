@@ -55,7 +55,7 @@ def decide_device(
         elif has_xpu:
             device = "xpu"
 
-    elif accelerator_device.startswith("cuda"):
+    elif accelerator_device == "cuda" or accelerator_device.startswith("cuda:"):
         if (
             supported_devices is not None
             and AcceleratorDevice.CUDA not in supported_devices
@@ -67,7 +67,7 @@ def decide_device(
         if has_cuda:
             # if cuda device index specified extract device id
             parts = accelerator_device.split(":")
-            if len(parts) == 2 and parts[1].isdigit():
+            if len(parts) == 2 and parts[1].isascii() and parts[1].isdigit():
                 # select cuda device's id
                 cuda_index = int(parts[1])
                 if cuda_index < torch.cuda.device_count():
