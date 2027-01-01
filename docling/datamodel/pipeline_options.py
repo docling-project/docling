@@ -182,6 +182,16 @@ class TableStructureOptions(BaseTableStructureOptions):
             )
         ),
     ] = TableFormerMode.ACCURATE
+    keep_cell_line_breaks: Annotated[
+        bool,
+        Field(
+            description=(
+                "Keep the line breaks of the PDF in the text of a table cell. When enabled, text lines printed one "
+                "under the other in the same cell are joined with a newline instead of a space. This includes the "
+                "lines of a wrapped sentence. Only applies when `do_cell_matching` is enabled."
+            )
+        ),
+    ] = False
 
 
 class TableStructureV2Options(BaseTableStructureOptions):
@@ -194,6 +204,16 @@ class TableStructureV2Options(BaseTableStructureOptions):
         #        are merged across table columns.
         # False: Let table structure model define the text cells, ignore PDF cells.
     )
+    keep_cell_line_breaks: Annotated[
+        bool,
+        Field(
+            description=(
+                "Keep the line breaks of the PDF in the text of a table cell. When enabled, text lines printed one "
+                "under the other in the same cell are joined with a newline instead of a space. This includes the "
+                "lines of a wrapped sentence. Only applies when `do_cell_matching` is enabled."
+            )
+        ),
+    ] = False
 
 
 class GraniteVisionTableStructureOptions(BaseTableStructureOptions):

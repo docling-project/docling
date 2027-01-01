@@ -333,6 +333,7 @@ def _v2_model(
     model = object.__new__(TableStructureModelV2)
     model.enabled = True
     model.do_cell_matching = True
+    model.keep_cell_line_breaks = False
     model.scale = 2.0
     model.device = "cpu"
     model.transform = T.Compose([T.Resize((448, 448)), T.ToTensor()])
@@ -461,6 +462,7 @@ def _v1_model(rs_seq: list[str], shape: tuple[int, int], cells) -> TableStructur
     model = object.__new__(TableStructureModel)
     model.enabled = True
     model.do_cell_matching = True
+    model.keep_cell_line_breaks = False
     model.scale = 2.0
     model.tm_config = {"predict": {"max_steps": 1024}}
     model.tf_predictor = _FakePredictor(model.scale, rs_seq, shape, cells)  # type: ignore[assignment]

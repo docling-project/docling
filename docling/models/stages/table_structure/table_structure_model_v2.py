@@ -30,6 +30,7 @@ from docling.datamodel.spatial import (
 from docling.models.base_table_model import (
     BaseTableStructureModel,
     degenerate_structure_reason,
+    join_text_cells_by_line,
     keep_table_text_as_child,
 )
 from docling.models.utils.hf_model_download import download_hf_model
@@ -62,6 +63,7 @@ class TableStructureModelV2(BaseTableStructureModel):
     ):
         self.options = options
         self.do_cell_matching = self.options.do_cell_matching
+        self.keep_cell_line_breaks = self.options.keep_cell_line_breaks
         self.enabled = enabled
 
         if self.enabled:
@@ -188,6 +190,7 @@ class TableStructureModelV2(BaseTableStructureModel):
             [bbox for _, bbox in cell_matches],
             table_cluster.cells,
             textcell_overlap,
+            keep_line_breaks=self.keep_cell_line_breaks,
         )
         for (element, _), text in zip(cell_matches, matched_texts):
             element["text"] = text
@@ -220,6 +223,7 @@ class TableStructureModelV2(BaseTableStructureModel):
         bboxes: list[BoundingBox],
         text_cells: list[TextCell],
         textcell_overlap: float,
+        keep_line_breaks: bool = False,
     ) -> list[str]:
         """Return matched text for each bbox while preserving text-cell order."""
         if not bboxes:
@@ -239,13 +243,17 @@ class TableStructureModelV2(BaseTableStructureModel):
         matched_texts: list[str] = []
         for bbox in bboxes:
             ordered_bbox = ordered_bounding_box(bbox)
-            overlapping = []
+            overlapping: list[TextCell] = []
             for cell_idx in sorted(spatial_index.intersection(ordered_bbox)):
                 tc_bbox = cell_bboxes[cell_idx]
                 if tc_bbox.get_intersection_bbox(ordered_bbox) is not None:
                     if tc_bbox.intersection_over_self(ordered_bbox) > textcell_overlap:
-                        overlapping.append(text_cells[cell_idx].text.strip())
-            matched_texts.append(" ".join(overlapping))
+                        overlapping.append(text_cells[cell_idx])
+            matched_texts.append(
+                join_text_cells_by_line(overlapping)
+                if keep_line_breaks
+                else " ".join(cell.text.strip() for cell in overlapping)
+            )
 
         return matched_texts
 
@@ -527,6 +535,7 @@ class TableStructureModelV2(BaseTableStructureModel):
                             [bbox for _, bbox in cell_matches],
                             table_cluster.cells,
                             textcell_overlap=0.3,
+                            keep_line_breaks=self.keep_cell_line_breaks,
                         )
                         if self.do_cell_matching
                         else [""] * len(cell_matches)

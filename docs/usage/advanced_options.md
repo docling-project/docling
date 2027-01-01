@@ -273,6 +273,23 @@ doc_converter = DocumentConverter(
 )
 ```
 
+By default, text lines printed one under the other in the same table cell are joined with a space. Set `keep_cell_line_breaks` to join them with a newline instead, for example to tell stacked options in a form apart. The lines of a wrapped sentence are then also separated by newlines. The option needs `do_cell_matching`. HTML export shows the newlines as `<br>`, and Markdown export shows them as spaces.
+
+```python
+from docling.datamodel.base_models import InputFormat
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+
+pipeline_options = PdfPipelineOptions(do_table_structure=True)
+pipeline_options.table_structure_options.keep_cell_line_breaks = True
+
+doc_converter = DocumentConverter(
+    format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+    }
+)
+```
+
 Since docling 1.16.0: You can control which TableFormer mode you want to use. Choose between `TableFormerMode.FAST` (faster but less accurate) and `TableFormerMode.ACCURATE` (default) to receive better quality with difficult table structures.
 
 ```python
