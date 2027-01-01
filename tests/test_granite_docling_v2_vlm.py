@@ -371,6 +371,13 @@ def test_doclang_tasks_are_rejected_for_other_response_formats():
         )
 
 
+def test_hybrid_requires_doclang_response_format():
+    with pytest.raises(ValidationError, match=r"doclang\.hybrid needs a model"):
+        VlmConvertOptions.from_preset(
+            "granite_docling", doclang=DocLangOptions(hybrid=True)
+        )
+
+
 def test_doclang_tasks_cannot_be_empty():
     with pytest.raises(ValidationError, match="at least one task"):
         DocLangOptions(tasks=[])
