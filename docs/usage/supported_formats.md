@@ -58,7 +58,8 @@ PowerPoint equations stored as Office Math (OMML) in text shapes are converted t
 LaTeX formula items. Equations mixed with text or list content retain their order.
 Word and PowerPoint equations use LaTeX math notation for symbols such as arrows,
 superscript digits, and fractions. For example, Markdown exports an inline
-equation containing x→0 as `$x \rightarrow 0$`.
+equation containing x→0 as `$x \rightarrow 0$`. Literal braces in equation text
+are escaped, so `A={1,2}` becomes `$A=\{1,2\}$`.
 
 Video and audio on PPTX and ODP slides become tracks, with their poster frame or
 icon as the cover. The `video` or `audio` of the track gives the path of the media
