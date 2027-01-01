@@ -1101,3 +1101,25 @@ def test_reject_embedded_image_with_overlapping_page_content():
         assert page_backend.get_embedded_image(bitmap_bbox) is None
     finally:
         doc_backend.unload()
+
+
+def test_bitmap_rects_do_not_materialize_text_cells():
+    doc_backend: ThreadedDoclingParseDocumentBackend = _get_backend(
+        Path("tests/data/pdf/sources/picture_classification.pdf"), page_range=(1, 1)
+    )
+    try:
+        page_backend = next(doc_backend.iter_pages())
+        rects = page_backend.get_bitmap_rects()
+
+        (native_page,) = page_backend._result._pages.values()
+        assert not native_page.textline_cells and not native_page.word_cells
+        assert page_backend.get_segmented_page().textline_cells
+        assert page_backend.get_bitmap_rects() == rects != []
+    finally:
+        doc_backend.unload()
+
+
+def test_bitmap_rects_are_empty_for_an_invalid_page() -> None:
+    result = _FakeThreadedResult(page_number=1, success=False)
+
+    assert ThreadedDoclingParsePageBackend(result).get_bitmap_rects() == []
