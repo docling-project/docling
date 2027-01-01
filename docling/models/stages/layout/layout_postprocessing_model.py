@@ -64,7 +64,13 @@ class LayoutPostprocessingModel(BaseLayoutPostprocessingModel):
                     # Note: LayoutPostprocessor updates page.cells and
                     # page.parsed_page internally.
                     prediction = LayoutPrediction(clusters=processed_clusters)
-                    clusters_for_score = processed_clusters
+                    # Clusters synthesized for orphan cells carry the cell's
+                    # text confidence instead of a layout confidence, so only
+                    # the layout-model clusters take part in the layout score.
+                    raw_cluster_ids = {c.id for c in raw_clusters}
+                    clusters_for_score = [
+                        c for c in processed_clusters if c.id in raw_cluster_ids
+                    ]
 
                     if settings.debug.visualize_layout:
                         draw_clusters_and_cells_side_by_side(
