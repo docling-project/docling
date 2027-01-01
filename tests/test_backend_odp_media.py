@@ -123,3 +123,24 @@ def test_odp_plugin_that_is_not_media_is_ignored(tmp_path: Path):
 
     assert len(doc.pictures) == 1
     assert doc.tracks == []
+
+
+@pytest.mark.parametrize("with_preview", [True, False])
+def test_odp_media_track_has_the_slide_and_box_of_its_frame(
+    tmp_path: Path, with_preview: bool
+):
+    """A track is located on its slide, whether or not it replaces a preview."""
+    odf = OdfDocument("presentation")
+    size, position = ("4in", "2in"), ("1in", "0.5in")
+    if with_preview:
+        frame = Frame.image_frame(_preview(odf, tmp_path), size=size, position=position)
+    else:
+        frame = Frame(size=size, position=position)
+    frame.append(_plugin("Media/clip.mp4", "video/mp4"))
+    doc = _convert(odf, frame, tmp_path / "located.odp")
+
+    assert len(doc.tracks) == 1
+    assert len(doc.tracks[0].prov) == 1
+    prov = doc.tracks[0].prov[0]
+    assert prov.page_no == 1
+    assert prov.bbox.as_tuple() == pytest.approx((72, 36, 360, 180))

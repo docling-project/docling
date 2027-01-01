@@ -21,8 +21,10 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from docling_core.transforms.chunker import HierarchicalChunker
 from docling_core.types.doc import (
     ContentLayer,
+    CoordOrigin,
     DocItemLabel,
     FineRef,
     GroupLabel,
@@ -2002,6 +2004,130 @@ def test_odp_grouped_shapes_keep_their_text(tmp_path: Path):
         "Nested group",
         "After",
     ]
+
+
+def _convert_slide(tmp_path: Path, *shapes: Element) -> DoclingDocument:
+    deck = OdfDocument("presentation")
+    deck.body.clear()
+    page = DrawPage("page1", name="Slide")
+    for shape in shapes:
+        page.append(shape)
+    deck.body.append(page)
+    path = tmp_path / "slide.odp"
+    deck.save(str(path))
+    return DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+
+
+def test_odp_slides_are_pages(odp_path: Path):
+    """Each item is on the page of its slide, as for PPTX."""
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODP])
+    doc = converter.convert(odp_path).document
+
+    assert sorted(doc.pages) == [1, 2]
+    assert doc.export_to_markdown(page_no=2) == "# Slide Two\n\nSecond Slide Heading"
+    assert [
+        {prov.page_no for item in chunk.meta.doc_items for prov in item.prov}
+        for chunk in HierarchicalChunker().chunk(doc)
+    ] == [{1}, {1}, {1}, {2}]
+    assert all(item.prov[0].charspan == (0, len(item.text)) for item in doc.texts)
+
+    second_slide = converter.convert(odp_path, page_range=(2, 2)).document
+    assert sorted(second_slide.pages) == [2]
+    assert {item.prov[0].page_no for item in second_slide.texts} == {2}
+
+
+def test_odp_all_item_types_have_provenance():
+    """Charts, tables, pictures, list items and notes also get their slide."""
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODP])
+    doc = converter.convert(
+        Path("tests/data/odf/sources/odf_presentation_02.odp")
+    ).document
+
+    # The first master page of this deck uses the second page layout (28.002 cm
+    # by 20.999 cm); the first layout belongs to the handout.
+    assert {
+        (round(page.size.width), round(page.size.height)) for page in doc.pages.values()
+    } == {(794, 595)}
+    for slide_no, slide in enumerate(doc.body.children, start=1):
+        items = [
+            item
+            for item, _level in doc.iterate_items(
+                root=slide.resolve(doc),
+                traverse_pictures=True,
+                included_content_layers=set(ContentLayer),
+            )
+        ]
+        assert items
+        assert all([p.page_no for p in item.prov] == [slide_no] for item in items)
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        (("1in", "2in", "3in", "1in"), (72, 144, 288, 216)),
+        (("2.54cm", "50.8mm", "18pc", "96px"), (72, 144, 288, 216)),
+        (("-36pt", ".5in", "72pt", "72pt"), (-36, 36, 36, 108)),
+    ],
+)
+def test_odp_shape_box_in_points(
+    tmp_path: Path, attributes: tuple[str, ...], expected: tuple[int, ...]
+):
+    x, y, width, height = attributes
+    shape = (
+        f'<draw:custom-shape svg:x="{x}" svg:y="{y}" svg:width="{width}" '
+        f'svg:height="{height}"><text:p>Text</text:p></draw:custom-shape>'
+    )
+    # Shapes in a group have slide coordinates, not group coordinates.
+    doc = _convert_slide(
+        tmp_path,
+        Element.from_tag(shape),
+        Element.from_tag(f"<draw:g>{shape}</draw:g>"),
+    )
+
+    assert len(doc.texts) == 2
+    for item in doc.texts:
+        bbox = item.prov[0].bbox
+        assert bbox.coord_origin == CoordOrigin.TOPLEFT
+        assert bbox.as_tuple() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        'svg:width="6cm" svg:height="2cm"',
+        'svg:x="1cm" svg:y="1cm" svg:width="-6cm" svg:height="2cm"',
+        f'svg:x="{"9" * 400}cm" svg:y="1cm" svg:width="6cm" svg:height="2cm"',
+        'svg:x="1cm" svg:y="1cm" svg:width="6cm" svg:height="2cm" '
+        'draw:transform="rotate (0.5) translate (4cm 4cm)"',
+    ],
+    ids=["no-position", "negative-width", "huge-number", "transform"],
+)
+def test_odp_shape_without_usable_box_covers_slide(tmp_path: Path, attributes: str):
+    doc = _convert_slide(
+        tmp_path,
+        Element.from_tag(
+            f"<draw:custom-shape {attributes}><text:p>Text</text:p></draw:custom-shape>"
+        ),
+    )
+
+    size = doc.pages[1].size
+    assert size.width > 0
+    assert doc.texts[0].prov[0].bbox.as_tuple() == (0, 0, size.width, size.height)
+
+
+def test_odp_slide_without_readable_size_is_not_a_page(odp_path: Path, tmp_path: Path):
+    """A page without a size would break the DocTags export."""
+    deck = OdfDocument(str(odp_path))
+    for properties in deck.styles.get_elements("//style:page-layout-properties"):
+        properties.set_attribute("fo:page-width", "0cm")
+    path = tmp_path / "no_size.odp"
+    deck.save(str(path))
+
+    doc = DocumentConverter(allowed_formats=[InputFormat.ODP]).convert(path).document
+
+    assert not doc.pages
+    assert not any(item.prov for item in doc.texts)
+    assert "Second Slide Heading" in doc.export_to_doctags()
 
 
 def test_odp_presentation_with_mixed_slide_content():
