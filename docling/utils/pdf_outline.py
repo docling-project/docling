@@ -140,6 +140,7 @@ def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineIte
             _log.debug("Could not read PDF outline: %s", exc)
             return []
 
+        num_pages = len(pdoc)
         for bm in toc:
             title = (bm.get_title() or "").strip()
             if not title:
@@ -153,7 +154,7 @@ def extract_outline_from_pdfium(pdoc: pdfium.PdfDocument) -> list[_PdfOutlineIte
                 dest = None
             if dest is not None:
                 page_index, y_pdf = _dest_top_pdf(dest)
-                if page_index is not None:
+                if page_index is not None and 0 <= page_index < num_pages:
                     page_no = page_index + 1
                     if y_pdf is not None:
                         if page_index not in page_heights:

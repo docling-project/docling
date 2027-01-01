@@ -1,7 +1,14 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-from docling.utils.pdf_outline import extract_outline_from_docling_parse
+import sys
+import types
+
+from docling.utils.pdf_outline import (
+    _view_top_index,
+    extract_outline_from_docling_parse,
+    extract_outline_from_pdfium,
+)
 
 
 class _MockTocNode:
@@ -127,3 +134,130 @@ def test_outline_preserves_native_destination():
 
     assert item.page_no == 3
     assert item.y_top == 42.5
+
+
+class _FakePdfPage:
+    def __init__(self, height: float):
+        self._height = height
+        self.closed = False
+
+    def get_height(self) -> float:
+        return self._height
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakePdfDest:
+    def __init__(self, page_index: int | None, mode: int, pos: list[float]):
+        self._page_index = page_index
+        self._mode = mode
+        self._pos = pos
+
+    def get_index(self) -> int | None:
+        return self._page_index
+
+    def get_view(self) -> tuple[int, list[float]]:
+        return self._mode, self._pos
+
+
+class _FakeBookmark:
+    def __init__(self, title: str, level: int, dest: _FakePdfDest | None):
+        self._title = title
+        self.level = level
+        self._dest = dest
+
+    def get_title(self) -> str:
+        return self._title
+
+    def get_dest(self) -> _FakePdfDest | None:
+        return self._dest
+
+
+class _FakePdfDocument:
+    def __init__(self, page_heights: list[float], toc: list[_FakeBookmark]):
+        self._page_heights = page_heights
+        self._toc = toc
+
+    def __len__(self) -> int:
+        return len(self._page_heights)
+
+    def __getitem__(self, index: int) -> _FakePdfPage:
+        if index < 0 or index >= len(self._page_heights):
+            raise IndexError(f"page index {index} out of range")
+        return _FakePdfPage(self._page_heights[index])
+
+    def get_toc(self) -> list[_FakeBookmark]:
+        return self._toc
+
+
+def test_pdfium_outline_guards_out_of_range_page_indices(monkeypatch):
+    class _FakePdfiumError(Exception):
+        pass
+
+    pdfium_fit = 0
+    pdfium_fith = 2
+
+    pdfium_pkg = types.ModuleType("pypdfium2")
+    pdfium_helpers = types.ModuleType("pypdfium2._helpers")
+    pdfium_misc = types.ModuleType("pypdfium2._helpers.misc")
+    setattr(pdfium_misc, "PdfiumError", _FakePdfiumError)
+    pdfium_raw = types.ModuleType("pypdfium2.raw")
+    setattr(pdfium_raw, "PDFDEST_VIEW_XYZ", 1)
+    setattr(pdfium_raw, "PDFDEST_VIEW_FITH", pdfium_fith)
+    setattr(pdfium_raw, "PDFDEST_VIEW_FITBH", 3)
+    setattr(pdfium_raw, "PDFDEST_VIEW_FITR", 4)
+
+    monkeypatch.setitem(sys.modules, "pypdfium2", pdfium_pkg)
+    monkeypatch.setitem(sys.modules, "pypdfium2._helpers", pdfium_helpers)
+    monkeypatch.setitem(sys.modules, "pypdfium2._helpers.misc", pdfium_misc)
+    monkeypatch.setitem(sys.modules, "pypdfium2.raw", pdfium_raw)
+    _view_top_index.cache_clear()
+
+    try:
+        toc = [
+            _FakeBookmark(
+                "Valid First",
+                level=0,
+                dest=_FakePdfDest(0, pdfium_fith, [200.0]),
+            ),
+            _FakeBookmark(
+                "Too High With Y",
+                level=0,
+                dest=_FakePdfDest(5, pdfium_fith, [200.0]),
+            ),
+            _FakeBookmark(
+                "Too High No Y",
+                level=0,
+                dest=_FakePdfDest(2, pdfium_fit, []),
+            ),
+            _FakeBookmark(
+                "Negative With Y",
+                level=0,
+                dest=_FakePdfDest(-1, pdfium_fith, [150.0]),
+            ),
+            _FakeBookmark(
+                "Negative No Y",
+                level=0,
+                dest=_FakePdfDest(-1, pdfium_fit, []),
+            ),
+            _FakeBookmark(
+                "Valid Last",
+                level=1,
+                dest=_FakePdfDest(1, pdfium_fith, [100.0]),
+            ),
+        ]
+        pdoc = _FakePdfDocument(page_heights=[800.0, 600.0], toc=toc)
+
+        items = extract_outline_from_pdfium(pdoc)  # type: ignore[arg-type]
+
+        assert [(i.title, i.level, i.page_no, i.y_top) for i in items] == [
+            ("Valid First", 0, 1, 600.0),
+            ("Too High With Y", 0, None, None),
+            ("Too High No Y", 0, None, None),
+            ("Negative With Y", 0, None, None),
+            ("Negative No Y", 0, None, None),
+            ("Valid Last", 1, 2, 500.0),
+        ]
+    finally:
+        _view_top_index.cache_clear()
