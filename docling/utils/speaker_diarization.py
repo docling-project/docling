@@ -199,9 +199,16 @@ def diarize(
     finally:
         torch.set_num_threads(prev_threads)
 
-    n = num_speakers if num_speakers is not None else _estimate_num_speakers(embeddings)
-
-    labels = AgglomerativeClustering(n_clusters=n).fit_predict(embeddings)
+    if len(embeddings) == 1 and (num_speakers is None or num_speakers == 1):
+        n = 1
+        labels = np.zeros(1, dtype=int)
+    else:
+        n = (
+            num_speakers
+            if num_speakers is not None
+            else _estimate_num_speakers(embeddings)
+        )
+        labels = AgglomerativeClustering(n_clusters=n).fit_predict(embeddings)
     speaker_ids = [f"SPEAKER_{i:02d}" for i in range(n)]
 
     segments: list[SpeakerSegment] = []
