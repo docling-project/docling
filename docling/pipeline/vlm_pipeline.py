@@ -70,6 +70,12 @@ from docling.utils.vlm_utils import normalize_section_header_levels
 
 _log = logging.getLogger(__name__)
 _DOCLANG_OPEN_RE = re.compile(r"<doclang(?:\s[^>]*)?>")
+# Consume an unterminated region once so its contents cannot become tags.
+_DOCLANG_TAG_RE = re.compile(
+    r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)|<\?.*?(?:\?>|\Z)|"
+    r"<(?P<closing>/)?(?P<name>[A-Za-z_][\w:.-]*)(?=[\s/>])[^<>]*>",
+    re.DOTALL,
+)
 # Any DocTags tag other than a <loc_N> coordinate.
 _DOCTAGS_ELEMENT_TAG_RE = re.compile(r"</?(?!loc_)[a-z][a-z0-9_]*>")
 # Formats whose mappers keep raw heading depths per page; the joined document is normalized.
@@ -751,8 +757,19 @@ class VlmPipeline(PaginatedPipeline):
             )
             return DoclingDocument(name=f"page_{page.page_no}")
 
+        fragment = self._close_doclang_formula_cdata(fragment)
         try:
-            document = DocLangDocDeserializer().deserialize_str(fragment)
+            try:
+                document = DocLangDocDeserializer().deserialize_str(
+                    fragment, repair_unescaped_text=True
+                )
+            except ValueError:
+                repaired = self._close_doclang_picture_captions(fragment)
+                if repaired == fragment:
+                    raise
+                document = DocLangDocDeserializer().deserialize_str(
+                    repaired, repair_unescaped_text=True
+                )
         except Exception as exc:
             conv_res.errors.append(
                 ErrorItem(
@@ -766,6 +783,59 @@ class VlmPipeline(PaginatedPipeline):
             return DoclingDocument(name=f"page_{page.page_no}")
         self._scale_doclang_to_page(document, page)
         return document
+
+    @staticmethod
+    def _close_doclang_formula_cdata(fragment: str) -> str:
+        # A second formula's CDATA opener can hide the intervening list boundary.
+        parts = []
+        start = 0
+        for match in _DOCLANG_TAG_RE.finditer(fragment):
+            if not match[0].startswith("<![CDATA[") or not fragment.endswith(
+                "<formula>", 0, match.start()
+            ):
+                continue
+            body = match[0]
+            if not body.endswith("]]>"):
+                break
+            end = body.find("</formula><ldiv><marker>")
+            next_formula = body.find("<formula><![CDATA[")
+            if end < 0 or next_formula < end:
+                continue
+            boundary = body[end:next_formula]
+            if not re.fullmatch(
+                r"</formula><ldiv><marker>[^<>]+</marker></ldiv>"
+                r'(?:<location value="[0-9]+"/>){4}[^<]*(?:<formula>[^<]*</formula>[^<]*)*',
+                boundary,
+            ):
+                continue
+            cut = match.start() + end
+            parts.extend((fragment[start:cut], "]]>"))
+            start = cut
+        return "".join([*parts, fragment[start:]]) if parts else fragment
+
+    @staticmethod
+    def _close_doclang_picture_captions(fragment: str) -> str:
+        stack: list[str] = []
+        parts: list[str] = []
+        start = 0
+        for match in _DOCLANG_TAG_RE.finditer(fragment):
+            name = match.group("name")
+            if name is None or match.group().endswith("/>"):
+                continue
+            if not match.group("closing"):
+                stack.append(name)
+                continue
+            if name == "picture" and stack[-2:] == ["picture", "caption"]:
+                parts.extend((fragment[start : match.start()], "</caption>"))
+                start = match.start()
+                stack.pop()
+            if not stack or stack.pop() != name:
+                return fragment
+
+        if stack or not parts:
+            return fragment
+        parts.append(fragment[start:])
+        return "".join(parts)
 
     @staticmethod
     def _scale_doclang_to_page(document: DoclingDocument, page: Page) -> None:
