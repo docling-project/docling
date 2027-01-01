@@ -274,10 +274,11 @@ _ROMAN_NUMERALS: Final[tuple[tuple[int, str], ...]] = (
 )
 
 _RUN_TEXT_XPATH: Final = etree.XPath(
-    "w:br | w:cr | w:noBreakHyphen | w:ptab | w:t | w:tab | w:sym",
+    "w:br | w:cr | w:noBreakHyphen | w:ptab | w:t | w:tab | w:sym"
+    " | w:fldChar[w:ffData]",
     namespaces=_OOXML_NAMESPACES,
 )
-"""Run children that hold text: python-docx ``Run.text`` plus ``w:sym``."""
+"""Run children that hold text: python-docx ``Run.text``, symbols and form fields."""
 
 # The XPath expressions below run once per body element, paragraph or run.
 # `element.xpath(...)` compiles its expression on every call, so they are
@@ -370,11 +371,47 @@ def _get_sym_text(sym: BaseOxmlElement) -> str:
     return char
 
 
-def _get_run_text(run: Run) -> str:
-    """Return the text of a run, including its ``w:sym`` characters.
+def _get_form_field_text(field_char: BaseOxmlElement) -> str:
+    """Return what Word shows for a legacy check box or drop-down form field.
 
-    python-docx ``Run.text`` skips ``w:sym``, so these characters are lost.
-    Text set in the Symbol font is mapped to Unicode.
+    Word keeps the answer in the field settings (``w:ffData``), not in a run of
+    text. Text form fields do have such a run, so they need no handling here.
+
+    Args:
+        field_char: The ``w:fldChar`` oxml element with the field settings.
+
+    Returns:
+        A check box symbol, the selected drop-down entry, or an empty string.
+    """
+    checkbox = field_char.find(f"{_W_NS_CLARK}ffData/{_W_NS_CLARK}checkBox")
+    if checkbox is not None:
+        checked = checkbox.find(f"{_W_NS_CLARK}checked")
+        if checked is None:
+            checked = checkbox.find(f"{_W_NS_CLARK}default")
+        if checked is None or checked.get(f"{_W_NS_CLARK}val") in {"0", "false", "off"}:
+            return "☐"
+        return "☒"
+
+    dropdown = field_char.find(f"{_W_NS_CLARK}ffData/{_W_NS_CLARK}ddList")
+    if dropdown is not None:
+        selected = dropdown.find(f"{_W_NS_CLARK}result")
+        if selected is None:
+            selected = dropdown.find(f"{_W_NS_CLARK}default")
+        index = "0" if selected is None else selected.get(f"{_W_NS_CLARK}val")
+        # Compared as text: the document can hold an invalid or too large index.
+        for position, entry in enumerate(dropdown.iter(f"{_W_NS_CLARK}listEntry")):
+            if str(position) == index:
+                return entry.get(f"{_W_NS_CLARK}val", "")
+
+    return ""
+
+
+def _get_run_text(run: Run) -> str:
+    """Return the text of a run, including its symbols and form field answers.
+
+    python-docx ``Run.text`` skips ``w:sym`` and the settings of legacy form
+    fields, so this content is lost. Text set in the Symbol font is mapped to
+    Unicode.
 
     Args:
         run: The docx Run object.
@@ -387,6 +424,8 @@ def _get_run_text(run: Run) -> str:
     for child in _RUN_TEXT_XPATH(run._r):
         if child.tag == f"{_W_NS_CLARK}sym":
             parts.append(_get_sym_text(child))
+        elif child.tag == f"{_W_NS_CLARK}fldChar":
+            parts.append(_get_form_field_text(child))
         elif symbol_font and child.tag == f"{_W_NS_CLARK}t":
             parts.append("".join(map(_map_symbol_font_char, str(child))))
         else:
@@ -1764,13 +1803,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _has_paragraph_text(element: BaseOxmlElement) -> bool:
-        """Include symbols and native equations when checking for paragraph text."""
+        """Check for text, including symbols, form fields and native equations."""
         if element.find(".//w:t", namespaces=_OOXML_NAMESPACES) is not None:
             return True
         # A text box has its own paragraphs, which are walked separately.
         return any(
             next(node.iterancestors(qn("w:p")), None) is element
-            for node in element.iter(qn("w:sym"), f"{OMML_NS}oMath")
+            for node in element.iter(
+                qn("w:sym"), qn("w:checkBox"), qn("w:ddList"), f"{OMML_NS}oMath"
+            )
         )
 
     def _walk_optional_container(
