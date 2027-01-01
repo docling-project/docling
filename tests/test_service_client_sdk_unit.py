@@ -2610,6 +2610,31 @@ def test_429_without_retry_after_header_does_not_retry() -> None:
     assert call_count == 1
 
 
+@pytest.mark.parametrize("status_code", [429, 503])
+@pytest.mark.parametrize("retry_after", ["NaN", "inf", "-inf", "1e309"])
+def test_non_finite_retry_after_does_not_retry(
+    monkeypatch: pytest.MonkeyPatch, status_code: int, retry_after: str
+) -> None:
+    sleep_calls: list[float] = []
+    monkeypatch.setattr(client_module.time, "sleep", sleep_calls.append)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status_code, headers={"Retry-After": retry_after})
+
+    with DoclingServiceClient(url=TEST_BASE_URL) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        response = client._request_with_retry(
+            method="POST", path="/v1/convert/source/async", retries=1
+        )
+
+    assert response.status_code == status_code
+    assert len(requests) == 1
+    assert sleep_calls == []
+
+
 def test_retry_after_http_date_with_unknown_timezone_does_not_crash() -> None:
     # RFC 7231 mandates GMT, but non-conformant servers/proxies emit dates with
     # an unknown timezone ("-0000"), which email.utils parses to a naive
@@ -2908,6 +2933,38 @@ async def test_429_with_retry_after_header_retries_async(
 
     assert response.status_code == 200
     assert sleep_calls == [5.0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status_code", [429, 503])
+@pytest.mark.parametrize("retry_after", ["NaN", "inf", "-inf", "1e309"])
+async def test_non_finite_retry_after_does_not_retry_async(
+    monkeypatch: pytest.MonkeyPatch, status_code: int, retry_after: str
+) -> None:
+    sleep_calls: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_calls.append(delay)
+
+    monkeypatch.setattr(async_module.asyncio, "sleep", fake_sleep)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status_code, headers={"Retry-After": retry_after})
+
+    client = _ASYNC_CLIENT(url=TEST_BASE_URL)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
+        response = await client._request_with_retry_using_client(
+            async_client=transport,
+            method="POST",
+            path="/v1/convert/source/async",
+            retries=1,
+        )
+
+    assert response.status_code == status_code
+    assert len(requests) == 1
+    assert sleep_calls == []
 
 
 @pytest.mark.anyio
