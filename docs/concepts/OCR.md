@@ -305,6 +305,23 @@ from docling.datamodel.pipeline_options import RapidOcrOptions
 options = RapidOcrOptions(detect_orientation=True)
 ```
 
+### RapidOCR recognition batch
+
+RapidOCR can read several text lines in one recognition batch. It then pads each line with empty
+pixels to the width of the widest line in the batch. The PP-OCRv6 `small` recognizer, which is the
+default, can drop the spaces between words in a padded line, for example `Olanzapine10mg` instead
+of `Olanzapine 10 mg`. Docling therefore sets the batch size to 1, so that RapidOCR reads each line
+at its own width and the text of a line does not depend on the other lines of the page.
+
+To read lines in larger batches, for example on a GPU, set `Rec.rec_batch_num` in
+`rapidocr_params`:
+
+```python
+from docling.datamodel.pipeline_options import RapidOcrOptions
+
+options = RapidOcrOptions(rapidocr_params={"Rec.rec_batch_num": 6})
+```
+
 
 ## EasyOCR
 

@@ -134,3 +134,18 @@ def test_e2e_conversions():
                 generate=GENERATE_V2,
                 fuzzy=True,
             )
+
+
+def test_rapidocr_keeps_word_spaces_in_short_lines():
+    """RapidOCR keeps the spaces of the short lines on a page that also has long lines.
+
+    RapidOCR pads the lines of a recognition batch to the widest line, and the default
+    recognizer drops spaces from the padded lines (docling#2887).
+    """
+    pdf_path = Path("./tests/data/ocr/sources/scanned_mixed_line_widths.pdf")
+    converter = get_converter(ocr_options=RapidOcrOptions(mode=OcrMode.FULL_PAGE))
+
+    text = converter.convert(pdf_path).document.export_to_markdown()
+
+    assert "Discharge report of 12 March 2024" in text
+    assert "Medication: Olanzapine 10 mg at night" in text
