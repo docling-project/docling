@@ -3063,6 +3063,30 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.level -= 1
 
     @contextmanager
+    def _use_container(self, container: DocItem | GroupItem) -> Iterator[None]:
+        """Set a container as the current parent, one hierarchy level down.
+
+        A heading in the container moves the hierarchy level. If the container is
+        still open on exit, the level of the container's parent is restored. If a
+        heading closed the container, the content after it stays below that heading,
+        which keeps the reading order.
+
+        Args:
+            container: The item to use as parent for the content.
+        """
+        original_level = self.level
+        self.parents[original_level + 1] = container
+        self.level += 1
+        try:
+            yield
+        finally:
+            if self.parents[original_level + 1] is container:
+                for key in self.parents:
+                    if key > original_level:
+                        self.parents[key] = None
+                self.level = original_level
+
+    @contextmanager
     def _use_details(self, tag: Tag, doc: DoclingDocument):
         """Create a group with the content of a details tag.
 
@@ -3082,24 +3106,14 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             parent=self.parents[self.level],
             content_layer=self.content_layer,
         )
-        self.parents[self.level + 1] = group
-        self.level += 1
-        try:
+        with self._use_container(group):
             yield group
-        finally:
-            self.parents[self.level + 1] = None
-            self.level -= 1
 
     @contextmanager
     def _use_form_container(self, form_item: DocItem):
         """Create a form container group and set it as the current parent."""
-        self.parents[self.level + 1] = form_item
-        self.level += 1
-        try:
+        with self._use_container(form_item):
             yield None
-        finally:
-            self.parents[self.level + 1] = None
-            self.level -= 1
 
     @contextmanager
     def _use_footer(self, tag: Tag, doc: DoclingDocument):
@@ -3114,18 +3128,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         """
         current_layer = self.content_layer
         self.content_layer = ContentLayer.FURNITURE
-        self.parents[self.level + 1] = doc.add_group(
+        group = doc.add_group(
             name=tag.name,
             label=GroupLabel.SECTION,
             parent=self.parents[self.level],
             content_layer=self.content_layer,
         )
-        self.level += 1
         try:
-            yield None
+            with self._use_container(group):
+                yield None
         finally:
-            self.parents[self.level + 1] = None
-            self.level -= 1
             self.content_layer = current_layer
 
     @contextmanager
