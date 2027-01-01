@@ -46,6 +46,7 @@ class PdfChar:
     # Font size scaled by the text matrix: many PDFs set size 1 and scale the matrix.
     size: float
     horizontal: bool
+    font_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,8 @@ def _read_chars(raw, count: int, pdfium_c) -> list[PdfChar]:
     box = pdfium_c.FS_RECTF()
     matrix = pdfium_c.FS_MATRIX()
     origin_x, origin_y = ctypes.c_double(), ctypes.c_double()
+    font_buffer = ctypes.create_string_buffer(256)
+    font_flags = ctypes.c_int()
     chars: list[PdfChar] = []
     for index in range(count):
         code = pdfium_c.FPDFText_GetUnicode(raw, index)
@@ -159,6 +162,14 @@ def _read_chars(raw, count: int, pdfium_c) -> list[PdfChar]:
         if pdfium_c.FPDFText_GetMatrix(raw, index, matrix):
             size *= math.sqrt(abs(matrix.a * matrix.d - matrix.b * matrix.c))
         angle = float(pdfium_c.FPDFText_GetCharAngle(raw, index))
+        font_length = pdfium_c.FPDFText_GetFontInfo(
+            raw, index, font_buffer, len(font_buffer), ctypes.byref(font_flags)
+        )
+        font_name = (
+            font_buffer.value.decode("utf-8", errors="replace")
+            if 0 < font_length <= len(font_buffer)
+            else ""
+        )
         chars.append(
             PdfChar(
                 text=chr(code),
@@ -170,6 +181,7 @@ def _read_chars(raw, count: int, pdfium_c) -> list[PdfChar]:
                 size=size,
                 horizontal=0 <= angle <= _MAX_HORIZONTAL_ANGLE
                 or abs(angle - 2 * math.pi) <= _MAX_HORIZONTAL_ANGLE,
+                font_name=font_name,
             )
         )
     # A half of a surrogate pair left on its own comes from a broken ToUnicode map.
