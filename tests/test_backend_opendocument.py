@@ -1076,7 +1076,10 @@ def test_odf_nested_list_uses_style_of_outer_list(tmp_path: Path, odf_type: str)
     ]
 
 
-def test_odt_nested_list_without_number_format_stays_a_bullet_list(tmp_path: Path):
+@pytest.mark.parametrize("nested_style", ["", ' text:style-name="Plain"'])
+def test_odt_nested_list_without_number_format_stays_a_bullet_list(
+    tmp_path: Path, nested_style: str
+):
     path = tmp_path / "nested_list_no_number.odt"
     doc = OdfDocument("text")
     doc.body.clear()
@@ -1091,9 +1094,9 @@ def test_odt_nested_list_without_number_format_stays_a_bullet_list(tmp_path: Pat
     )
     doc.body.append(
         Element.from_tag(
-            """<text:list text:style-name="Plain"><text:list-item>
+            f"""<text:list text:style-name="Plain"><text:list-item>
 <text:p>Tools</text:p>
-<text:list><text:list-item><text:p>Hammer</text:p></text:list-item></text:list>
+<text:list{nested_style}><text:list-item><text:p>Hammer</text:p></text:list-item></text:list>
 </text:list-item></text:list>"""
         )
     )
