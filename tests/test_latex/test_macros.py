@@ -812,6 +812,15 @@ def _latex_body_texts(latex_content: str) -> list[str]:
     return [item.text for item in doc.texts if item.content_layer == ContentLayer.BODY]
 
 
+def test_latex_fcolorbox_keeps_only_inline_content():
+    texts = _latex_body_texts(
+        r"\documentclass{article}\usepackage{xcolor}\begin{document}"
+        r"From \fcolorbox{red}{white}{A} to {\fcolorbox{blue}{yellow}{B}}."
+        r"\end{document}"
+    )
+    assert texts == ["From A to B."]
+
+
 def test_latex_newcommand_optional_argument():
     """Use the default of a macro's first argument, or a plain [value]."""
     texts = _latex_body_texts(

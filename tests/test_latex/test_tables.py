@@ -170,6 +170,10 @@ def test_addlinespace_without_optional_argument():
     [
         rb"Ours & \cellcolor{green!25}79.3",
         rb"Ours & \cellcolor[HTML]{EFEFEF}\textbf{79.3}",
+        rb"Ours & \fcolorbox{red}{white}{79.3}",
+        rb"Ours & \fcolorbox[gray]{0.5}{1}{79.3}",
+        rb"Ours & \fcolorbox{red}[gray]{1}{79.3}",
+        rb"Ours & \fcolorbox[gray]{0.5}[RGB]{255,255,255}{\textbf{79.3}}",
         rb"\rowcolor{gray!20} Ours & 79.3",
         rb"\rowcolor[gray]{0.9}[2pt][2pt] Ours & 79.3",
         rb"\arrayrulecolor{gray}\midrule\arrayrulecolor[gray]{0} Ours & 79.3",
