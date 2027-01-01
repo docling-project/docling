@@ -23,6 +23,7 @@ from docling_core.types.doc import (
     ListItem,
     PictureClassificationLabel,
     PictureItem,
+    RichTableCell,
     TableData,
     TableItem,
 )
@@ -1108,6 +1109,39 @@ def test_table_cell_keeps_text_of_wrapped_runs(tmp_path):
         "",
         "Two paragraphs",
         "First\nJane Doe",
+    ]
+
+
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        '<w:ins {ns} w:id="{col}" w:author="Reviewer">{run}</w:ins>',
+        '<w:smartTag {ns} w:uri="urn:test" w:element="City">{run}</w:smartTag>',
+        '<w:customXml {ns} w:element="City">{run}</w:customXml>',
+        '<w:fldSimple {ns} w:instr=" MERGEFIELD City ">{run}</w:fldSimple>',
+    ],
+    ids=["ins", "smartTag", "customXml", "fldSimple"],
+)
+def test_table_cell_keeps_formatting_of_wrapped_runs(
+    tmp_path: Path, wrapper: str
+) -> None:
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    document = Document()
+    table = document.add_table(rows=1, cols=2)
+    for col, properties in enumerate(["<w:rPr><w:b/></w:rPr>", ""]):
+        paragraph = table.cell(0, col).paragraphs[0]
+        run = f"<w:r>{properties}<w:t>Paris</w:t></w:r>"
+        paragraph._p.append(parse_xml(wrapper.format(ns=ns, col=col, run=run)))
+
+    doc = _convert_built(document, tmp_path)
+
+    bold, plain = doc.tables[0].data.table_cells
+    assert isinstance(bold, RichTableCell)
+    assert not isinstance(plain, RichTableCell)
+    row = doc.export_to_markdown().splitlines()[0]
+    assert [cell.strip() for cell in row.strip("|").split("|")] == [
+        "**Paris**",
+        "Paris",
     ]
 
 
