@@ -167,6 +167,7 @@ MACROS_IGNORED = frozenset(
         "midrule",
         "bottomrule",
         "specialrule",
+        "addlinespace",
         "rule",
         # Table colors, dropped for the same reason.
         "cellcolor",
