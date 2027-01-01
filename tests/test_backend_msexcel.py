@@ -29,6 +29,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.chart.pivot import PivotSource
 from openpyxl.comments import Comment
+from openpyxl.packaging.relationship import Relationship
 from openpyxl.pivot.cache import (
     CacheDefinition,
     CacheField,
@@ -40,7 +41,9 @@ from openpyxl.pivot.fields import Number, Text
 from openpyxl.pivot.record import Record, RecordList
 from openpyxl.pivot.table import Location, TableDefinition
 from openpyxl.styles.numbers import BUILTIN_FORMATS
+from openpyxl.workbook.external_link.external import ExternalLink
 from openpyxl.worksheet.merge import MergedCellRange
+from openpyxl.xml.constants import REL_NS
 from PIL import Image
 
 from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
@@ -980,6 +983,53 @@ def test_invalid_pivot_table_is_still_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(DocumentLoadError):
         _load_backend_sheet(path)
+
+
+@pytest.mark.parametrize("link_type", ["dde", "workbook_with_empty_cache"])
+def test_external_links_are_not_read(
+    tmp_path: Path, opened_members: list[str], link_type: str
+) -> None:
+    path = tmp_path / "external-link.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Region", "Sales"])
+    sheet.append(["East", "=[1]Data!A1"])
+    link = ExternalLink()
+    link.file_link = Relationship(
+        Id="rId1", type="externalLinkPath", Target="source.xlsx", TargetMode="External"
+    )
+    workbook._external_links.append(link)
+    workbook.save(path)
+    # openpyxl cannot save the result of a formula.
+    _rewrite_sheet_xml(path, "<v></v>", "<v>10</v>")
+
+    if link_type == "dde":
+        link_xml = '<ddeLink ddeService="Excel" ddeTopic="Prices"/>'
+        _drop_member(path, "xl/externalLinks/_rels/externalLink1.xml.rels")
+    else:
+        link_xml = (
+            f'<externalBook xmlns:r="{REL_NS}" r:id="rId1">'
+            '<sheetNames><sheetName val="Data"/></sheetNames>'
+            "<sheetDataSet/></externalBook>"
+        )
+    # openpyxl writes the empty link as a self-closing externalLink element.
+    _rewrite_sheet_xml(
+        path,
+        "/>",
+        f">{link_xml}</externalLink>",
+        sheet_part="xl/externalLinks/externalLink1.xml",
+    )
+
+    opened_members.clear()
+    doc = get_converter().convert(path).document
+
+    [table] = doc.tables
+    assert [[cell.text for cell in row] for row in table.data.grid] == [
+        ["Region", "Sales"],
+        ["East", "10"],
+    ]
+    assert "xl/worksheets/sheet1.xml" in opened_members
+    assert [name for name in opened_members if "externalLinks" in name] == []
 
 
 def test_whole_sheet_merged_range_is_clipped_to_data(tmp_path: Path) -> None:
