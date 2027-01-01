@@ -11,7 +11,12 @@ from docling.backend.abstract_backend import (
     AbstractDocumentBackend,
     PaginatedDocumentBackend,
 )
-from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    DocumentStream,
+    FailureCategory,
+    InputFormat,
+)
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import PipelineOptions
 from docling.document_converter import ConversionError, DocumentConverter, FormatOption
@@ -178,6 +183,31 @@ def test_convert_all_unreachable_url_does_not_abort_batch(
     statuses = {res.input.file.name: res.status for res in results}
     assert statuses["ok.md"] == ConversionStatus.SUCCESS
     assert statuses["missing.pdf"] == ConversionStatus.FAILURE
+
+
+@pytest.mark.parametrize("name", ["missing.pdf", "folder.pdf"])
+def test_convert_all_unreadable_path_does_not_abort_batch(
+    converter: DocumentConverter, tmp_path: Path, name: str
+):
+    """A local path that cannot be read must not fail its siblings in the batch."""
+    (tmp_path / "folder.pdf").mkdir()
+    ok = tmp_path / "ok.md"
+    ok.write_text("# Hello", encoding="utf-8")
+
+    results = list(converter.convert_all([tmp_path / name, ok], raises_on_error=False))
+
+    assert [(res.input.file.name, res.status) for res in results] == [
+        (name, ConversionStatus.FAILURE),
+        ("ok.md", ConversionStatus.SUCCESS),
+    ]
+    assert results[0].errors[0].category == FailureCategory.SOURCE_UNAVAILABLE
+
+
+def test_convert_missing_path_with_exception(
+    converter: DocumentConverter, tmp_path: Path
+):
+    with pytest.raises(ConversionError, match=r"missing\.pdf"):
+        converter.convert(tmp_path / "missing.pdf", raises_on_error=True)
 
 
 def test_convert_no_pipeline_wout_exception():
