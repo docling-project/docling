@@ -217,6 +217,9 @@ def test_guess_input_format_uses_docling_extension_map() -> None:
         assert client._guess_input_format("doc.asc") == InputFormat.ASCIIDOC
         assert client._guess_input_format("subtitles.vtt") == InputFormat.VTT
         assert client._guess_input_format("archive.tar.gz") == InputFormat.METS_GBS
+        assert client._guess_input_format("report.dclg.xml") == InputFormat.XML_DOCLANG
+        assert client._guess_input_format("report.DCLG.XML") == InputFormat.XML_DOCLANG
+        assert client._guess_input_format("article.xml") == InputFormat.XML_JATS
 
 
 def test_result_404_after_failed_status_raises_conversion_error() -> None:
