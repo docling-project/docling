@@ -62,7 +62,7 @@ try:
         XmlUtil,
     )
     from arelle.ModelDocument import Type
-    from arelle.ModelDtsObject import ModelConcept
+    from arelle.ModelDtsObject import ModelConcept, ModelType
     from arelle.ModelInstanceObject import ModelContext
     from arelle.ModelXbrl import ModelXbrl
 
@@ -202,6 +202,25 @@ def _warn_unresolved_facts(model: ModelXbrl) -> None:
             " catalog needs the extension taxonomy files next to it),"
             " `enable_remote_fetch` and `source_uri`."
         )
+
+
+def _is_text_block_type(concept_type: ModelType | None) -> bool:
+    """Return whether a concept type is or derives from ``textBlockItemType``."""
+    pending: list[ModelType] = [concept_type] if concept_type is not None else []
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.name == "textBlockItemType":
+            return True
+        derived_from = current.typeDerivedFrom
+        if isinstance(derived_from, list):
+            pending.extend(base for base in derived_from if base is not None)
+        elif derived_from is not None:
+            pending.append(derived_from)
+    return False
 
 
 def _period_text(context: ModelContext | None) -> str:
@@ -632,8 +651,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 continue
             if (
                 self._html_backend is None
-                and fact.concept.type is not None
-                and fact.concept.type.name == "textBlockItemType"
+                and _is_text_block_type(fact.concept.type)
                 and fact.value
             ):
                 content = re.sub(r"\s+", " ", fact.value).strip()
