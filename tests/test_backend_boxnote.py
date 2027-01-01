@@ -147,6 +147,32 @@ def test_list_item_text_keeps_boundary_before_rich_paragraph():
     assert doc.export_to_markdown() == "- Intro\n\n  more **x** y"
 
 
+@pytest.mark.parametrize("level", [1, 2])
+@pytest.mark.parametrize(
+    "second_href", ["https://example.org/guide", "https://example.org/other", None]
+)
+def test_heading_keeps_only_a_link_shared_by_all_runs(
+    level: int, second_href: str | None
+) -> None:
+    href = "https://example.org/guide"
+    payload = _linked_paragraph(href)
+    heading = payload["doc"]["content"][0]
+    heading.update(type="heading", attrs={"level": level})
+    marks = [{"type": "strong"}]
+    if second_href:
+        marks.append({"type": "link", "attrs": {"href": second_href}})
+    heading["content"].append({"type": "text", "text": " here", "marks": marks})
+
+    doc = get_converter().convert(_boxnote_stream(payload)).document
+
+    assert doc.texts[0].text == "click here"
+    if second_href == href:
+        assert str(doc.texts[0].hyperlink) == href
+        assert f"[click here]({href})" in doc.export_to_markdown()
+    else:
+        assert doc.texts[0].hyperlink is None
+
+
 def test_safe_hyperlink_is_kept():
     doc = (
         get_converter()

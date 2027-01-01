@@ -395,14 +395,16 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
     def _collapse(self, content: list[dict]) -> _Run:
         """Reduce inline content to a single run.
 
-        Headings and list items take one formatting and one hyperlink, so a
-        single styled span keeps its style and a mixed span falls back to plain
-        joined text.
+        A single span keeps its style. Joined spans can keep a hyperlink
+        only when it covers the entire text and has the same target.
         """
         runs = self._runs(content)
         if len(runs) == 1:
             return runs[0]
-        return "".join(text for text, _, _ in runs), None, None
+        hyperlink = runs[0][2] if runs else None
+        if any(link != hyperlink for _, _, link in runs):
+            hyperlink = None
+        return "".join(text for text, _, _ in runs), None, hyperlink
 
     def _runs(self, content: list[dict]) -> list[_Run]:
         runs: list[_Run] = []
