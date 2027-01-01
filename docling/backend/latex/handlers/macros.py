@@ -40,6 +40,7 @@ from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
 from docling.backend.latex.utils.latex_context import (
+    INLINE_CODE_MACRO,
     LATEX_CONTEXT_DB,
     VERBATIM_PATTERN,
     alias_target,
@@ -1193,6 +1194,9 @@ class MacroHandlerMixin:
         for idx in range(len(arg_values), 0, -1):
             placeholder = f"#{idx}"
             value = arg_values[idx - 1]
+            if INLINE_CODE_MACRO.search(value):
+                # Braces tell the parser that the code is escaped for an argument.
+                value = f"{{{value}}}"
             length = len(expansion) + expansion.count(placeholder) * (
                 len(value) - len(placeholder)
             )
