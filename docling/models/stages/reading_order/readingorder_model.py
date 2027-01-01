@@ -1110,14 +1110,18 @@ class ReadingOrderModel:
         conv_res: ConversionResult,
         *,
         time_budget_s: float | None = None,
+        record_timeout_error: bool = True,
     ) -> DoclingDocument:
         """Assemble the document in reading order.
 
-        `time_budget_s` is the remaining document processing budget in
-        seconds, derived from the pipeline's `document_timeout`. Page
+        `time_budget_s` bounds page separator extraction in seconds. Page
         separator extraction aborts once the budget is exhausted; affected
-        pages fall back to the pre-separator reading order and a TIMEOUT
-        error is recorded on the conversion result.
+        pages fall back to the pre-separator reading order. When
+        `record_timeout_error` is true (the default, used when the budget
+        comes from `document_timeout`), a TIMEOUT error is also recorded on
+        the conversion result; when false (used for a tighter per-stage
+        `reading_order_separator_timeout`), only a warning is logged so the
+        conversion status and downstream enrichment are unaffected.
         """
         with TimeRecorder(conv_res, "reading_order", scope=ProfilingScope.DOCUMENT):
             page_elements = self._assembled_to_readingorder_elements(conv_res)
@@ -1131,9 +1135,11 @@ class ReadingOrderModel:
                     if time_budget_s is not None
                     else None
                 )
+                ran_page = False
                 for page in conv_res.pages:
                     if page.size is None:
                         continue
+                    ran_page = True
                     time_limit_s = (
                         deadline - time.monotonic() if deadline is not None else None
                     )
@@ -1147,22 +1153,36 @@ class ReadingOrderModel:
                             time_limit_s=time_limit_s,
                         )
                     )
-                if deadline is not None and time.monotonic() > deadline:
-                    timeout_msg = (
-                        "Document processing timeout: reading-order separator "
-                        "extraction exceeded its time budget. Pages processed "
-                        "after the budget ran out fall back to the "
-                        "pre-separator reading order."
-                    )
-                    _log.warning(timeout_msg)
-                    conv_res.errors.append(
-                        ErrorItem(
-                            component_type=DoclingComponentType.DOC_ASSEMBLER,
-                            module_name="ReadingOrderModel",
-                            error_message=timeout_msg,
-                            category=FailureCategory.TIMEOUT,
+                if (
+                    ran_page
+                    and deadline is not None
+                    and time_budget_s is not None
+                    and time.monotonic() >= deadline
+                ):
+                    if record_timeout_error:
+                        timeout_msg = (
+                            "Document processing timeout: reading-order separator "
+                            "extraction exceeded its time budget. Pages processed "
+                            "after the budget ran out fall back to the "
+                            "pre-separator reading order."
                         )
-                    )
+                        _log.warning(timeout_msg)
+                        conv_res.errors.append(
+                            ErrorItem(
+                                component_type=DoclingComponentType.DOC_ASSEMBLER,
+                                module_name="ReadingOrderModel",
+                                error_message=timeout_msg,
+                                category=FailureCategory.TIMEOUT,
+                            )
+                        )
+                    else:
+                        _log.warning(
+                            "Reading-order separator extraction exceeded its "
+                            "per-stage time budget (%.3fs). Pages processed "
+                            "after the budget ran out fall back to the "
+                            "pre-separator reading order.",
+                            time_budget_s,
+                        )
             assembled_by_ref = {
                 self._element_ref(element): element
                 for element in conv_res.assembled.elements

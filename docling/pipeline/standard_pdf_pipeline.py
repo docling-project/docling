@@ -1189,6 +1189,36 @@ class StandardPdfPipeline(ConvertPipeline):
                 p._backend.unload()
             self._release_parsed_page(p)
 
+    def _resolve_reading_order_separator_budget(
+        self, conv_res: ConversionResult
+    ) -> tuple[float | None, bool]:
+        """Return ``(time_budget_s, record_timeout_error)`` for separator extraction.
+
+        When ``reading_order_separator_timeout`` is unset, preserve the
+        remaining ``document_timeout`` behavior and record a TIMEOUT error on
+        overrun. When ``reading_order_separator_timeout`` is the binding limit,
+        only log a warning and fall back so conversion status and enrichment
+        are unaffected.
+        """
+        doc_budget_s: float | None = None
+        if (
+            self.pipeline_options.document_timeout is not None
+            and conv_res._conversion_deadline is not None
+        ):
+            # Remaining document budget for the reading-order stage, so that
+            # page separator extraction aborts instead of blocking the
+            # conversion once the timeout is exceeded.
+            doc_budget_s = conv_res._conversion_deadline - time.monotonic()
+
+        sep_timeout = self.pipeline_options.reading_order_separator_timeout
+        if sep_timeout is None:
+            return doc_budget_s, True
+        if doc_budget_s is None:
+            return sep_timeout, False
+        if doc_budget_s <= sep_timeout:
+            return max(0.0, doc_budget_s), True
+        return sep_timeout, False
+
     # ---------------------------------------------------------------- assemble
     def _assemble_document(self, conv_res: ConversionResult) -> ConversionResult:
         elements, headers, body = [], [], []
@@ -1201,17 +1231,13 @@ class StandardPdfPipeline(ConvertPipeline):
             conv_res.assembled = AssembledUnit(
                 elements=elements, headers=headers, body=body
             )
-            time_budget_s: float | None = None
-            if (
-                self.pipeline_options.document_timeout is not None
-                and conv_res._conversion_deadline is not None
-            ):
-                # Remaining document budget for the reading-order stage, so
-                # that page separator extraction aborts instead of blocking
-                # the conversion once the timeout is exceeded.
-                time_budget_s = conv_res._conversion_deadline - time.monotonic()
+            time_budget_s, record_timeout_error = (
+                self._resolve_reading_order_separator_budget(conv_res)
+            )
             conv_res.document = self.reading_order_model(
-                conv_res, time_budget_s=time_budget_s
+                conv_res,
+                time_budget_s=time_budget_s,
+                record_timeout_error=record_timeout_error,
             )
             conv_res.document = self.heading_hierarchy_model(conv_res)
             conv_res.document = self.script_position_model(conv_res)
