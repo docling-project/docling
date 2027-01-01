@@ -2146,6 +2146,70 @@ def test_hyperlink_field_keeps_its_target(tmp_path, form):
     )
 
 
+def test_hyperlink_field_without_an_address_stays_plain_text(tmp_path):
+    """A HYPERLINK field can link only to a bookmark, with no address.
+
+    Its result runs stay plain text, like a w:hyperlink without an address.
+    A bare address with target and history switches still links, a simple
+    field without an instruction stays plain, and field characters whose
+    field began in another paragraph do not drop the text after them.
+    """
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+    def run(text: str) -> str:
+        return f"<w:r {w}><w:t>{text}</w:t></w:r>"
+
+    def complex_field(instr: str, text: str) -> list[str]:
+        return [
+            f'<w:r {w}><w:fldChar w:fldCharType="begin"/></w:r>',
+            f'<w:r {w}><w:instrText xml:space="preserve">{instr}</w:instrText></w:r>',
+            f'<w:r {w}><w:fldChar w:fldCharType="separate"/></w:r>',
+            run(text),
+            f'<w:r {w}><w:fldChar w:fldCharType="end"/></w:r>',
+        ]
+
+    doc = Document()
+    bookmark = doc.add_paragraph("Jump ")
+    for xml in complex_field(' HYPERLINK \\l "setup" ', "ahead"):
+        bookmark._p.append(parse_xml(xml))
+    bare = doc.add_paragraph("Open ")
+    instruction = ' HYPERLINK https://example.com/guide \\t "_blank" \\h '
+    escaped = instruction.replace('"', "&quot;")
+    bare._p.append(
+        parse_xml(f'<w:fldSimple {w} w:instr="{escaped}">{run("guide")}</w:fldSimple>')
+    )
+    plain = doc.add_paragraph("Keep ")
+    plain._p.append(parse_xml(f"<w:fldSimple {w}>{run('plain')}</w:fldSimple>"))
+    stray = doc.add_paragraph()
+    for kind in ("separate", "end"):
+        stray._p.append(
+            parse_xml(f'<w:r {w}><w:fldChar w:fldCharType="{kind}"/></w:r>')
+        )
+    stray.add_run("kept")
+    home = doc.add_paragraph("Go ")
+    for xml in complex_field(' HYPERLINK "https://example.com/home" \\l ', "home"):
+        home._p.append(parse_xml(xml))
+
+    result = _convert_built(doc, tmp_path)
+
+    links = [
+        (item.text, str(item.hyperlink))
+        for item, _ in result.iterate_items()
+        if isinstance(item, TextItem) and item.hyperlink is not None
+    ]
+    assert links == [
+        ("guide", "https://example.com/guide"),
+        ("home", "https://example.com/home"),
+    ]
+    assert result.export_to_markdown() == (
+        "Jump ahead\n\n"
+        "Open [guide](https://example.com/guide)\n\n"
+        "Keep plain\n\n"
+        "kept\n\n"
+        "Go [home](https://example.com/home)"
+    )
+
+
 def test_trailing_whitespace_run_keeps_paragraph_formatting(tmp_path):
     """A whitespace-only trailing run must not overwrite the paragraph's formatting.
 
