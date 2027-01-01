@@ -1827,6 +1827,59 @@ def test_jats_mixed_citation_keeps_inline_styling():
     ]
 
 
+_ELEMENT_VERSION = (
+    "<element-citation><name><surname>Smith</surname><given-names>J</given-names>"
+    "</name><name><surname>Lee</surname><given-names>K</given-names></name>"
+    "<article-title>On things</article-title><source>Nature</source>"
+    "<year>2020</year><volume>5</volume><fpage>1</fpage>"
+    '<pub-id pub-id-type="doi">10.5555/things</pub-id></element-citation>'
+)
+_MIXED_VERSION = (
+    "<mixed-citation>Smith, J. et al. On things. Nature 5, 1 (2020).</mixed-citation>"
+)
+
+
+@pytest.mark.parametrize(
+    ("versions", "expected"),
+    [
+        (
+            _ELEMENT_VERSION + _MIXED_VERSION,
+            "Smith J, Lee K. On things. Nature 5:1 (2020). DOI: 10.5555/things",
+        ),
+        (
+            _MIXED_VERSION + _ELEMENT_VERSION,
+            "Smith J, Lee K. On things. Nature 5:1 (2020). DOI: 10.5555/things",
+        ),
+        (
+            _MIXED_VERSION + "<mixed-citation>Smith, J. Über Dinge.</mixed-citation>",
+            "Smith, J. et al. On things. Nature 5, 1 (2020).",
+        ),
+        (
+            "<element-citation/>" + _MIXED_VERSION,
+            "Smith, J. et al. On things. Nature 5, 1 (2020).",
+        ),
+    ],
+    ids=[
+        "element-then-mixed",
+        "mixed-then-element",
+        "mixed-in-two-languages",
+        "empty-element",
+    ],
+)
+def test_jats_citation_alternatives_give_one_reference(versions: str, expected: str):
+    """Versions of one citation are one list item, and the next reference stays."""
+    doc = convert_jats_body(
+        f"<ref-list><ref><citation-alternatives>{versions}</citation-alternatives>"
+        "</ref><ref><mixed-citation>Roe R. Next work. 2021.</mixed-citation></ref>"
+        "</ref-list>"
+    )
+
+    assert _citation_runs(doc) == [
+        [(expected, None)],
+        [("Roe R. Next work. 2021.", None)],
+    ]
+
+
 @pytest.mark.parametrize(
     ("contrib", "expected"),
     [

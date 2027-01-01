@@ -1756,6 +1756,19 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 new_parent = doc.add_group(
                     parent=new_parent, label=GroupLabel.LIST, name="list"
                 )
+            elif child.tag == "citation-alternatives":
+                # The children are versions of one citation, so keep only one. The
+                # mixed version can omit authors and identifiers that the element
+                # version has.
+                element = child.find("element-citation")
+                mixed = child.find("mixed-citation")
+                text = "" if element is None else self._parse_element_citation(element)
+                if text:
+                    self._add_citation(doc, parent, text)
+                    stop_walk = True
+                elif mixed is not None:
+                    self._add_mixed_citation(doc, parent, mixed)
+                    stop_walk = True
             elif child.tag == "element-citation":
                 text = self._parse_element_citation(child)
                 self._add_citation(doc, parent, text)
