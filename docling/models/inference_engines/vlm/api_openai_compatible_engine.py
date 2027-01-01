@@ -33,6 +33,11 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
+# Stop strings that are also part of the expected document. OpenAI-compatible
+# servers leave the matched stop sequence out of the reply, so sending these
+# would cut off the closing tag that the response parser requires.
+_DOCUMENT_CLOSING_TAGS = frozenset({"</doclang>"})
+
 
 class ApiVlmEngine(BaseVlmEngine):
     """API engine for VLM inference via remote services.
@@ -163,8 +168,13 @@ class ApiVlmEngine(BaseVlmEngine):
                 api_params.pop("max_tokens", None)
 
             # Add stop strings only if user hasn't provided a stop param
-            if input_data.stop_strings and "stop" not in self.user_params:
-                api_params["stop"] = input_data.stop_strings
+            stop_strings = [
+                stop
+                for stop in input_data.stop_strings
+                if stop not in _DOCUMENT_CLOSING_TAGS
+            ]
+            if stop_strings and "stop" not in self.user_params:
+                api_params["stop"] = stop_strings
             # Extract custom stopping criteria using shared utility
             custom_stoppers = extract_generation_stoppers(
                 input_data.extra_generation_config

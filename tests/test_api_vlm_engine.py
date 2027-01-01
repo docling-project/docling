@@ -217,3 +217,20 @@ def test_api_vlm_engine_forwards_per_stage_sampling(
     assert captured_api_call["repetition_penalty"] == expected_penalty
     assert captured_api_call["top_k"] == 50
     assert captured_api_call["skip_special_tokens"] is False
+
+
+def test_api_vlm_engine_does_not_send_doclang_closing_tag_as_stop(
+    captured_api_call,
+) -> None:
+    """A server cuts the reply before a stop string, losing the tag (#6015)."""
+    engine = ApiVlmEngine(
+        enable_remote_services=True,
+        options=ApiVlmEngineOptions(engine_type=VlmEngineType.API, url=_API_URL),
+    )
+
+    engine.predict_batch([_make_input(stop_strings=["</doclang>", "<|end_of_text|>"])])
+    assert captured_api_call["stop"] == ["<|end_of_text|>"]
+
+    captured_api_call.clear()
+    engine.predict_batch([_make_input(stop_strings=["</doclang>"])])
+    assert "stop" not in captured_api_call
