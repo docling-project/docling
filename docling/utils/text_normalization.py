@@ -6,7 +6,10 @@
 import re
 import unicodedata
 from collections.abc import Iterable
+from itertools import pairwise
+from statistics import median
 
+from docling_core.types.doc import BoundingBox
 from docling_core.types.doc.page import TextCell
 
 # Typographic characters replaced by plain equivalents.
@@ -61,6 +64,100 @@ def cell_text_lines(cells: Iterable[TextCell]) -> list[str]:
         for cell in cells
         if len(cell.text.strip()) > 0
     ]
+
+
+# Upper bound on reconstructed indentation / inter-fragment spacing in code
+# text, so degenerate cell geometry cannot produce unbounded whitespace.
+_MAX_CODE_SPACES = 80
+
+_LEADING_WHITESPACE_RE = re.compile(r"^[ \t]*")
+
+
+def assemble_code_text(cells: Iterable[TextCell]) -> str:
+    """Assemble the text of a code cluster, preserving its line structure.
+
+    Unlike prose, code and verbatim text must not be joined into a single
+    paragraph: line breaks and indentation carry meaning (a ``#`` comment
+    would otherwise swallow the rest of the block). Each cell is one visual
+    line, except that consecutive cells whose vertical extents overlap are
+    fragments of the same line (e.g. syntax-highlighted spans) and are joined
+    left to right with spacing estimated from the gap between them.
+
+    Indentation is recovered from the cell geometry -- the horizontal offset
+    from the cluster's left edge, in units of the median character width --
+    combined with any leading whitespace the extraction kept in the cell
+    text itself, whichever is larger. A blank line is reinserted where the
+    vertical gap between two lines is large enough to hold one.
+    """
+    # (stripped text, explicit indent, bbox) per non-empty cell, in the
+    # order given (cells arrive sorted by source/parser index).
+    entries = []
+    for cell in cells:
+        raw = cell.text.replace("\x02", "-")
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        explicit_indent = len(_LEADING_WHITESPACE_RE.match(raw).group(0).expandtabs(4))
+        entries.append((stripped, explicit_indent, cell.rect.to_bounding_box()))
+
+    if not entries:
+        return ""
+
+    char_widths = [
+        (bbox.r - bbox.l) / len(text) for text, _, bbox in entries if bbox.r > bbox.l
+    ]
+    char_width = median(char_widths) if char_widths else 0.0
+    min_left = min(bbox.l for _, _, bbox in entries)
+    heights = [abs(bbox.b - bbox.t) for _, _, bbox in entries if bbox.b != bbox.t]
+    median_height = median(heights) if heights else 0.0
+
+    def _indent(explicit: int, left: float) -> int:
+        geometric = round((left - min_left) / char_width) if char_width > 0 else 0
+        return min(max(explicit, geometric, 0), _MAX_CODE_SPACES)
+
+    # Group consecutive cells into visual lines by vertical overlap.
+    lines: list[list[tuple[str, int, BoundingBox]]] = []
+    for entry in entries:
+        if lines:
+            prev_bbox = lines[-1][-1][2]
+            bbox = entry[2]
+            lo = max(min(prev_bbox.t, prev_bbox.b), min(bbox.t, bbox.b))
+            hi = min(max(prev_bbox.t, prev_bbox.b), max(bbox.t, bbox.b))
+            smaller_height = min(abs(prev_bbox.b - prev_bbox.t), abs(bbox.b - bbox.t))
+            if smaller_height > 0 and hi - lo >= 0.5 * smaller_height:
+                lines[-1].append(entry)
+                continue
+        lines.append([entry])
+
+    rendered: list[str] = []
+    prev_line_bbox = None
+    for line in lines:
+        line = sorted(line, key=lambda entry: entry[2].l)
+        if prev_line_bbox is not None and median_height > 0:
+            # Distance between the two lines' vertical extents; a gap that
+            # could hold another line of text marks a blank line.
+            gap = max(
+                min(prev_line_bbox.t, prev_line_bbox.b),
+                min(line[0][2].t, line[0][2].b),
+            ) - min(
+                max(prev_line_bbox.t, prev_line_bbox.b),
+                max(line[0][2].t, line[0][2].b),
+            )
+            if gap > median_height:
+                rendered.append("")
+
+        text = " " * _indent(line[0][1], line[0][2].l) + line[0][0]
+        for prev_entry, entry in pairwise(line):
+            gap = entry[2].l - prev_entry[2].r
+            if char_width > 0:
+                spaces = min(max(round(gap / char_width), 0), _MAX_CODE_SPACES)
+            else:
+                spaces = 1 if gap > 0 else 0
+            text += " " * spaces + entry[0]
+        rendered.append(text)
+        prev_line_bbox = line[0][2]
+
+    return normalize_extracted_text("\n".join(rendered))
 
 
 def normalize_arabic_presentation_forms(text: str) -> str:
