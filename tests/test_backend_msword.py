@@ -1442,6 +1442,76 @@ def test_vertical_merge_continues_into_a_wrapped_row(tmp_path):
     assert {"A2", "B2", "C1", "C2"} <= texts
 
 
+def test_tracked_table_row_deletion(tmp_path: Path):
+    data = _convert_table_xml(
+        tmp_path,
+        """
+        <w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc>
+          <w:tc><w:p><w:r><w:t>Qty</w:t></w:r></w:p></w:tc></w:tr>
+        <w:sdt><w:sdtContent>
+          <w:tr><w:trPr><w:del w:id="1" w:author="A"/></w:trPr>
+            <w:tc><w:p><w:r><w:t>Delivery</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>17</w:t></w:r></w:p></w:tc></w:tr>
+        </w:sdtContent></w:sdt>
+        <w:tr><w:trPr><w:ins w:id="2" w:author="A"/></w:trPr>
+          <w:tc><w:p>
+            <w:del w:id="3" w:author="A"><w:r><w:delText>Old</w:delText></w:r></w:del>
+            <w:ins w:id="4" w:author="A"><w:r><w:t>Rent</w:t></w:r></w:ins>
+          </w:p></w:tc>
+          <w:tc><w:p><w:r><w:t>35</w:t></w:r></w:p></w:tc></w:tr>
+        """,
+    )
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["Item", "Qty"],
+        ["Rent", "35"],
+    ]
+
+
+@pytest.mark.parametrize("deleted", [1, 2])
+def test_tracked_row_deletion_in_vertical_merge(tmp_path: Path, deleted: int):
+    doc = Document()
+    table = doc.add_table(rows=4, cols=3)
+    table.cell(0, 0).text = "Region"
+    table.cell(1, 0).merge(table.cell(3, 1)).text = "North"
+    for i, row in enumerate(table.rows):
+        row.cells[2].text = str(i)
+    mark = OxmlElement("w:del")
+    mark.set(qn("w:id"), "1")
+    mark.set(qn("w:author"), "A")
+    table.rows[deleted]._tr.get_or_add_trPr().append(mark)
+    path = tmp_path / "merged.docx"
+    doc.save(path)
+
+    data = get_converter().convert(path).document.tables[0].data
+    assert [row[2].text for row in data.grid] == [
+        str(i) for i in range(4) if i != deleted
+    ]
+    assert data.grid[0][0].row_span == 1
+    merged = data.grid[1][0]
+    assert (merged.row_span, merged.col_span) == (2, 2)
+    assert merged.text == ("" if deleted == 1 else "North")
+
+
+def test_all_nested_table_rows_deleted(tmp_path: Path):
+    doc = Document()
+    outer = doc.add_table(rows=2, cols=2)
+    outer.cell(0, 0).text = "Keep"
+    inner = outer.cell(1, 0).add_table(rows=1, cols=1)
+    inner.cell(0, 0).text = "Cancelled"
+    mark = OxmlElement("w:del")
+    mark.set(qn("w:id"), "1")
+    mark.set(qn("w:author"), "A")
+    inner.rows[0]._tr.get_or_add_trPr().append(mark)
+    path = tmp_path / "nested.docx"
+    doc.save(path)
+
+    result = get_converter().convert(path).document
+    assert len(result.tables) == 1
+    assert result.tables[0].data.grid[0][0].text == "Keep"
+    assert "Cancelled" not in result.export_to_markdown()
+    assert all("Cancelled" not in item.text for item in result.texts)
+
+
 def test_wrapped_row_wider_than_the_declared_grid_widens_the_table(tmp_path):
     """The column count includes a ``w:customXml`` row wider than ``w:tblGrid``.
 
