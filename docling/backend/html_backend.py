@@ -2295,8 +2295,23 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             free_rows += 1
         return free_rows, free_cols
 
+    def _table_in_row(self, table: Tag) -> Tag | None:
+        """Find the first table that starts directly in a visible row, outside a cell."""
+        for child in table.find_all(["tr", *_TABLE_SECTION_TAGS], recursive=False):
+            if not isinstance(child, Tag) or self._is_invisible_tag(child):
+                continue
+            rows = [child] if child.name == "tr" else child("tr", recursive=False)
+            for row in rows:
+                if isinstance(row, Tag):
+                    nested = row.find("table", recursive=False)
+                    if isinstance(nested, Tag) and not self._is_invisible_tag(row):
+                        return nested
+        return None
+
     @staticmethod
-    def _table_rows(element: Tag) -> tuple[int, list[_TableRow]]:
+    def _table_rows(
+        element: Tag, stop: Tag | None = None
+    ) -> tuple[int, list[_TableRow]]:
         """Return the rows of a table that take part in the grid.
 
         A row of the grid is a `<tr>` with cells, and a `<tr>` without cells
@@ -2311,6 +2326,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         Args:
             element: The `<table>` element, with its row groups unwrapped.
+            stop: A table that ends the grid partway through a row.
 
         Returns:
             The number of rows of the grid, and the rows that take part in it.
@@ -2318,6 +2334,10 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
         rows: list[tuple[Tag, list[Tag]]] = []
         for row in element("tr", recursive=False):
             if isinstance(row, Tag):
+                if stop is not None and row is stop.parent:
+                    cells = cast(list[Tag], stop.find_previous_siblings(["td", "th"]))
+                    rows.append((row, cells[::-1]))
+                    break
                 cells = cast(list[Tag], row(["td", "th"], recursive=False))
                 rows.append((row, cells))
         max_rows_without_cells: int = max(sum(1 for _, cells in rows if cells), 1)
@@ -3852,7 +3872,9 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             t.unwrap()
 
     @staticmethod
-    def _table_grid(tag: Tag) -> tuple[int, int, list[_TableRow]]:
+    def _table_grid(
+        tag: Tag, stop: Tag | None = None
+    ) -> tuple[int, int, list[_TableRow]]:
         """Return the size of the grid of a table and the rows it holds.
 
         `_table_rows` decides which rows take part in the grid and which grid
@@ -3862,12 +3884,13 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
 
         Args:
             tag: The `<table>` element.
+            stop: A table that ends the grid partway through a row.
 
         Returns:
             The number of rows, the number of columns, and the rows of the grid.
         """
         HTMLDocumentBackend._unwrap_table_sections(tag)
-        num_rows, table_rows = HTMLDocumentBackend._table_rows(tag)
+        num_rows, table_rows = HTMLDocumentBackend._table_rows(tag, stop)
         grid_row_cell_spans: list[list[tuple[int, int]]] = [[] for _ in range(num_rows)]
         for table_row in table_rows:
             cell_spans: list[tuple[int, int]] = []
@@ -4006,7 +4029,8 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                         added_refs.append(checkbox_ref)
 
         elif tag_name == "table":
-            num_rows, num_cols, table_rows = self._table_grid(tag)
+            nested = self._table_in_row(tag)
+            num_rows, num_cols, table_rows = self._table_grid(tag, nested)
             data_e = TableData(num_rows=num_rows, num_cols=num_cols)
             table_prov = self._make_prov(text="", tag=tag)
             # A <table> may carry its own <caption>; keep it non-recursive so that
@@ -4026,6 +4050,16 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
             self.parse_table_data(
                 tag, doc, docling_table, num_rows, num_cols, table_rows=table_rows
             )
+
+            # Walk the rest after the table without moving headings out of their cells.
+            if nested is not None and nested.parent is not None:
+                following = [
+                    nested,
+                    *nested.next_siblings,
+                    *nested.parent.next_siblings,
+                ]
+                with self._use_table_cell_context():
+                    added_refs.extend(self._walk_nodes(tag, following, doc))
 
         elif tag_name in {"stamp", "signature"}:
             _class_name = PictureClassificationLabel.STAMP.value

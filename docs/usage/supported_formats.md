@@ -41,6 +41,11 @@ and retains the decoder error as its cause.
 For XML format detection, Docling reads a UTF-16 byte-order mark in either
 byte order. The XML backend receives the original bytes.
 
+In HTML, a `<table>` directly inside a `<tr>` ends the outer table and starts
+a separate table. Docling reads the remaining cells and rows as content after
+the tables. Headings in those cells do not turn earlier text into page furniture.
+A table inside a `<td>` or `<th>` stays in its cell.
+
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
 
