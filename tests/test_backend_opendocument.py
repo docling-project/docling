@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import logging
 import sys
+import tracemalloc
 import zipfile
 from datetime import datetime
 from io import BytesIO
@@ -2521,6 +2522,79 @@ def test_ods_repeated_content_is_limited(
     cells = [cell.text for row in tables[0].data.grid for cell in row]
     assert cells == ["A"] * 101 + ["end"]
     assert "max_repeated_cells" in caplog.text
+
+
+def test_ods_many_tables_read_each_row_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that the rows of a sheet are read one time for all of its tables.
+
+    The backend read the full sheet again for each table, so the time was
+    proportional to the number of tables multiplied by the number of rows.
+    """
+    num_tables = 20
+    path = tmp_path / "many_tables.ods"
+    doc = OdfDocument("spreadsheet")
+    doc.body.clear()
+    sheet = Table("Sheet1")
+    for table_idx in range(num_tables):
+        for text in (f"head {table_idx}", f"value {table_idx}"):
+            row = Row()
+            row.append_cell(Cell(text))
+            sheet.append_row(row)
+        # Two empty rows separate the tables.
+        sheet.append_row(Row(width=1, repeated=2))
+    doc.body.append(sheet)
+    doc.save(str(path))
+
+    rows_read = 0
+    traverse = Row.traverse
+
+    def counting_traverse(self, *args, **kwargs):
+        nonlocal rows_read
+        rows_read += 1
+        return traverse(self, *args, **kwargs)
+
+    monkeypatch.setattr(Row, "traverse", counting_traverse)
+    tables = DocumentConverter().convert(path).document.tables
+
+    assert [[cell.text for cell in table.data.table_cells] for table in tables] == [
+        [f"head {idx}", f"value {idx}"] for idx in range(num_tables)
+    ]
+    assert [table.prov[0].bbox.t for table in tables] == [
+        4 * idx for idx in range(num_tables)
+    ]
+    assert rows_read <= 4 * num_tables
+
+
+def test_odt_repeated_cells_are_not_stored(tmp_path: Path):
+    """Test that a text document does not store the copies of a repeated cell.
+
+    Only sheets have a limit on repeated cells. A small text document can declare
+    many copies, so the backend must read them one at a time.
+    """
+    path = tmp_path / "repeated.odt"
+    doc = OdfDocument("text")
+    doc.body.clear()
+    table = Table("Table1")
+    row = Row()
+    row.append_cell(Cell("A"))
+    row.append_cell(Cell(repeated=20_000))
+    table.append_row(row)
+    doc.body.append(table)
+    doc.save(str(path))
+
+    converter = DocumentConverter(allowed_formats=[InputFormat.ODT])
+    tracemalloc.start()
+    try:
+        tables = converter.convert(path).document.tables
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert [cell.text for cell in tables[0].data.table_cells] == ["A"]
+    # The stored copies need more than 7 MB.
+    assert peak < 4_000_000
 
 
 @pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
