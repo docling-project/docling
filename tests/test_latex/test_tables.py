@@ -908,3 +908,46 @@ def test_latex_multirow_with_other_group_content():
 
     text = table.data.table_cells[1].text
     assert "a" in text and "b" in text
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        rb"5\footnote{12 months}",
+        rb"5\footnote[3]{12 months}",
+        rb"5\tablefootnote{12 months}",
+        rb"\textbf{5\footnote{12 months}}",
+        rb"\multicolumn{1}{r}{5\footnote{12 months}}",
+        rb"5\note{12 months}",
+    ],
+    ids=["plain", "numbered", "tablefootnote", "bold", "multicolumn", "custom_macro"],
+)
+def test_latex_table_cell_footnote(cell: bytes):
+    r"""A note in a cell is a footnote of the table, not part of the value.
+
+    `5\footnote{12 months}` gave the cell text `512 months`.
+    """
+    latex_content = (
+        rb"\documentclass{article}\newcommand{\note}[1]{\footnote{#1}}"
+        rb"\begin{document}\begin{tabular}{lr} Plan & Term \\ Basic & "
+        + cell
+        + rb" \\ Pro & 7 \\ \end{tabular}\end{document}"
+    )
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="test.tex",
+    )
+    doc = LatexDocumentBackend(
+        in_doc=in_doc, path_or_stream=BytesIO(latex_content)
+    ).convert()
+
+    table = doc.tables[0]
+    assert [[c.text for c in row] for row in table.data.grid] == [
+        ["Plan", "Term"],
+        ["Basic", "5"],
+        ["Pro", "7"],
+    ]
+    assert [note.resolve(doc).text for note in table.footnotes] == ["12 months"]
+    assert doc.export_to_markdown().endswith("|\n\n12 months")

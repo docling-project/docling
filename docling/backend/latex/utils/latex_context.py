@@ -206,6 +206,7 @@ def _build_context_db() -> Any:
             MacroSpec("rowcolor", "[{[["),
             MacroSpec("rowcolors", "*[{{{"),
             MacroSpec("arrayrulecolor", "[{"),
+            MacroSpec("tablefootnote", "[{"),
             MacroSpec("doublerulesepcolor", "[{"),
         ],
         prepend=True,

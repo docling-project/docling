@@ -54,10 +54,12 @@ _SPAN_MACRO_SPECS: dict[str, tuple[bool, int, int, int]] = {
 class ParsedTable:
     data: TableData
     rich_cells: list[tuple[int, list[Any]]]
+    footnotes: list[str]
 
 
 class TableHelperMixin:
     if TYPE_CHECKING:
+        _cell_footnotes: list[str] | None
 
         def _nodes_to_text(self, nodes: Any) -> str: ...
         def _contains_math(self, nodes: list) -> bool: ...
@@ -246,6 +248,14 @@ class TableHelperMixin:
         else:
             current_cell_nodes.append(n)
 
+    def _cell_text(self, nodes: list[Any], footnotes: list[str]) -> str:
+        """The text of a cell. Its footnotes are added to ``footnotes`` instead."""
+        self._cell_footnotes = footnotes
+        try:
+            return self._nodes_to_text(nodes).strip()
+        finally:
+            self._cell_footnotes = None
+
     def _parse_table(self, node: LatexEnvironmentNode) -> ParsedTable | None:
         # None marks a column that a \multicolumn cell before it covers.
         rows: list[list[tuple[TableCell, int, int, list[Any] | None] | None]] = []
@@ -254,6 +264,7 @@ class TableHelperMixin:
         pending_col_span = 1
         pending_row_span = 1
         has_span_macro = False
+        footnotes: list[str] = []
 
         def set_span(col_span: int, row_span: int) -> None:
             nonlocal pending_col_span, pending_row_span, has_span_macro
@@ -273,7 +284,7 @@ class TableHelperMixin:
             text = (
                 ""
                 if rich_nodes is not None
-                else self._nodes_to_text(current_cell_nodes).strip()
+                else self._cell_text(current_cell_nodes, footnotes)
             )
             cell = TableCell(
                 text=text,
@@ -436,6 +447,7 @@ class TableHelperMixin:
                 num_rows=num_rows, num_cols=num_cols, table_cells=flat_cells
             ),
             rich_cells=rich_cells,
+            footnotes=footnotes,
         )
 
     def _add_rich_table_cells(
