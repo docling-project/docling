@@ -8,7 +8,7 @@ drive the same engine through different front-ends, so everything that is about
 Tesseract itself rather than about either front-end lives here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import langcodes
 
@@ -126,3 +126,30 @@ def parse_tesseract_orientation(orientation: str) -> int:
     parsed = -parsed
     parsed %= 360
     return parsed
+
+
+def reading_score(cells: Iterable[tuple[str, float]]) -> float:
+    """Characters read, each weighted by its word's or line's confidence (0-1).
+
+    Used to compare readings of one region at two orientations: text read the
+    wrong way up comes out as fewer characters at lower confidence. On upright
+    journal scans that OSD called turned, the turned reading scored half the
+    upright one or less.
+
+    Blank text and Tesseract's negative confidence (rows that are not words)
+    count for nothing.
+    """
+    return sum(len(text.strip()) * max(confidence, 0.0) for text, confidence in cells)
+
+
+def choose_orientation(reported: int, upright_score: float, turned_score: float) -> int:
+    """The orientation to keep for a region OSD reported as turned by `reported`.
+
+    OSD's confidence is not calibrated across text density, so instead of
+    trusting it, the region is read both as it is and turned, and the reading
+    that scores higher (see `reading_score`) wins. A tie keeps the region as it
+    is: rotating on a coin flip would only transform it.
+    """
+    if reported == 0:
+        return 0
+    return reported if turned_score > upright_score else 0
