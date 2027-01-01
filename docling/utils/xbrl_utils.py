@@ -18,13 +18,14 @@ _ROOT_TAG_RE: Final = re.compile(
 _IXBRL_NAMESPACE_RE: Final = re.compile(
     rb"""\bxmlns:[\w.-]+\s*=\s*["']http://www\.xbrl\.org/(?:2008|2013)/inlineXBRL["']"""
 )
+_XBRL_ELEMENT_RE: Final = re.compile(r"<(?:[\w.-]+:)?xbrl(?=[\s/>])", re.IGNORECASE)
 
 
 def is_xbrl(content_str: str) -> bool:
     """Return whether a text contains the markers of an XBRL instance document.
 
-    The markers are the 2003 instance namespace and an element name that starts
-    with `<xbrl` (for example `<xbrl` or a prefixed `<xbrli:xbrl`).
+    The markers are the 2003 instance namespace and an `xbrl` element name with
+    an optional namespace prefix (for example, `<xbrl` or `<instance:xbrl>`).
 
     Args:
         content_str: Text to inspect.
@@ -34,7 +35,7 @@ def is_xbrl(content_str: str) -> bool:
     """
     return (
         "http://www.xbrl.org/2003/instance" in content_str
-        and "<xbrl" in content_str.lower()
+        and _XBRL_ELEMENT_RE.search(content_str) is not None
     )
 
 
