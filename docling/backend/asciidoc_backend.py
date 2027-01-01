@@ -1247,7 +1247,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
     #   =========   Section headers
     @staticmethod
     def _is_section_header(line):
-        return re.match(r"^==+\s+", line)
+        # AsciiDoc has at most six "=" marks. A longer run is plain text.
+        return re.match(r"^={2,6}\s+", line)
 
     @staticmethod
     def _parse_section_header(line):
