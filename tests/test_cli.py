@@ -705,6 +705,18 @@ def test_cli_doclang_tasks_rejects_invalid_use(
     assert "format_options" not in captured
 
 
+@pytest.mark.parametrize("args", [[], ["--vlm-model", "granite_docling"]])
+def test_cli_hybrid_error_names_selected_option(tmp_path, monkeypatch, args):
+    source = "./tests/data/pdf/sources/2305.03393v1-pg9.pdf"
+    result, captured = _invoke_cli_with_fake_converter(
+        monkeypatch, [source, *args, "--doclang-hybrid", "--output", str(tmp_path)]
+    )
+
+    assert result.exit_code == 2
+    assert "--doclang-hybrid" in _flatten_error_box(result.output)
+    assert "format_options" not in captured
+
+
 @pytest.mark.parametrize("pipeline", ["standard", "legacy", "native", "asr"])
 def test_cli_vlm_model_rejects_conflicting_pipeline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pipeline: str
