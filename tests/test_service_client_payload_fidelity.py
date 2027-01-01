@@ -248,6 +248,22 @@ def test_pipeline_is_only_sent_when_set(client, recorder, pipeline, expected):
     assert _submitted_options(recorder).get("pipeline") == expected
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_md_traverse_pictures_reaches_the_server(client, recorder, value):
+    """The Markdown opt-in for text inside pictures must go on the wire."""
+    client.submit(
+        SOURCE,
+        options=ConvertDocumentsOptions(md_traverse_pictures=value),
+        target=InBodyTarget(),
+    )
+
+    assert _submitted_options(recorder)["md_traverse_pictures"] is value
+
+
+def test_md_traverse_pictures_defaults_to_false():
+    assert ConvertDocumentsOptions().md_traverse_pictures is False
+
+
 # -- the file-upload route uses a different encoder ----------------------
 
 
