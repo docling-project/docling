@@ -730,10 +730,19 @@ class VlmPipeline(PaginatedPipeline):
         start = text.find("<doclang")
         if start < 0:
             return None
-        end = text.find("</doclang>", start)
-        if end < 0:
-            return None
-        return text[start : end + len("</doclang>")]
+        # Skip a closing tag that is page text inside a CDATA section.
+        pos = start
+        while True:
+            end = text.find("</doclang>", pos)
+            if end < 0:
+                return None
+            cdata_start = text.find("<![CDATA[", pos, end)
+            if cdata_start < 0:
+                return text[start : end + len("</doclang>")]
+            cdata_end = text.find("]]>", cdata_start + len("<![CDATA["))
+            if cdata_end < 0:
+                return None
+            pos = cdata_end + len("]]>")
 
     def _doclang_page_document(
         self, conv_res: ConversionResult, page: Page, predicted_text: str
