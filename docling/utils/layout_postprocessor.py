@@ -6,7 +6,7 @@ import sys
 from collections import defaultdict
 
 from docling_core.types.doc import BoundingBox, DocItemLabel, Size
-from docling_core.types.doc.page import TextCell
+from docling_core.types.doc.page import TextCell, TextCellUnit
 
 from docling.datamodel.base_models import Cluster, Page
 from docling.datamodel.pipeline_options import BaseLayoutPostprocessorOptions
@@ -15,6 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
+from docling.utils.borderless_tables import find_aligned_columns, has_split_lines
 
 _log = logging.getLogger(__name__)
 
@@ -126,6 +127,10 @@ class LayoutPostprocessor:
     WRAPPER_TYPES = CONTAINER_TYPES.union(TABLE_TYPES)
     SPECIAL_TYPES = WRAPPER_TYPES.union({DocItemLabel.PICTURE})
 
+    # Labels the layout model gives to the body and the header of a table that it
+    # did not recognize.
+    BORDERLESS_TABLE_SOURCES = {DocItemLabel.TEXT, DocItemLabel.SECTION_HEADER}
+
     CONFIDENCE_THRESHOLDS = {
         DocItemLabel.CAPTION: 0.5,
         DocItemLabel.FOOTNOTE: 0.5,
@@ -181,6 +186,7 @@ class LayoutPostprocessor:
     def postprocess(self) -> list[Cluster]:
         """Main processing pipeline."""
         self.regular_clusters = self._process_regular_clusters()
+        self.special_clusters += self._find_borderless_tables()
         self.special_clusters = self._process_special_clusters()
 
         # Remove regular clusters that are included in wrappers
@@ -293,6 +299,76 @@ class LayoutPostprocessor:
             clusters = self._remove_overlapping_clusters(clusters, "regular")
 
         return clusters
+
+    def _find_borderless_tables(self) -> list[Cluster]:
+        """Make table clusters from text clusters whose lines are set in columns.
+
+        The text clusters become children of the new tables, as for any other
+        table, so they do not show up as text again.
+        """
+        if self.options.skip_cell_assignment:
+            return []
+
+        structured = [
+            c
+            for c in self.special_clusters
+            if c.confidence >= self.CONFIDENCE_THRESHOLDS[c.label]
+        ]
+        text_clusters = [
+            c
+            for c in self.regular_clusters
+            if c.label in self.BORDERLESS_TABLE_SOURCES
+            and not any(c.bbox.intersection_over_self(s.bbox) > 0 for s in structured)
+        ]
+
+        tables: list[Cluster] = []
+        next_id = (
+            max((c.id for c in self.all_clusters + self.regular_clusters), default=0)
+            + 1
+        )
+        for cluster in text_clusters:
+            if cluster.label != DocItemLabel.TEXT:
+                continue
+            found = find_aligned_columns(self._words_of(cluster))
+            if found is None:
+                continue
+
+            # The layout model often takes the header line for a section header.
+            parts = [cluster]
+            parts += [
+                c
+                for c in text_clusters
+                if c is not cluster and found.fits_header(c.cells)
+            ]
+            tables.append(
+                Cluster(
+                    id=next_id + len(tables),
+                    label=DocItemLabel.TABLE,
+                    bbox=BoundingBox.enclosing_bbox([c.bbox for c in parts]),
+                    confidence=cluster.confidence,
+                )
+            )
+        return tables
+
+    def _words_of(self, cluster: Cluster) -> list[TextCell]:
+        """The words of a cluster whose lines are in pieces, else its own cells.
+
+        A text line cell can run over a narrow gutter, e.g. between a date and a
+        description. Pages with OCR text have no words that match their cells.
+        """
+        parsed_page = self.page.parsed_page
+        if (
+            parsed_page is None
+            or any(cell.from_ocr for cell in cluster.cells)
+            or not has_split_lines(cluster.cells)
+        ):
+            return cluster.cells
+        return (
+            parsed_page.get_cells_in_bbox(
+                cell_unit=TextCellUnit.WORD, bbox=cluster.bbox
+            )
+            or cluster.cells
+        )
 
     def _process_special_clusters(self) -> list[Cluster]:
         special_clusters = [
