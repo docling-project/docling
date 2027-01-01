@@ -49,6 +49,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum, unique
+from fractions import Fraction
 from io import BytesIO, StringIO
 from itertools import pairwise
 from pathlib import Path
@@ -1616,13 +1617,29 @@ class XmlTable:
     http://oasis-open.org/specs/soextblx.dtd
     """
 
+    _COLWIDTH_RE: Final = re.compile(
+        r"^\s*(\d+(?:\.\d*)?|\.\d+|(?=\*))\s*(pt|mm|cm|in|pc|pi|px|em|\*)?\s*$",
+        flags=re.I,
+    )
+    _COLWIDTH_FACTORS: Final[dict[str, Fraction]] = {
+        "": Fraction(1),
+        "pt": Fraction(1),
+        "mm": Fraction(1),
+        "cm": Fraction(72, 1) / Fraction("2.54"),
+        "in": Fraction(72),
+        "pc": Fraction(12),
+        "pi": Fraction(12),
+        "px": Fraction(3, 4),
+        "em": Fraction(12),
+    }
+
     class ColInfo(TypedDict):
         ncols: int
-        colinfo: list[dict]
+        colinfo: list[dict[str, str | None]]
 
     class MinColInfoType(TypedDict):
-        offset: list[int]
-        colwidth: list[int]
+        offset: list[Fraction]
+        colwidth: list[Fraction]
 
     class ColInfoType(MinColInfoType):
         cell_range: list[int]
@@ -1647,6 +1664,27 @@ class XmlTable:
         # script runs of the rich cells, by cell index in the table data
         self._cell_runs: dict[int, _ScriptRuns] = {}
 
+    @classmethod
+    def _parse_colwidth(cls, raw: object) -> Fraction:
+        """Parse an OASIS CALS colwidth attribute into an exact width."""
+        if not isinstance(raw, str) or len(raw) > 64:
+            return Fraction(1)
+        match = cls._COLWIDTH_RE.match(raw)
+        if match is None:
+            return Fraction(1)
+        num_str, unit = match.group(1), (match.group(2) or "").lower()
+        if unit == "*":
+            if not num_str:
+                return Fraction(1)
+            try:
+                return Fraction(num_str)
+            except ValueError:
+                return Fraction(1)
+        try:
+            return Fraction(num_str) * cls._COLWIDTH_FACTORS[unit]
+        except ValueError:
+            return Fraction(1)
+
     def _create_tg_range(self, tgs: list[ColInfo]) -> dict[int, ColInfoType]:
         """Create a unified range along the table groups.
 
@@ -1668,15 +1706,9 @@ class XmlTable:
                 "cell_range": [],
                 "cell_offst": [0],
             }
-            offst = 0
+            offst = Fraction(0)
             for info in tg["colinfo"]:
-                cw = info["colwidth"]
-                cw = re.sub("pt", "", cw, flags=re.I)
-                cw = re.sub("mm", "", cw, flags=re.I)
-                try:
-                    cw = int(cw)
-                except BaseException:
-                    cw = float(cw)
+                cw = self._parse_colwidth(info["colwidth"])
                 colinfo[itg]["colwidth"].append(cw)
                 colinfo[itg]["offset"].append(offst)
                 offst += cw
@@ -1703,17 +1735,16 @@ class XmlTable:
                 min_colinfo["offset"][i + 1] - min_colinfo["offset"][i]
             )
 
-        for itg, col in colinfo.items():
+        for col in colinfo.values():
             i = 1
             range_ = 1
+            last_col_idx = len(col["offset"]) - 1
+            last_min_i = len(min_colinfo["offset"]) - 1
             for min_i in range(1, len(min_colinfo["offset"])):
                 min_offst = min_colinfo["offset"][min_i]
                 offst = col["offset"][i]
                 if min_offst == offst:
-                    if (
-                        len(col["offset"]) == i + 1
-                        and len(min_colinfo["offset"]) > min_i + 1
-                    ):
+                    if i == last_col_idx and min_i < last_min_i:
                         range_ += 1
                     else:
                         col["cell_range"].append(range_)
@@ -1722,9 +1753,15 @@ class XmlTable:
                         i += 1
                 elif min_offst < offst:
                     range_ += 1
+                elif i == last_col_idx:
+                    if min_i < last_min_i:
+                        range_ += 1
                 else:
                     _log.debug("A USPTO XML table has wrong offsets.")
                     return {}
+            if i < len(col["offset"]):
+                col["cell_range"].append(range_)
+                col["cell_offst"].append(col["cell_offst"][-1] + range_)
 
         return colinfo
 
@@ -1839,6 +1876,24 @@ class XmlTable:
             if icol not in filled
         ]
 
+    @staticmethod
+    def _extract_tg_colinfo(tg_sec: Tag) -> ColInfo:
+        """Extract column specifications for a tgroup, padding missing colspecs."""
+        col_val = tg_sec.get("cols")
+        ncols = int(col_val) if isinstance(col_val, str) and col_val.isnumeric() else 1
+        tg_align: XmlTable.ColInfo = {"ncols": ncols, "colinfo": []}
+        for cs_sec in tg_sec("colspec"):
+            if not isinstance(cs_sec, Tag):
+                continue
+            raw_colname = cs_sec.get("colname")
+            colname = raw_colname if isinstance(raw_colname, str) else None
+            raw_colwidth = cs_sec.get("colwidth")
+            colwidth = raw_colwidth if isinstance(raw_colwidth, str) else None
+            tg_align["colinfo"].append({"colname": colname, "colwidth": colwidth})
+        while len(tg_align["colinfo"]) < ncols:
+            tg_align["colinfo"].append({"colname": None, "colwidth": None})
+        return tg_align
+
     def _parse_table(self, table: Tag) -> TableData:
         """Parse the content of a table tag.
 
@@ -1855,25 +1910,7 @@ class XmlTable:
             for tg_sec in tg_secs:
                 if not isinstance(tg_sec, Tag):
                     continue
-                col_val = tg_sec.get("cols")
-                ncols = (
-                    int(col_val)
-                    if isinstance(col_val, str) and col_val.isnumeric()
-                    else 1
-                )
-                tg_align: XmlTable.ColInfo = {"ncols": ncols, "colinfo": []}
-                cs_secs = tg_sec("colspec")
-                if cs_secs:
-                    for cs_sec in cs_secs:
-                        if not isinstance(cs_sec, Tag):
-                            continue
-                        colname = cs_sec.get("colname")
-                        colwidth = cs_sec.get("colwidth")
-                        tg_align["colinfo"].append(
-                            {"colname": colname, "colwidth": colwidth}
-                        )
-
-                tgs_align.append(tg_align)
+                tgs_align.append(self._extract_tg_colinfo(tg_sec))
 
         # create unified range along the table groups
         tgs_range = self._create_tg_range(tgs_align)
