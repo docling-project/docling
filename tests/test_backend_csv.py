@@ -754,3 +754,60 @@ def test_colon_delimiter_after_quoted_multiline_header_field():
         "user0",
         "0",
     ]
+
+
+def _long_multiline_first_field_csv(delimiter: str, filler: str) -> bytes:
+    return f'"{filler}\ncontinued"{delimiter}id\nfirst{delimiter}1\n'.encode()
+
+
+def _table_cells(csv_bytes: bytes) -> tuple[int, int, list[str]]:
+    doc = (
+        get_converter()
+        .convert(
+            DocumentStream(name="long.csv", stream=BytesIO(csv_bytes)),
+            raises_on_error=True,
+        )
+        .document
+    )
+    table_data = doc.tables[0].data
+    return (
+        table_data.num_rows,
+        table_data.num_cols,
+        [cell.text for cell in table_data.table_cells],
+    )
+
+
+LONG_FILLERS = {
+    # Longer than the 4096-character sniff sample, and a multiple of it, so the
+    # sample can also end right on a quote.
+    "5000": "x" * 5000,
+    "20000": "x" * 20000,
+    "doubled_quote_across_sample_end": "x" * 4094 + '""' + "y" * 3000,
+}
+
+
+@pytest.mark.parametrize("filler", LONG_FILLERS.values(), ids=LONG_FILLERS.keys())
+@pytest.mark.parametrize("delimiter", [",", ";", "\t", "|"])
+def test_long_quoted_multiline_first_field_beyond_sniff_sample(delimiter, filler):
+    """A quoted first field longer than the sniff sample still detects the delimiter."""
+    rows, cols, cells = _table_cells(_long_multiline_first_field_csv(delimiter, filler))
+
+    assert (rows, cols) == (2, 2)
+    assert cells == [
+        filler.replace('""', '"') + "\ncontinued",
+        "id",
+        "first",
+        "1",
+    ]
+
+
+def test_unclosed_quote_in_long_first_field_still_fails_to_load():
+    """Reading past the sniff sample does not hide a quoted field that never closes."""
+    conv_result = get_converter().convert(
+        DocumentStream(
+            name="unclosed.csv",
+            stream=BytesIO(b'"' + b"x" * 5000 + b"\ncontinued;id\n"),
+        ),
+        raises_on_error=False,
+    )
+    assert conv_result.status == ConversionStatus.FAILURE
