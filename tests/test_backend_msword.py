@@ -8,6 +8,7 @@ import threading
 import time
 import zipfile
 from contextlib import nullcontext
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -2717,6 +2718,98 @@ def test_textbox_in_single_cell_table_preserves_order_and_is_not_duplicated(tmp_
     doc = _convert_built(document, tmp_path)
     texts = [t.text for t in doc.texts if t.text.strip()]
     assert texts == ["First paragraph in cell", "Textbox in second paragraph"]
+
+
+def _move_blocks_into_textbox(document, blocks, anchor_textbox) -> None:
+    """Move body ``blocks`` into a textbox anchored in a new last paragraph."""
+    anchor = document.add_paragraph()
+    anchor_textbox(anchor, "")
+    for content in anchor._p.iter(qn("w:txbxContent")):
+        content[:] = [deepcopy(block._element) for block in blocks]
+    for block in blocks:
+        block._element.getparent().remove(block._element)
+
+
+@pytest.mark.parametrize(
+    "anchor_textbox", [_anchor_word_mc_textbox, _anchor_vml_textbox]
+)
+def test_table_in_textbox_is_a_table_in_document_order(tmp_path, anchor_textbox):
+    """A table in a textbox stays a table, between the paragraphs around it.
+
+    Its cell paragraphs used to become loose textbox paragraphs, sorted by their
+    index in their own cell, so the second paragraphs of all cells came last.
+    """
+    document = Document()
+    document.add_paragraph("Before")
+    caption = document.add_paragraph("Table 1. Results")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Model"
+    table.cell(0, 1).text = "Score"
+    table.cell(1, 0).text = "Ours"
+    table.cell(1, 0).add_paragraph("(large)")
+    table.cell(1, 1).text = "91.2"
+    table.cell(1, 1).add_paragraph("(best)")
+    source = document.add_paragraph("Source: own data")
+    note = document.add_paragraph("Higher is better")
+    _move_blocks_into_textbox(document, [caption, table, source, note], anchor_textbox)
+    document.add_paragraph("After")
+
+    doc = _convert_built(document, tmp_path)
+
+    assert len(doc.tables) == 1
+    grid = [[cell.text for cell in row] for row in doc.tables[0].data.grid]
+    assert grid == [["Model", "Score"], ["Ours\n(large)", "91.2\n(best)"]]
+
+    textbox = doc.tables[0].parent.resolve(doc)
+    assert textbox.name == "textbox"
+    children = [ref.resolve(doc) for ref in textbox.children]
+    assert [
+        child.text if isinstance(child, TextItem) else child.label for child in children
+    ] == [
+        "Table 1. Results",
+        DocItemLabel.TABLE,
+        "Source: own data",
+        "Higher is better",
+    ]
+
+
+def test_content_control_in_textbox_keeps_document_order(tmp_path):
+    """Paragraphs in a content control stay between the paragraphs around it."""
+    document = Document()
+    texts = ["one", "two", "three", "four", "five", "six"]
+    paragraphs = [document.add_paragraph(text) for text in texts]
+    _move_blocks_into_textbox(document, paragraphs, _anchor_vml_textbox)
+    content = next(document.element.iter(qn("w:txbxContent")))
+    control = OxmlElement("w:sdt")
+    control_content = OxmlElement("w:sdtContent")
+    control.append(control_content)
+    controlled = content[2:5]
+    content.insert(2, control)
+    control_content.extend(controlled)
+
+    doc = _convert_built(document, tmp_path)
+
+    assert [t.text for t in doc.texts if t.text.strip()] == texts
+
+
+@pytest.mark.parametrize("columns", [1, 2])
+def test_picture_in_a_table_in_textbox_is_kept(tmp_path, columns: int):
+    """A picture in a table cell of a textbox is read once, with its cell."""
+    png = tmp_path / "logo.png"
+    Image.new("RGB", (120, 80), "red").save(png)
+
+    document = Document()
+    table = document.add_table(rows=1, cols=columns)
+    table.cell(0, 0).paragraphs[0].add_run().add_picture(str(png))
+    table.cell(0, 0).add_paragraph("Logo")
+    _move_blocks_into_textbox(document, [table], _anchor_word_mc_textbox)
+
+    doc = _convert_built(document, tmp_path)
+
+    assert len(doc.pictures) == 1
+    assert [t.text for t in doc.texts if t.text.strip()] == ["Logo"]
+    # A 1x1 table is a frame around its content, not a table.
+    assert len(doc.tables) == (columns > 1)
 
 
 def test_list_returning_to_starting_level_zero_still_works(documents):
