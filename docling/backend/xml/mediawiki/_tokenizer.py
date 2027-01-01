@@ -40,7 +40,7 @@ class Tokenizer:
     MAX_DEPTH = 100
     MAX_LIST_DEPTH = 32
     MAX_WORK_PER_CHAR = 64
-    regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
+    regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-+!\n])", flags=re.IGNORECASE)
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
 
     def __init__(self):
@@ -1474,6 +1474,11 @@ class Tokenizer:
                     if self._context & contexts.TABLE_CELL_OPEN:
                         return self._handle_table_cell_end()
                     self._handle_table_cell("!!", "th", contexts.TABLE_TH_LINE)
+                elif this == nxt == "|" and self._context & contexts.TABLE_CELL_STYLE:
+                    while self._read(1) == "|":
+                        self._emit_text("|")
+                        self._head += 1
+                    self._emit_text("|")
                 elif this == "|" and self._context & contexts.TABLE_CELL_STYLE:
                     return self._handle_table_cell_end(reset_for_style=True)
                 # on newline, clear out cell line contexts
@@ -1496,6 +1501,12 @@ class Tokenizer:
                         if self._context & contexts.TABLE_ROW_OPEN:
                             return self._handle_table_row_end()
                         self._handle_table_row()
+                    elif this == "|" and nxt == "+":
+                        if self._context & contexts.TABLE_CELL_OPEN:
+                            return self._handle_table_cell_end()
+                        if self._context & contexts.TABLE_ROW_OPEN:
+                            return self._handle_table_row_end()
+                        self._handle_table_cell("|+", "caption", 0)
                     elif this == "|":
                         if self._context & contexts.TABLE_CELL_OPEN:
                             return self._handle_table_cell_end()
