@@ -42,6 +42,7 @@ from docling_core.types.doc import (
     Size,
     TableItem,
 )
+from PIL.Image import Image
 
 from docling.backend.abstract_backend import AbstractDocumentBackend
 from docling.backend.pdf_backend import PdfDocumentBackend, iter_pdf_page_backends
@@ -1219,13 +1220,21 @@ class StandardPdfPipeline(ConvertPipeline):
                 for p in conv_res.pages:
                     p.parsed_page = None
 
+            images_to_encode: list[
+                tuple[PageItem | PictureItem | TableItem, Image, int]
+            ] = []
+
             # Generate page images in the output
             if self.pipeline_options.generate_page_images:
                 for page in conv_res.pages:
                     assert page.image is not None
                     page_no = page.page_no
-                    conv_res.document.pages[page_no].image = ImageRef.from_pil(
-                        page.image, dpi=int(72 * self.pipeline_options.images_scale)
+                    images_to_encode.append(
+                        (
+                            conv_res.document.pages[page_no],
+                            page.image,
+                            int(72 * self.pipeline_options.images_scale),
+                        )
                     )
 
             # Generate images of the requested element types
@@ -1275,10 +1284,34 @@ class StandardPdfPipeline(ConvertPipeline):
                                     )
                                 )
                                 cropped_im = page.image.crop(crop_bbox.as_tuple())
-                            element.image = ImageRef.from_pil(
-                                cropped_im,
-                                dpi=(72 if embedded_image else int(72 * scale)),
+                            images_to_encode.append(
+                                (
+                                    element,
+                                    cropped_im,
+                                    72 if embedded_image else int(72 * scale),
+                                )
                             )
+
+            if images_to_encode:
+                # PNG encoding releases the GIL, so threads encode in parallel.
+                with ThreadPoolExecutor(
+                    max_workers=max(
+                        1,
+                        min(
+                            len(images_to_encode),
+                            self.pipeline_options.accelerator_options.num_threads,
+                        ),
+                    ),
+                    thread_name_prefix="ImageEncode",
+                ) as encode_pool:
+                    image_refs = encode_pool.map(
+                        lambda item: ImageRef.from_pil(item[1], dpi=item[2]),
+                        images_to_encode,
+                    )
+                    for (target, _image, _dpi), image_ref in zip(
+                        images_to_encode, image_refs
+                    ):
+                        target.image = image_ref
 
             # Aggregate confidence values for document:
             if len(conv_res.pages) > 0:
