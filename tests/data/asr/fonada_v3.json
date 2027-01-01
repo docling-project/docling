@@ -1,0 +1,26 @@
+{
+  "job_id": "REDACTED",
+  "text": "If you stay in your comfort zone, that's why you will fail. You will fail in your comfort zone. Success is not a comfortable procedure.",
+  "language": "en",
+  "audio_duration_s": 8.905,
+  "num_chunks": 1,
+  "chunk_durations_s": [
+    8.905
+  ],
+  "chunk_texts": [
+    "If you stay in your comfort zone, that's why you will fail. You will fail in your comfort zone. Success is not a comfortable procedure."
+  ],
+  "transcript_chunks": [
+    {
+      "idx": 0,
+      "text": "If you stay in your comfort zone, that's why you will fail. You will fail in your comfort zone. Success is not a comfortable procedure.",
+      "duration_s": 8.905,
+      "start_s": 0.0,
+      "end_s": 8.905
+    }
+  ],
+  "bucket": null,
+  "storage_prefix": null,
+  "processing_time_ms": 388.7,
+  "credits_used": 1.24
+}
