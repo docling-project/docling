@@ -354,7 +354,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Block attributes and anchors (e.g. "[cols=\"2,1\"]", "[NOTE]",
             # "[[some-id]]") are metadata that applies to the block that
             # follows; they are never body content, so skip them.
-            if self._is_block_metadata(stripped_line):
+            if self._is_block_metadata(stripped_line) or self._is_attribute_entry(
+                stripped_line
+            ):
                 start_match = _LIST_START_ATTR_RE.match(stripped_line)
                 pending_list_start = (
                     int(start_match.group(1)) if start_match else pending_list_start
@@ -935,12 +937,16 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         return False, None, False
 
     @staticmethod
+    def _is_attribute_entry(stripped_line: str) -> bool:
+        """Check for an AsciiDoc attribute entry."""
+        return bool(re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line))
+
+    @staticmethod
     def _is_block_metadata(stripped_line: str) -> bool:
-        """Check for a block anchor, block attributes or an attribute entry."""
+        """Check for a block anchor or block attributes."""
         return bool(
             re.match(r"^\[\[.+\]\]$", stripped_line)
             or re.match(r"^\[[^\[\]]+\]$", stripped_line)
-            or re.match(r"^:[\w.-]+:(\s.*)?$", stripped_line)
         )
 
     @classmethod
