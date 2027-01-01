@@ -31,11 +31,17 @@ def backend_error_message(message: str, exc: BaseException) -> str:
 
 def chunkify(iterator, chunk_size):
     """Yield successive chunks of chunk_size from the iterable."""
-    # Always take one iterator: re-iterating a tuple or range in islice()
-    # would restart it from the beginning for every chunk.
-    iterator = iter(iterator)
-    for first in iterator:  # Take the first element from the iterator
-        yield [first, *list(islice(iterator, chunk_size - 1))]
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
+        raise ValueError(f"chunk_size must be a positive integer, got {chunk_size!r}")
+
+    def _chunks():
+        # Always take one iterator: re-iterating a tuple or range in islice()
+        # would restart it from the beginning for every chunk.
+        it = iter(iterator)
+        for first in it:  # Take the first element from the iterator
+            yield [first, *list(islice(it, chunk_size - 1))]
+
+    return _chunks()
 
 
 def create_file_hash(path_or_stream: Union[BytesIO, Path]) -> str:

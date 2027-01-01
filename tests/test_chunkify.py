@@ -23,3 +23,9 @@ def test_chunkify_splits_any_iterable_once(items):
 
 def test_chunkify_empty():
     assert list(chunkify((), 3)) == []
+
+
+@pytest.mark.parametrize("bad_size", [0, -1, True])
+def test_chunkify_rejects_non_positive_chunk_size(bad_size):
+    with pytest.raises(ValueError, match="positive integer"):
+        chunkify([1, 2, 3], bad_size)
