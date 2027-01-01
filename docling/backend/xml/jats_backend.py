@@ -1485,13 +1485,15 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     def _add_table_footnotes(
         doc: DoclingDocument, table_item: FloatingItem, node: etree._Element
     ) -> None:
-        """Attach direct and grouped footnotes to a table or its picture."""
-        for fn in node.xpath("table-wrap-foot/fn | table-wrap-foot/fn-group/fn"):
+        """Attach footer notes and paragraphs to a table or its picture."""
+        for note in node.xpath(
+            "table-wrap-foot/fn | table-wrap-foot/fn-group/fn | table-wrap-foot/p"
+        ):
             # Coalesce equivalent text runs (e.g. a literal <xref>) first.
             merged: list[InlineSegment] = []
             JatsDocumentBackend._extend_segments(
                 merged,
-                JatsDocumentBackend._walk_inline_formula(fn, resolve_ext_links=True),
+                JatsDocumentBackend._walk_inline_formula(note, resolve_ext_links=True),
             )
             segments = JatsDocumentBackend._trim_segment_edges(merged)
             if not segments:
