@@ -214,6 +214,14 @@ class TableHelperMixin:
         else:
             current_cell_nodes.append(n)
 
+    def _cell_text(self, nodes: list[Any], footnotes: list[str]) -> str:
+        """The text of a cell. Its footnotes are added to ``footnotes`` instead."""
+        self._cell_footnotes = footnotes
+        try:
+            return self._nodes_to_text(nodes).strip()
+        finally:
+            self._cell_footnotes = None
+
     def _parse_table(self, node: LatexEnvironmentNode) -> ParsedTable | None:
         # None marks a column that a \multicolumn cell before it covers.
         rows: list[list[tuple[TableCell, int, int, list[Any] | None] | None]] = []
@@ -239,13 +247,11 @@ class TableHelperMixin:
                 if self._contains_math(current_cell_nodes)
                 else None
             )
-            text = ""
-            if rich_nodes is None:
-                self._cell_footnotes = footnotes
-                try:
-                    text = self._nodes_to_text(current_cell_nodes).strip()
-                finally:
-                    self._cell_footnotes = None
+            text = (
+                ""
+                if rich_nodes is not None
+                else self._cell_text(current_cell_nodes, footnotes)
+            )
             cell = TableCell(
                 text=text,
                 start_row_offset_idx=0,
