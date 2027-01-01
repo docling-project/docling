@@ -685,28 +685,24 @@ class _Renderer:
         ):
             return ""
         parts = _split(node.children, tokens.TemplateParamSeparator)
-        positional: list[str] = []
+        # MediaWiki numbers unnamed parameters from 1 in order and binds
+        # explicit positive integer keys (e.g. 2=Bonjour) to their own slot
+        # without advancing the counter for unnamed parameters.
+        numbered: dict[int, str] = {}
+        next_index = 1
         named: list[tuple[str, str]] = []
-        # MediaWiki parameter numbers: unnamed parameters take 1, 2, 3, ... and
-        # an explicit "3=" binds to slot 3 without moving that count.
-        slots: dict[int, str] = {}
-        next_slot = 1
         for part in parts[1:]:
             keys = _split(part, tokens.TemplateParamEquals)
             if len(keys) > 1:
                 key = _plain(keys[0]).strip()
                 value = self.inlines(part[len(keys[0]) + 1 :]).strip()
-                if key.isdecimal():
-                    positional.append(value)
                 if _SLOT_KEY_RE.fullmatch(key):
-                    slots[int(key)] = value
-                elif not key.isdecimal():
+                    numbered[int(key)] = value
+                else:
                     named.append((key, value))
             else:
-                value = self.inlines(part).strip()
-                positional.append(value)
-                slots[next_slot] = value
-                next_slot += 1
+                numbered[next_index] = self.inlines(part).strip()
+                next_index += 1
         if _is_infobox(name):
             rows = []
             for key, value in named:
@@ -722,9 +718,9 @@ class _Renderer:
             # {{transl|lang|text}} or {{transl|lang|scheme|text}}. As in
             # Wikipedia's Module:Lang, the text is parameter 3 when it is set,
             # otherwise parameter 2; parameter 2 is then the scheme (ALA, ISO).
-            return slots.get(3) or slots.get(2, "")
+            return numbered.get(3) or numbered.get(2, "")
         if name in {"lang", "in lang"}:
-            return positional[1] if len(positional) > 1 else ""
+            return numbered.get(2, "")
         if name.startswith("lang-") or name in {
             "small",
             "mono",
@@ -732,11 +728,15 @@ class _Renderer:
             "nobr",
             "center",
         }:
-            return positional[0] if positional else ""
+            return numbered.get(1, "")
         if name in {"ubl", "unbulleted list", "plainlist", "hlist"}:
-            return "; ".join(value for value in positional if value)
+            return "; ".join(value for _, value in sorted(numbered.items()) if value)
         if name in {"convert", "cvt"}:
-            return _convert_input(positional)
+            # The measurement ends at the first parameter that is not set.
+            values: list[str] = []
+            while (value := numbered.get(len(values) + 1)) is not None:
+                values.append(value)
+            return _convert_input(values)
         if name in {
             "birth date",
             "birth date and age",
@@ -746,12 +746,12 @@ class _Renderer:
             "end date",
         }:
             return (
-                "-".join(positional[:3])
-                if len(positional) >= 3
-                else " ".join(positional)
+                "-".join(numbered[index] for index in (1, 2, 3))
+                if all(index in numbered for index in (1, 2, 3))
+                else " ".join(value for _, value in sorted(numbered.items()))
             )
         if name in {"sortname"}:
-            return " ".join(positional[:2])
+            return " ".join(value for index in (1, 2) if (value := numbered.get(index)))
         if name.startswith("cite ") or name == "citation":
             fields = {key.lower().strip(): value for key, value in named}
             return ". ".join(
