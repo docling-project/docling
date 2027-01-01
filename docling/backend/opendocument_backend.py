@@ -2997,12 +2997,22 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
         return (width, height)
 
-    @staticmethod
-    def _get_sheet_content_layer(table: OdfTable) -> ContentLayer | None:
-        """Determine if a sheet is hidden and should be marked as invisible."""
-        # Check if the table has a display attribute indicating it's hidden
-        # ODF uses table:display="false" for hidden sheets
-        display = table.get_attribute("table:display")
-        if display == "false":
+    def _get_sheet_content_layer(self, table: OdfTable) -> ContentLayer | None:
+        """Return the invisible layer if the sheet is hidden, otherwise ``None``.
+
+        Calc marks a hidden sheet with ``table:display="false"`` on the
+        ``style:table-properties`` of the sheet's style.
+        """
+        if table.style is None:
+            return None
+        style = self.odf_obj.get_style("table", table.style)
+        if style is None:
+            return None
+        properties = style.get_element("style:table-properties")
+        # get_attribute() would return the boolean False here, not "false".
+        if (
+            properties is not None
+            and properties.get_attribute_string("table:display") == "false"
+        ):
             return ContentLayer.INVISIBLE
         return None
