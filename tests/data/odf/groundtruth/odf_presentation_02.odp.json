@@ -614,7 +614,7 @@
       "orig": "Nested list item a",
       "text": "Nested list item a",
       "enumerated": true,
-      "marker": "1."
+      "marker": "1)"
     },
     {
       "self_ref": "#/texts/20",
@@ -628,7 +628,7 @@
       "orig": "Triple nested",
       "text": "Triple nested",
       "enumerated": true,
-      "marker": "1."
+      "marker": "1)"
     },
     {
       "self_ref": "#/texts/21",
@@ -642,7 +642,7 @@
       "orig": "Nested list item b",
       "text": "Nested list item b",
       "enumerated": true,
-      "marker": "1."
+      "marker": "1)"
     },
     {
       "self_ref": "#/texts/22",

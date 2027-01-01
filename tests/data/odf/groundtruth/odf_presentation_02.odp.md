@@ -35,9 +35,9 @@ Hello
 
 - List item 1
 - List item 2
-    1. Nested list item a
-        1. Triple nested
-    1. Nested list item b
+    - 1) Nested list item a
+        - 1) Triple nested
+    - 1) Nested list item b
 
 - closing
 

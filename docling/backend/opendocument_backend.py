@@ -1023,13 +1023,9 @@ def _odf_list_has_renderable_content(
 
 
 def _odf_list_level_style(
-    odf_obj: OdfDocument | None, odf_list: OdfList, level: int
+    odf_obj: OdfDocument | None, style_name: str | None, level: int
 ) -> Any | None:
-    if odf_obj is None:
-        return None
-
-    style_name = odf_list.attributes.get("text:style-name")
-    if style_name is None:
+    if odf_obj is None or style_name is None:
         return None
 
     style = odf_obj.get_style("list", style_name)
@@ -1041,22 +1037,28 @@ def _odf_list_level_style(
 
 def _odf_list_level_is_enumerated(
     odf_obj: OdfDocument | None,
-    odf_list: OdfList,
+    style_name: str | None,
     level: int,
     fallback: bool,
 ) -> bool:
-    level_style = _odf_list_level_style(odf_obj, odf_list, level)
+    level_style = _odf_list_level_style(odf_obj, style_name, level)
     if level_style is None:
         return fallback
-    return level_style.tag == "text:list-level-style-number"
+    if level_style.tag != "text:list-level-style-number":
+        return False
+    # An empty number format shows no number, so a nested level keeps the type of
+    # the list around it.
+    if level > 1 and not level_style.attributes.get("style:num-format"):
+        return fallback
+    return True
 
 
 def _odf_list_start_value(
     odf_obj: OdfDocument | None,
-    odf_list: OdfList,
+    style_name: str | None,
     level: int,
 ) -> int:
-    level_style = _odf_list_level_style(odf_obj, odf_list, level)
+    level_style = _odf_list_level_style(odf_obj, style_name, level)
     if level_style is None:
         return 1
 
@@ -1121,10 +1123,10 @@ def _odf_roman_counter(value: int) -> str:
 def _odf_list_marker(
     counter: int,
     odf_obj: OdfDocument | None,
-    odf_list: OdfList,
+    style_name: str | None,
     level: int,
 ) -> str:
-    level_style = _odf_list_level_style(odf_obj, odf_list, level)
+    level_style = _odf_list_level_style(odf_obj, style_name, level)
     prefix = ""
     suffix = "."
     num_format = "1"
@@ -1646,14 +1648,18 @@ def _add_odf_list(
     continued_state: _OdfListState | None = None,
     flatten_nested_text: bool = True,
     comments: _OdfComments | None = None,
+    inherited_style_name: str | None = None,
 ) -> _OdfListState | None:
     if not _odf_list_has_renderable_content(
         odf_list, flatten_nested_text=flatten_nested_text
     ):
         return None
 
+    # A nested list without a style name uses the style of the list around it
+    # (ODF 1.3 Part 3, 19.880.22). LibreOffice normally names only the outer list.
+    style_name = odf_list.attributes.get("text:style-name") or inherited_style_name
     style_enumerated = _odf_list_level_is_enumerated(
-        odf_obj, odf_list, level, fallback=enumerated
+        odf_obj, style_name, level, fallback=enumerated
     )
     should_continue = (
         continued_state is not None
@@ -1680,6 +1686,7 @@ def _add_odf_list(
                     odf_obj=odf_obj,
                     enumerated=style_enumerated,
                     level=level + 1,
+                    inherited_style_name=style_name,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
                 )
@@ -1695,7 +1702,7 @@ def _add_odf_list(
             name="list", parent=parent, content_layer=content_layer
         )
         current_enumerated = style_enumerated
-        counter = _odf_list_start_value(odf_obj, odf_list, level) - 1
+        counter = _odf_list_start_value(odf_obj, style_name, level) - 1
         previous_item = None
 
     for child in odf_list.children:
@@ -1724,13 +1731,14 @@ def _add_odf_list(
                     odf_obj=odf_obj,
                     enumerated=style_enumerated,
                     level=level + 1,
+                    inherited_style_name=style_name,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
                 )
             continue
         counter += 1
         marker = (
-            _odf_list_marker(counter, odf_obj, odf_list, level)
+            _odf_list_marker(counter, odf_obj, style_name, level)
             if current_enumerated
             else ""
         )
@@ -1785,6 +1793,7 @@ def _add_odf_list(
                 odf_obj=odf_obj,
                 enumerated=style_enumerated,
                 level=level + 1,
+                inherited_style_name=style_name,
                 flatten_nested_text=flatten_nested_text,
                 comments=comments,
             )

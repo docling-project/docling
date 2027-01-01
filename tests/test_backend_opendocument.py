@@ -1007,6 +1007,106 @@ def test_odt_list_marker_follows_num_format(
     ]
 
 
+_NESTED_LIST_STYLES = """
+<text:list-style style:name="Mixed">
+  <text:list-level-style-number text:level="1" style:num-format="1"
+    style:num-suffix="."/>
+  <text:list-level-style-bullet text:level="2" text:bullet-char="•"/>
+  <text:list-level-style-number text:level="3" style:num-format="a"
+    style:num-suffix=")" text:start-value="3"/>
+</text:list-style>
+"""
+
+
+@pytest.mark.parametrize("odf_type", ["odt", "odp"])
+def test_odf_nested_list_uses_style_of_outer_list(tmp_path: Path, odf_type: str):
+    """LibreOffice normally writes the style name on the outermost list only."""
+    path = tmp_path / f"nested_list_style.{odf_type}"
+    doc = OdfDocument("text" if odf_type == "odt" else "presentation")
+    doc.body.clear()
+    doc.insert_style(Element.from_tag(_NESTED_LIST_STYLES.strip()), automatic=True)
+    own_style = Style("list", name="Own")
+    own_style.set_level_style(2, num_format="1", suffix=".")
+    doc.insert_style(own_style, automatic=True)
+    outer = Element.from_tag(
+        """<text:list text:style-name="Mixed">
+<text:list-item><text:p>Pack the box</text:p>
+  <text:list>
+    <text:list-item><text:p>Cable</text:p>
+      <text:list>
+        <text:list-item><text:p>Plug</text:p></text:list-item>
+        <text:list-item><text:p>Cord</text:p></text:list-item>
+      </text:list>
+    </text:list-item>
+    <text:list-item><text:p>Manual</text:p></text:list-item>
+  </text:list>
+</text:list-item>
+<text:list-item><text:p>Ship it</text:p>
+  <text:list text:style-name="Own">
+    <text:list-item><text:p>Print the label</text:p></text:list-item>
+  </text:list>
+</text:list-item>
+</text:list>"""
+    )
+    if odf_type == "odt":
+        doc.body.append(outer)
+    else:
+        page = DrawPage("page1", name="Slide One")
+        page.append(
+            Frame.text_frame(outer, size=("10cm", "5cm"), position=("1cm", "1cm"))
+        )
+        doc.body.append(page)
+    doc.save(str(path))
+
+    document = DocumentConverter().convert(path).document
+    list_items = [
+        item
+        for item, _level in document.iterate_items()
+        if isinstance(item, TextItem) and item.label == "list_item"
+    ]
+
+    assert [(item.text, item.enumerated, item.marker) for item in list_items] == [
+        ("Pack the box", True, "1."),
+        ("Cable", False, ""),
+        ("Plug", True, "c)"),
+        ("Cord", True, "d)"),
+        ("Manual", False, ""),
+        ("Ship it", True, "2."),
+        ("Print the label", True, "1."),
+    ]
+
+
+def test_odt_nested_list_without_number_format_stays_a_bullet_list(tmp_path: Path):
+    path = tmp_path / "nested_list_no_number.odt"
+    doc = OdfDocument("text")
+    doc.body.clear()
+    doc.insert_style(
+        Element.from_tag(
+            """<text:list-style style:name="Plain">
+  <text:list-level-style-bullet text:level="1" text:bullet-char="•"/>
+  <text:list-level-style-number text:level="2" style:num-format=""/>
+</text:list-style>"""
+        ),
+        automatic=True,
+    )
+    doc.body.append(
+        Element.from_tag(
+            """<text:list text:style-name="Plain"><text:list-item>
+<text:p>Tools</text:p>
+<text:list><text:list-item><text:p>Hammer</text:p></text:list-item></text:list>
+</text:list-item></text:list>"""
+        )
+    )
+    doc.save(str(path))
+
+    document = DocumentConverter().convert(path).document
+
+    assert [(item.text, item.enumerated, item.marker) for item in document.texts] == [
+        ("Tools", False, ""),
+        ("Hammer", False, ""),
+    ]
+
+
 def test_odt_text_document_nested_lists():
     path = Path("tests/data/odf/sources/text_document_01.odt")
 
