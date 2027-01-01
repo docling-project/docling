@@ -2662,10 +2662,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 return self._get_heading_and_level(label)
             if "heading" in name.lower():
                 return self._get_heading_and_level(name)
-            if base_style_label and "heading" in base_style_label.lower():
-                return self._get_heading_and_level(base_style_label)
-            if base_style_name and "heading" in base_style_name.lower():
-                return self._get_heading_and_level(base_style_name)
+            # LibreOffice also bases Title and Subtitle on the generic
+            # Heading style. Only inherit a heading if it supplies a level.
+            for base in (base_style_label, base_style_name):
+                if base and "heading" in base.lower():
+                    heading, level = self._get_heading_and_level(base)
+                    if level is not None:
+                        return heading, level
 
         if self._is_code_style(style) or self._is_code_by_font(paragraph, style):
             return "Code", None
