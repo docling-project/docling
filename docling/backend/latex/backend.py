@@ -24,7 +24,7 @@ from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import latex_context_for
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
@@ -114,6 +114,7 @@ class LatexDocumentBackend(
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
         self.latex_text = drop_false_branches(decode_latex_content(self.path_or_stream))
+        self._latex_context = latex_context_for(self.latex_text)
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -156,7 +157,7 @@ class LatexDocumentBackend(
         else:
             self.latex_preamble = ""
 
-        parser_context = LATEX_CONTEXT_DB.filter_context()
+        parser_context = self._latex_context.filter_context()
         # A siunitx name that the document defines can take fewer arguments. The
         # expansion then reads them from the nodes that follow.
         source_macros = [
