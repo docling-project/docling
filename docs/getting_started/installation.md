@@ -16,15 +16,29 @@ Works on macOS, Linux, and Windows, with support for both x86_64 and arm64 archi
     For example, you might want support for different accelerators or for a CPU-only version.
     All the different ways for installing `torch` are listed on their website <https://pytorch.org/>.
 
-    One common situation is the installation on Linux systems with cpu-only support.
-    In this case, we suggest the installation of Docling with the following options:
+    One common situation is the installation on machines without a CUDA GPU: the default
+    `torch` wheel for Linux and Windows carries the NVIDIA CUDA libraries, several GB that
+    never run. The layout and table models still run on CPU, only more slowly.
+    Install the CPU-only `torch` and `torchvision` first, then Docling, so that the resolver
+    keeps them:
 
     ```bash
-    # Example for installing on the Linux cpu-only version
-    pip install docling --extra-index-url https://download.pytorch.org/whl/cpu
+    # pip
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    pip install docling
     ```
-    
-    For `uv` users, add the PyTorch CPU index to your `pyproject.toml`:
+
+    ```bash
+    # uv
+    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    uv pip install docling
+    ```
+
+    Avoid `pip install docling --extra-index-url https://download.pytorch.org/whl/cpu`:
+    with `--extra-index-url`, both indexes are searched, and a newer CUDA-enabled wheel on
+    PyPI can win over the CPU one.
+
+    For `uv` users, the same can be configured in `pyproject.toml`. Add the PyTorch CPU index:
 
     ```toml
     [[tool.uv.index]]
@@ -33,11 +47,12 @@ Works on macOS, Linux, and Windows, with support for both x86_64 and arm64 archi
     explicit = true
     ```
 
-    Then pin `torch` to that index:
+    Then pin `torch` (and `torchvision`) to that index:
 
     ```toml
     [tool.uv.sources]
     torch = [{ index = "pytorch-cpu" }]
+    torchvision = [{ index = "pytorch-cpu" }]
     ```
 
     Then run:
