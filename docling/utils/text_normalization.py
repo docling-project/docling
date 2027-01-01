@@ -63,6 +63,68 @@ def cell_text_lines(cells: Iterable[TextCell]) -> list[str]:
     ]
 
 
+def _is_wide_text(char: str) -> bool:
+    """Keep fullwidth punctuation, but preserve word spaces for Latin and Hangul."""
+    width = unicodedata.east_asian_width(char)
+    if width == "F":
+        return unicodedata.category(char).startswith("P")
+    return (
+        width == "W"
+        and unicodedata.category(char)[0] in {"L", "N", "P"}
+        and not unicodedata.name(char, "").startswith("HANGUL")
+    )
+
+
+def _same_row(first: TextCell, second: TextCell) -> bool:
+    """Allow small baseline differences between cells on the same row."""
+    left = first.rect.to_bounding_box()
+    right = second.rect.to_bounding_box()
+    return left.overlaps_vertically_with_iou(right, iou=0.5)
+
+
+def _is_cjk_letter(char: str) -> bool:
+    return unicodedata.name(char, "").startswith(
+        ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH", "HIRAGANA", "KATAKANA")
+    )
+
+
+def _is_mixed_boundary(char: str, neighbor: str) -> bool:
+    if unicodedata.east_asian_width(char) == "A":
+        return unicodedata.category(char).startswith("P")
+    # Preserve standalone Latin words such as PDF, but join embedded
+    # letters and numbers such as the 3 in 第3章.
+    return char.isascii() and (
+        char.isdigit()
+        or (char.isalpha() and (not neighbor or _is_cjk_letter(neighbor)))
+    )
+
+
+def line_separator(
+    left: str, right: str, *, cells: list[TextCell] | None = None, index: int = 0
+) -> str:
+    """Keep word spacing on the same row and suppress artificial CJK line breaks."""
+    if not left or not right:
+        return " "
+    a, b = left[-1], right[0]
+    join = (
+        (_is_wide_text(a) and _is_wide_text(b))
+        or (_is_cjk_letter(a) and _is_mixed_boundary(b, right[1:2]))
+        or (_is_cjk_letter(b) and _is_mixed_boundary(a, left[-2:-1]))
+    )
+    if not join or (cells is not None and _same_row(cells[index], cells[index + 1])):
+        return " "
+    return ""
+
+
+def join_cell_text(cells: Iterable[TextCell]) -> str:
+    """Join nested text with the same row geometry used for top-level text."""
+    visible = [cell for cell in cells if cell.text.strip()]
+    lines = cell_text_lines(visible)
+    for index, right in enumerate(lines[1:]):
+        lines[index] += line_separator(lines[index], right, cells=visible, index=index)
+    return "".join(lines)
+
+
 def normalize_arabic_presentation_forms(text: str) -> str:
     """Fold Arabic presentation forms back to canonical Arabic letters.
 

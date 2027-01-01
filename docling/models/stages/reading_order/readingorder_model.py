@@ -60,7 +60,8 @@ from docling.models.postprocessing.reading_order_rb import (
 from docling.utils.form_fields import text_slots, without_whitespace
 from docling.utils.profiling import ProfilingScope, TimeRecorder
 from docling.utils.text_normalization import (
-    cell_text_lines,
+    join_cell_text,
+    line_separator,
     normalize_extracted_text,
 )
 
@@ -121,9 +122,7 @@ class ReadingOrderModel:
             c_bbox = child.bbox.to_bottom_left_origin(
                 doc.pages[element.page_no].size.height
             )
-            c_text = normalize_extracted_text(
-                " ".join(cell_text_lines(child.cells))
-            ).strip()
+            c_text = normalize_extracted_text(join_cell_text(child.cells)).strip()
 
             c_prov = ProvenanceItem(
                 page_no=element.page_no, charspan=(0, len(c_text)), bbox=c_bbox
@@ -1064,14 +1063,6 @@ class ReadingOrderModel:
         assert merged_elem.label == new_item.label, (
             "Labels of merged elements must match."
         )
-        prov = ProvenanceItem(
-            page_no=merged_elem.page_no,
-            charspan=(
-                len(new_item.text) + 1,
-                len(new_item.text) + 1 + len(merged_elem.text),
-            ),
-            bbox=merged_elem.cluster.bbox.to_bottom_left_origin(page_height),
-        )
         continuation_text = merged_elem.text.lstrip()
         token_before_hyphen = self._TOKEN_BEFORE_HYPHEN_RE.search(new_item.text)
         # A hyphen no hyphenation rule could have placed -- after a
@@ -1090,17 +1081,27 @@ class ReadingOrderModel:
             and continuation_text[0].islower()
         ):
             # A soft hyphen or hard-hyphenated lowercase continuation is a split word.
-            new_item.text = new_item.text[:-1] + merged_elem.text
-            new_item.orig = (
-                new_item.orig[:-1] + merged_elem.text
-            )  # TODO: This is incomplete, we don't have the `orig` field of the merged element.
+            new_item.text = new_item.text[:-1]
+            new_item.orig = new_item.orig[:-1]
+            suffix = merged_elem.text
         elif hyphen_belongs_to_word:
-            new_item.text += continuation_text
-            new_item.orig += continuation_text
+            suffix = continuation_text
         else:
-            new_item.text += f" {merged_elem.text}"
-            new_item.orig += f" {merged_elem.text}"  # TODO: This is incomplete, we don't have the `orig` field of the merged element.
-        new_item.prov.append(prov)
+            separator = line_separator(new_item.text, merged_elem.text)
+            new_item.text += separator
+            new_item.orig += separator
+            suffix = merged_elem.text
+
+        start = len(new_item.text)
+        new_item.text += suffix
+        new_item.orig += suffix
+        new_item.prov.append(
+            ProvenanceItem(
+                page_no=merged_elem.page_no,
+                charspan=(start, len(new_item.text)),
+                bbox=merged_elem.cluster.bbox.to_bottom_left_origin(page_height),
+            )
+        )
 
         if new_item.hyperlink != merged_elem.hyperlink:
             new_item.hyperlink = None
