@@ -292,6 +292,14 @@ class MarkdownBackendOptions(TextBackendOptions):
             "fetched image. Larger images are skipped with a warning."
         ),
     )
+    parse_html: Optional[bool] = Field(
+        None,
+        description=(
+            "Whether to parse inline HTML and HTML blocks. When off, text that "
+            "looks like a tag, such as `<Enter>`, stays literal text. None turns "
+            "it off for `.txt` and `.text` files and on for all other input."
+        ),
+    )
 
 
 class JatsBackendOptions(BaseBackendOptions):
