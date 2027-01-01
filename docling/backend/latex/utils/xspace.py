@@ -6,7 +6,12 @@ r"""Plain text for ``\xspace`` from the xspace package."""
 from __future__ import annotations
 
 try:  # pragma: no cover - import-time guard
-    from pylatexenc.latexwalker import LatexCharsNode, LatexGroupNode, LatexMacroNode
+    from pylatexenc.latexwalker import (
+        LatexCharsNode,
+        LatexGroupNode,
+        LatexMacroNode,
+        LatexSpecialsNode,
+    )
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -39,6 +44,9 @@ def _following(siblings: list, index: int) -> tuple[str | None, str | None]:
     if isinstance(node, LatexGroupNode):
         # A brace group is one of the xspace exceptions: ``\method{}s``.
         return None, None
+    if isinstance(node, LatexSpecialsNode):
+        # ``''``, ``--``, ``~``: the first character decides, as for plain text.
+        return node.specials_chars[:1], None
     return "x", None
 
 

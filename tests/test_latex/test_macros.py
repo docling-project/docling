@@ -1498,6 +1498,24 @@ def test_latex_xspace_in_macro_definition_adds_a_space_only_before_words():
     assert "see Corpus now and Corpus." in md
 
 
+def test_latex_xspace_before_specials_adds_no_space():
+    md = _markdown_of(
+        rb"""\documentclass{article}
+\usepackage{xspace}
+\newcommand{\m}{MyNet\xspace}
+\begin{document}
+Quote ``\m''. Dash \m--based. Tie \m~\cite{a}.
+\end{document}
+"""
+    )
+
+    assert "xspace" not in md
+    assert "MyNet\u201d." in md
+    assert "MyNet\u2013based" in md
+    assert "MyNet  " not in md
+    assert "MyNet \u00a0" not in md
+
+
 def test_latex_xspace_in_nested_macro_definitions():
     md = _markdown_of(
         rb"""\documentclass{article}
