@@ -1840,13 +1840,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/517"
-        },
-        {
           "$ref": "#/texts/518"
         },
         {
           "$ref": "#/texts/519"
+        },
+        {
+          "$ref": "#/texts/520"
         }
       ],
       "content_layer": "furniture",
@@ -1860,10 +1860,10 @@
       },
       "children": [
         {
-          "$ref": "#/texts/520"
+          "$ref": "#/texts/521"
         },
         {
-          "$ref": "#/texts/521"
+          "$ref": "#/texts/522"
         }
       ],
       "content_layer": "furniture",
@@ -1958,6 +1958,9 @@
         },
         {
           "$ref": "#/texts/516"
+        },
+        {
+          "$ref": "#/texts/517"
         },
         {
           "$ref": "#/groups/53"
@@ -8750,13 +8753,25 @@
       },
       "children": [],
       "content_layer": "furniture",
+      "label": "footnote",
+      "prov": [],
+      "orig": "menouar_salah@yahoo.fr",
+      "text": "menouar_salah@yahoo.fr"
+    },
+    {
+      "self_ref": "#/texts/517",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [],
+      "content_layer": "furniture",
       "label": "text",
       "prov": [],
       "orig": "© The Author(s) 2026. Published by Oxford University Press on behalf of the Physical Society of Japan.",
       "text": "© The Author(s) 2026. Published by Oxford University Press on behalf of the Physical Society of Japan."
     },
     {
-      "self_ref": "#/texts/517",
+      "self_ref": "#/texts/518",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8768,7 +8783,7 @@
       "text": "This is an Open Access article distributed under the terms of the Creative Commons Attribution License ("
     },
     {
-      "self_ref": "#/texts/518",
+      "self_ref": "#/texts/519",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8781,7 +8796,7 @@
       "hyperlink": "https://creativecommons.org/licenses/by/4.0/"
     },
     {
-      "self_ref": "#/texts/519",
+      "self_ref": "#/texts/520",
       "parent": {
         "$ref": "#/groups/53"
       },
@@ -8793,7 +8808,7 @@
       "text": "), which permits unrestricted reuse, distribution, and reproduction in any medium, provided the original work is properly cited."
     },
     {
-      "self_ref": "#/texts/520",
+      "self_ref": "#/texts/521",
       "parent": {
         "$ref": "#/groups/54"
       },
@@ -8805,7 +8820,7 @@
       "text": "Funded by SCOAP"
     },
     {
-      "self_ref": "#/texts/521",
+      "self_ref": "#/texts/522",
       "parent": {
         "$ref": "#/groups/54"
       },

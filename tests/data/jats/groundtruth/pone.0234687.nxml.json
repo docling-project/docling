@@ -4346,13 +4346,13 @@
       },
       "children": [
         {
-          "$ref": "#/texts/830"
-        },
-        {
           "$ref": "#/texts/831"
         },
         {
           "$ref": "#/texts/832"
+        },
+        {
+          "$ref": "#/texts/833"
         }
       ],
       "content_layer": "furniture",
@@ -4365,9 +4365,6 @@
         "$ref": "#/texts/0"
       },
       "children": [
-        {
-          "$ref": "#/texts/833"
-        },
         {
           "$ref": "#/texts/834"
         },
@@ -4385,6 +4382,9 @@
         },
         {
           "$ref": "#/texts/839"
+        },
+        {
+          "$ref": "#/texts/840"
         }
       ],
       "content_layer": "furniture",
@@ -4428,6 +4428,9 @@
         },
         {
           "$ref": "#/groups/165"
+        },
+        {
+          "$ref": "#/texts/830"
         },
         {
           "$ref": "#/groups/166"
@@ -17126,6 +17129,18 @@
     {
       "self_ref": "#/texts/830",
       "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [],
+      "content_layer": "furniture",
+      "label": "footnote",
+      "prov": [],
+      "orig": "* E-mail: henrique.ribeiro@udesc.br",
+      "text": "* E-mail: henrique.ribeiro@udesc.br"
+    },
+    {
+      "self_ref": "#/texts/831",
+      "parent": {
         "$ref": "#/groups/166"
       },
       "children": [],
@@ -17136,7 +17151,7 @@
       "text": "This is an open access article, free of all copyright, and may be freely reproduced, distributed, transmitted, modified, built upon, or otherwise used by anyone for any lawful purpose. The work is made available under the "
     },
     {
-      "self_ref": "#/texts/831",
+      "self_ref": "#/texts/832",
       "parent": {
         "$ref": "#/groups/166"
       },
@@ -17149,7 +17164,7 @@
       "hyperlink": "https://creativecommons.org/publicdomain/zero/1.0/"
     },
     {
-      "self_ref": "#/texts/832",
+      "self_ref": "#/texts/833",
       "parent": {
         "$ref": "#/groups/166"
       },
@@ -17161,7 +17176,7 @@
       "text": " public domain dedication."
     },
     {
-      "self_ref": "#/texts/833",
+      "self_ref": "#/texts/834",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17173,7 +17188,7 @@
       "text": "HRF Grant number (Finance code) 001, Coordenação de Aperfeiçoamento de Pessoal de Nível Superior - Brazil (CAPES) "
     },
     {
-      "self_ref": "#/texts/834",
+      "self_ref": "#/texts/835",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17186,7 +17201,7 @@
       "hyperlink": "https://www.capes.gov.br/"
     },
     {
-      "self_ref": "#/texts/835",
+      "self_ref": "#/texts/836",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17198,7 +17213,7 @@
       "text": "; Grant number 403754/2016-0, Conselho Nacional de Desenvolvimento Científico e Tecnológico - Brasil (CNPq) "
     },
     {
-      "self_ref": "#/texts/836",
+      "self_ref": "#/texts/837",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17211,7 +17226,7 @@
       "hyperlink": "http://www.cnpq.br/"
     },
     {
-      "self_ref": "#/texts/837",
+      "self_ref": "#/texts/838",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17223,7 +17238,7 @@
       "text": "; Grant number TR 584 2019, Fundação de Amparo à Pesquisa e Inovação do Estado de Santa Catarina (FAPESC) "
     },
     {
-      "self_ref": "#/texts/838",
+      "self_ref": "#/texts/839",
       "parent": {
         "$ref": "#/groups/167"
       },
@@ -17236,7 +17251,7 @@
       "hyperlink": "http://www.fapesc.sc.gov.br/"
     },
     {
-      "self_ref": "#/texts/839",
+      "self_ref": "#/texts/840",
       "parent": {
         "$ref": "#/groups/167"
       },

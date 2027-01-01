@@ -327,7 +327,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if self.root:
                 for sub_article in sub_articles:
                     self._add_sub_article(doc, self.root, sub_article)
-            # add author footnotes and article statements as furniture
+            # add author notes and article statements as furniture
             self._add_statements(doc, xml_components)
         except Exception:
             _log.error(traceback.format_exc())
@@ -561,7 +561,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return text
 
     def _parse_statements(self) -> list[etree._Element]:
-        """Return author footnotes and article statements in source order."""
+        """Return author notes and article statements in source order."""
         meta: etree._Element | None = self._find_metadata()
         if meta is None:
             return []
@@ -570,7 +570,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             "permissions/copyright-statement"
             "|permissions/license/license-p"
             "|funding-group/funding-statement"
-            "|author-notes/fn"
+            "|author-notes/*[self::fn or self::corresp or self::p]"
         )
 
     def _parse_metadata(self) -> XMLComponents:
@@ -626,7 +626,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     def _add_statements(
         self, doc: DoclingDocument, xml_components: XMLComponents
     ) -> None:
-        """Add author footnotes and article statements as furniture.
+        """Add author notes and article statements as furniture.
 
         Like page headers and footers in other backends, the statements go into
         the furniture layer: available on request, but out of the reading order.
@@ -635,8 +635,8 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             return
         for statement in xml_components["statements"]:
             segments = (
-                JatsDocumentBackend._walk_author_footnote(statement)
-                if statement.tag == "fn"
+                JatsDocumentBackend._walk_author_note(statement)
+                if statement.getparent().tag == "author-notes"
                 else self._walk_linear(doc, self.root, statement)
             )
             JatsDocumentBackend._emit_inline(
@@ -647,12 +647,12 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             )
 
     @staticmethod
-    def _walk_author_footnote(fn: etree._Element) -> list[InlineSegment]:
-        """Walk an author ``fn`` into coalesced FOOTNOTE and formula segments."""
+    def _walk_author_note(note: etree._Element) -> list[InlineSegment]:
+        """Walk a child of ``author-notes`` into FOOTNOTE and formula segments."""
         merged: list[InlineSegment] = []
         JatsDocumentBackend._extend_segments(
             merged,
-            JatsDocumentBackend._walk_inline_formula(fn, resolve_ext_links=True),
+            JatsDocumentBackend._walk_inline_formula(note, resolve_ext_links=True),
         )
         return JatsDocumentBackend._as_footnote_segments(merged)
 
