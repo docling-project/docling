@@ -387,6 +387,119 @@ def test_polling_watcher_supports_explicit_client_interval(
     assert clock.sleep_calls == [pytest.approx(1.0)]
 
 
+@pytest.mark.parametrize(
+    ("now", "poll_interval", "deadline", "expected"),
+    [
+        # Remaining time is shorter than poll_interval and shorter than elapsed:
+        # must sleep for the remaining time instead of busy-spinning with 0.0.
+        (2.0, 5.0, 3.5, 1.5),
+        # Remaining time is shorter than (poll_interval - elapsed): cap to remaining.
+        (1.0, 5.0, 3.5, 2.5),
+        # Remaining time exceeds (poll_interval - elapsed): honor cadence.
+        (4.0, 5.0, 6.0, 1.0),
+        # Poll already took at least poll_interval: no sleep needed.
+        (6.0, 5.0, 10.0, 0.0),
+        # Deadline already reached: no sleep.
+        (10.0, 5.0, 10.0, 0.0),
+    ],
+)
+def test_poll_sleep_duration_caps_cadence_to_remaining_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+    now: float,
+    poll_interval: float,
+    deadline: float,
+    expected: float,
+) -> None:
+    monkeypatch.setattr(watchers_module.time, "monotonic", lambda: now)
+    sleep_for = watchers_module._poll_sleep_duration(
+        poll_started=0.0,
+        poll_interval=poll_interval,
+        deadline=deadline,
+    )
+    assert sleep_for == pytest.approx(expected)
+
+
+def test_polling_watcher_does_not_busy_spin_near_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 0.0
+            self.sleep_calls: list[float] = []
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.sleep_calls.append(seconds)
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(watchers_module.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(watchers_module.time, "sleep", clock.sleep)
+
+    poll_count = 0
+
+    def fake_poll(task_id: str, _wait: float) -> TaskStatusResponse:
+        nonlocal poll_count
+        poll_count += 1
+        clock.now += 2.0
+        return _status_response(task_id=task_id, status="pending")
+
+    watcher = PollingWatcher(
+        poll_status=fake_poll,
+        poll_server_wait=5.0,
+        poll_client_interval=5.0,
+        default_timeout=3.5,
+    )
+    with pytest.raises(TaskTimeoutError):
+        watcher.wait_for_terminal(task_id="task-near-deadline")
+
+    assert poll_count == 1
+    assert clock.sleep_calls == [pytest.approx(1.5)]
+
+
+@pytest.mark.anyio
+async def test_async_polling_watcher_does_not_busy_spin_near_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 0.0
+            self.sleep_calls: list[float] = []
+
+        def monotonic(self) -> float:
+            return self.now
+
+        async def sleep(self, seconds: float) -> None:
+            self.sleep_calls.append(seconds)
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(watchers_module.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(watchers_module.asyncio, "sleep", clock.sleep)
+
+    poll_count = 0
+
+    async def fake_poll(task_id: str, _wait: float) -> TaskStatusResponse:
+        nonlocal poll_count
+        poll_count += 1
+        clock.now += 2.0
+        return _status_response(task_id=task_id, status="pending")
+
+    watcher = AsyncPollingWatcher(
+        poll_status=fake_poll,
+        poll_server_wait=5.0,
+        poll_client_interval=5.0,
+        default_timeout=3.5,
+    )
+    with pytest.raises(TaskTimeoutError):
+        await watcher.wait_for_terminal(task_id="task-near-deadline-async")
+
+    assert poll_count == 1
+    assert clock.sleep_calls == [pytest.approx(1.5)]
+
+
 def test_websocket_watcher_treats_clean_close_on_next_as_end_of_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
