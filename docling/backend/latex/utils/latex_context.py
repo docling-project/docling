@@ -9,7 +9,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
+from docling.backend.latex.constants import ENV_THEOREM, MACROS_GLOSSARY_FIELDS
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
@@ -243,6 +243,17 @@ def _build_context_db() -> Any:
                 ("otherlanguage*", "[{"),
                 ("algorithmic", "["),
             )
+        ],
+        prepend=True,
+    )
+    # pylatexenc has no example environment and no starred theorem environments, so
+    # their optional note would stay in the body and be read as text.
+    db.add_context_category(
+        "docling-theorems",
+        environments=[
+            EnvironmentSpec(name + star, "[")
+            for name in sorted(ENV_THEOREM)
+            for star in ("", "*")
         ],
         prepend=True,
     )
