@@ -46,6 +46,7 @@ from docling_core.types.doc import (
     PictureClassificationPrediction,
     PictureMeta,
     ProvenanceItem,
+    Script,
     Size,
     TableCell,
     TableData,
@@ -1358,20 +1359,34 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         not set them, because PowerPoint can inherit the value from the paragraph,
         the placeholder, the layout or the theme. Such a value is reported as
         `False`, so a run that inherits bold is not reported as bold. Strikethrough
-        and script are not read: the public `Font` API of python-pptx does not
-        expose them, so they keep the `Formatting` defaults.
+        and script are read from the XML attributes of the run, because the public
+        `Font` API of python-pptx does not expose them.
 
         Args:
             run: The run to read.
 
         Returns:
-            The bold, italic and underline state as set on the run.
+            The bold, italic, underline, strikethrough and script state as set on
+            the run.
         """
         font = run.font
+        r_pr = run._r.get_or_add_rPr()
+        try:
+            # The offset from the baseline: positive is raised, negative is lowered.
+            baseline = float(r_pr.get("baseline", "0").rstrip("%"))
+        except ValueError:
+            baseline = 0.0
+        script = Script.BASELINE
+        if baseline > 0:
+            script = Script.SUPER
+        elif baseline < 0:
+            script = Script.SUB
         return Formatting(
             bold=bool(font.bold),
             italic=bool(font.italic),
             underline=bool(font.underline),
+            strikethrough=r_pr.get("strike", "noStrike") != "noStrike",
+            script=script,
         )
 
     def _get_run_hyperlink_target(self, run: _Run) -> Optional[Union[AnyUrl, Path]]:
