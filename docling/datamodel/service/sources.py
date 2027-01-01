@@ -2,10 +2,19 @@
 # SPDX-License-Identifier: MIT
 
 import base64
+import re
 from io import BytesIO
 from typing import Annotated, List, Optional
 
-from pydantic import BaseModel, Field, HttpUrl, SecretStr, StrictStr, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    SecretStr,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 # HttpSource lives in the core datamodel so DocumentConverter can accept it as an
 # input source; re-exported here to keep the service-layer import path stable.
@@ -134,10 +143,20 @@ class S3Coordinates(BaseModel):
         return self
 
 
+_AZURE_ACCOUNT_NAME_PATTERN = re.compile(r"[a-z0-9]{3,24}")
+
+
 class AzureBlobCoordinates(BaseModel):
     account_name: Annotated[
         str,
-        Field(description="Azure Storage account name"),
+        Field(
+            description=(
+                "Azure Storage account name, not an account URL. When "
+                "connection_string is omitted, it must be 3-24 lowercase "
+                "letters and digits."
+            ),
+            examples=["mystorageaccount"],
+        ),
     ]
 
     container: Annotated[
@@ -146,9 +165,18 @@ class AzureBlobCoordinates(BaseModel):
     ]
 
     connection_string: Annotated[
-        str,
-        Field(description="Azure Storage connection string for authentication"),
-    ]
+        str | None,
+        Field(
+            description=(
+                "Azure Storage connection string for authentication. Optional. "
+                "Without it, these coordinates carry no credentials of their "
+                "own and need the identity of the process that runs the task "
+                "(for example Azure AD workload identity). docling-jobkit and "
+                "docling-serve refuse such sources and targets unless the "
+                "operator enables this. An empty string is not accepted."
+            ),
+        ),
+    ] = None
 
     blob_prefix: Annotated[
         str,
@@ -159,6 +187,27 @@ class AzureBlobCoordinates(BaseModel):
         int | None,
         Field(default=None, description="Maximum number of blobs to process"),
     ] = None
+
+    @field_validator("connection_string")
+    @classmethod
+    def reject_empty_connection_string(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError(
+                "connection_string must not be empty; omit it to use the "
+                "identity of the process that runs the task"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def validate_account_name(self) -> "AzureBlobCoordinates":
+        if self.connection_string is None and not _AZURE_ACCOUNT_NAME_PATTERN.fullmatch(
+            self.account_name
+        ):
+            raise ValueError(
+                "account_name must be an Azure Storage account name "
+                "(3-24 lowercase letters and digits), not an account URL"
+            )
+        return self
 
 
 class GoogleCloudStorageServiceAccountInfo(BaseModel):

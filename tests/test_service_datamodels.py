@@ -38,7 +38,7 @@ from docling.datamodel.service.responses import (
     TaskStatusResponse,
     ZipArchiveResult,
 )
-from docling.datamodel.service.sources import S3Coordinates
+from docling.datamodel.service.sources import AzureBlobCoordinates, S3Coordinates
 from docling.datamodel.service.targets import (
     AzureBlobTarget,
     GoogleCloudStorageTarget,
@@ -58,6 +58,66 @@ FAKE_S3_CREDENTIALS = {
 def test_s3_source_and_target_inherit_coordinates() -> None:
     assert issubclass(S3SourceRequest, S3Coordinates)
     assert issubclass(S3Target, S3Coordinates)
+
+
+AZURE_BLOB_MODEL_TYPES = [AzureBlobSourceRequest, AzureBlobTarget]
+
+
+@pytest.mark.parametrize("model_type", AZURE_BLOB_MODEL_TYPES)
+def test_azure_blob_coordinates_without_connection_string_have_no_credentials(
+    model_type: type[AzureBlobCoordinates],
+) -> None:
+    coordinates = model_type(account_name="mystorageaccount", container="documents")
+
+    assert coordinates.connection_string is None
+
+
+@pytest.mark.parametrize("model_type", AZURE_BLOB_MODEL_TYPES)
+def test_azure_blob_coordinates_keep_explicit_connection_string(
+    model_type: type[AzureBlobCoordinates],
+) -> None:
+    coordinates = model_type(
+        account_name="mystorageaccount",
+        container="documents",
+        connection_string="connection-string",
+    )
+
+    assert coordinates.connection_string == "connection-string"
+
+
+@pytest.mark.parametrize("model_type", AZURE_BLOB_MODEL_TYPES)
+@pytest.mark.parametrize(
+    "account_name",
+    [
+        "https://mystorageaccount.blob.core.windows.net",
+        "mystorageaccount.blob.core.windows.net",
+        "MyStorageAccount",
+        "my-storage-account",
+        "ab",
+        "a" * 25,
+        "",
+    ],
+)
+def test_azure_blob_coordinates_reject_invalid_account_name_without_credentials(
+    model_type: type[AzureBlobCoordinates],
+    account_name: str,
+) -> None:
+    with pytest.raises(ValidationError, match="account_name"):
+        model_type(account_name=account_name, container="documents")
+
+
+@pytest.mark.parametrize("model_type", AZURE_BLOB_MODEL_TYPES)
+@pytest.mark.parametrize("connection_string", ["", "   "])
+def test_azure_blob_coordinates_reject_empty_connection_string(
+    model_type: type[AzureBlobCoordinates],
+    connection_string: str,
+) -> None:
+    with pytest.raises(ValidationError, match="connection_string"):
+        model_type(
+            account_name="mystorageaccount",
+            container="documents",
+            connection_string=connection_string,
+        )
 
 
 @pytest.mark.parametrize("model_type", S3_MODEL_TYPES)
