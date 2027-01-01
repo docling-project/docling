@@ -5,7 +5,9 @@ import logging
 import re
 import time
 import warnings
-from collections.abc import Generator
+from collections import deque
+from collections.abc import Generator, Iterable, Iterator
+from contextlib import contextmanager
 from io import BytesIO
 from typing import cast
 
@@ -41,6 +43,7 @@ from docling.datamodel.base_models import (
     ErrorItem,
     FailureCategory,
     InputFormat,
+    ItemAndImageEnrichmentElement,
     Page,
     VlmStopReason,
 )
@@ -61,11 +64,15 @@ from docling.datamodel.settings import settings
 
 # VlmResponseFormat is actually ResponseFormat from pipeline_options_vlm_model
 # No need to import it separately as it's already imported above
+from docling.models.picture_description_base_model import PictureDescriptionBaseModel
+from docling.models.stages.picture_classifier.document_picture_classifier import (
+    DocumentPictureClassifier,
+)
 from docling.models.stages.vlm_convert.vlm_convert_model import VlmConvertModel
 from docling.models.vlm_pipeline_models.api_vlm_model import ApiVlmModel
 from docling.pipeline.base_pipeline import PaginatedPipeline
 from docling.utils.deepseekocr_utils import parse_deepseekocr_markdown
-from docling.utils.profiling import TimeRecorder
+from docling.utils.profiling import ProfilingScope, TimeRecorder
 from docling.utils.vlm_utils import normalize_section_header_levels
 
 _log = logging.getLogger(__name__)
@@ -109,6 +116,12 @@ class VlmPipeline(PaginatedPipeline):
         if not document.pictures or not self.enrichment_pipe:
             return
 
+        self._use_source_page_no(page, document)
+        with self._page_scope(conv_res, page, document):
+            super()._enrich_document(conv_res)
+
+    @staticmethod
+    def _use_source_page_no(page: Page, document: DoclingDocument) -> None:
         # Finalized page documents use local page number 1. The enrichment
         # models index conv_res.pages using provenance page numbers, so expose
         # the source page number while running the models.
@@ -122,6 +135,12 @@ class VlmPipeline(PaginatedPipeline):
                 for provenance in item.prov:
                     provenance.page_no = page.page_no
 
+    @staticmethod
+    @contextmanager
+    def _page_scope(
+        conv_res: ConversionResult, page: Page, document: DoclingDocument
+    ) -> Iterator[None]:
+        """Show only one page of the conversion to the enrichment models."""
         original_document, original_pages = conv_res.document, conv_res.pages
         original_progress = conv_res._progress
         try:
@@ -130,10 +149,93 @@ class VlmPipeline(PaginatedPipeline):
             # The page is reported once its pictures are enriched, so its page
             # event covers this work; per-page item counts would only add noise.
             conv_res._progress = ProgressReporter()
-            super()._enrich_document(conv_res)
+            yield
         finally:
             conv_res.document, conv_res.pages = original_document, original_pages
             conv_res._progress = original_progress
+
+    def _cross_page_description_model(self) -> PictureDescriptionBaseModel | None:
+        """The description model, if it can take pictures from different pages.
+
+        This is None when another enrichment stage is active, because the stages
+        run in sequence on each page. It is also None for a model with its own
+        ``__call__``, which can rely on the document of a single page.
+        """
+        description_model: PictureDescriptionBaseModel | None = None
+        for model in self.enrichment_pipe:
+            if isinstance(model, DocumentPictureClassifier) and not model.enabled:
+                continue
+            if (
+                description_model is not None
+                or not isinstance(model, PictureDescriptionBaseModel)
+                or type(model).__call__ is not PictureDescriptionBaseModel.__call__
+            ):
+                return None
+            description_model = model
+        if description_model is None or not description_model.enabled:
+            return None
+        return description_model
+
+    def _enrich_page_documents(
+        self,
+        conv_res: ConversionResult,
+        page_documents: Iterable[tuple[Page, DoclingDocument]],
+    ) -> Iterator[tuple[Page, DoclingDocument]]:
+        """Yield each page, in input order, as soon as its pictures are enriched."""
+        model = self._cross_page_description_model()
+        if model is None:
+            for page, document in page_documents:
+                self._enrich_page_document(conv_res, page, document)
+                yield page, document
+            return
+
+        # Pages that wait for a description, each with the number of pictures
+        # that must be described before the page is complete.
+        waiting: deque[tuple[Page, DoclingDocument, int]] = deque()
+        elements: list[ItemAndImageEnrichmentElement] = []
+        described = 0
+        for page, document in page_documents:
+            if document.pictures:
+                self._use_source_page_no(page, document)
+            for item, _level in document.iterate_items():
+                if not isinstance(item, PictureItem):
+                    continue
+                if not model.should_describe(document, item):
+                    continue
+                # Crop now, on this thread, while the page backend is loaded.
+                with (
+                    self._page_scope(conv_res, page, document),
+                    TimeRecorder(conv_res, "doc_enrich", scope=ProfilingScope.DOCUMENT),
+                ):
+                    element = model.prepare_element(conv_res=conv_res, element=item)
+                if element is None:
+                    continue
+                elements.append(element)
+                if len(elements) < model.elements_batch_size:
+                    continue
+                self._describe_elements(conv_res, model, elements)
+                described += len(elements)
+                elements = []
+                while waiting and waiting[0][2] <= described:
+                    yield waiting.popleft()[:2]
+            waiting.append((page, document, described + len(elements)))
+            while waiting and waiting[0][2] <= described:
+                yield waiting.popleft()[:2]
+
+        if elements:
+            self._describe_elements(conv_res, model, elements)
+        for page, document, _required in waiting:
+            yield page, document
+
+    @staticmethod
+    def _describe_elements(
+        conv_res: ConversionResult,
+        model: PictureDescriptionBaseModel,
+        elements: list[ItemAndImageEnrichmentElement],
+    ) -> None:
+        with TimeRecorder(conv_res, "doc_enrich", scope=ProfilingScope.DOCUMENT):
+            for _item in model.describe_elements(elements):  # Must exhaust!
+                pass
 
     def _initialize_new_runtime_system(
         self, pipeline_options: VlmPipelineOptions
@@ -412,12 +514,15 @@ class VlmPipeline(PaginatedPipeline):
         processed_page_nos: set[int],
         total_pages: int,
     ) -> None:
+        finalized_pages = (
+            (page, self._finalize_page_document(conv_res, page))
+            for page in self._apply_on_pages(conv_res, page_batch)
+            if page.size is not None
+        )
         try:
-            for page in self._apply_on_pages(conv_res, page_batch):
-                if page.size is None:
-                    continue
-                document = self._finalize_page_document(conv_res, page)
-                self._enrich_page_document(conv_res, page, document)
+            for page, document in self._enrich_page_documents(
+                conv_res, finalized_pages
+            ):
                 page_documents[page.page_no] = document
                 processed_page_nos.add(page.page_no)
                 conv_res._progress.page_completed(

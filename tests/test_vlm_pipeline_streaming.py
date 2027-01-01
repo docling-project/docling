@@ -1,13 +1,17 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from collections.abc import Iterable
 from pathlib import PurePath
 from types import SimpleNamespace
+from typing import ClassVar
 
+import pytest
 from docling_core.types.doc import DoclingDocument, PictureItem, Size, TextItem
 from PIL import Image
 
 from docling.backend.pdf_backend import PdfDocumentBackend, PdfPageBackend
+from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import (
     ConversionStatus,
     FailureCategory,
@@ -15,6 +19,7 @@ from docling.datamodel.base_models import (
     PagePredictions,
     VlmPrediction,
 )
+from docling.datamodel.pipeline_options import PictureDescriptionBaseOptions
 from docling.datamodel.pipeline_options_vlm_model import (
     InferenceFramework,
     InlineVlmOptions,
@@ -29,6 +34,10 @@ from docling.datamodel.progress import (
 )
 from docling.datamodel.settings import DocumentLimits, settings
 from docling.models.base_model import BaseItemAndImageEnrichmentModel
+from docling.models.picture_description_base_model import PictureDescriptionBaseModel
+from docling.models.stages.picture_classifier.document_picture_classifier import (
+    DocumentPictureClassifier,
+)
 from docling.pipeline.vlm_pipeline import VlmPipeline
 
 
@@ -542,3 +551,317 @@ def test_chandra_page_assembly_preserves_source_provenance_and_reports_bad_respo
     ]
     assert pipeline._determine_status(conv_res) == ConversionStatus.PARTIAL_SUCCESS
     assert tracker.live == 0
+
+
+_PICTURE = "<picture><loc_10><loc_10><loc_90><loc_90></picture>"
+_SMALL_PICTURE = "<picture><loc_10><loc_10><loc_20><loc_20></picture>"
+_TEXT = "<text><loc_10><loc_100><loc_90><loc_120>Some text</text>"
+
+
+class _PredictPages:
+    """Predict the given DocTags content for each page number, page by page."""
+
+    def __init__(self, contents: dict[int, str]) -> None:
+        self._contents = contents
+
+    def __call__(self, conv_res, pages):
+        for page in pages:
+            page.predictions = PagePredictions(
+                vlm_response=VlmPrediction(
+                    text=f"<doctag>{self._contents[page.page_no]}</doctag>"
+                )
+            )
+            yield page
+
+
+class _DescriptionOptions(PictureDescriptionBaseOptions):
+    kind: ClassVar[str] = "streaming-test"
+
+
+class _DescribePictures(PictureDescriptionBaseModel):
+    """Describe a picture with its page number, which the test backend draws."""
+
+    def __init__(self, log: list, *, batch_size: int, fail: bool = False) -> None:
+        super().__init__(
+            enabled=True,
+            enable_remote_services=False,
+            artifacts_path=None,
+            options=_DescriptionOptions(
+                batch_size=batch_size, scale=1.0, picture_area_threshold=0.01
+            ),
+            accelerator_options=AcceleratorOptions(),
+        )
+        self._log = log
+        self._fail = fail
+
+    @classmethod
+    def get_options_type(cls) -> type[PictureDescriptionBaseOptions]:
+        return _DescriptionOptions
+
+    def _annotate_images(self, images: Iterable[Image.Image]) -> Iterable[str]:
+        page_nos = [image.getpixel((0, 0))[0] for image in images]
+        if not page_nos:
+            return
+        self._log.append(("describe", page_nos))
+        if self._fail:
+            raise RuntimeError("inference failed")
+        for page_no in page_nos:
+            yield f"picture on page {page_no}"
+
+
+class _DescribeWithCustomCall(_DescribePictures):
+    def __call__(self, doc, element_batch):
+        yield from super().__call__(doc, element_batch)
+
+
+def _describe_pages(
+    monkeypatch,
+    contents: dict[int, str],
+    enrichment_pipe: list,
+    log: list,
+    *,
+    page_batch_size: int,
+):
+    """Build pages 5 to 9 and log page events next to the inference calls."""
+    monkeypatch.setattr(settings.perf, "page_batch_size", page_batch_size)
+    tracker = _Tracker()
+    pipeline = VlmPipeline.__new__(VlmPipeline)
+    pipeline.pipeline_options = SimpleNamespace(
+        document_timeout=None,
+        generate_page_images=False,
+        generate_picture_images=False,
+        images_scale=1.0,
+        do_picture_classification=False,
+        do_picture_description=True,
+        do_chart_extraction=False,
+        vlm_options=InlineVlmOptions(
+            prompt="",
+            repo_id="test",
+            response_format=ResponseFormat.DOCTAGS,
+            inference_framework=InferenceFramework.TRANSFORMERS,
+        ),
+    )
+    pipeline.force_backend_text = False
+    pipeline.build_pipe = [_PredictPages(contents)]
+    pipeline.enrichment_pipe = enrichment_pipe
+    finalize = pipeline._finalize_page_document
+
+    def finalize_without_embedded_images(conv_res, page):
+        # Without an embedded image, the crop must come from the page backend.
+        document = finalize(conv_res, page)
+        for picture in document.pictures:
+            picture.image = None
+        return document
+
+    pipeline._finalize_page_document = finalize_without_embedded_images
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(
+            _backend=_StreamingBackend(list(contents), tracker),
+            file=PurePath("test.pdf"),
+            limits=DocumentLimits(page_range=(5, 9)),
+            page_count=9,
+        ),
+        errors=[],
+        document=DoclingDocument(name=""),
+        pages=[],
+        status=ConversionStatus.STARTED,
+        timings={},
+        _progress=ProgressReporter(
+            [lambda event: log.append(("completed", event.page_no))]
+        ),
+    )
+    try:
+        pipeline._build_document(conv_res)
+    finally:
+        assert tracker.live == 0
+        assert tracker.high_water <= page_batch_size
+    return conv_res
+
+
+def _descriptions(document: DoclingDocument) -> list[tuple[int, str | None]]:
+    return [
+        (
+            picture.prov[0].page_no,
+            picture.meta.description.text
+            if picture.meta and picture.meta.description
+            else None,
+        )
+        for picture in document.pictures
+    ]
+
+
+@pytest.mark.parametrize(
+    "page_batch_size, batch_size, expected_groups",
+    [
+        (5, 2, [[5, 6], [7, 8], [9]]),
+        # A page batch releases its backends, so a group never goes across it.
+        (2, 8, [[5, 6], [7, 8], [9]]),
+        (4, 3, [[5, 6, 7], [8], [9]]),
+    ],
+)
+def test_vlm_batches_picture_descriptions_across_pages(
+    monkeypatch, page_batch_size, batch_size, expected_groups
+) -> None:
+    log: list = []
+    conv_res = _describe_pages(
+        monkeypatch,
+        dict.fromkeys(range(5, 10), _PICTURE),
+        [_DescribePictures(log, batch_size=batch_size)],
+        log,
+        page_batch_size=page_batch_size,
+    )
+
+    expected_log: list = []
+    for group in expected_groups:
+        expected_log.append(("describe", group))
+        expected_log.extend(("completed", page_no) for page_no in group)
+    assert log == expected_log
+    assert _descriptions(conv_res.document) == [
+        (page_no, f"picture on page {page_no}") for page_no in range(5, 10)
+    ]
+
+
+def test_vlm_reports_pages_in_order_around_a_cross_page_batch(monkeypatch) -> None:
+    log: list = []
+    _describe_pages(
+        monkeypatch,
+        {5: _TEXT, 6: _PICTURE, 7: _TEXT, 8: _PICTURE, 9: _TEXT},
+        [_DescribePictures(log, batch_size=2)],
+        log,
+        page_batch_size=5,
+    )
+
+    # Page 5 does not wait for inference. Page 7 has no pictures, but it stays
+    # behind page 6.
+    assert log == [
+        ("completed", 5),
+        ("describe", [6, 8]),
+        ("completed", 6),
+        ("completed", 7),
+        ("completed", 8),
+        ("completed", 9),
+    ]
+
+
+def test_vlm_completes_a_page_after_its_last_picture(monkeypatch) -> None:
+    log: list = []
+    _describe_pages(
+        monkeypatch,
+        {5: _PICTURE, 6: _PICTURE * 4, 7: _TEXT, 8: _PICTURE, 9: _SMALL_PICTURE},
+        [_DescribePictures(log, batch_size=2)],
+        log,
+        page_batch_size=5,
+    )
+
+    assert log == [
+        ("describe", [5, 6]),
+        ("completed", 5),
+        ("describe", [6, 6]),
+        ("describe", [6, 8]),
+        ("completed", 6),
+        ("completed", 7),
+        ("completed", 8),
+        ("completed", 9),
+    ]
+
+
+def test_vlm_filtered_pictures_do_not_use_batch_slots(monkeypatch) -> None:
+    log: list = []
+    conv_res = _describe_pages(
+        monkeypatch,
+        {
+            5: _PICTURE,
+            6: _SMALL_PICTURE,
+            7: _SMALL_PICTURE + _PICTURE,
+            8: _SMALL_PICTURE,
+            9: _PICTURE,
+        },
+        [_DescribePictures(log, batch_size=3)],
+        log,
+        page_batch_size=5,
+    )
+
+    assert [entry for entry in log if entry[0] == "describe"] == [
+        ("describe", [5, 7, 9])
+    ]
+    assert _descriptions(conv_res.document) == [
+        (5, "picture on page 5"),
+        (6, None),
+        (7, None),
+        (7, "picture on page 7"),
+        (8, None),
+        (9, "picture on page 9"),
+    ]
+
+
+@pytest.mark.parametrize("case", ["other_stage", "classifier", "custom_call"])
+def test_vlm_keeps_page_local_descriptions_when_batching_is_unsafe(
+    monkeypatch, case
+) -> None:
+    log: list = []
+    enrichment_pipe: list = [_DescribePictures(log, batch_size=5)]
+    if case == "other_stage":
+        enrichment_pipe.append(_CapturePictureCrop())
+    elif case == "classifier":
+        classifier = DocumentPictureClassifier.__new__(DocumentPictureClassifier)
+        classifier.enabled = True
+        monkeypatch.setattr(
+            DocumentPictureClassifier,
+            "__call__",
+            lambda self, doc, element_batch: iter(element_batch),
+        )
+        enrichment_pipe.insert(0, classifier)
+    else:
+        enrichment_pipe = [_DescribeWithCustomCall(log, batch_size=5)]
+
+    _describe_pages(
+        monkeypatch,
+        dict.fromkeys(range(5, 10), _PICTURE),
+        enrichment_pipe,
+        log,
+        page_batch_size=5,
+    )
+
+    assert log == [
+        entry
+        for page_no in range(5, 10)
+        for entry in (("describe", [page_no]), ("completed", page_no))
+    ]
+
+
+def test_vlm_cross_page_batches_do_not_change_the_document(monkeypatch) -> None:
+    contents = {
+        5: _TEXT + _PICTURE,
+        6: _SMALL_PICTURE,
+        7: _PICTURE * 3 + _TEXT,
+        8: _TEXT,
+        9: _PICTURE,
+    }
+    disabled_classifier = DocumentPictureClassifier.__new__(DocumentPictureClassifier)
+    disabled_classifier.enabled = False
+    page_local, batched = (
+        _describe_pages(
+            monkeypatch,
+            contents,
+            [disabled_classifier, model_type([], batch_size=4)],
+            [],
+            page_batch_size=5,
+        ).document
+        for model_type in (_DescribeWithCustomCall, _DescribePictures)
+    )
+
+    assert batched.export_to_dict() == page_local.export_to_dict()
+
+
+def test_vlm_failed_cross_page_batch_reports_no_waiting_page(monkeypatch) -> None:
+    log: list = []
+    with pytest.raises(RuntimeError, match="inference failed"):
+        _describe_pages(
+            monkeypatch,
+            {5: _TEXT, 6: _PICTURE, 7: _PICTURE, 8: _TEXT, 9: _TEXT},
+            [_DescribePictures(log, batch_size=2, fail=True)],
+            log,
+            page_batch_size=5,
+        )
+
+    assert log == [("completed", 5), ("describe", [6, 7])]

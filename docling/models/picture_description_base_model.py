@@ -82,35 +82,50 @@ class PictureDescriptionBaseModel(
                 yield element.item
             return
 
-        images: List[Image.Image] = []
-        elements: List[PictureItem] = []
+        elements: List[ItemAndImageEnrichmentElement] = []
         for el in element_batch:
             assert isinstance(el.item, PictureItem)
-            describe_image = True
-            # Don't describe the image if it's smaller than the threshold
-            if len(el.item.prov) > 0:
-                prov = el.item.prov[0]  # PictureItems have at most a single provenance
-                page = doc.pages.get(prov.page_no)
-                if page is not None:
-                    page_area = page.size.width * page.size.height
-                    if page_area > 0:
-                        area_fraction = prov.bbox.area() / page_area
-                        if area_fraction < self.options.picture_area_threshold:
-                            describe_image = False
-            if describe_image and not _passes_classification(
-                el.item.meta,
-                self.options.classification_allow,
-                self.options.classification_deny,
-                self.options.classification_min_confidence,
-            ):
-                describe_image = False
-            if describe_image:
-                elements.append(el.item)
-                images.append(to_rgb(el.image))
+            if self.should_describe(doc, el.item):
+                elements.append(el)
+
+        yield from self.describe_elements(elements)
+
+    def should_describe(self, doc: DoclingDocument, item: PictureItem) -> bool:
+        """Apply the configured area and classification filters to a picture."""
+        # Don't describe the image if it's smaller than the threshold
+        if len(item.prov) > 0:
+            prov = item.prov[0]  # PictureItems have at most a single provenance
+            page = doc.pages.get(prov.page_no)
+            if page is not None:
+                page_area = page.size.width * page.size.height
+                if page_area > 0:
+                    area_fraction = prov.bbox.area() / page_area
+                    if area_fraction < self.options.picture_area_threshold:
+                        return False
+        return _passes_classification(
+            item.meta,
+            self.options.classification_allow,
+            self.options.classification_deny,
+            self.options.classification_min_confidence,
+        )
+
+    def describe_elements(
+        self, elements: Iterable[ItemAndImageEnrichmentElement]
+    ) -> Iterable[NodeItem]:
+        """Describe pictures that passed the filters, in one inference batch.
+
+        The pictures can belong to different documents.
+        """
+        items: List[PictureItem] = []
+        images: List[Image.Image] = []
+        for el in elements:
+            assert isinstance(el.item, PictureItem)
+            items.append(el.item)
+            images.append(to_rgb(el.image))
 
         outputs = self._annotate_images(images)
 
-        for item, output in zip(elements, outputs):
+        for item, output in zip(items, outputs):
             description_text, usage = _normalize_description_output(output)
             # FIXME: annotations is deprecated, remove once all consumers use meta.classification
             if self.options._keep_deprecated_annotations:

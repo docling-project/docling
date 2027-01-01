@@ -158,6 +158,8 @@ from docling.datamodel.settings import settings
 settings.perf.page_batch_size = api_options.concurrency  # default is 4
 ```
 
+With `do_picture_description=True`, the VLM pipeline also collects pictures from all pages of a page batch. It sends them to the picture description model in groups of `picture_description_options.batch_size`. A larger `page_batch_size` helps to fill these groups when each page has few pictures. If picture classification, chart extraction, or a custom enrichment model is also active, the pictures of each page are processed separately.
+
 #### Complete example
 
 For a complete example see [gpu_vlm_pipeline.py](../examples/gpu_vlm_pipeline.py).
