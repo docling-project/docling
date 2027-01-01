@@ -34,6 +34,7 @@ from docling.backend.latex.constants import (
 )
 from docling.backend.latex.handlers.math import InlineFormula
 from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.pifont import DINGBATS
 from docling.backend.latex.utils.siunitx import (
     SIUNITX_LIST_MACROS,
     SIUNITX_MACROS,
@@ -55,6 +56,7 @@ try:  # pragma: no cover - import-time guard
         LatexSpecialsNode,
         LatexWalker,
     )
+    from pylatexenc.macrospec import ParsedVerbatimArgs
 except ImportError:
     pass  # guarded by LatexDocumentBackend.__init__
 
@@ -285,7 +287,8 @@ class TextHelperMixin:
         """Return the text of an accent, letter, symbol, separator or siunitx macro.
 
         ``\\'e`` gives ``é``, ``\\~n`` gives ``ñ``, ``\\ss`` gives ``ß``,
-        ``\\S`` gives ``§`` and ``\\qty{5}{\\gram}`` gives ``5 g``.
+        ``\\S`` gives ``§``, ``\\ding{51}`` gives ``✓`` and
+        ``\\qty{5}{\\gram}`` gives ``5 g``.
         ``None`` means the node is not one of these: another macro, or a name
         the document redefines.
         """
@@ -294,6 +297,9 @@ class TextHelperMixin:
             return None
         if name in SIUNITX_MACROS:
             return self._quantity_text(node)
+        if name == "ding":
+            code = self._nodes_to_text(node.nodeargd.argnlist).strip()
+            return DINGBATS.get(code, code)
         if name in MACROS_PARAGRAPH_BREAK:
             return "\n\n"
         if name in MACROS_WORD_SEPARATOR:
@@ -715,6 +721,11 @@ class TextHelperMixin:
             elif isinstance(node, LatexEnvironmentNode):
                 if node.envname in ["equation", "align", "gather"]:
                     text_parts.append(node.latex_verbatim())
+                elif isinstance(node.nodeargd, ParsedVerbatimArgs):
+                    code = self._extract_verbatim_content(
+                        node.latex_verbatim(), node.envname
+                    )
+                    text_parts.append(f"\n{code}\n")
                 else:
                     text_parts.append(self._nodes_to_text(node.nodelist))
             idx += 1 + consumed_following

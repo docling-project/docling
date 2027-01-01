@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 import importlib.util
 import zipfile
 from io import BytesIO
@@ -1029,6 +1030,49 @@ def test_guess_format(tmp_path):
     doc_path = temp_dir / "test.json"
     doc_path.write_text(test_str, encoding="utf-8")
     assert dci._guess_format(doc_path) == InputFormat.JSON_DOCLING
+
+
+@pytest.mark.parametrize(
+    ("encoding", "bom"),
+    [("utf-16-le", codecs.BOM_UTF16_LE), ("utf-16-be", codecs.BOM_UTF16_BE)],
+)
+@pytest.mark.parametrize("from_stream", [False, True])
+def test_utf16_xml_with_bom_converts_from_path_and_stream(
+    tmp_path: Path, encoding: str, bom: bytes, from_stream: bool
+) -> None:
+    prefix = (
+        '<?xml version="1.0" encoding="UTF-16"?>'
+        '<!DOCTYPE article SYSTEM "JATS-journalpublishing1-3.dtd">'
+        "<article><front><article-meta><title-group><article-title>Étude</article-title>"
+        "</title-group></article-meta></front><body><!--"
+    )
+    # End the detection sample between the two surrogates of the emoji.
+    prefix = prefix.ljust((_CONTENT_SNIFF_BYTES - len(bom)) // 2 - 1)
+    xml = prefix + "🌐--><p>Résultats préliminaires.</p></body></article>"
+    content = bom + xml.encode(encoding)
+    path = tmp_path / "article.nxml"
+    if from_stream:
+        source: Path | DocumentStream = DocumentStream(
+            name=path.name, stream=BytesIO(content)
+        )
+    else:
+        path.write_bytes(content)
+        source = path
+    converter = DocumentConverter(allowed_formats=[InputFormat.XML_JATS])
+
+    result = converter.convert(source)
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.input.format == InputFormat.XML_JATS
+    assert "Résultats préliminaires." in result.document.export_to_markdown()
+
+
+def test_utf16_xml_example_in_text_file_stays_markdown() -> None:
+    content = '<?xml version="1.0" encoding="UTF-16"?>\n<note>Example</note>'
+    stream = DocumentStream(name="notes.txt", stream=BytesIO(content.encode("utf-16")))
+    result = DocumentConverter(allowed_formats=[InputFormat.MD]).convert(stream)
+
+    assert result.input.format == InputFormat.MD
+    assert "Example" in result.document.export_to_markdown()
 
 
 def test_guess_format_xml_with_undecodable_head(tmp_path):

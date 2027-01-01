@@ -1640,6 +1640,36 @@ def test_jats_table_published_as_image_embeds_image_when_enabled(
     assert image.getpixel((0, 0)) == (0, 0, 255)
 
 
+def test_jats_citation_keeps_group_and_literal_authors_in_order() -> None:
+    doc = convert_jats_body(
+        "<ref-list><ref><element-citation>"
+        '<person-group person-group-type="author">'
+        "<collab>North <italic>Sea</italic> Consortium</collab>"
+        "<name><surname>Smith</surname><given-names>A</given-names></name>"
+        "<string-name>Lee, J</string-name><etal/>"
+        "</person-group><article-title>Protocol</article-title>"
+        "<year>2020</year></element-citation></ref></ref-list>"
+    )
+    entries = [item.text for item in doc.texts if item.label == DocItemLabel.LIST_ITEM]
+    assert len(entries) == 1
+    expected = "North Sea Consortium, Smith A, Lee, J, et al"
+    assert entries[0].startswith(expected)
+    assert expected in doc.export_to_markdown()
+
+
+def test_jats_citation_uses_one_rendering_per_name() -> None:
+    doc = convert_jats_body(
+        "<ref-list><ref><element-citation><person-group>"
+        "<collab-name>Open Standards Board</collab-name>"
+        "<name-alternatives><name><surname>Chen</surname></name>"
+        "<name><surname>Alternate</surname></name></name-alternatives>"
+        "</person-group><source>Report</source></element-citation></ref></ref-list>"
+    )
+    rendered = doc.export_to_markdown()
+    assert "Open Standards Board, Chen" in rendered
+    assert "Alternate" not in rendered
+
+
 def test_jats_element_citation_surname_only_does_not_crash():
     """Citations with only a surname are rendered with that surname."""
     doc = convert_jats_body(
