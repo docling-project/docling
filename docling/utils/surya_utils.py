@@ -97,7 +97,7 @@ def decode_surya_html(content: str) -> str:
     if in_block:
         parts.append("</div>")
     html = _LEFTOVER_MARKER_RE.sub("", "".join(parts))
-    if "data-kind" in html:
+    if "data-kind" in html.lower():
         html = _convert_merged_cells(html)
     return html
 
