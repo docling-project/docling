@@ -22,6 +22,7 @@ from docling.utils.video_frame_sampling import (
     SimpleSceneChangeFrameSampler,
     VideoFrame,
     VideoScene,
+    _iter_grid_frames,
     probe_duration,
 )
 
@@ -106,13 +107,35 @@ def test_fixed_interval_rejects_bad_args(kwargs):
     [
         {"prominence": -1},
         {"probe_fps": 0},
+        {"cuts_per_minute": 0},
+        {"cuts_per_minute": -1.0},
         {"min_scene_duration_seconds": -1},
         {"max_frames": 0},
+        {"probe_size": 0},
+        {"probe_size": -8},
     ],
 )
 def test_scene_sampler_rejects_bad_args(kwargs):
     with pytest.raises(ValueError):
         SimpleSceneChangeFrameSampler(**kwargs)
+
+
+def test_scene_sampler_accepts_positive_cuts_and_probe_size():
+    sampler = SimpleSceneChangeFrameSampler(cuts_per_minute=12.0, probe_size=32)
+    assert sampler.cuts_per_minute == 12.0
+    assert sampler.probe_size == 32
+
+
+@pytest.mark.parametrize("size", [0, -8])
+def test_iter_grid_frames_rejects_non_positive_size(tmp_path: Path, size: int):
+    with pytest.raises(ValueError, match="size must be > 0"):
+        _iter_grid_frames(
+            tmp_path / "video.mp4",
+            1.0,
+            size,
+            FfmpegRunner(),
+            lambda _img: None,
+        )
 
 
 # --------------------------------------------------------------------------- #

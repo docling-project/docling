@@ -424,6 +424,8 @@ def _iter_grid_frames(
     the timestamp of frame ``i`` is ``i / fps``. Frames are streamed, so memory
     use does not grow with the video length.
     """
+    if size <= 0:
+        raise ValueError("size must be > 0")
     frame_bytes = size * size * 3
     pending = bytearray()
 
@@ -513,10 +515,14 @@ class SimpleSceneChangeFrameSampler:
             raise ValueError("probe_fps must be > 0")
         if prominence is not None and prominence < 0:
             raise ValueError("prominence must be >= 0")
+        if cuts_per_minute is not None and cuts_per_minute <= 0:
+            raise ValueError("cuts_per_minute must be > 0 when set")
         if min_scene_duration_seconds < 0:
             raise ValueError("min_scene_duration_seconds must be >= 0")
         if max_frames is not None and max_frames <= 0:
             raise ValueError("max_frames must be > 0 when set")
+        if probe_size <= 0:
+            raise ValueError("probe_size must be > 0")
         self.probe_fps = probe_fps
         self.prominence = prominence
         self.cuts_per_minute = cuts_per_minute
