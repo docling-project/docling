@@ -3,10 +3,17 @@
 
 """Add iCalendar components to a DoclingDocument as headings, fields and lists."""
 
+import logging
 import re
 from datetime import timedelta
+from io import BytesIO
 
-from docling_core.types.doc import DocItemLabel, DoclingDocument, NodeItem
+from docling_core.types.doc import (
+    DocItemLabel,
+    DoclingDocument,
+    NodeItem,
+    SectionHeaderItem,
+)
 
 from docling.backend.calendar.parser import Component, Property
 from docling.backend.calendar.values import (
@@ -18,11 +25,21 @@ from docling.backend.calendar.values import (
     parse_time,
     property_time,
 )
+from docling.backend.html_backend import HTMLDocumentBackend
+from docling.datamodel.backend_options import HTMLBackendOptions
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.document import InputDocument
+
+_log = logging.getLogger(__name__)
 
 _ADDRESS_SPECIALS = re.compile(r'[][()<>@,:;"\\]')
 _ADDRESS_ESCAPES = re.compile(r'[\\"]')
 _MAILTO = re.compile(r"^mailto:", re.IGNORECASE)
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n+")
+_HTML_TAG = re.compile(r"</[a-z][a-z0-9-]*\s*>|<br\s*/?>|<a\s", re.IGNORECASE)
+_HTML_LINE_TAG = re.compile(r"<(?:br|div|h[1-6]|li|p|pre|table)\b", re.IGNORECASE)
+_HTML_TAG_OR_LINE_BREAK = re.compile(r"<[^<>]*>|\n")
+_HTML_H1 = re.compile(r"(</?h)1\b", re.IGNORECASE)
 
 # Apple Calendar writes this trigger for a default alarm that never fires.
 _APPLE_PLACEHOLDER_TRIGGER = "19760401T005545Z"
@@ -124,6 +141,27 @@ class _Writer:
         for item in items:
             self.doc.add_list_item(text=item, parent=group)
 
+    def _add_description(self, text: str) -> None:
+        # RFC 5545 defines DESCRIPTION as plain text, but Google Calendar exports
+        # the HTML of a formatted description.
+        if _HTML_TAG.search(text):
+            try:
+                html_doc = _convert_html(text)
+            except ImportError as exc:
+                _log.warning("Kept the HTML tags of a description: %s", exc)
+            else:
+                for item in html_doc.texts:
+                    if isinstance(item, SectionHeaderItem):
+                        item.level += self.level
+                if not _has_item_references(html_doc):
+                    self.doc.add_document(html_doc, parent=self.parent)
+                    return
+                text = html_doc.export_to_markdown(
+                    image_placeholder="", escape_html=False, escape_underscores=False
+                )
+        for paragraph in _paragraphs(text):
+            self._add_text(paragraph)
+
     def add_calendar(self, calendar: Component) -> None:
         name = _one_line(calendar.text("X-WR-CALNAME") or calendar.text("NAME"))
         if name and self.name_as_title:
@@ -147,8 +185,7 @@ class _Writer:
             self._add_text(field)
         # A journal entry may hold several DESCRIPTION properties.
         for description in entry.get_all("DESCRIPTION"):
-            for paragraph in _paragraphs(description.value):
-                self._add_text(paragraph)
+            self._add_description(description.value)
         if entry.name == "VFREEBUSY":
             self._add_list("Free/busy periods", _free_busy_periods(entry))
         self._add_list("Attendees", [_attendee(p) for p in entry.get_all("ATTENDEE")])
@@ -167,6 +204,39 @@ def _one_line(text: str) -> str:
 
 def _paragraphs(text: str) -> list[str]:
     return [p.strip() for p in _PARAGRAPH_BREAK.split(text.strip()) if p.strip()]
+
+
+def _convert_html(text: str) -> DoclingDocument:
+    if not _HTML_LINE_TAG.search(text):
+        # No tag starts a line, so the line breaks of the text are the only ones.
+        text = _HTML_TAG_OR_LINE_BREAK.sub(
+            lambda m: "<br>" if m.group() == "\n" else m.group(), text
+        )
+    # The HTML backend reads <h1> as the title of the document.
+    text = _HTML_H1.sub(r"\g<1>2", text)
+    # The byte order mark makes the parser read UTF-8, whatever a <meta> tag declares.
+    stream = BytesIO(text.encode("utf-8-sig"))
+    in_doc = InputDocument(
+        path_or_stream=stream,
+        format=InputFormat.HTML,
+        filename="description.html",
+        backend=HTMLDocumentBackend,
+    )
+    stream.seek(0)
+    options = HTMLBackendOptions(add_title=False, infer_furniture=False)
+    return HTMLDocumentBackend(in_doc, stream, options).convert()
+
+
+def _has_item_references(doc: DoclingDocument) -> bool:
+    # add_document() does not update the references that these items hold, for
+    # example from a table cell to its content (docling-core issue 427).
+    return bool(
+        doc.tables
+        or doc.pictures
+        or doc.key_value_items
+        or doc.form_items
+        or doc.field_regions
+    )
 
 
 def _words(value: str) -> str:
