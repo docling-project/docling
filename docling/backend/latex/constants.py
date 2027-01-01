@@ -105,6 +105,7 @@ MACROS_IGNORED = frozenset(
         "bibliographystyle",
         "newcommand",
         "renewcommand",
+        "xspace",
         "def",
         "let",
         "edef",
