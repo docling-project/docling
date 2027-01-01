@@ -79,6 +79,12 @@ event that the message carries both inline and as an attachment is added once. A
 event description that repeats the body text, as Outlook writes it, is left out. Set
 `EmailBackendOptions.parse_calendar_invitations` to `False` to leave them out.
 
+Email conversion reads the text of a message that is signed with S/MIME, also when
+the signature holds the whole message (`smime.p7m`). Docling does not verify
+signatures, so the converted document does not prove who sent the message. Docling
+does not decrypt messages. For an encrypted message (S/MIME or PGP/MIME), it converts
+only the headers and logs a warning.
+
 For LaTeX input, front matter such as authors, affiliations, institutes, email
 addresses, and dates is stored as text items. Inline formulas remain formula
 children. The `metadata`, `authors`, and `affiliations` groups record source roles.

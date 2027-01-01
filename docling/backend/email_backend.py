@@ -8,6 +8,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime
+from email import message_from_bytes
 from email.header import decode_header, make_header
 from email.message import EmailMessage, Message
 from email.utils import (
@@ -32,6 +33,7 @@ from docling.backend.calendar.parser import Component, parse_components, unfold_
 from docling.backend.calendar.render import add_calendar_components
 from docling.backend.calendar_backend import holds_calendar, read_calendar_text
 from docling.backend.html_backend import HTMLDocumentBackend
+from docling.backend.utils.smime import read_smime_message
 from docling.datamodel.backend_options import EmailBackendOptions, HTMLBackendOptions
 from docling.datamodel.base_models import FormatToExtensions, InputFormat
 from docling.datamodel.document import InputDocument
@@ -241,6 +243,32 @@ def _is_calendar_part(part: Message) -> bool:
     )
 
 
+def _holds_text(message: Message) -> bool:
+    """Tell whether a message has a plain-text or HTML part that is not blank."""
+    for part in message.walk():
+        if part.get_content_type() in ("text/plain", "text/html"):
+            content = part.get_payload(decode=True)
+            if isinstance(content, bytes) and content.strip():
+                return True
+    return False
+
+
+def _check_parameters(message: Message) -> None:
+    """Read the header parameters that the conversion of a message needs later.
+
+    Args:
+        message: The parsed message.
+
+    Raises:
+        ValueError: If one of them is damaged.
+    """
+    for part in message.walk():
+        part.get_filename()
+        part.get_content_charset()
+        _get_param(part, "format")
+        _get_param(part, "delsp")
+
+
 def _is_new_entry(entry: Component, seen: set[tuple[str, str, str]]) -> bool:
     uid = entry.text("UID").strip()
     if not uid:
@@ -362,6 +390,7 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
         self.valid = False
         self.is_msg = False
         self.mail: mailparser.MailParser | None = None
+        self._unreadable_reason = ""
         # Sender display name for a .msg whose sender has no SMTP address
         # (see _msg_sender_header); "" for .eml input and SMTP senders.
         self._msg_sender_fallback = ""
@@ -372,6 +401,10 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            smime = read_smime_message(self.mail.message)
+            if smime.message is not self.mail.message:
+                self.mail = mailparser.MailParser(smime.message)
+            self._unreadable_reason = smime.unreadable_reason
 
             self.valid = self.mail is not None
         except ImportError:
@@ -522,6 +555,71 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             return None
 
     @staticmethod
+    def _msg_smime_to_rfc822_bytes(
+        message: OxMsgMessage, headers: EmailMessage, has_body: bool
+    ) -> bytes | None:
+        """Project an Outlook S/MIME message onto RFC 822 bytes.
+
+        Such a message keeps its whole content in its one attachment (MS-OXOSMIME,
+        section 2.1.3): a ``multipart/signed`` entity with its own header, or the
+        bytes of a CMS object.
+
+        Args:
+            message: The Outlook message.
+            headers: The headers of the message. The ones that the S/MIME content
+                repeats are removed.
+            has_body: Whether the message also has a body of its own. That body is
+                kept if the S/MIME content has no text.
+
+        Returns:
+            The headers and the S/MIME content as one message, or ``None`` if the
+            message must be read as usual, because its content is encrypted or
+            damaged.
+        """
+        try:
+            message_class = message.message_class.rstrip("\x00").lower()
+            if not message_class.endswith((".smime", ".smime.multipartsigned")):
+                return None
+            attachments = message.attachments
+            content = attachments[0].file_bytes if len(attachments) == 1 else None
+            entity = message_from_bytes(content or b"")
+        except (TypeError, ValueError, LookupError, RecursionError):
+            _log.warning("Could not read the S/MIME content of a .msg message")
+            return None
+        if not content:
+            return None
+
+        if not entity.is_multipart() or entity.get_content_type() != "multipart/signed":
+            entity = EmailMessage()
+            entity.set_content(
+                content,
+                maintype="application",
+                subtype="pkcs7-mime",
+                filename="smime.p7m",
+            )
+            content = entity.as_bytes()
+        smime = read_smime_message(entity)
+        if smime.unreadable_reason:
+            _log.warning(
+                "Could not read the S/MIME content of a .msg message: the message %s",
+                smime.unreadable_reason,
+            )
+            return None
+        try:
+            mailparser.MailParser(smime.message)
+            _check_parameters(smime.message)
+            has_text = _holds_text(smime.message)
+        except Exception as exc:
+            _log.warning("Could not read the S/MIME content of a .msg message: %s", exc)
+            return None
+        if has_body and not has_text:
+            return None
+
+        for name in entity.keys():
+            del headers[name]
+        return headers.as_bytes().removesuffix(b"\n") + content
+
+    @staticmethod
     def _msg_to_rfc822_bytes(data: bytes) -> tuple[bytes, str]:
         """Project an Outlook ``.msg`` (OLE2/CFB) onto RFC 822 bytes.
 
@@ -648,12 +746,17 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             else:
                 _log.warning("Could not decode .msg plain-text body")
         try:
-            html_body = message.html_body
-            if html_body:
-                html_body = html_body.rstrip("\x00")
+            html_body = (message.html_body or "").rstrip("\x00")
         except (UnicodeDecodeError, LookupError):
             html_body = None
             _log.warning("Could not decode .msg HTML body")
+
+        smime_message = EmailDocumentBackend._msg_smime_to_rfc822_bytes(
+            message, headers=email_message, has_body=bool(plain_body or html_body)
+        )
+        if smime_message:
+            return smime_message, sender_fallback
+
         if plain_body:
             email_message.set_content(plain_body)
             if html_body:
@@ -909,7 +1012,15 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             else []
         )
         shown_parts, calendars = _merge_calendar_parts(calendar_parts)
-        body_paragraphs = self._get_body_paragraphs(shown_parts)
+        body_paragraphs: list[_BodyParagraph] = []
+        if self._unreadable_reason:
+            _log.warning(
+                "Converted only the headers of %s: the message %s.",
+                self.file.name,
+                self._unreadable_reason,
+            )
+        else:
+            body_paragraphs = self._get_body_paragraphs(shown_parts)
 
         if subject:
             doc.add_title(text=subject)
