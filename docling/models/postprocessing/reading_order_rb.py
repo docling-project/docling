@@ -458,6 +458,8 @@ class ReadingOrderPredictor:
     _NEAR_VERTICAL_OVERLAP_THRESHOLD_NORM: ClassVar[float] = 0.0025
     _LEFT_EDGE_ALIGNMENT_THRESHOLD_NORM: ClassVar[float] = 0.01
     _INTERRUPTION_QUERY_PADDING: ClassVar[float] = 1.0
+    _CAPTION_MAX_GAP_NORM: ClassVar[float] = 0.05
+    _CAPTION_MIN_SHARED_SIDE: ClassVar[float] = 0.5
 
     def __init__(self):
         self.dilated_page_element = True
@@ -1283,6 +1285,105 @@ class ReadingOrderPredictor:
             preferred[caption.cid] = sorted(ranked, key=lambda cid: ranked[cid])
         return preferred
 
+    @classmethod
+    def _is_next_to(
+        cls,
+        caption: PageElement,
+        other: PageElement,
+        page_elements: List[PageElement],
+        *,
+        stacked: bool,
+    ) -> bool:
+        """
+        Whether the caption sits right above or below the other element
+        (`stacked`), or right beside it, with nothing in between.
+
+        The two boxes must share at least half of the shorter facing side, and
+        an element in between counts only if it covers half of what they share,
+        so a panel letter does not separate a picture from its caption.
+        """
+        # y runs downwards or upwards, depending on the coordinate origin.
+        caption_y = sorted((caption.t, caption.b))
+        other_y = sorted((other.t, other.b))
+        x_near = max(caption.l, other.l), min(caption.r, other.r)
+        y_near = max(caption_y[0], other_y[0]), min(caption_y[1], other_y[1])
+        if stacked:
+            shared = x_near[1] - x_near[0]
+            shorter = min(caption.width, other.width)
+            gap = y_near[0] - y_near[1]
+            max_gap = cls._CAPTION_MAX_GAP_NORM * caption.page_size.height
+        else:
+            shared = y_near[1] - y_near[0]
+            shorter = min(caption.height, other.height)
+            gap = x_near[0] - x_near[1]
+            max_gap = cls._CAPTION_MAX_GAP_NORM * caption.page_size.width
+        min_share = cls._CAPTION_MIN_SHARED_SIDE
+        if shared <= 0 or shared < min_share * shorter or gap > max_gap:
+            return False
+        if gap <= 0:
+            return True
+
+        # The space between the two boxes, along the side they share.
+        left, right = sorted(x_near)
+        low, high = sorted(y_near)
+        bottom_left = caption.coord_origin == CoordOrigin.BOTTOMLEFT
+        between = BoundingBox(
+            l=left,
+            r=right,
+            t=high if bottom_left else low,
+            b=low if bottom_left else high,
+            coord_origin=caption.coord_origin,
+        )
+        for element in page_elements:
+            if element.cid in (caption.cid, other.cid):
+                continue
+            across, along = (
+                element.x_overlap_with(between),
+                element.y_overlap_with(between),
+            )
+            if not stacked:
+                across, along = along, across
+            if along > 0 and across >= min_share * shared:
+                return False
+        return True
+
+    def _add_adjacent_candidates(
+        self, page_elements: List[PageElement], preferred: Dict[int, List[int]]
+    ) -> Dict[int, List[int]]:
+        """
+        Extend the candidates in `preferred` with the graphics right next to
+        each caption on the page, wherever the reading order puts them.
+
+        A graphic beside the caption counts only if no graphic or caption is
+        right above or below it. Otherwise a caption under its own figure, or
+        the second part of a split one, could take the figure in the next
+        column.
+        """
+        by_cid = {element.cid: element for element in page_elements}
+        graphics = [element for element in page_elements if _is_graphic(element)]
+        captions = [by_cid[cid] for cid in preferred]
+
+        extended: Dict[int, List[int]] = {}
+        for caption_cid, run in preferred.items():
+            caption = by_cid[caption_cid]
+            neighbours = [
+                other
+                for other in (*graphics, *captions)
+                if other is not caption
+                and self._is_next_to(caption, other, page_elements, stacked=True)
+            ] or [
+                graphic
+                for graphic in graphics
+                if self._is_next_to(caption, graphic, page_elements, stacked=False)
+            ]
+            adjacent = [other.cid for other in neighbours if _is_graphic(other)]
+            # sorted is stable, so equal gaps keep the order of the run.
+            extended[caption_cid] = sorted(
+                dict.fromkeys([*run, *adjacent]),
+                key=lambda cid: _shortest_box_gap(caption, by_cid[cid]),
+            )
+        return extended
+
     @staticmethod
     def _match_caption(
         caption_cid: int,
@@ -1336,6 +1437,20 @@ class ReadingOrderPredictor:
         matched: Dict[int, int] = {}
         for cid in preferred:
             matched = self._match_caption(cid, preferred, matched, set()) or matched
+
+        # The run breaks at any text the reading order puts between a caption and
+        # its graphic, such as the body text next to a caption in the margin. Give
+        # the captions left over a second try with the graphics next to them on the
+        # page. An augmenting path never unlinks a graphic or a caption, so this
+        # only adds links.
+        unmatched = preferred.keys() - set(matched.values())
+        if unmatched:
+            extended = self._add_adjacent_candidates(page_elements, preferred)
+            for cid in preferred:
+                if cid in unmatched:
+                    matched = (
+                        self._match_caption(cid, extended, matched, set()) or matched
+                    )
 
         return {graphic: [caption] for graphic, caption in matched.items()}
 

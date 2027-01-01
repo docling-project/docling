@@ -198,9 +198,6 @@
         "$ref": "#/pictures/3"
       },
       {
-        "$ref": "#/texts/368"
-      },
-      {
         "$ref": "#/texts/369"
       },
       {
@@ -10289,6 +10286,33 @@
       },
       "children": [],
       "content_layer": "body",
+      "label": "caption",
+      "prov": [
+        {
+          "page_no": 5,
+          "bbox": {
+            "l": 317.95,
+            "t": 317.73,
+            "r": 559.81,
+            "b": 288.36,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            173
+          ]
+        }
+      ],
+      "orig": "Figure 4: Examples of plausible annotation alternatives for the same page. Criteria in our annotation guideline can resolve cases A to C, while the case D remains ambiguous.",
+      "text": "Figure 4: Examples of plausible annotation alternatives for the same page. Criteria in our annotation guideline can resolve cases A to C, while the case D remains ambiguous."
+    },
+    {
+      "self_ref": "#/texts/359",
+      "parent": {
+        "$ref": "#/pictures/3"
+      },
+      "children": [],
+      "content_layer": "body",
       "label": "text",
       "prov": [
         {
@@ -10310,7 +10334,7 @@
       "text": "1ef23f5e6d7f10d393f9947e8208285dce9ae87250ac483ac4b4a59d51b4e037"
     },
     {
-      "self_ref": "#/texts/359",
+      "self_ref": "#/texts/360",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10337,7 +10361,7 @@
       "text": "Compliant with guidelines"
     },
     {
-      "self_ref": "#/texts/360",
+      "self_ref": "#/texts/361",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10364,7 +10388,7 @@
       "text": "Plausible but invalid alternative"
     },
     {
-      "self_ref": "#/texts/361",
+      "self_ref": "#/texts/362",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10391,7 +10415,7 @@
       "text": "Borderline case: Two guideline-compliant alternatives"
     },
     {
-      "self_ref": "#/texts/362",
+      "self_ref": "#/texts/363",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10418,7 +10442,7 @@
       "text": "03c31a2ee1ed1b583c28957f475ee545d144e1b5a264dc4dd068c8d2f6a64860"
     },
     {
-      "self_ref": "#/texts/363",
+      "self_ref": "#/texts/364",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10445,7 +10469,7 @@
       "text": "1a5cd524f1844c1260c8e8c073e1f442423c264583212b0d0b6626fc780e6ed4"
     },
     {
-      "self_ref": "#/texts/364",
+      "self_ref": "#/texts/365",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10472,7 +10496,7 @@
       "text": "A"
     },
     {
-      "self_ref": "#/texts/365",
+      "self_ref": "#/texts/366",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10499,7 +10523,7 @@
       "text": "B"
     },
     {
-      "self_ref": "#/texts/366",
+      "self_ref": "#/texts/367",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10526,7 +10550,7 @@
       "text": "C"
     },
     {
-      "self_ref": "#/texts/367",
+      "self_ref": "#/texts/368",
       "parent": {
         "$ref": "#/pictures/3"
       },
@@ -10553,7 +10577,7 @@
       "text": "D"
     },
     {
-      "self_ref": "#/texts/368",
+      "self_ref": "#/texts/369",
       "parent": {
         "$ref": "#/body"
       },
@@ -10578,33 +10602,6 @@
       ],
       "orig": "05237a14f2524e3f53c8454b074409d05078038a6a36b770fcc8ec7e540deae0",
       "text": "05237a14f2524e3f53c8454b074409d05078038a6a36b770fcc8ec7e540deae0"
-    },
-    {
-      "self_ref": "#/texts/369",
-      "parent": {
-        "$ref": "#/body"
-      },
-      "children": [],
-      "content_layer": "body",
-      "label": "caption",
-      "prov": [
-        {
-          "page_no": 5,
-          "bbox": {
-            "l": 317.95,
-            "t": 317.73,
-            "r": 559.81,
-            "b": 288.36,
-            "coord_origin": "BOTTOMLEFT"
-          },
-          "charspan": [
-            0,
-            173
-          ]
-        }
-      ],
-      "orig": "Figure 4: Examples of plausible annotation alternatives for the same page. Criteria in our annotation guideline can resolve cases A to C, while the case D remains ambiguous.",
-      "text": "Figure 4: Examples of plausible annotation alternatives for the same page. Criteria in our annotation guideline can resolve cases A to C, while the case D remains ambiguous."
     },
     {
       "self_ref": "#/texts/370",
@@ -14246,6 +14243,9 @@
         },
         {
           "$ref": "#/texts/367"
+        },
+        {
+          "$ref": "#/texts/368"
         }
       ],
       "content_layer": "body",
@@ -14266,7 +14266,11 @@
           ]
         }
       ],
-      "captions": [],
+      "captions": [
+        {
+          "$ref": "#/texts/358"
+        }
+      ],
       "references": [],
       "footnotes": [],
       "annotations": []
