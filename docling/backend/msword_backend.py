@@ -1136,6 +1136,11 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # an XPath lookup over the styles part in python-docx, and styles do
         # not change during conversion.
         self._style_chain_cache: dict[Any, tuple[CharacterStyle, ...]] = {}
+        # Numbering and styles parts and resolved ``(numId, ilvl)`` levels do
+        # not change during conversion; cache them to avoid walking
+        # ``package.parts`` and repeating XPath lookups on every paragraph.
+        self._numbering_parts: tuple[Any, Any] | None = None
+        self._numbering_level_cache: dict[tuple[int, int], _NumberingLevel | None] = {}
         self._last_paragraph_content: (
             tuple[Any, list[tuple[str, Formatting | None, AnyUrl | Path | None]]] | None
         ) = None
@@ -1915,6 +1920,19 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         level = self._get_numbering_level(numid, ilvl)
         return level.lvl if level is not None else None
 
+    def _get_numbering_parts(self) -> tuple[Any, Any]:
+        """Return cached ``(numbering_part, styles_part)`` from the DOCX package."""
+        if self._numbering_parts is None:
+            numbering_part = None
+            styles_part = None
+            for part in self.docx_obj.part.package.parts:
+                if "numbering" in part.partname:
+                    numbering_part = part
+                elif part.partname.endswith("/word/styles.xml"):
+                    styles_part = part
+            self._numbering_parts = (numbering_part, styles_part)
+        return self._numbering_parts
+
     def _get_numbering_level(self, numid: int, ilvl: int) -> _NumberingLevel | None:
         """Find a level of a numbering instance, following linked numbering styles.
 
@@ -1923,14 +1941,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         ``w:lvl`` replaces the level of the abstract numbering definition. Its
         ``w:startOverride`` is returned with the level.
         """
+        cache_key = (numid, ilvl)
+        if cache_key in self._numbering_level_cache:
+            return self._numbering_level_cache[cache_key]
+
+        level = self._resolve_numbering_level(numid, ilvl)
+        self._numbering_level_cache[cache_key] = level
+        return level
+
+    def _resolve_numbering_level(self, numid: int, ilvl: int) -> _NumberingLevel | None:
         try:
-            numbering_part = None
-            styles_part = None
-            for part in self.docx_obj.part.package.parts:
-                if "numbering" in part.partname:
-                    numbering_part = part
-                elif part.partname.endswith("/word/styles.xml"):
-                    styles_part = part
+            numbering_part, styles_part = self._get_numbering_parts()
 
             if numbering_part is None:
                 return None

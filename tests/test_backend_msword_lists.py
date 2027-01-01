@@ -1011,3 +1011,78 @@ def test_table_right_after_a_list_closes_the_list(tmp_path, nested):
 
     markdown = doc.export_to_markdown()
     assert "\n\n| cell 00" in markdown
+
+
+def test_get_numbering_level_caches_parts_and_levels(tmp_path, monkeypatch):
+    """Numbering lookups walk package.parts at most once and cache (numId, ilvl)."""
+    document = Document()
+    numbering = document.part.numbering_part.element
+
+    abstract_num = OxmlElement("w:abstractNum")
+    abstract_num.set(qn("w:abstractNumId"), "500")
+    lvl = OxmlElement("w:lvl")
+    lvl.set(qn("w:ilvl"), "0")
+    start = OxmlElement("w:start")
+    start.set(qn("w:val"), "1")
+    lvl.append(start)
+    fmt = OxmlElement("w:numFmt")
+    fmt.set(qn("w:val"), "decimal")
+    lvl.append(fmt)
+    lvl_text = OxmlElement("w:lvlText")
+    lvl_text.set(qn("w:val"), "%1.")
+    lvl.append(lvl_text)
+    abstract_num.append(lvl)
+    numbering.append(abstract_num)
+
+    num = OxmlElement("w:num")
+    num.set(qn("w:numId"), "501")
+    ref = OxmlElement("w:abstractNumId")
+    ref.set(qn("w:val"), "500")
+    num.append(ref)
+    numbering.append(num)
+
+    for idx in range(20):
+        paragraph = document.add_paragraph(f"Item {idx}", style="List Paragraph")
+        num_pr = OxmlElement("w:numPr")
+        ilvl_elem = OxmlElement("w:ilvl")
+        ilvl_elem.set(qn("w:val"), "0")
+        num_pr.append(ilvl_elem)
+        num_id_elem = OxmlElement("w:numId")
+        num_id_elem.set(qn("w:val"), "501")
+        num_pr.append(num_id_elem)
+        paragraph._element.get_or_add_pPr().append(num_pr)
+
+    docx_path = tmp_path / "cached_numbering.docx"
+    document.save(str(docx_path))
+
+    in_doc = InputDocument(
+        path_or_stream=docx_path,
+        format=InputFormat.DOCX,
+        backend=MsWordDocumentBackend,
+        filename=docx_path.name,
+    )
+    backend = MsWordDocumentBackend(in_doc=in_doc, path_or_stream=docx_path)
+
+    pkg_cls = type(backend.docx_obj.part.package)
+    orig_parts = pkg_cls.parts
+    parts_walks = 0
+
+    def counted_parts(self):
+        nonlocal parts_walks
+        parts_walks += 1
+        return orig_parts.fget(self)
+
+    monkeypatch.setattr(pkg_cls, "parts", property(counted_parts))
+
+    converted = backend.convert()
+    # Missing (numId, ilvl) lookups should also be cached without re-walking parts.
+    assert backend._get_numbering_level(9999, 0) is None
+    assert backend._get_numbering_level(9999, 0) is None
+
+    assert parts_walks == 1
+    markers = [
+        item.marker
+        for item, _ in converted.iterate_items()
+        if isinstance(item, ListItem)
+    ]
+    assert markers == [f"{i}." for i in range(1, 21)]
