@@ -492,7 +492,6 @@ def test_latex_quote_environment():
         r"\begin{spacing}{1.5}",
         r"\begin{otherlanguage}{french}",
         r"\begin{otherlanguage*}[hyphenrules=french]{french}",
-        r"\begin{algorithmic}[1]",
     ],
 )
 def test_latex_environment_arguments_are_not_text(begin):
@@ -511,3 +510,218 @@ def test_latex_environment_arguments_are_not_text(begin):
     doc = backend.convert()
 
     assert doc.export_to_markdown() == "Body text."
+
+
+def test_latex_algorithmic_environment():
+    """Test algorithmic pseudo-code keeps its keywords and line breaks"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithm}[t]
+    \\caption{Early stopping}
+    \\begin{algorithmic}[1]
+    \\Require data $D$
+    \\For{$t = 1$ to $T$}
+      \\State update $\\theta$
+      \\If{$\\ell > \\ell_{best}$}
+        \\State \\Return $\\theta$ \\Comment{stop early}
+      \\EndIf
+    \\EndFor
+    \\end{algorithmic}
+    \\end{algorithm}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == (
+        "Require: data $D$\n"
+        "for $t = 1$ to $T$ do\n"
+        "    update $\\theta$\n"
+        "    if $\\ell > \\ell_{best}$ then\n"
+        "        return $\\theta$ \u25b7 stop early\n"
+        "    end if\n"
+        "end for"
+    )
+    markdown = doc.export_to_markdown()
+    # The float position and the line numbering are layout arguments, not text.
+    assert "[t]" not in markdown
+    assert "[1]" not in markdown
+
+
+def test_latex_algpseudocode_environment():
+    """Test the algpseudocode spelling of the algorithmic commands"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\State \\textbf{init} $x = 0$
+    \\WHILE{$x < 3$}
+      \\STATE $x = x + 1$
+      \\IF{$x = 2$}
+        \\STATE \\RETURN $x$
+      \\ELSE
+        \\STATE continue
+      \\ENDIF
+    \\ENDWHILE
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == (
+        "init $x = 0$\n"
+        "while $x < 3$ do\n"
+        "    $x = x + 1$\n"
+        "    if $x = 2$ then\n"
+        "        return $x$\n"
+        "    else\n"
+        "        continue\n"
+        "    end if\n"
+        "end while"
+    )
+
+
+def test_latex_algorithmic_statement_text_is_kept():
+    """Test a statement that starts with a bracket or a brace keeps its text"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\State [a, b] = f()
+    \\State {\\bf Initialize} $x$
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    # The group prints its content, and \bf sets the weight of that text.
+    assert codes[0].text == "[a, b] = f()\nInitialize $x$"
+
+
+def test_latex_algorithmic_comments_are_dropped():
+    """Test LaTeX comments do not reach the pseudo-code"""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    % \\State old step
+    \\State x % note
+    \\State y
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    assert codes[0].text == "x\ny"
+
+
+def test_latex_algorithmic_prefixed_text_is_kept():
+    """Test Require, Ensure and Return keep unbraced text that starts with ["""
+    latex_content = b"""
+    \\documentclass{article}
+    \\begin{document}
+    \\begin{algorithmic}
+    \\Require [a] {b}
+    \\Ensure {data}
+    \\Return [x] + y
+    \\end{algorithmic}
+    \\end{document}
+    """
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    # A group prints its content: the braces of ``{b}`` are grouping, not text.
+    assert codes[0].text == "Require: [a] b\nEnsure: data\nreturn [x] + y"
+
+
+def _algorithmic_code(body: str, preamble: str = "") -> str:
+    latex_content = (
+        "\\documentclass{article}\n" + preamble + "\\begin{document}\n"
+        "\\begin{algorithmic}\n" + body + "\n\\end{algorithmic}\n\\end{document}\n"
+    ).encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(latex_content),
+        format=InputFormat.LATEX,
+        backend=LatexDocumentBackend,
+        filename="algorithm.tex",
+    )
+    backend = LatexDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(latex_content))
+    doc = backend.convert()
+    codes = [item for item in doc.texts if isinstance(item, CodeItem)]
+    assert len(codes) == 1
+    return codes[0].text
+
+
+def test_latex_algorithmic_formula_is_one_unit():
+    """Test an environment end inside a formula does not end a block"""
+    body = "\\State $x = \\begin{cases} 1 & a \\\\ 2 & b \\end{cases}$"
+    assert (
+        _algorithmic_code(body) == "$x = \\begin{cases} 1 & a \\\\ 2 & b \\end{cases}$"
+    )
+
+
+def test_latex_algorithmic_statement_macros_are_resolved():
+    """Test a custom macro, a citation and a colour macro read as text"""
+    body = "\\State run \\algo{} with \\cite{k} and \\textcolor{red}{fast}"
+    assert (
+        _algorithmic_code(body, preamble="\\newcommand{\\algo}{Adam}\n")
+        == "run Adam with [k] and fast"
+    )
+
+
+def test_latex_algorithmic_procedure_and_call():
+    """Test a procedure prints as a call and a Call reads like a function"""
+    body = "\\Procedure{Euclid}{$a,b$}\n\\State \\Call{Test}{$x$}\n\\EndProcedure"
+    assert _algorithmic_code(body) == (
+        "procedure Euclid($a,b$)\n    Test($x$)\nend procedure"
+    )
+
+
+def test_latex_algorithmic_multiline_braced_comment():
+    """Test a braced comment that continues on a second line keeps its text"""
+    body = "\\State x\n\\Comment{first line\nsecond line}"
+    assert _algorithmic_code(body) == "x \u25b7 first line second line"

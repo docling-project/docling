@@ -22,6 +22,7 @@ from docling_core.types.doc.document import (
 )
 
 from docling.backend.latex.constants import ENV_LIST, ENV_MATH, ENV_QUOTE, ENV_THEOREM
+from docling.backend.latex.utils.algorithmic import format_algorithmic_nodes
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.utils.code_language import detect_code_language
 
@@ -107,6 +108,7 @@ class EnvironmentHandlerMixin:
         def _extract_macro_arg(self, node: Any) -> str: ...
         def _add_formula(self, doc: Any, parent: Any, text: str) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
+        def _parse_latex_fragment_to_text(self, latex_fragment: str) -> str: ...
         def _add_caption(
             self, node: Any, doc: Any, parent: Any, formatting: Any = ...
         ) -> None: ...
@@ -230,6 +232,13 @@ class EnvironmentHandlerMixin:
                     else None
                 ),
             )
+
+        elif node.envname in {"algorithmic", "algorithmicx"}:
+            code_text = format_algorithmic_nodes(
+                node.nodelist, self._parse_latex_fragment_to_text
+            )
+            if code_text:
+                doc.add_code(parent=parent, text=code_text)
 
         elif node.envname == "thebibliography":
             doc.add_heading(parent=parent, text="References", level=1)
