@@ -1684,7 +1684,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 inline_segments = []
 
             # add elements and decide whether to stop walking
-            if child.tag in ("sec", "ack"):
+            if child.tag in ("sec", "ack", "notes"):
                 header = child.xpath("title|label")
                 text: str | None = None
                 if len(header) > 0:
@@ -1788,7 +1788,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                     JatsDocumentBackend._extend_segments(
                         inline_segments, child_segments
                     )
-                if child.tag in ("sec", "ack") and text:
+                if child.tag in ("sec", "ack", "notes") and text:
                     self.hlevel -= 1
 
             # pick up the tail text

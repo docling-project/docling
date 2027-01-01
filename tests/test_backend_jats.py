@@ -665,6 +665,34 @@ def test_jats_abstract_section_heading_keeps_title_next_to_label():
     assert "### 1. Background\n\nBackground text." in doc.export_to_markdown()
 
 
+def test_jats_notes_title_is_a_section_heading():
+    xml = JATS_WRAPPER.format(
+        content=(
+            "<front><article-meta><title-group><article-title>Back Matter Test"
+            "</article-title></title-group></article-meta></front>"
+            "<body><sec><title>Methods</title><p>Methods text.</p></sec></body>"
+            "<back><ack><title>Acknowledgements</title><p>We thank X.</p></ack>"
+            "<notes><p>Untitled note.</p></notes>"
+            "<notes><title>Declarations</title>"
+            "<notes><title>Ethics approval</title><p>Not applicable.</p></notes>"
+            "<notes><title>Competing interests</title><p>None.</p></notes></notes>"
+            '<notes notes-type="data-availability"><title>Data availability</title>'
+            "<p>Data are on request.</p></notes></back>"
+        )
+    )
+    stream = DocumentStream(name="back-notes-test.nxml", stream=BytesIO(xml.encode()))
+    md = get_converter().convert(stream).document.export_to_markdown()
+
+    assert md.endswith(
+        "## Acknowledgements\n\nWe thank X.\n\n"
+        "Untitled note.\n\n"
+        "## Declarations\n\n"
+        "### Ethics approval\n\nNot applicable.\n\n"
+        "### Competing interests\n\nNone.\n\n"
+        "## Data availability\n\nData are on request."
+    )
+
+
 def test_jats_nested_lists_are_preserved():
     doc = convert_jats_body(
         """
