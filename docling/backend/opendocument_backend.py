@@ -534,16 +534,17 @@ def _formatting_from_odf_text_style(
     odf_obj: OdfDocument | None,
     style_name: str | None,
     base_formatting: Formatting | None = None,
+    family: str = "text",
 ) -> Formatting | None:
     formatting = _copy_formatting(base_formatting)
     if odf_obj is None or style_name is None:
         return _formatting_or_none(formatting)
 
-    style = odf_obj.get_style("text", style_name)
+    style = odf_obj.get_style(family, style_name)
     if style is None:
         return _formatting_or_none(formatting)
 
-    props = style.get_properties() or {}
+    props = style.get_properties(area="text") or {}
     font_weight = next(
         (
             props[name]
@@ -635,12 +636,31 @@ def _odf_text_runs(
     odf_obj: OdfDocument | None,
     inherited_formatting: Formatting | None = None,
     inherited_hyperlink: AnyUrl | Path | None = None,
+    use_paragraph_style: bool = True,
 ) -> list[_OdfTextRun]:
-    style_name = element.attributes.get("text:style-name")
-    formatting = _formatting_from_odf_text_style(
-        odf_obj, style_name, inherited_formatting
-    )
+    """Split an element into runs of text with the same formatting and hyperlink.
+
+    Args:
+        element: The paragraph, heading, span or link to read.
+        odf_obj: The document that holds the styles.
+        inherited_formatting: The formatting of the enclosing element.
+        inherited_hyperlink: The hyperlink of the enclosing element.
+        use_paragraph_style: Whether the text formatting set on the style of a
+            paragraph applies to its runs. False for headings and titles, where
+            it is the look of the block, not emphasis.
+
+    Returns:
+        The runs in document order.
+    """
     tag = element.tag
+    style_name = element.attributes.get("text:style-name")
+    # The name of a paragraph style is not in the "text" family.
+    family = _ODF_TEXT_STYLE_FAMILIES.get(tag, "text")
+    if family == "paragraph" and not use_paragraph_style:
+        style_name = None
+    formatting = _formatting_from_odf_text_style(
+        odf_obj, style_name, inherited_formatting, family
+    )
     hyperlink = (
         _odf_hyperlink_from_href(element.attributes.get("xlink:href"))
         if tag == "text:a"
@@ -806,7 +826,7 @@ def _add_odf_heading(
     level = max(1, element.get_attribute_integer("text:outline-level") or 1)
     if odf_obj is not None and _odf_hides_text(odf_obj, element):
         content_layer = ContentLayer.INVISIBLE
-    runs = _odf_text_runs(element, odf_obj)
+    runs = _odf_text_runs(element, odf_obj, use_paragraph_style=False)
     item = _add_odf_rich_block(
         doc,
         runs,
@@ -867,7 +887,12 @@ def _add_odf_paragraph(
         image_loader=image_loader,
         skip_object_replacements=chart_count > 0,
     )
-    runs = _odf_text_runs(element, odf_obj)
+    style_names = _odf_paragraph_style_names(odf_obj, element)
+    runs = _odf_text_runs(
+        element,
+        odf_obj,
+        use_paragraph_style=style_names.isdisjoint({"Title", "Subtitle"}),
+    )
     text = _odf_text_from_runs(runs)
     if images:
         stripped_text = _strip_odf_image_reference_text(text, images).strip()
@@ -879,7 +904,6 @@ def _add_odf_paragraph(
     if chart_count > 0 and ("ObjectReplacements" in text or not text):
         return
 
-    style_names = _odf_paragraph_style_names(odf_obj, element)
     if "Title" in style_names:
         item = _add_odf_rich_block(
             doc,
@@ -2574,7 +2598,7 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
                 previous_list_state = None
                 _add_odf_text_runs(
                     doc,
-                    _odf_text_runs(el, self.odf_obj),
+                    _odf_text_runs(el, self.odf_obj, use_paragraph_style=not is_title),
                     label=DocItemLabel.TITLE if is_title else DocItemLabel.TEXT,
                     parent=parent,
                     content_layer=content_layer,

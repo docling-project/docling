@@ -59,74 +59,90 @@ Second Paragraph
         item-56 at level 4: text:  text
     item-57 at level 2: unspecified: group rich_cell_group_1_0_2
       item-58 at level 3: table with [2x3]
-        item-59 at level 4: unspecified: group rich_cell_group_2_0_1
-          item-60 at level 5: text: Cell 1
-    item-61 at level 2: unspecified: group rich_cell_group_2_1_2
-      item-62 at level 3: text: Rich cell
+        item-59 at level 4: unspecified: group rich_cell_group_2_0_0
+          item-60 at level 5: text: A
+        item-61 at level 4: unspecified: group rich_cell_group_2_2_0
+          item-62 at level 5: text: C
+        item-63 at level 4: unspecified: group rich_cell_group_2_0_1
+          item-64 at level 5: text: Cell 1
+        item-65 at level 4: unspecified: group rich_cell_group_2_1_1
+          item-66 at level 5: text: Cell 2
+        item-67 at level 4: unspecified: group rich_cell_group_2_2_1
+          item-68 at level 5: text: Cell 3
+    item-69 at level 2: unspecified: group rich_cell_group_2_1_2
+      item-70 at level 3: text: Rich cell
 A nested table
-      item-63 at level 3: table with [2x3]
-        item-64 at level 4: unspecified: group rich_cell_group_3_0_1
-          item-65 at level 5: text: Cell 1
-  item-66 at level 1: inline: group group
-    item-67 at level 2: text: After table with 
-    item-68 at level 2: text: bold
-    item-69 at level 2: text: , 
-    item-70 at level 2: text: underline
-    item-71 at level 2: text: , 
-    item-72 at level 2: text: strikethrough
-    item-73 at level 2: text: , and 
-    item-74 at level 2: text: italic
-    item-75 at level 2: text:  formatting
-  item-76 at level 1: section_header: Table with pictures
-  item-77 at level 1: table with [3x2]
-    item-78 at level 2: unspecified: group rich_cell_group_4_1_1
-      item-79 at level 3: picture
-      item-80 at level 3: text: Owner avatar
-    item-81 at level 2: unspecified: group rich_cell_group_4_0_2
-      item-82 at level 3: text: Text and picture
-      item-83 at level 3: picture
-      item-84 at level 3: text: Owner avatar
-  item-85 at level 1: section_header: Lists with same numId in different cells
-  item-86 at level 1: table with [2x1]
-    item-87 at level 2: unspecified: group rich_cell_group_5_0_0
-      item-88 at level 3: list: group list
-        item-89 at level 4: list_item: Cell 1 item 1
-        item-90 at level 4: list_item: Cell 1 item 2
-    item-91 at level 2: unspecified: group rich_cell_group_5_0_1
-      item-92 at level 3: list: group list
-        item-93 at level 4: list_item: Cell 2 item 1
-        item-94 at level 4: list_item: Cell 2 item 2
-  item-95 at level 1: section_header: Lists with different numIds in different cells
-  item-96 at level 1: table with [2x1]
-    item-97 at level 2: unspecified: group rich_cell_group_6_0_0
-      item-98 at level 3: list: group list
-        item-99 at level 4: list_item: Cell 1 item 1
-        item-100 at level 4: list_item: Cell 1 item 2
-    item-101 at level 2: unspecified: group rich_cell_group_6_0_1
-      item-102 at level 3: list: group list
-        item-103 at level 4: list_item: Cell 2 item 1
-        item-104 at level 4: list_item: Cell 2 item 2
-  item-105 at level 1: section_header: Multiple columns with lists
-  item-106 at level 1: table with [2x2]
-    item-107 at level 2: unspecified: group rich_cell_group_7_0_0
+      item-71 at level 3: table with [2x3]
+        item-72 at level 4: unspecified: group rich_cell_group_3_0_0
+          item-73 at level 5: text: A
+        item-74 at level 4: unspecified: group rich_cell_group_3_2_0
+          item-75 at level 5: text: C
+        item-76 at level 4: unspecified: group rich_cell_group_3_0_1
+          item-77 at level 5: text: Cell 1
+        item-78 at level 4: unspecified: group rich_cell_group_3_1_1
+          item-79 at level 5: text: Cell 2
+        item-80 at level 4: unspecified: group rich_cell_group_3_2_1
+          item-81 at level 5: text: Cell 3
+  item-82 at level 1: inline: group group
+    item-83 at level 2: text: After table with 
+    item-84 at level 2: text: bold
+    item-85 at level 2: text: , 
+    item-86 at level 2: text: underline
+    item-87 at level 2: text: , 
+    item-88 at level 2: text: strikethrough
+    item-89 at level 2: text: , and 
+    item-90 at level 2: text: italic
+    item-91 at level 2: text:  formatting
+  item-92 at level 1: section_header: Table with pictures
+  item-93 at level 1: table with [3x2]
+    item-94 at level 2: unspecified: group rich_cell_group_4_1_1
+      item-95 at level 3: picture
+      item-96 at level 3: text: Owner avatar
+    item-97 at level 2: unspecified: group rich_cell_group_4_0_2
+      item-98 at level 3: text: Text and picture
+      item-99 at level 3: picture
+      item-100 at level 3: text: Owner avatar
+  item-101 at level 1: section_header: Lists with same numId in different cells
+  item-102 at level 1: table with [2x1]
+    item-103 at level 2: unspecified: group rich_cell_group_5_0_0
+      item-104 at level 3: list: group list
+        item-105 at level 4: list_item: Cell 1 item 1
+        item-106 at level 4: list_item: Cell 1 item 2
+    item-107 at level 2: unspecified: group rich_cell_group_5_0_1
       item-108 at level 3: list: group list
-        item-109 at level 4: list_item: R1C1 item 1
-        item-110 at level 4: list_item: R1C1 item 2
-    item-111 at level 2: unspecified: group rich_cell_group_7_1_0
-      item-112 at level 3: list: group list
-        item-113 at level 4: list_item: R1C2 item 1
-        item-114 at level 4: list_item: R1C2 item 2
-    item-115 at level 2: unspecified: group rich_cell_group_7_0_1
-      item-116 at level 3: list: group list
-        item-117 at level 4: list_item: R2C1 item 1
-        item-118 at level 4: list_item: R2C1 item 2
-    item-119 at level 2: unspecified: group rich_cell_group_7_1_1
-      item-120 at level 3: list: group list
-        item-121 at level 4: list_item: R2C2 item 1
-        item-122 at level 4: list_item: R2C2 item 2
-  item-123 at level 1: section_header: Mixed content - list and regular text in different cells
-  item-124 at level 1: table with [2x1]
-    item-125 at level 2: unspecified: group rich_cell_group_8_0_0
-      item-126 at level 3: list: group list
-        item-127 at level 4: list_item: List item 1
-        item-128 at level 4: list_item: List item 2
+        item-109 at level 4: list_item: Cell 2 item 1
+        item-110 at level 4: list_item: Cell 2 item 2
+  item-111 at level 1: section_header: Lists with different numIds in different cells
+  item-112 at level 1: table with [2x1]
+    item-113 at level 2: unspecified: group rich_cell_group_6_0_0
+      item-114 at level 3: list: group list
+        item-115 at level 4: list_item: Cell 1 item 1
+        item-116 at level 4: list_item: Cell 1 item 2
+    item-117 at level 2: unspecified: group rich_cell_group_6_0_1
+      item-118 at level 3: list: group list
+        item-119 at level 4: list_item: Cell 2 item 1
+        item-120 at level 4: list_item: Cell 2 item 2
+  item-121 at level 1: section_header: Multiple columns with lists
+  item-122 at level 1: table with [2x2]
+    item-123 at level 2: unspecified: group rich_cell_group_7_0_0
+      item-124 at level 3: list: group list
+        item-125 at level 4: list_item: R1C1 item 1
+        item-126 at level 4: list_item: R1C1 item 2
+    item-127 at level 2: unspecified: group rich_cell_group_7_1_0
+      item-128 at level 3: list: group list
+        item-129 at level 4: list_item: R1C2 item 1
+        item-130 at level 4: list_item: R1C2 item 2
+    item-131 at level 2: unspecified: group rich_cell_group_7_0_1
+      item-132 at level 3: list: group list
+        item-133 at level 4: list_item: R2C1 item 1
+        item-134 at level 4: list_item: R2C1 item 2
+    item-135 at level 2: unspecified: group rich_cell_group_7_1_1
+      item-136 at level 3: list: group list
+        item-137 at level 4: list_item: R2C2 item 1
+        item-138 at level 4: list_item: R2C2 item 2
+  item-139 at level 1: section_header: Mixed content - list and regular text in different cells
+  item-140 at level 1: table with [2x1]
+    item-141 at level 2: unspecified: group rich_cell_group_8_0_0
+      item-142 at level 3: list: group list
+        item-143 at level 4: list_item: List item 1
+        item-144 at level 4: list_item: List item 2
