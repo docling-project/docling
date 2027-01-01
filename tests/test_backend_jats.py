@@ -1148,6 +1148,69 @@ def test_jats_inline_term_keeps_its_text():
     ("body", "expected"),
     [
         pytest.param(
+            "<disp-quote><p>To be, or not to be.</p><attrib>W. Shakespeare</attrib>"
+            "</disp-quote>",
+            ["To be, or not to be.", "W. Shakespeare"],
+            id="disp-quote-attrib",
+        ),
+        pytest.param(
+            "<speech><speaker>Alice</speaker><p>Hello there.</p></speech>",
+            ["Alice", "Hello there."],
+            id="speech-speaker",
+        ),
+        pytest.param(
+            "<statement><label>Theorem 1</label><title>Main result</title>"
+            "<p>Every x is y.</p></statement>",
+            ["Theorem 1", "Main result", "Every x is y."],
+            id="statement-label-title",
+        ),
+    ],
+)
+def test_jats_text_outside_paragraphs_is_kept(body, expected):
+    # An attribution, a speaker, or the label and title of a statement are not
+    # in a <p>, and their text was dropped.
+    doc = convert_jats_body(f"<sec><title>T</title>{body}</sec>")
+
+    texts = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
+    assert texts == expected
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"),
+    [
+        pytest.param(
+            "<disp-quote><p>To be, or not to be.</p><attrib>W. Shakespeare</attrib>"
+            "</disp-quote>",
+            ["Before.", "To be, or not to be.", "W. Shakespeare", "After."],
+            id="disp-quote-attrib",
+        ),
+        pytest.param(
+            "<speech><speaker>Alice</speaker><p>Hello there.</p></speech>",
+            ["Before.", "Alice", "Hello there.", "After."],
+            id="speech-speaker",
+        ),
+        pytest.param(
+            "<statement><label>Theorem 1</label><title>Invariant</title>"
+            "<p>Statement text.</p></statement>",
+            ["Before.", "Theorem 1", "Invariant", "Statement text.", "After."],
+            id="statement-label-title",
+        ),
+    ],
+)
+def test_jats_block_inside_paragraph_keeps_reading_order(block, expected):
+    # JATS allows these blocks inside a <p>. The text before the block is
+    # emitted first and the text after it resumes once the block is done.
+    doc = convert_jats_body(f"<sec><title>T</title><p>Before. {block} After.</p></sec>")
+
+    texts = [t.text for t in doc.texts if t.label == DocItemLabel.TEXT]
+    assert texts == expected
+    assert doc.export_to_markdown() == "\n\n".join(["# Body Test", "## T", *expected])
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
             "<disp-formula><tex-math>$$E=mc^2$$</tex-math></disp-formula>",
             "E=mc^2",
             id="direct-tex-math",
