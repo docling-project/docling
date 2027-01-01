@@ -275,3 +275,76 @@ def test_run_hardened_soffice_raises_on_nonzero_exit(monkeypatch):
 
     with pytest.raises(subprocess.CalledProcessError):
         drawingml_utils._run_hardened_soffice(["/usr/bin/soffice"], timeout_s=5)
+
+
+def test_convert_to_modern_format_wraps_nonzero_exit_as_runtime_error(monkeypatch):
+    monkeypatch.setattr(
+        drawingml_utils, "get_libreoffice_cmd", lambda: "/usr/bin/soffice"
+    )
+    created_dirs = _track_mkdtemp(monkeypatch)
+    _install_fake_popen(monkeypatch, returncode=1)
+
+    with pytest.raises(RuntimeError, match="exit status 1") as exc_info:
+        drawingml_utils.convert_to_modern_format(
+            BytesIO(b"legacy doc bytes"), "doc", "docx", timeout_s=5
+        )
+
+    assert isinstance(exc_info.value.__cause__, subprocess.CalledProcessError)
+    assert all(not d.exists() for d in created_dirs)
+
+
+def test_convert_to_modern_format_wraps_timeout_as_runtime_error(monkeypatch):
+    monkeypatch.setattr(
+        drawingml_utils, "get_libreoffice_cmd", lambda: "/usr/bin/soffice"
+    )
+    created_dirs = _track_mkdtemp(monkeypatch)
+    timeout_exc = subprocess.TimeoutExpired(cmd=["/usr/bin/soffice"], timeout=5)
+    _install_fake_popen(monkeypatch, wait_exc=timeout_exc)
+    monkeypatch.setattr(drawingml_utils.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(drawingml_utils.os, "killpg", lambda pgid, sig: None)
+
+    with pytest.raises(RuntimeError, match="timed out after 5s") as exc_info:
+        drawingml_utils.convert_to_modern_format(
+            BytesIO(b"legacy doc bytes"), "doc", "docx", timeout_s=5
+        )
+
+    assert exc_info.value.__cause__ is timeout_exc
+    assert all(not d.exists() for d in created_dirs)
+
+
+@pytest.mark.parametrize(
+    "popen_kwargs",
+    [
+        {"returncode": 1},
+        {"wait_exc": subprocess.TimeoutExpired(cmd=["/usr/bin/soffice"], timeout=120)},
+    ],
+    ids=["nonzero_exit", "timeout"],
+)
+def test_convert_all_continues_batch_when_libreoffice_fails(monkeypatch, popen_kwargs):
+    from docling.datamodel.base_models import ConversionStatus, DocumentStream
+    from docling.document_converter import DocumentConverter
+
+    monkeypatch.setattr(
+        drawingml_utils, "get_libreoffice_cmd", lambda: "/usr/bin/soffice"
+    )
+    monkeypatch.setattr(drawingml_utils.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(drawingml_utils.os, "killpg", lambda pgid, sig: None)
+    _install_fake_popen(monkeypatch, **popen_kwargs)
+
+    junk = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600 + b"junk" * 200
+    html = b"<html><body><p>Second document.</p></body></html>"
+
+    results = list(
+        DocumentConverter().convert_all(
+            [
+                DocumentStream(name="broken.doc", stream=BytesIO(junk)),
+                DocumentStream(name="second.html", stream=BytesIO(html)),
+            ],
+            raises_on_error=False,
+        )
+    )
+
+    assert len(results) == 2
+    assert results[0].status == ConversionStatus.FAILURE
+    assert results[1].status == ConversionStatus.SUCCESS
+    assert "Second document." in results[1].document.export_to_markdown()
