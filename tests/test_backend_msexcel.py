@@ -3,6 +3,7 @@
 
 import logging
 import tracemalloc
+import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, time, timedelta
@@ -258,6 +259,275 @@ def test_order_comment_thread(
     )
 
     assert [text for _, text, _ in thread] == expected
+
+
+_THREADED_COMMENT_REL = (
+    "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment"
+)
+_PERSON_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">'
+    '<person displayName="Jane Smith" id="{P1}"/>'
+    '<person displayName="Marcus Sterling" id="{P2}"/>'
+    "</personList>"
+)
+
+
+def _threaded_comment_xml(cell_ref: str, root_text: str, reply_text: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">'
+        f'<threadedComment ref="{cell_ref}" dT="2026-06-18T17:12:37.41" '
+        'personId="{P1}" id="{C1}">'
+        f"<text>{root_text}</text></threadedComment>"
+        f'<threadedComment ref="{cell_ref}" dT="2026-06-18T17:15:52.31" '
+        'personId="{P2}" id="{C2}" parentId="{C1}">'
+        f"<text>{reply_text}</text></threadedComment>"
+        "</ThreadedComments>"
+    )
+
+
+def _patch_xlsx_zip(
+    base_path: Path,
+    out_path: Path,
+    *,
+    extra_files: dict[str, str],
+    extra_sheet_rels: dict[str, list[tuple[str, str, str | None]]],
+    reverse_workbook_sheets: bool = False,
+) -> Path:
+    """Copy an openpyxl-saved xlsx, injecting threaded-comment parts and rels."""
+    ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+    with zipfile.ZipFile(base_path, "r") as zin, zipfile.ZipFile(out_path, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if reverse_workbook_sheets and info.filename == "xl/workbook.xml":
+                ET.register_namespace(
+                    "", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                )
+                ET.register_namespace(
+                    "r",
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                )
+                root = ET.fromstring(data)
+                sheets = root.find(
+                    "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheets"
+                )
+                assert sheets is not None
+                children = list(sheets)
+                for child in children:
+                    sheets.remove(child)
+                for child in reversed(children):
+                    sheets.append(child)
+                data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            if info.filename in extra_sheet_rels:
+                ET.register_namespace("", ns_rel)
+                root = ET.fromstring(data)
+                for rel_id, rel_type, target, mode in (
+                    (f"rIdTc{idx}", rel_type, target, mode)
+                    for idx, (rel_type, target, mode) in enumerate(
+                        extra_sheet_rels[info.filename], start=1
+                    )
+                ):
+                    attrs = {"Id": rel_id, "Type": rel_type, "Target": target}
+                    if mode is not None:
+                        attrs["TargetMode"] = mode
+                    ET.SubElement(root, f"{{{ns_rel}}}Relationship", attrs)
+                data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            zout.writestr(info.filename, data)
+        existing = set(zin.namelist())
+        for rels_name, entries in extra_sheet_rels.items():
+            if rels_name in existing:
+                continue
+            rel_xml = [
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+                f'<Relationships xmlns="{ns_rel}">',
+            ]
+            for idx, (rel_type, target, mode) in enumerate(entries, start=1):
+                mode_attr = f' TargetMode="{mode}"' if mode is not None else ""
+                rel_xml.append(
+                    f'<Relationship Id="rIdTc{idx}" Type="{rel_type}" '
+                    f'Target="{target}"{mode_attr}/>'
+                )
+            rel_xml.append("</Relationships>")
+            zout.writestr(rels_name, "".join(rel_xml))
+        for name, content in extra_files.items():
+            zout.writestr(name, content)
+    return out_path
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "../threadedComments/threadedComment1.xml",
+        "/xl/threadedComments/threadedComment1.xml",
+    ],
+    ids=["relative", "root-relative"],
+)
+def test_threaded_comments_follow_sheet_rels_when_first_sheet_has_none(
+    tmp_path: Path, target: str
+) -> None:
+    """Resolve threadedComment parts via worksheet rels, not sheet tab index."""
+    wb = Workbook()
+    summary = wb.active
+    assert summary is not None
+    summary.title = "Summary"
+    summary["A1"] = "Overview"
+    summary["A1"].comment = Comment("Summary legacy note", "Alice")
+
+    details = wb.create_sheet("Details")
+    details["A1"] = "Metric"
+    details["A1"].comment = Comment(
+        "[Threaded comment]\n\nComment:\nInitial review",
+        "tc={C1}",
+    )
+
+    base = tmp_path / "base.xlsx"
+    wb.save(base)
+    xlsx = _patch_xlsx_zip(
+        base,
+        tmp_path / "offset_threaded.xlsx",
+        extra_files={
+            "xl/persons/person.xml": _PERSON_XML,
+            "xl/threadedComments/threadedComment1.xml": _threaded_comment_xml(
+                "A1", "Initial review", "Looks good"
+            ),
+        },
+        extra_sheet_rels={
+            "xl/worksheets/_rels/sheet2.xml.rels": [
+                (_THREADED_COMMENT_REL, target, None)
+            ]
+        },
+    )
+
+    doc = get_converter().convert(xlsx).document
+    summary_group = next(g for g in doc.groups if g.name == "comment-Summary-A1")
+    details_group = next(g for g in doc.groups if g.name == "comment-Details-A1")
+
+    summary_texts = [child.resolve(doc).text for child in summary_group.children]
+    details_texts = [child.resolve(doc).text for child in details_group.children]
+
+    assert len(summary_texts) == 1
+    assert "Summary legacy note" in summary_texts[0]
+    assert "Alice" in summary_texts[0]
+    assert "Jane Smith" not in summary_texts[0]
+
+    assert len(details_texts) == 2
+    assert "Jane Smith" in details_texts[0]
+    assert "time:" in details_texts[0]
+    assert "Initial review" in details_texts[0]
+    assert "Marcus Sterling" in details_texts[1]
+    assert "time:" in details_texts[1]
+    assert "Looks good" in details_texts[1]
+
+
+def test_threaded_comments_follow_reordered_sheets(tmp_path: Path) -> None:
+    """Keep each sheet's threaded comment thread when workbook tab order changes."""
+    wb = Workbook()
+    first = wb.active
+    assert first is not None
+    first.title = "First"
+    first["A1"] = "Alpha"
+    first["A1"].comment = Comment(
+        "[Threaded comment]\n\nComment:\nFirst root",
+        "tc={C1}",
+    )
+
+    second = wb.create_sheet("Second")
+    second["A1"] = "Beta"
+    second["A1"].comment = Comment(
+        "[Threaded comment]\n\nComment:\nSecond root",
+        "tc={C1}",
+    )
+
+    base = tmp_path / "base_reorder.xlsx"
+    wb.save(base)
+    xlsx = _patch_xlsx_zip(
+        base,
+        tmp_path / "reordered.xlsx",
+        extra_files={
+            "xl/persons/person.xml": _PERSON_XML,
+            "xl/threadedComments/threadedComment1.xml": _threaded_comment_xml(
+                "A1", "First root", "First reply"
+            ),
+            "xl/threadedComments/threadedComment2.xml": _threaded_comment_xml(
+                "A1", "Second root", "Second reply"
+            ),
+        },
+        extra_sheet_rels={
+            "xl/worksheets/_rels/sheet1.xml.rels": [
+                (
+                    _THREADED_COMMENT_REL,
+                    "../threadedComments/threadedComment1.xml",
+                    None,
+                )
+            ],
+            "xl/worksheets/_rels/sheet2.xml.rels": [
+                (
+                    _THREADED_COMMENT_REL,
+                    "../threadedComments/threadedComment2.xml",
+                    None,
+                )
+            ],
+        },
+        reverse_workbook_sheets=True,
+    )
+
+    doc = get_converter().convert(xlsx).document
+    first_group = next(g for g in doc.groups if g.name == "comment-First-A1")
+    second_group = next(g for g in doc.groups if g.name == "comment-Second-A1")
+
+    first_texts = [child.resolve(doc).text for child in first_group.children]
+    second_texts = [child.resolve(doc).text for child in second_group.children]
+
+    assert len(first_texts) == 2
+    assert "First root" in first_texts[0]
+    assert "First reply" in first_texts[1]
+    assert len(second_texts) == 2
+    assert "Second root" in second_texts[0]
+    assert "Second reply" in second_texts[1]
+
+
+def test_threaded_comments_ignore_external_relationship(tmp_path: Path) -> None:
+    """Ignore an External threadedComment relationship instead of reading a zip member."""
+    wb = Workbook()
+    sheet = wb.active
+    assert sheet is not None
+    sheet.title = "Sheet1"
+    sheet["A1"] = "Value"
+    sheet["A1"].comment = Comment(
+        "[Threaded comment]\n\nComment:\nFallback body",
+        "tc={C1}",
+    )
+
+    base = tmp_path / "base_external.xlsx"
+    wb.save(base)
+    xlsx = _patch_xlsx_zip(
+        base,
+        tmp_path / "external_rel.xlsx",
+        extra_files={
+            "xl/persons/person.xml": _PERSON_XML,
+            "xl/threadedComments/threadedComment1.xml": _threaded_comment_xml(
+                "A1", "Should not load", "Should not load reply"
+            ),
+        },
+        extra_sheet_rels={
+            "xl/worksheets/_rels/sheet1.xml.rels": [
+                (
+                    _THREADED_COMMENT_REL,
+                    "../threadedComments/threadedComment1.xml",
+                    "External",
+                )
+            ]
+        },
+    )
+
+    doc = get_converter().convert(xlsx).document
+    group = next(g for g in doc.groups if g.name == "comment-Sheet1-A1")
+    texts = [child.resolve(doc).text for child in group.children]
+
+    assert len(texts) == 1
+    assert "Fallback body" in texts[0]
+    assert "Should not load" not in texts[0]
 
 
 def test_e2e_excel_conversions(documents, libreoffice_available) -> None:
