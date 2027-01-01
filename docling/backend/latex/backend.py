@@ -16,15 +16,17 @@ from docling.backend.abstract_backend import DeclarativeDocumentBackend
 from docling.backend.latex.constants import MACROS_IGNORED
 from docling.backend.latex.context import MacroExpansionBudget
 from docling.backend.latex.handlers.environments import EnvironmentHandlerMixin
-from docling.backend.latex.handlers.macros import (
-    MacroHandlerMixin,
-    _strip_latex_comments,
-)
+from docling.backend.latex.handlers.macros import MacroHandlerMixin
 from docling.backend.latex.handlers.math import InlineFormula, MathHandlerMixin
 from docling.backend.latex.handlers.metadata import LatexMetadataHandler
 from docling.backend.latex.utils.conditionals import drop_false_branches
 from docling.backend.latex.utils.encoding import decode_latex_content
-from docling.backend.latex.utils.latex_context import LATEX_CONTEXT_DB
+from docling.backend.latex.utils.latex_context import (
+    LATEX_CONTEXT_DB,
+    add_named_verbatim_specs,
+    named_verbatim_environments,
+    strip_latex_comments,
+)
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS, declared_units
 from docling.backend.latex.utils.table import TableHelperMixin
 from docling.backend.latex.utils.text import TextHelperMixin, iter_child_nodelists
@@ -91,6 +93,7 @@ class LatexDocumentBackend(
             self._source_dir = self.path_or_stream.parent
         elif self.options.source_uri is not None:
             self._source_dir = Path(self.options.source_uri).parent
+        self._subfile_dir: Path | None = None
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
@@ -114,6 +117,7 @@ class LatexDocumentBackend(
         self._tikz_untrusted_warned = False
         self._expansion_budget = self._new_expansion_budget()
         self.latex_text = drop_false_branches(decode_latex_content(self.path_or_stream))
+        self._named_verbatim = named_verbatim_environments(self.latex_text)
 
     def _new_expansion_budget(self) -> MacroExpansionBudget:
         opts = cast(LatexBackendOptions, self.options)
@@ -140,7 +144,7 @@ class LatexDocumentBackend(
     def _do_parse_and_process(self, doc: DoclingDocument) -> DoclingDocument:
         import concurrent.futures
 
-        self._declared_units = declared_units(_strip_latex_comments(self.latex_text))
+        self._declared_units = declared_units(strip_latex_comments(self.latex_text))
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
 
         # Extract preamble: everything before \begin{document}
@@ -157,6 +161,7 @@ class LatexDocumentBackend(
             self.latex_preamble = ""
 
         parser_context = LATEX_CONTEXT_DB.filter_context()
+        add_named_verbatim_specs(parser_context, self._named_verbatim)
         # A siunitx name that the document defines can take fewer arguments. The
         # expansion then reads them from the nodes that follow.
         source_macros = [
