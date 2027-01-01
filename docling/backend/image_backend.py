@@ -36,6 +36,7 @@ _log = logging.getLogger(__name__)
 
 _POINTS_PER_INCH = 72.0
 _DEFAULT_DPI = (_POINTS_PER_INCH, _POINTS_PER_INCH)
+_JPEG_END_OF_IMAGE = b"\xff\xd9"
 
 
 def _validate_dpi(dpi: tuple[SupportsFloat, SupportsFloat]) -> tuple[float, float]:
@@ -274,9 +275,41 @@ class ImageDocumentBackend(PdfDocumentBackend):
             # Frames of a multi-page TIFF have their own size, so each one is
             # checked before it is decoded.
             check_image_pixels(self._source.size, self.options.max_image_pixels)
-            frame, dpi = _oriented_frame(self._source)
+            try:
+                frame, dpi = _oriented_frame(self._source)
+            except OSError as e:
+                # MPO is a JPEG file that holds several pictures.
+                if self._source.format not in ("JPEG", "MPO"):
+                    raise
+                frame, dpi = self._decode_truncated_jpeg(page_no)
+                _log.warning(
+                    "Page %d of %s is an incomplete JPEG, its missing part is blank: %s",
+                    page_no + 1,
+                    self.file,
+                    e,
+                )
             image = to_rgb(frame)
         return _ImagePageBackend(image, page_no, dpi)
+
+    def _decode_truncated_jpeg(
+        self, page_no: int
+    ) -> tuple[Image.Image, tuple[float, float]]:
+        """Decode the part of a frame that is present in a cut-off JPEG file.
+
+        Pillow does the same when ``ImageFile.LOAD_TRUNCATED_IMAGES`` is set, but
+        that flag applies to all images of the process.
+
+        Raises:
+            OSError: The file has no frame that can be decoded.
+        """
+        assert self.path_or_stream is not None
+        if isinstance(self.path_or_stream, BytesIO):
+            data = self.path_or_stream.getvalue()
+        else:
+            data = self.path_or_stream.read_bytes()
+        with open_image(data + _JPEG_END_OF_IMAGE, IMAGE_INPUT_FORMATS) as source:
+            source.seek(page_no)
+            return _oriented_frame(source)
 
     @classmethod
     def supported_formats(cls) -> set[InputFormat]:
