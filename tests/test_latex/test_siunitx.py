@@ -3,14 +3,16 @@
 
 import time
 from io import BytesIO
+from pathlib import Path
 
 import pytest
-from docling_core.types.doc import ContentLayer, DoclingDocument
+from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
 
 from docling.backend.latex.utils.siunitx import declared_units
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
+from docling.document_converter import DocumentConverter
 
 
 def _convert(body: str, preamble: str = "") -> DoclingDocument:
@@ -63,6 +65,111 @@ def _body_text(body: str, preamble: str = "") -> str:
 )
 def test_siunitx_macros_keep_the_unit(body: str, expected: str):
     assert _body_text(body) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (r"Gain: \numrange{10}{30}\%.", "Gain: 10 to 30%."),
+        (r"\textbf{\numrange[round-mode=places]{0.1}{0.8}}", "0.1 to 0.8"),
+        ("\\numrange{8}%\n  {16} threads", "8 to 16 threads"),
+        (r"\numrange{}{4} and \numrange{5}{}", "4 and 5"),
+        (r"\numrange{1} left", "1 left"),
+        (r"\numrange{1}", "1"),
+        (r"\numrange{10}{\textbf{30}}", "10 to 30"),
+        (r"\numrange{10}{\textbf{30}", "1030"),
+        (r"\numrange[opt]extra{1}{2}", "[opt]extra12"),
+        (r"\numrange{A}{B}", "AB"),
+        (r"\numrange{1}{\cite{Ref2}}", r"1\cite{Ref2}"),
+        (r"\numrange{\ensuremath{}}{3}", "3"),
+        (r"\numrange{1e-5}{1e-3}", "1e-5 to 1e-3"),
+    ],
+)
+def test_numrange_keeps_the_endpoints_apart(body: str, expected: str):
+    assert _body_text(body) == expected
+
+
+def test_numrange_in_a_table_cell():
+    doc = _convert(r"\begin{tabular}{ll}A & \numrange{16}{32}\\\end{tabular}")
+    assert doc.tables[0].data.table_cells[1].text == "16 to 32"
+    assert "16 to 32" in doc.export_to_markdown()
+
+
+def test_numrange_preserves_an_optional_argument_on_fallback():
+    preamble = r"\newcommand{\valueA}[1][8]{#1}"
+    assert _body_text(r"\numrange{\valueA[42]}{A}", preamble) == "42A"
+
+
+def test_numrange_with_a_macro_endpoint_in_text():
+    assert _body_text(r"\numrange{\lo}{30}", r"\newcommand{\lo}{10}") == "10 to 30"
+
+
+def test_numrange_with_a_macro_endpoint_in_a_table():
+    preamble = r"\newcommand{\lo}{10}"
+    value = r"\numrange{\lo}{30}"
+    doc = _convert(r"\begin{tabular}{ll}A & " + value + r"\\\end{tabular}", preamble)
+    assert doc.tables[0].data.table_cells[1].text == "10 to 30"
+    assert "10 to 30" in doc.export_to_markdown()
+
+
+def test_numrange_alias():
+    preamble = r"\newcommand{\nr}{\numrange}"
+    assert _body_text(r"\nr{1}{2} and \nr[round-mode=places]{3}{4}", preamble) == (
+        "1 to 2 and 3 to 4"
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "low", "high"),
+    [
+        (r"\numrange{$10$}{$30$}", "10", "30"),
+        (r"\textbf{\numrange{$x_1$}{$x_2$}}", "x_1", "x_2"),
+    ],
+)
+def test_numrange_keeps_inline_formulas(body: str, low: str, high: str):
+    doc = _convert(body)
+    assert doc.export_to_markdown() == f"${low}$ to ${high}$"
+    assert [item.text for item in doc.texts if item.label == DocItemLabel.FORMULA] == [
+        low,
+        high,
+    ]
+
+
+def test_numrange_leaves_a_following_section_alone():
+    doc = _convert(r"\numrange{1}{\section{2}}")
+    assert doc.export_to_markdown() == "1\n\n## 2"
+
+
+def test_numrange_defined_in_the_source_keeps_the_following_group():
+    preamble = r"""
+\newcommand{\numrange}[1]{Group #1}
+\newcommand{\result}{\numrange{A} {\textbf{approved}}}
+"""
+    assert _body_text(r"\result", preamble) == "Group A approved"
+
+
+def test_numrange_in_an_input_file_respects_the_main_definition(tmp_path: Path):
+    (tmp_path / "part.tex").write_text(r"\numrange{A} {approved}", encoding="utf-8")
+    main = tmp_path / "main.tex"
+    main.write_text(
+        r"""\documentclass{article}
+\newcommand{\numrange}[1]{Group #1}
+\begin{document}
+\input{part}
+\end{document}""",
+        encoding="utf-8",
+    )
+    doc = DocumentConverter(allowed_formats=[InputFormat.LATEX]).convert(main).document
+    assert doc.export_to_markdown() == "Group A approved"
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [r"\def\numrange#1#2{#2/#1}", r"\DeclareRobustCommand{\numrange}[2]{#2/#1}"],
+)
+def test_unexpanded_numrange_definition_is_not_a_siunitx_range(definition: str):
+    # These definitions do not expand, but their arguments must not gain a "to".
+    assert _body_text(r"\numrange{1}{2}", definition) == "12"
 
 
 def test_siunitx_units_stay_in_table_cells():
