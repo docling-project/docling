@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import pytest
+from docling_core.transforms.chunker.hierarchical_chunker import HierarchicalChunker
 from docling_core.types.doc import CodeItem, DocItemLabel, ListItem, TextItem
 
 from docling.datamodel.base_models import InputFormat
@@ -179,3 +180,54 @@ def test_inline_html_break_preserves_formatted_heading_content() -> None:
     assert runs[1].formatting is not None
     assert runs[1].formatting.bold
     assert doc.body.children[-1].resolve(doc).text == "After"
+
+
+@pytest.mark.parametrize("tag", ["<br>", "<br/>", "<BR />"])
+def test_inline_html_break_separates_runs_in_formatted_table_cell(tag: str) -> None:
+    markdown = (
+        "| Name | Notes |\n|---|---|\n"
+        f"| id | **Required**{tag}The user id{tag}Default: `0` |\n"
+    )
+    doc = (
+        DocumentConverter(allowed_formats=[InputFormat.MD])
+        .convert_string(markdown, format=InputFormat.MD)
+        .document
+    )
+    assert (
+        "<strong>Required</strong><br>The user id<br>Default: <code>0</code>"
+        in doc.export_to_html()
+    )
+    (chunk,) = HierarchicalChunker().chunk(doc)
+    assert chunk.text.split() == [
+        "id,",
+        "Notes",
+        "=",
+        "**Required**",
+        "The",
+        "user",
+        "id",
+        "Default:",
+        "`0`",
+    ]
+
+
+def test_inline_html_break_at_the_edge_of_a_table_cell_adds_no_run() -> None:
+    doc = (
+        DocumentConverter(allowed_formats=[InputFormat.MD])
+        .convert_string(
+            "| <br>**Name**<br> |\n|---|\n| [a](https://a.example)<br> |\n",
+            format=InputFormat.MD,
+        )
+        .document
+    )
+    assert [item.text for item in doc.texts] == ["Name", "a"]
+
+
+def test_inline_html_break_before_code_in_table_cell_is_its_own_run() -> None:
+    doc = (
+        DocumentConverter(allowed_formats=[InputFormat.MD])
+        .convert_string("| **a**<br>`0` |\n|---|\n", format=InputFormat.MD)
+        .document
+    )
+    assert [item.text for item in doc.texts] == ["a", "\n", "0"]
+    assert isinstance(doc.texts[-1], CodeItem)
