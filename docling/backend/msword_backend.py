@@ -2914,6 +2914,16 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 else:
                     yield child
 
+        def _iter_link_runs(node) -> Iterator[Run]:
+            # Enter a content control one level at a time. Text boxes and text
+            # that was moved away are not part of the link text.
+            for child in _get_children_recursive(node):
+                if child.tag == f"{_W_NS_CLARK}r":
+                    yield Run(child, paragraph)
+                elif child.tag == f"{_W_NS_CLARK}sdt":
+                    for sdt_content in child.iterchildren(f"{_W_NS_CLARK}sdtContent"):
+                        yield from _iter_link_runs(sdt_content)
+
         for child in _get_children_recursive(paragraph._p):
             tag_name = etree.QName(child).localname
 
@@ -2944,12 +2954,9 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if isinstance(item, Hyperlink):
                 # Hyperlink.text and Hyperlink.runs only read the direct w:r
                 # children, so also read the runs nested in the same wrappers
-                # as above (e.g. a tracked insertion inside the link).
-                all_runs = [
-                    Run(r_el, paragraph)
-                    for r_el in _get_children_recursive(child)
-                    if r_el.tag == f"{_W_NS_CLARK}r"
-                ]
+                # as above (e.g. a tracked insertion inside the link) and in
+                # content controls.
+                all_runs = list(_iter_link_runs(child))
                 runs = [run for run in all_runs if _is_shown(run)]
                 if all_runs and not runs:
                     continue  # a fully hidden link
