@@ -35,6 +35,10 @@ class _ConversationItem(BaseModel):
     def __lt__(self, other):
         if not isinstance(other, _ConversationItem):
             return NotImplemented
+        if self.start_time is None:
+            return False
+        if other.start_time is None:
+            return True
         return self.start_time < other.start_time
 
     def __eq__(self, other):
