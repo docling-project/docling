@@ -363,6 +363,9 @@ ENV_THEOREM = frozenset(
 
 ENV_LIST = frozenset(["itemize", "enumerate", "description"])
 
+# These environments only select a font. They are often used inside a sentence.
+ENV_FONT = frozenset(["CJK", "CJK*"])
+
 ENV_QUOTE = frozenset(["quote", "quotation", "verse"])
 
 TABLE_MACROS_RULE = frozenset(

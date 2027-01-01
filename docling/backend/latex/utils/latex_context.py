@@ -220,8 +220,9 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
-    # Layout arguments (width, position, column count) of these environments are
-    # not content. Unregistered, they stay in the body and are read as text.
+    # Layout arguments (width, position, column count, or the encoding and font of
+    # CJK) of these environments are not content. Unregistered, they stay in the
+    # body and are read as text.
     db.add_context_category(
         "docling-layout-environments",
         environments=[
@@ -242,6 +243,8 @@ def _build_context_db() -> Any:
                 ("otherlanguage", "[{"),
                 ("otherlanguage*", "[{"),
                 ("algorithmic", "["),
+                ("CJK", "[{{"),
+                ("CJK*", "[{{"),
             )
         ],
         prepend=True,
