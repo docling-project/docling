@@ -67,7 +67,7 @@ def decide_device(
         if has_cuda:
             # if cuda device index specified extract device id
             parts = accelerator_device.split(":")
-            if len(parts) == 2 and parts[1].isdigit():
+            if len(parts) == 2 and parts[1].isascii() and parts[1].isdigit():
                 # select cuda device's id
                 cuda_index = int(parts[1])
                 if cuda_index < torch.cuda.device_count():
