@@ -3,6 +3,7 @@
 
 """Test chandra-ocr-2 HTML parsing in VLM pipeline."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ from docling_core.types.doc import (
 )
 from PIL import Image
 
-from docling.utils.chandra_utils import parse_chandra_html
+from docling.utils.chandra_utils import _strip_br_spaces, parse_chandra_html
 
 
 def get_chandra_test_paths():
@@ -711,3 +712,27 @@ def test_chandra_equation_block_with_prose_becomes_text():
     doc = _parse_fragment("<math>R = 1</math> ,", "Equation-Block")
     assert [(t.label, t.text) for t in doc.texts] == [(DocItemLabel.FORMULA, "R = 1 ,")]
     assert doc.texts[0].prov
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("a  \n  b", "a\nb"),
+        ("a  \n  \n  b", "a\n\nb"),
+        ("  \n  \n  b", "  \n\nb"),
+        ("\t  \n  \t", "\t  \n  \t"),
+        ("a  \n  \t", "a\n\t"),
+        ("  \n  ", "  \n  "),
+    ],
+)
+def test_strip_br_spaces_preserves_boundary_whitespace_rules(text: str, expected: str):
+    assert _strip_br_spaces(text) == expected
+
+
+def test_strip_br_spaces_runs_in_linear_time_on_long_spaces():
+    text = "a" + " " * 80000 + "a"
+    start = time.perf_counter()
+    result = _strip_br_spaces(text)
+    elapsed = time.perf_counter() - start
+    assert result == text
+    assert elapsed < 1.0

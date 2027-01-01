@@ -9,15 +9,64 @@ The helpers do not import Arelle, so format detection works without the XBRL ext
 import re
 from typing import Final
 
-_PROLOG_RE: Final = re.compile(
-    rb"<!--.*?-->|<\?.*?\?>|<!DOCTYPE[^>]*>", re.DOTALL | re.IGNORECASE
-)
 _ROOT_TAG_RE: Final = re.compile(
     rb"<(?:[\w.-]+:)?(?:html|xhtml)\b[^>]*>", re.IGNORECASE
 )
 _IXBRL_NAMESPACE_RE: Final = re.compile(
     rb"""\bxmlns:[\w.-]+\s*=\s*["']http://www\.xbrl\.org/(?:2008|2013)/inlineXBRL["']"""
 )
+
+
+def _strip_xml_prolog(head: bytes) -> bytes:
+    """Strip XML comments, processing instructions, and doctypes in O(n) time."""
+    if b"<" not in head:
+        return head
+
+    parts: list[bytes] = []
+    emitted = 0
+    pos = 0
+    comment_dead = False
+    pi_dead = False
+    doctype_dead = False
+
+    while (idx := head.find(b"<", pos)) != -1:
+        if head.startswith(b"<!--", idx):
+            if not comment_dead:
+                end = head.find(b"-->", idx + 4)
+                if end != -1:
+                    parts.append(head[emitted:idx])
+                    emitted = end + 3
+                    pos = emitted
+                    continue
+                comment_dead = True
+            pos = idx + 4
+        elif head.startswith(b"<?", idx):
+            if not pi_dead:
+                end = head.find(b"?>", idx + 2)
+                if end != -1:
+                    parts.append(head[emitted:idx])
+                    emitted = end + 2
+                    pos = emitted
+                    continue
+                pi_dead = True
+            pos = idx + 2
+        elif head[idx : idx + 9].lower() == b"<!doctype":
+            if not doctype_dead:
+                end = head.find(b">", idx + 9)
+                if end != -1:
+                    parts.append(head[emitted:idx])
+                    emitted = end + 1
+                    pos = emitted
+                    continue
+                doctype_dead = True
+            pos = idx + 9
+        else:
+            pos = idx + 1
+
+    if not parts:
+        return head
+    parts.append(head[emitted:])
+    return b"".join(parts)
 
 
 def is_xbrl(content_str: str) -> bool:
@@ -52,5 +101,5 @@ def is_ixbrl(head: bytes) -> bool:
     Returns:
         True if the root element declares the inline XBRL namespace.
     """
-    root = _ROOT_TAG_RE.search(_PROLOG_RE.sub(b"", head))
+    root = _ROOT_TAG_RE.search(_strip_xml_prolog(head))
     return root is not None and _IXBRL_NAMESPACE_RE.search(root.group(0)) is not None

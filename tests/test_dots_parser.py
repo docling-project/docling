@@ -5,6 +5,7 @@
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,11 @@ from docling_core.types.doc import (
     Size,
 )
 
-from docling.utils.dots_utils import _clean_json, parse_dots_json
+from docling.utils.dots_utils import (
+    _clean_json,
+    _unescape_markdown_literals,
+    parse_dots_json,
+)
 
 
 @pytest.fixture
@@ -133,6 +138,41 @@ def test_literal_markers_stay_literal(text: str, expected: str, page_size: Size)
     assert doc.texts[0].text == expected
     assert doc.texts[0].orig == text
     assert doc.texts[0].formatting is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            r"$$<code>``\$` </code>``\_\$$*$\$``\$ ",
+            r"$$<code>``\$` </code>``\_\$$*$\$``\$ ",
+        ),
+        (r"$$$``$$*\*\_``<code> ``\**``", r"$$$``$$**_``<code> ``**``"),
+        (r"<code>\_</code> and \_out\_ and \\*", r"<code>\_</code> and _out_ and \\*"),
+    ],
+)
+def test_unescape_markdown_literals_preserves_overlapping_spans(
+    text: str, expected: str
+):
+    assert _unescape_markdown_literals(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"\(" * 10000 + r" a\_b",
+        r"\[" * 10000 + r" a\_b",
+        "<code>" * 10000 + r" a\_b",
+        "$1" * 10000 + r" a\_b",
+        (r"$$\$") * 10000 + r" a\_b",
+    ],
+)
+def test_unescape_markdown_literals_runs_in_linear_time(text: str):
+    start = time.perf_counter()
+    result = _unescape_markdown_literals(text)
+    elapsed = time.perf_counter() - start
+    assert result.endswith(" a_b")
+    assert elapsed < 1.0
 
 
 def test_single_bold_run_and_line_breaks(page_size: Size):

@@ -136,15 +136,15 @@ def _balanced_braces(text: str) -> bool:
 
 def _table_columns(text: str) -> int | None:
     """Validate the native grid, including multirow placeholders and spans."""
-    matches = list(_TABULAR.finditer(text))
     if (
-        not _balanced_braces(text)
-        or len(matches) != 1
-        or text.count(r"\begin{tabular}") != text.count(r"\end{tabular}")
-        or text.count(r"\begin{tabular}") != 1
+        text.count(r"\begin{tabular}") != 1
+        or text.count(r"\end{tabular}") != 1
+        or not _balanced_braces(text)
     ):
         return None
-    match = matches[0]
+    match = _TABULAR.search(text)
+    if match is None:
+        return None
     columns = sum(char in "clrx" for char in match[1])
     rows = [row for row in _split_top_level(match[2], r"\\") if row.strip()]
     if not rows or len(rows) > 4096 or not 0 < columns <= 512:

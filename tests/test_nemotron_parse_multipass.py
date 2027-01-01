@@ -3,6 +3,7 @@
 
 """Model-free regression checks for Nemotron multi-pass inference and export."""
 
+import time
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from docling.models.stages.vlm_convert.vlm_convert_model import (
 from docling.pipeline.vlm_pipeline import VlmPipeline
 from docling.utils.nemotron_parse_multipass import (
     NEMOTRON_DETECT_PROMPT,
+    _table_columns,
     merge_nemotron_crops,
     prepare_nemotron_crops,
     remap_nemotron_crop,
@@ -533,3 +535,12 @@ def test_wrong_engine_output_count_never_attaches_a_result_to_the_wrong_page(
     with pytest.raises(RuntimeError, match="output count does not match"):
         list(model(SimpleNamespace(timings={}), [page]))
     assert page.predictions.vlm_response is None
+
+
+def test_table_columns_rejects_repeated_unclosed_tabular_in_linear_time() -> None:
+    text = r"\begin{tabular}{ccc}" * 8000
+    start = time.perf_counter()
+    result = _table_columns(text)
+    elapsed = time.perf_counter() - start
+    assert result is None
+    assert elapsed < 1.0

@@ -11,7 +11,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Final
 
 from docling_core.types.doc import (
     BoundingBox,
@@ -48,7 +47,43 @@ from docling.utils.vlm_utils import normalize_section_header_levels
 _log = logging.getLogger(__name__)
 
 _MAX_TABLE_GRID_CELLS = 1000
-_BR_SPACES: Final = re.compile(r"(?<=\S) *\n *| *\n *(?=\S)")
+
+
+def _strip_br_spaces(text: str) -> str:
+    """Drop ASCII spaces around ``\\n`` when adjacent to non-whitespace.
+
+    Matches ``re.sub(r"(?<=\\S) *\\n *| *\\n *(?=\\S)", "\\n", text)`` in O(n)
+    time without quadratic backtracking on long runs of spaces.
+    """
+    if "\n" not in text:
+        return text
+
+    n = len(text)
+    parts: list[str] = []
+    emitted = 0
+    search_from = 0
+    while (nl := text.find("\n", search_from)) != -1:
+        left = nl
+        while left > emitted and text[left - 1] == " ":
+            left -= 1
+        right = nl + 1
+        while right < n and text[right] == " ":
+            right += 1
+        has_left_non_ws = left > 0 and not text[left - 1].isspace()
+        has_right_non_ws = right < n and not text[right].isspace()
+        if has_left_non_ws or has_right_non_ws:
+            parts.append(text[emitted:left])
+            parts.append("\n")
+            emitted = right
+            search_from = right
+        else:
+            search_from = nl + 1
+
+    if not parts:
+        return text
+    parts.append(text[emitted:])
+    return "".join(parts)
+
 
 _LABEL_MAP = {
     "Title": DocItemLabel.TITLE,
@@ -439,7 +474,7 @@ class _ChandraDocumentBuilder:
             else:
                 # Like a browser, drop the spaces around a `<br/>` line break. A run of
                 # nothing but spaces and a break is the separator between two others.
-                run.text = _BR_SPACES.sub("\n", run.text)
+                run.text = _strip_br_spaces(run.text)
             if not run.text and run.label not in {
                 DocItemLabel.FIELD_VALUE,
                 DocItemLabel.CHECKBOX_SELECTED,
