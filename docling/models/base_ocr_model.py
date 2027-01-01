@@ -3,6 +3,7 @@
 
 import copy
 import logging
+import re
 from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
@@ -142,6 +143,21 @@ def is_invisible(cell: TextCell) -> bool:
         isinstance(cell, PdfTextCell)
         and cell.rendering_mode in _INVISIBLE_RENDERING_MODES
     )
+
+
+def _covers_same_text(cell: TextCell, other: TextCell) -> bool:
+    """Whether a cell covers the text of another one that its bounding box intersects.
+
+    The box around diagonal text, e.g. a watermark, takes up much more of the page than
+    the text, so a diagonal cell must also contain most words of the other one.
+    """
+    # Up to 10 degrees off level or vertical is skew
+    if not 10 < cell.rect.angle_360 % 90 < 80:
+        return True
+    # Not all words, because OCR often misreads some in tilted text
+    words = set(re.findall(r"\w+", cell.text.casefold()))
+    other_words = set(re.findall(r"\w+", other.text.casefold()))
+    return len(words & other_words) > len(other_words) / 2
 
 
 def _ocr_full_page(options: OcrOptions, page: Page) -> bool:
@@ -754,7 +770,8 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 idx.insert(i, cell.rect.to_bounding_box())
             for cell in secondary_cells:
                 overlaps = any(
-                    True for _ in idx.intersection(cell.rect.to_bounding_box())
+                    _covers_same_text(prioritized_cells[i], cell)
+                    for i in idx.intersection(cell.rect.to_bounding_box())
                 )
                 if not overlaps:
                     merged_cells.append(cell)
@@ -765,7 +782,11 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
                 idx.insert(i, cell.rect.to_bounding_box())
             overlapping_ids: set[int] = set()
             for cell in prioritized_cells:
-                overlapping_ids.update(idx.intersection(cell.rect.to_bounding_box()))
+                overlapping_ids.update(
+                    i
+                    for i in idx.intersection(cell.rect.to_bounding_box())
+                    if _covers_same_text(cell, secondary_cells[i])
+                )
             merged_cells.extend(
                 cell
                 for i, cell in enumerate(secondary_cells)
