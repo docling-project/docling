@@ -16,7 +16,7 @@ pulling heavy packages (torch, OCR engines, VLM stacks) you won't use.
 | PDF → Markdown/JSON, no ML, plus CLI | `docling-slim[format-pdf,cli]` |
 | Only talk to a remote service (no local models) | `docling-slim[service-client]` |
 | Office files (DOCX/PPTX/XLSX) | `docling-slim[format-office]` |
-| Web (HTML + Markdown) | `docling-slim[format-web]` |
+| Web (HTML + Markdown, Jupyter notebooks) | `docling-slim[format-web]` |
 | Scanned PDFs with a lightweight OCR engine | `docling-slim[format-pdf,feat-ocr-rapidocr]` |
 | Local layout/table/OCR ML models | `docling-slim[models-local]` |
 | Local VLM pipeline | `docling-slim[models-vlm-inline]` |

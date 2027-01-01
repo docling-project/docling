@@ -1,0 +1,38 @@
+item-0 at level 0: unspecified: group _root_
+  item-1 at level 1: title: Swiss city statistics
+  item-2 at level 1: inline: group group
+    item-3 at level 2: text: This notebook loads a small table of 
+    item-4 at level 2: text: Swiss cities
+    item-5 at level 2: text:  and plots it.
+  item-6 at level 1: text: Steps:
+  item-7 at level 1: list: group list
+    item-8 at level 2: list_item: load the data
+    item-9 at level 2: list_item: compute the density
+    item-10 at level 2: list_item: plot the result
+  item-11 at level 1: picture
+  item-12 at level 1: text: Pipeline sketch
+  item-13 at level 1: code: import pandas as pd
+
+df = pd.rea ... ")
+print("Columns:", list(df.columns))
+  item-14 at level 1: code: Loaded 3 rows
+Columns: ['city', 'population', 'area_km2']
+  item-15 at level 1: code: df
+  item-16 at level 1: table with [4x4]
+  item-17 at level 1: section_header: Density
+  item-18 at level 1: text: The density is $\rho = P / A$.
+  item-19 at level 1: code: df["density"] = df.population /  ... km2
+df.plot.bar(x="city", y="density")
+  item-20 at level 1: code: <Axes: xlabel='city'>
+  item-21 at level 1: picture
+  item-22 at level 1: code: from IPython.display import Math ... bar{\rho} = \frac{1}{n}\sum_i \rho_i")
+  item-23 at level 1: formula: \displaystyle \bar{\rho} = \frac{1}{n}\sum_i \rho_i
+  item-24 at level 1: code: %%bash
+wc -l cities.csv
+  item-25 at level 1: code: 4 cities.csv
+  item-26 at level 1: code: df.loc[10]
+  item-27 at level 1: code: -------------------------------- ... ine 1
+----> 1 df.loc[10]
+
+KeyError: 10
+  item-28 at level 1: text: .. note:: Data from the Swiss Federal Statistical Office.

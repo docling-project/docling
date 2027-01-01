@@ -345,6 +345,57 @@ class EpubBackendOptions(BaseBackendOptions):
     ] = 1000
 
 
+class JupyterNotebookBackendOptions(BaseBackendOptions):
+    """Options specific to the Jupyter notebook (.ipynb) backend.
+
+    Images embedded in the notebook (cell outputs and Markdown cell
+    attachments) are always decoded, within the limits below. Remote images
+    that a Markdown cell links to are fetched only when ``enable_remote_fetch``
+    is set. Local image paths are not read.
+    """
+
+    kind: Annotated[Literal["ipynb"], Field(exclude=True, repr=False)] = "ipynb"
+    include_outputs: Annotated[
+        bool,
+        Field(
+            description=(
+                "Add the stored outputs of code cells (text, images, tables, "
+                "formulas and errors) after each cell."
+            )
+        ),
+    ] = True
+    include_raw_cells: Annotated[
+        bool, Field(description="Add the content of raw cells as text.")
+    ] = True
+    max_image_data_base64_bytes: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "The maximum number of decoded bytes of one embedded image. "
+                "Larger images are skipped with a warning."
+            )
+        ),
+    ] = 20 * 1024 * 1024  # 20 MB
+    max_image_pixels: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "The maximum number of pixels (width x height) of an embedded "
+                "image. Larger images are skipped with a warning."
+            )
+        ),
+    ] = DEFAULT_MAX_IMAGE_PIXELS
+    max_output_chars: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "The maximum number of characters kept from one text output, "
+                "such as a long log. The rest is cut off and marked as truncated."
+            )
+        ),
+    ] = 100_000
+
+
 class PdfBackendOptions(BaseBackendOptions):
     """Backend options for pdf document backends."""
 
@@ -1080,6 +1131,7 @@ BackendOptions = Annotated[
         EpubBackendOptions,
         HTMLBackendOptions,
         JatsBackendOptions,
+        JupyterNotebookBackendOptions,
         MarkdownBackendOptions,
         MediaWikiBackendOptions,
         PdfBackendOptions,

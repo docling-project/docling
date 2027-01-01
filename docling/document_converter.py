@@ -48,6 +48,7 @@ from docling.backend.iwork_backend import (
     IWorkPagesDocumentBackend,
 )
 from docling.backend.json.docling_json_backend import DoclingJSONBackend
+from docling.backend.jupyter_backend import JupyterNotebookDocumentBackend
 from docling.backend.latex_backend import LatexDocumentBackend
 from docling.backend.md_backend import MarkdownDocumentBackend
 from docling.backend.mets_gbs_backend import MetsGbsDocumentBackend
@@ -79,6 +80,7 @@ from docling.datamodel.backend_options import (
     HTMLBackendOptions,
     IWorkBackendOptions,
     JatsBackendOptions,
+    JupyterNotebookBackendOptions,
     LatexBackendOptions,
     MarkdownBackendOptions,
     MediaWikiBackendOptions,
@@ -493,6 +495,12 @@ class CalendarFormatOption(FormatOption):
     backend_options: Optional[CalendarBackendOptions] = None
 
 
+class JupyterNotebookFormatOption(FormatOption):
+    pipeline_cls: Type = SimplePipeline
+    backend: Type[AbstractDocumentBackend] = JupyterNotebookDocumentBackend
+    backend_options: JupyterNotebookBackendOptions | None = None
+
+
 class EpubFormatOption(FormatOption):
     pipeline_cls: Type = SimplePipeline
     backend: Type[AbstractDocumentBackend] = EpubDocumentBackend
@@ -554,6 +562,7 @@ def _get_default_option(format: InputFormat) -> FormatOption:
         InputFormat.EBCDIC: EbcdicFormatOption(),
         InputFormat.AFP: AfpFormatOption(),
         InputFormat.CALENDAR: CalendarFormatOption(),
+        InputFormat.IPYNB: JupyterNotebookFormatOption(),
     }
     if (options := format_to_default_options.get(format)) is not None:
         return options
