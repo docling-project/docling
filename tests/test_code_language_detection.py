@@ -141,13 +141,47 @@ def test_detection_stays_linear_on_large_input(text):
         ("ts", CodeLanguageLabel.TYPESCRIPT),
         ("yml", CodeLanguageLabel.YAML),
         ("sh", CodeLanguageLabel.BASH),
+        ('python title="var.py"', CodeLanguageLabel.PYTHON),
+        ("ts twoslash", CodeLanguageLabel.TYPESCRIPT),
+        ("python {.numberLines}", CodeLanguageLabel.PYTHON),
+        ('language-python title="demo"', CodeLanguageLabel.PYTHON),
+        ('language-sql linenums="1"', CodeLanguageLabel.SQL),
+        ('sql linenums="1"', CodeLanguageLabel.SQL),
+        ('python,title="demo.py"', CodeLanguageLabel.PYTHON),
+        ("{.python .numberLines}", CodeLanguageLabel.PYTHON),
+        ("{python}", CodeLanguageLabel.PYTHON),
+        ("python:app.py", CodeLanguageLabel.PYTHON),
+        ("hljs language-python line-numbers", CodeLanguageLabel.PYTHON),
+        ("codehilite lang-rust", CodeLanguageLabel.RUST),
+        ('c++ title="main.cpp"', CodeLanguageLabel.C_PLUS_PLUS),
+        ("c# interactive", CodeLanguageLabel.C_SHARP),
+        ("objective-c header", CodeLanguageLabel.OBJECTIVEC),
         (None, CodeLanguageLabel.UNKNOWN),
         ("", CodeLanguageLabel.UNKNOWN),
         ("not-a-language", CodeLanguageLabel.UNKNOWN),
+        ("not-a-language python", CodeLanguageLabel.UNKNOWN),
+        ("{.unknown .numberLines}", CodeLanguageLabel.UNKNOWN),
     ],
 )
 def test_normalize_hint(hint, expected):
     assert normalize_code_language(hint) == expected
+
+
+@pytest.mark.parametrize(
+    "hint, expected",
+    [
+        ('python title="var.py"', CodeLanguageLabel.PYTHON),
+        ("ts twoslash", CodeLanguageLabel.TYPESCRIPT),
+        ('language-sql linenums="1"', CodeLanguageLabel.SQL),
+        ("hljs language-python line-numbers", CodeLanguageLabel.PYTHON),
+        ("{.python .numberLines}", CodeLanguageLabel.PYTHON),
+    ],
+)
+def test_detect_with_fenced_info_string_hint_uses_hint_not_content_fallback(
+    hint, expected
+):
+    # Omit text so passing proves the hint itself resolved rather than content fallback.
+    assert detect_code_language("", hint=hint) == expected
 
 
 @pytest.mark.parametrize(
