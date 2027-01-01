@@ -416,6 +416,9 @@ depends_on = [
   "docling.datamodel",
   "docling.models",
   "docling.models.inference_engines.vlm",
+  "docling.models.stages.page_assemble",
+  "docling.models.stages.script_position",
+  "docling.utils.pdf_char_geometry",
   "docling.utils",
 ]
 
@@ -580,6 +583,8 @@ depends_on = [
   "docling.datamodel",
   "docling.datamodel.pipeline_options_vlm_model",
   "docling.models.stages.vlm_convert",
+  "docling.models.stages.heading_hierarchy",
+  "docling.models.stages.layout",
   "docling.models.vlm_pipeline_models",
   "docling.pipeline.base_pipeline",
   "docling.utils",

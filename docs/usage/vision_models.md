@@ -77,6 +77,28 @@ This preset loads the same official
 `ibm-granite/granite-vision-4.1-4b` repository. In Python, use
 `ChartExtractionVlmEngineOptions.from_preset("granite_vision_v4_mlx")`.
 
+## Hybrid DocLang conversion
+
+For PDFs with a visible digital text layer, use hybrid conversion to reconcile
+the full-page Granite Docling result with native text and PDF bookmarks. Docling
+rescans display formulas that disagree with the PDF text. It also rescans regions
+with malformed inline formulas or incomplete piecewise functions in lists.
+Docling accepts replacement formulas only when their symbols match the PDF text.
+In a damaged paragraph, unmatched symbols can appear as plain text. Check the
+PDF for details such as the position of a subscript or an arrow label.
+
+When exporting pictures, the hybrid pipeline also uses the layout model and
+visible vector shapes to expand clipped crops and split clearly labeled vertical
+subfigures. Corrected crops are rendered at 216 DPI. Install the `models-local`
+extra for this picture refinement.
+
+```bash
+docling convert paper.pdf --vlm-model granite_docling_v2_500m --doclang-hybrid
+```
+
+The SDK equivalent is `DocLangOptions(hybrid=True)` in `VlmConvertOptions`.
+Hybrid conversion requires the full-page prompt and adds inference for formula crops.
+
 ## Available local models
 
 By default, the vision-language models are running locally.
