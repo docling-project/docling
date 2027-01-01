@@ -662,10 +662,10 @@ smaller limit silently drops a document whose first format marker -- an
 """
 
 _ODF_MIMETYPE_MAX_BYTES = 256
-"""Longest ``mimetype`` member that ZIP detection accepts as OpenDocument.
+"""Longest ``mimetype`` member that ZIP detection accepts as OpenDocument or EPUB.
 
 The member holds a short ASCII media type such as
-``application/vnd.oasis.opendocument.text``; a longer one is not ODF and is not
+``application/vnd.oasis.opendocument.text``; a longer one is neither and is not
 read in full.
 """
 
@@ -673,6 +673,7 @@ _ZIP_SUFFIX_MIMETYPES = {
     ".xlsx": _OFFICE_OPEN_XML_ROOT + ".spreadsheetml.sheet",
     ".docx": _OFFICE_OPEN_XML_ROOT + ".wordprocessingml.document",
     ".pptx": _OFFICE_OPEN_XML_ROOT + ".presentationml.presentation",
+    ".epub": FormatToMimeType[InputFormat.EPUB][0],
     ".pages": FormatToMimeType[InputFormat.IWORK_PAGES][0],
     ".numbers": FormatToMimeType[InputFormat.IWORK_NUMBERS][0],
     ".key": FormatToMimeType[InputFormat.IWORK_KEYNOTE][0],
@@ -1153,20 +1154,19 @@ class _DocumentConversionInput(BaseModel):
     def _detect_office_mime_from_zip(
         source: Union[Path, BytesIO],
     ) -> Optional[str]:
-        """Detect Office Open XML or ODF format by inspecting ZIP archive contents.
+        """Detect an Office Open XML, ODF or EPUB file by inspecting its ZIP members.
 
         Useful when the filename has no extension (e.g. pre-signed URLs) and
-        filetype only reports ``application/zip``. For Office Open XML formats,
-        only the member list is inspected. For ODF archives, the ``mimetype``
-        member is also read, unless it exceeds ``_ODF_MIMETYPE_MAX_BYTES``.
+        filetype only reports ``application/zip``. The ``mimetype`` member of ODF
+        and EPUB is read, unless it exceeds ``_ODF_MIMETYPE_MAX_BYTES``.
 
         Args:
             source: The ZIP file to inspect, as a path or an in-memory stream.
                 A stream is rewound to position 0 after the call.
 
         Returns:
-            The MIME type of the Office Open XML or ODF document, or None if
-            the source is not a ZIP archive or has no known Office/ODF structure.
+            The MIME type of the document, or None if the source is not a ZIP
+            archive or has none of these structures.
         """
         try:
             with zipfile.ZipFile(source) as zf:
@@ -1186,10 +1186,11 @@ class _DocumentConversionInput(BaseModel):
                     # size differs from the declared one is still rejected.
                     with zf.open("mimetype") as fp:
                         raw = fp.read(_ODF_MIMETYPE_MAX_BYTES + 1)
-                    if len(raw) <= _ODF_MIMETYPE_MAX_BYTES:
-                        odf_mime = raw.decode("ascii", errors="ignore")
-                        if odf_mime.startswith("application/vnd.oasis.opendocument."):
-                            return odf_mime.strip()
+                    mime = raw.decode("ascii", errors="ignore").strip()
+                    if len(raw) <= _ODF_MIMETYPE_MAX_BYTES and mime.startswith(
+                        ("application/vnd.oasis.opendocument.", "application/epub+zip")
+                    ):
+                        return mime
         except (zipfile.BadZipFile, OSError):
             pass
         finally:
