@@ -32,6 +32,7 @@ from docling.models.stages.ocr.tesseract_utils import (
     language_to_tesseract_code,
     osd_script_to_tesseract_code,
     parse_tesseract_orientation,
+    tesseract_code_for_language,
     tesseract_vocabulary,
 )
 from docling.utils.ocr_language import (
@@ -118,13 +119,16 @@ class TesseractOcrCliModel(BaseOcrModel):
 
     def map_ocr_language(self, language: OcrLanguage) -> str | List[str]:
         assert self._tesseract_vocabulary is not None
-        name = language_to_tesseract_code(language)
-        if name not in self._tesseract_vocabulary:
+        name = tesseract_code_for_language(language, self._tesseract_vocabulary)
+        if name is None:
             raise OcrLanguageNotSupportedError(
                 self._engine_name,
                 language.tag(),
                 supported=self.supported_ocr_languages(),
-                detail=f"No traineddata file {name!r} is installed.",
+                detail=(
+                    f"No traineddata file {language_to_tesseract_code(language)!r} "
+                    "is installed."
+                ),
             )
         return name
 

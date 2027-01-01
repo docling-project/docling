@@ -395,6 +395,46 @@ def test_tesseract_script_files_pass_through_verbatim() -> None:
     assert language_to_tesseract_code(OcrLanguage(native="Cyrillic")) == "Cyrillic"
 
 
+def _cli_model_with_vocabulary(vocabulary: list[str]) -> TesseractOcrCliModel:
+    model = TesseractOcrCliModel.__new__(TesseractOcrCliModel)
+    # Stand in for the `--list-langs` probe, as in
+    # `test_two_languages_sharing_a_native_code_are_joined_once`.
+    model._tesseract_vocabulary = vocabulary
+    return model
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [("mr", "mar"), ("en", "eng"), ("hi", "hin"), ("de", "deu"), ("fr", "fra")],
+)
+def test_tesseract_bare_primary_subtag_uses_alpha3_traineddata(
+    token: str, expected: str
+) -> None:
+    """A bare two-letter token is read as a BCP 47 primary subtag when the
+    ISO 639-2/T traineddata is the spelling that is installed."""
+    model = _cli_model_with_vocabulary(["mar", "eng", "hin", "deu", "fra"])
+    language = OcrLanguageResolver.canonicalize_ocr_language(token)
+
+    assert model.map_ocr_language(language) == expected
+
+
+def test_tesseract_exact_native_token_wins_over_alpha3_fallback() -> None:
+    """A traineddata named after the token itself keeps priority over the
+    ISO 639-2/T fallback."""
+    model = _cli_model_with_vocabulary(["de", "deu"])
+    language = OcrLanguageResolver.canonicalize_ocr_language("de")
+
+    assert model.map_ocr_language(language) == "de"
+
+
+def test_tesseract_bare_subtag_without_installed_model_still_raises() -> None:
+    model = _cli_model_with_vocabulary(["eng"])
+    language = OcrLanguageResolver.canonicalize_ocr_language("fr")
+
+    with pytest.raises(OcrLanguageNotSupportedError):
+        model.map_ocr_language(language)
+
+
 # --- what an engine advertises must be requestable --------------------------
 #
 # `supported_ocr_languages()` fills the "Supported:" line of
