@@ -247,7 +247,10 @@ feat-ocr-nemotron = [
 # MODELS
 # ============================================================================
 models-local = [
-  'torch>=2.2.2,<3.0.0',
+  # torch 2.16 rejects the legacy file format of RapidOCR's .pth models when they are
+  # loaded with weights_only=True (RapidAI/RapidOCR#808). Lift this cap once a RapidOCR
+  # release ships models that load, and require that release.
+  'torch>=2.2.2,<2.16',
   'torchvision>=0,<1',
   'docling-ibm-models>=4.0.6,<5',
   'accelerate>=1.0.0,<2',

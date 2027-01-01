@@ -2690,7 +2690,7 @@ requires-dist = [
     { name = "soundfile", marker = "extra == 'format-video'", specifier = ">=0.12.1,<1.0.0" },
     { name = "tesserocr", marker = "extra == 'feat-ocr-tesserocr'", specifier = ">=2.7.1,<3.0.0" },
     { name = "timm", marker = "extra == 'models-vlm-inline'", specifier = ">=1.0.22,<2.0.0" },
-    { name = "torch", marker = "extra == 'models-local'", specifier = ">=2.2.2,<3.0.0" },
+    { name = "torch", marker = "extra == 'models-local'", specifier = ">=2.2.2,<2.16" },
     { name = "torchaudio", marker = "extra == 'feat-asr-transformers'", specifier = ">=2.2.2,<3.0.0" },
     { name = "torchvision", marker = "extra == 'models-local'", specifier = ">=0,<1" },
     { name = "tqdm", specifier = ">=4.65.0,<5.0.0" },
