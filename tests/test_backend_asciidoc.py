@@ -1693,3 +1693,27 @@ def test_unclosed_content_block_delimiter_terminates() -> None:
         assert "before" in texts, f"{delim!r}: {texts}"
         assert "after" in texts, f"{delim!r}: {texts}"
         assert not any(delim.decode() in t for t in texts), f"{delim!r}: {texts}"
+
+
+@pytest.mark.parametrize(
+    "opener", ["```", "```python", "``` python", "```python,linenums"]
+)
+def test_backtick_fenced_code_block_is_kept_verbatim(opener: str) -> None:
+    body = "# install first\nimport os\n\n* not a list"
+    doc = _convert_adoc(f"Before.\n\n{opener}\n{body}\n```\n\nAfter.\n".encode())
+
+    codes = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [code.text for code in codes] == [body]
+    expected = "Python" if "python" in opener else "unknown"
+    assert codes[0].code_language.value == expected
+    others = [item.text for item in doc.texts if item.label != DocItemLabel.CODE]
+    assert others == ["Before.", "After."]
+
+
+@pytest.mark.parametrize("line", ["```a``` is inline", "````", "  ```"])
+def test_line_that_is_not_a_backtick_fence_opens_no_code_block(line: str) -> None:
+    doc = _convert_adoc(f"{line}\n\nAfter.\n".encode())
+
+    # An opened block would run to the end and take the text after it.
+    assert doc.texts[-1].label != DocItemLabel.CODE
+    assert doc.texts[-1].text == "After."
