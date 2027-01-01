@@ -28,6 +28,7 @@ from docling.backend.latex.constants import (
     MACROS_SPACING,
     MACROS_STRUCTURAL,
     MACROS_TEXT_FORMATTING,
+    MACROS_TEXT_FRACTION,
     MACROS_TEXT_STYLE,
     MACROS_TEXT_SYMBOLS,
     MACROS_WORD_SEPARATOR,
@@ -297,6 +298,8 @@ class TextHelperMixin:
             return None
         if name in SIUNITX_MACROS:
             return self._quantity_text(node)
+        if name in MACROS_TEXT_FRACTION:
+            return self._fraction_text(node)
         if name == "ding":
             code = self._nodes_to_text(node.nodeargd.argnlist).strip()
             return DINGBATS.get(code, code)
@@ -322,6 +325,22 @@ class TextHelperMixin:
         if not text and name in ("~", "^"):
             return name
         return text
+
+    def _fraction_text(self, node: LatexMacroNode) -> str:
+        """Return ``1/2`` for ``\\sfrac{1}{2}``.
+
+        A space keeps the whole number apart: ``2\\sfrac{1}{2}`` gives ``2 1/2``.
+        """
+        args = node.nodeargd.argnlist if node.nodeargd else []
+        if len(args) != 4:
+            return ""
+        _, numerator, _, denominator = args
+        text = "/".join(
+            self._nodes_to_text([arg]).strip() for arg in (numerator, denominator)
+        )
+        source = node.parsing_state.s
+        follows_digit = node.pos > 0 and source[node.pos - 1].isdigit()
+        return f" {text}" if follows_digit else text
 
     def _quantity_text(self, node: LatexMacroNode) -> str:
         """Return the numbers and unit of a siunitx macro.

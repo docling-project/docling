@@ -95,6 +95,9 @@ MACROS_HEADING = frozenset(
 
 MACROS_TEXT_STYLE = frozenset(["textsc", "textsf", "textrm", "textnormal", "mbox"])
 
+# Fractions that can be typed outside a formula, from xfrac, nicefrac and units.
+MACROS_TEXT_FRACTION = frozenset(["sfrac", "nicefrac"])
+
 MACROS_IGNORED = frozenset(
     [
         "documentclass",

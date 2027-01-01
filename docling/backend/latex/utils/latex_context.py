@@ -9,7 +9,10 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from docling.backend.latex.constants import MACROS_GLOSSARY_FIELDS
+from docling.backend.latex.constants import (
+    MACROS_GLOSSARY_FIELDS,
+    MACROS_TEXT_FRACTION,
+)
 from docling.backend.latex.utils.siunitx import SIUNITX_MACROS
 
 try:  # pragma: no cover - import-time guard
@@ -345,6 +348,13 @@ def _build_context_db() -> Any:
     db.add_context_category(
         "docling-pifont",
         macros=[MacroSpec("ding", "{")],
+        prepend=True,
+    )
+    # The arguments of \sfrac[style]{1}[separator]{2} would stay in the body and be
+    # read as the number 12.
+    db.add_context_category(
+        "docling-fractions",
+        macros=[MacroSpec(name, "[{[{") for name in MACROS_TEXT_FRACTION],
         prepend=True,
     )
     # pylatexenc does not know siunitx, so the numbers and units would stay in the
