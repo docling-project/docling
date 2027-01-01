@@ -109,8 +109,12 @@ class _FieldDecoder:
     def _packed_decimal(data: bytes) -> int:
         """Unpack COMP-3: two digits per byte, sign in the trailing nibble."""
         nibbles = data.hex()
+        sign = int(nibbles[-1], 16)
+        # Sign nibbles are A-F; a digit there means the bytes are not COMP-3.
+        if sign < 0xA:
+            raise ValueError(f"{data.hex()} has no packed-decimal sign")
         digits = int(nibbles[:-1] or "0")
-        return -digits if int(nibbles[-1], 16) in _NEGATIVE_SIGNS else digits
+        return -digits if sign in _NEGATIVE_SIGNS else digits
 
     @staticmethod
     def _zoned_decimal(data: bytes) -> int:
