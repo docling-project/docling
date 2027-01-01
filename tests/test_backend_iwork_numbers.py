@@ -746,6 +746,15 @@ def test_text_boxes_are_body_text_that_keeps_its_formatting():
     )
 
 
+def test_a_line_break_inside_a_paragraph_becomes_a_newline():
+    """Numbers stores a Shift-Return line break as U+2028, and the chart
+    template breaks a line of its interactive chart text that way."""
+    texts = [item.text for item in _backend(NUMBERS_TEXT_BOXES).convert().texts]
+
+    assert not [text for text in texts if "\u2028" in text]
+    assert [text for text in texts if "present data \nin stages" in text]
+
+
 @BOTH_GENERATIONS
 def test_sticky_notes_become_comments(source: Path):
     """Numbers calls a sheet-level comment a sticky note. Both fixtures carry
