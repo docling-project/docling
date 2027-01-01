@@ -4445,6 +4445,10 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             parent=docling_table,
             content_layer=content_layer,
         )
+        # Track grouped items by cref string: ``in``/``remove`` on a list of
+        # RefItem compares with pydantic ``__eq__`` per element, which is
+        # quadratic when the parent is a document body with many children.
+        grouped_crefs: set[str] = set()
         for prov in provs_in_cell:
             pr_item = prov.resolve(doc)
             item_parent = pr_item.parent.resolve(doc)
@@ -4452,11 +4456,18 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if isinstance(item_parent, InlineGroup):
                 pr_item = item_parent
                 item_parent = pr_item.parent.resolve(doc)
-            if pr_item.get_ref() in group_element.children:
+            ref = pr_item.get_ref()
+            if ref.cref in grouped_crefs:
                 continue
-            group_element.children.append(pr_item.get_ref())
-            if pr_item.get_ref() in item_parent.children:
-                item_parent.children.remove(pr_item.get_ref())
+            grouped_crefs.add(ref.cref)
+            group_element.children.append(ref)
+            # Cell items were added to the parent most recently, so they sit
+            # near the end of its children; scan from the end and compare
+            # cref strings.
+            for idx in range(len(item_parent.children) - 1, -1, -1):
+                if item_parent.children[idx].cref == ref.cref:
+                    del item_parent.children[idx]
+                    break
             pr_item.parent = group_element.get_ref()
         ref_for_rich_cell = group_element.get_ref()
         return ref_for_rich_cell
