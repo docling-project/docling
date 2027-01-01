@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from docling.utils.pdf_outline import extract_outline_from_docling_parse
 
 
@@ -127,3 +129,206 @@ def test_outline_preserves_native_destination():
 
     assert item.page_no == 3
     assert item.y_top == 42.5
+
+
+class _MockPdfiumPage:
+    """Stand-in for a pypdfium2 page: extract_outline_from_pdfium only reads the
+    height and closes it."""
+
+    def __init__(self, height: float):
+        self._height = height
+        self.closed = False
+
+    def get_height(self) -> float:
+        return self._height
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _MockPdfiumDocument:
+    """Stand-in for a pypdfium2 PdfDocument holding an outline and page heights."""
+
+    def __init__(self, toc, page_height: float = 800.0):
+        self._toc = toc
+        self._page_height = page_height
+        self.pages_opened: list[int] = []
+
+    def get_toc(self, max_depth: int = 15):
+        # Mirrors pypdfium2: entries below the depth bound are dropped silently.
+        return iter([bm for bm in self._toc if bm.level < max_depth])
+
+    def __len__(self) -> int:
+        return 10
+
+    def __getitem__(self, index: int) -> _MockPdfiumPage:
+        self.pages_opened.append(index)
+        return _MockPdfiumPage(self._page_height)
+
+
+class _Pypdfium4Bookmark:
+    """pypdfium2 4.30's ``PdfOutlineItem``: a namedtuple carrying the destination
+    fields directly, with no ``get_title``/``get_dest`` methods."""
+
+    def __init__(self, title, level, page_index, view_mode, view_pos):
+        self.title = title
+        self.level = level
+        self.page_index = page_index
+        self.view_mode = view_mode
+        self.view_pos = view_pos
+
+
+class _Pypdfium5Dest:
+    def __init__(self, index, view):
+        self._index = index
+        self._view = view
+
+    def get_index(self):
+        return self._index
+
+    def get_view(self):
+        return self._view
+
+
+class _Pypdfium5Bookmark:
+    """pypdfium2 5's bookmark object, which reaches the destination through
+    accessor methods."""
+
+    def __init__(self, title, level, dest):
+        self._title = title
+        self.level = level
+        self._dest = dest
+
+    def get_title(self):
+        return self._title
+
+    def get_dest(self):
+        return self._dest
+
+
+def _xyz_mode() -> int:
+    import pypdfium2.raw as pdfium_c
+
+    return pdfium_c.PDFDEST_VIEW_XYZ
+
+
+@pytest.fixture
+def pypdfium2_4x(monkeypatch):
+    """Select the 4.x branch: the test environment has pypdfium2 5.x."""
+    monkeypatch.setattr("docling.utils.pdf_outline._pypdfium2_major_version", lambda: 4)
+
+
+def test_outline_pdfium_reads_the_pypdfium2_4x_namedtuple(pypdfium2_4x):
+    """Regression test: on pypdfium2 4.x the bookmarks have no ``get_title()``,
+    so reaching for it lost the whole outline on a supported version."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [
+            _Pypdfium4Bookmark("Contents", 0, 2, _xyz_mode(), [0.0, 736.0, 0.0]),
+            _Pypdfium4Bookmark("Chapter 1", 1, 9, _xyz_mode(), [0.0, 700.0, 0.0]),
+        ]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.level, i.page_no, i.y_top) for i in items] == [
+        ("Contents", 0, 3, 64.0),
+        ("Chapter 1", 1, 10, 100.0),
+    ]
+
+
+def test_outline_pdfium_reads_the_pypdfium2_5x_bookmark_objects():
+    """The 5.x shape must keep working: both majors are supported."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [
+            _Pypdfium5Bookmark(
+                "Contents", 0, _Pypdfium5Dest(2, (_xyz_mode(), [0.0, 736.0, 0.0]))
+            ),
+        ]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.level, i.page_no, i.y_top) for i in items] == [
+        ("Contents", 0, 3, 64.0)
+    ]
+
+
+def test_outline_pdfium_entry_without_a_target_page(pypdfium2_4x):
+    """An entry whose destination carries no page keeps ``page_no`` unset, and no
+    page is opened to look up a height."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [_Pypdfium4Bookmark("Dangling", 0, None, _xyz_mode(), [0.0, 736.0, 0.0])]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.page_no, i.y_top) for i in items] == [("Dangling", None, None)]
+    assert doc.pages_opened == []
+
+
+def test_outline_pdfium_view_mode_without_a_vertical_position(pypdfium2_4x):
+    """FIT carries no top coordinate, so the page survives but ``y_top`` does not."""
+    import pypdfium2.raw as pdfium_c
+
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [_Pypdfium4Bookmark("Fitted", 0, 4, pdfium_c.PDFDEST_VIEW_FIT, [])]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.page_no, i.y_top) for i in items] == [("Fitted", 5, None)]
+    assert doc.pages_opened == []
+
+
+def test_outline_pdfium_page_outside_the_document(pypdfium2_4x):
+    """A bookmark into another file (GoToR) carries that file's page number."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [_Pypdfium4Bookmark("Part 2", 0, 120, _xyz_mode(), [0.0, 700.0, 0.0])]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.page_no, i.y_top) for i in items] == [("Part 2", None, None)]
+    assert doc.pages_opened == []
+
+
+def test_outline_pdfium_blank_titles_are_excluded(pypdfium2_4x):
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [
+            _Pypdfium4Bookmark("   ", 0, 1, _xyz_mode(), [0.0, 736.0, 0.0]),
+            _Pypdfium4Bookmark("  Real  ", 0, 1, _xyz_mode(), [0.0, 736.0, 0.0]),
+        ]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [(i.title, i.page_no) for i in items] == [("Real", 2)]
+
+
+def test_outline_pdfium_reuses_one_page_height_per_page(pypdfium2_4x):
+    """The height lookup is cached: several bookmarks on a page open it once."""
+    from docling.utils.pdf_outline import extract_outline_from_pdfium
+
+    doc = _MockPdfiumDocument(
+        [
+            _Pypdfium4Bookmark("A", 0, 7, _xyz_mode(), [0.0, 700.0, 0.0]),
+            _Pypdfium4Bookmark("B", 1, 7, _xyz_mode(), [0.0, 600.0, 0.0]),
+        ]
+    )
+
+    items = extract_outline_from_pdfium(doc)
+
+    assert [i.y_top for i in items] == [100.0, 200.0]
+    assert doc.pages_opened == [7]
