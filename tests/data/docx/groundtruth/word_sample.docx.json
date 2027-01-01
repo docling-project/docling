@@ -167,7 +167,7 @@
       "text": "Figure 1: This is a cute duckling",
       "formatting": {
         "bold": false,
-        "italic": false,
+        "italic": true,
         "underline": false,
         "strikethrough": false,
         "script": "baseline"
@@ -455,7 +455,7 @@
       "text": "I like to eat leaves",
       "formatting": {
         "bold": false,
-        "italic": false,
+        "italic": true,
         "underline": false,
         "strikethrough": false,
         "script": "baseline"

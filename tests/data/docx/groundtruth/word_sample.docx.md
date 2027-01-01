@@ -6,7 +6,7 @@ Duck
 
 <!-- image -->
 
-Figure 1: This is a cute duckling
+*Figure 1: This is a cute duckling*
 
 ## Let’s swim!
 
@@ -28,7 +28,7 @@ Hmm, what else…
 
 After we had a good day of swimming in the lake, it’s important to eat something nice
 
-I like to eat leaves
+*I like to eat leaves*
 
 Here are some interesting things a respectful duck could eat:
 
