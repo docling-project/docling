@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 from zlib import crc32
 
+import docling_core.types.doc.common.reference as reference_module
 import openpyxl
 import pytest
 from docx import Document
@@ -210,6 +211,42 @@ def test_docx_truncated_png_uses_picture_fallback(
     healthy_image = healthy_ref.pil_image
     assert healthy_image is not None
     assert healthy_image.getpixel((0, 0)) == (0, 0, 255)
+
+
+@pytest.mark.parametrize("markup", ["drawingml", "vml"])
+def test_docx_picture_is_png_encoded_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str
+) -> None:
+    # PNG encoding is the main cost of a DOCX picture. Use the Pillow encoder
+    # in docling-core also when OpenCV is installed, so that each encode is
+    # counted here.
+    monkeypatch.setattr(reference_module, "CV2_INSTALLED", False)
+    png_encodes: list[Image.Image] = []
+    Image.init()  # Register the PNG encoder before it is wrapped.
+    png_save = Image.SAVE["PNG"]
+
+    def count_png_save(image: Image.Image, *args: object, **kwargs: object) -> None:
+        png_encodes.append(image)
+        png_save(image, *args, **kwargs)
+
+    if markup == "vml":
+        path = Path("./tests/data/docx/sources/docx_vml_images.docx")
+    else:
+        jpeg = BytesIO()
+        Image.new("RGB", (200, 100), "red").save(jpeg, format="JPEG")
+        jpeg.seek(0)
+        source = Document()
+        source.add_picture(jpeg, width=Inches(2))
+        path = tmp_path / "photo.docx"
+        source.save(path)
+    monkeypatch.setitem(Image.SAVE, "PNG", count_png_save)
+
+    result = DocumentConverter().convert(path)
+
+    assert result.status == ConversionStatus.SUCCESS
+    pictures = [p for p in result.document.pictures if p.image is not None]
+    assert pictures
+    assert len(png_encodes) == len(pictures)
 
 
 def test_embedded_icc_profile_is_used() -> None:
