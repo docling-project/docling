@@ -22,9 +22,17 @@ from docling.datamodel.backend_options import (
 from docling.datamodel.base_models import ConversionStatus, InputFormat, Page
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import (
+    LayoutObjectDetectionOptions,
     ThreadedPdfPipelineOptions,
 )
+from docling.datamodel.pipeline_options_vlm_model import ApiVlmOptions, ResponseFormat
 from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.experimental.datamodel.threaded_layout_vlm_pipeline_options import (
+    ThreadedLayoutVlmPipelineOptions,
+)
+from docling.experimental.pipeline.threaded_layout_vlm_pipeline import (
+    ThreadedLayoutVlmPipeline,
+)
 from docling.pipeline.standard_pdf_pipeline import (
     RunContext,
     StandardPdfPipeline,
@@ -610,3 +618,36 @@ def test_threaded_pipeline_parallel_conversions_use_separate_model_threads():
     parallel.clear()
     converter.convert(_SINGLE_FILE, raises_on_error=True, page_range=(1, 1))
     assert len(layout_threads) == 2  # the next document reuses an idle set
+
+
+def test_keep_nested_pictures_adds_the_inner_pictures_to_the_document():
+    """Page 9 is one figure made of several pictures that the layout model also finds."""
+    boxes = {}
+    for keep in (False, True):
+        converter = _make_threaded_converter(
+            layout_options=LayoutObjectDetectionOptions(keep_nested_pictures=keep)
+        )
+        document = converter.convert(_SINGLE_FILE, page_range=(9, 9)).document
+        boxes[keep] = [picture.prov[0].bbox for picture in document.pictures]
+
+    [outer] = boxes[False]
+    assert outer in boxes[True]
+    inner = [bbox for bbox in boxes[True] if bbox != outer]
+    assert inner
+    assert all(bbox.intersection_over_self(outer) > 0.8 for bbox in inner)
+
+
+def test_layout_vlm_pipeline_forwards_keep_nested_pictures():
+    pipeline = ThreadedLayoutVlmPipeline(
+        ThreadedLayoutVlmPipelineOptions(
+            enable_remote_services=True,
+            layout_options=LayoutObjectDetectionOptions(
+                skip_cell_assignment=True, keep_nested_pictures=True
+            ),
+            vlm_options=ApiVlmOptions(
+                prompt="", response_format=ResponseFormat.DOCTAGS
+            ),
+        )
+    )
+
+    assert pipeline.layout_postprocessing_model.options.keep_nested_pictures is True

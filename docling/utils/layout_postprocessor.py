@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import math
 import sys
 from collections import defaultdict
 
@@ -318,9 +319,15 @@ class LayoutPostprocessor:
         picture_clusters = [
             c for c in special_clusters if c.label == DocItemLabel.PICTURE
         ]
-        picture_clusters = self._remove_overlapping_clusters(
-            picture_clusters, "picture"
-        )
+        if self.options.keep_nested_pictures:
+            # Only near-identical pictures (IoU) are duplicates; containment is nesting.
+            picture_clusters = self._remove_overlapping_clusters(
+                picture_clusters, "picture", containment_threshold=math.inf
+            )
+        else:
+            picture_clusters = self._remove_overlapping_clusters(
+                picture_clusters, "picture"
+            )
 
         table_clusters = [c for c in special_clusters if c.label in self.TABLE_TYPES]
         table_clusters = self._remove_overlapping_clusters(table_clusters, "wrapper")
@@ -350,11 +357,21 @@ class LayoutPostprocessor:
         ]
 
         nested_clusters = table_clusters + picture_clusters
+        picture_id_by_regular_id = (
+            self._find_tightest_pictures(picture_clusters)
+            if self.options.keep_nested_pictures
+            else {}
+        )
         for cluster in nested_clusters:
             children = [
                 regular
                 for regular in self.regular_clusters
                 if regular.bbox.intersection_over_self(cluster.bbox) > 0.8
+                and (
+                    cluster.label != DocItemLabel.PICTURE
+                    or picture_id_by_regular_id.get(regular.id, cluster.id)
+                    == cluster.id
+                )
             ]
             self._set_cluster_children(cluster, children)
 
@@ -413,6 +430,26 @@ class LayoutPostprocessor:
             self._set_cluster_children(container, direct_children + nested_children)
 
         return picture_clusters + table_clusters + container_clusters
+
+    def _find_tightest_pictures(self, pictures: list[Cluster]) -> dict[int, int]:
+        """Map each regular cluster inside a picture to its smallest such picture."""
+        tightest = {}
+        for regular in self.regular_clusters:
+            parents = [
+                picture
+                for picture in pictures
+                if regular.bbox.intersection_over_self(picture.bbox) > 0.8
+            ]
+            if parents:
+                tightest[regular.id] = min(
+                    parents,
+                    key=lambda picture: (
+                        picture.bbox.area(),
+                        -picture.confidence,
+                        picture.id,
+                    ),
+                ).id
+        return tightest
 
     def _set_cluster_children(self, cluster: Cluster, children: list[Cluster]) -> None:
         if not children:

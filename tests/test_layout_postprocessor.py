@@ -538,3 +538,83 @@ def test_direct_child_uses_tightest_container() -> None:
     by_id = {cluster.id: cluster for cluster in result}
     assert by_id[1].children == []
     assert [child.id for child in by_id[2].children] == [3]
+
+
+def _process_pictures(
+    *clusters: Cluster, keep_nested_pictures: bool
+) -> dict[int, Cluster]:
+    processor = LayoutPostprocessor(
+        page=Page(page_no=1, size=Size(width=1000, height=1000)),
+        clusters=list(clusters),
+        options=LayoutPostprocessorOptions(
+            skip_cell_assignment=True, keep_nested_pictures=keep_nested_pictures
+        ),
+    )
+    return {cluster.id: cluster for cluster in processor.postprocess()}
+
+
+def test_nested_picture_is_merged_by_default() -> None:
+    assert LayoutPostprocessorOptions().keep_nested_pictures is False
+    outer = _cluster(1, _bbox(50, 50, 900, 900), DocItemLabel.PICTURE, confidence=0.95)
+    inner = _cluster(2, _bbox(300, 780, 480, 830), DocItemLabel.PICTURE)
+
+    result = _process_pictures(outer, inner, keep_nested_pictures=False)
+
+    assert set(result) == {1}
+
+
+@pytest.mark.parametrize("inner_confidence", [0.55, 0.9, 0.99])
+def test_keep_nested_pictures_keeps_every_level(inner_confidence: float) -> None:
+    outer = _cluster(1, _bbox(50, 50, 900, 900), DocItemLabel.PICTURE)
+    middle = _cluster(2, _bbox(300, 600, 700, 850), DocItemLabel.PICTURE)
+    inner = _cluster(
+        3,
+        _bbox(320, 780, 480, 830),
+        DocItemLabel.PICTURE,
+        confidence=inner_confidence,
+    )
+
+    result = _process_pictures(outer, middle, inner, keep_nested_pictures=True)
+
+    assert set(result) == {1, 2, 3}
+    assert result[1].bbox == _bbox(50, 50, 900, 900)
+    assert result[3].bbox == _bbox(320, 780, 480, 830)
+
+
+def test_keep_nested_pictures_still_merges_near_identical_pictures() -> None:
+    picture = _cluster(1, _bbox(50, 50, 900, 900), DocItemLabel.PICTURE)
+    # Fully inside the first picture, with an IoU of about 0.95.
+    duplicate = _cluster(2, _bbox(60, 60, 890, 890), DocItemLabel.PICTURE)
+
+    result = _process_pictures(picture, duplicate, keep_nested_pictures=True)
+
+    assert set(result) == {1}
+
+
+def test_keep_nested_pictures_gives_text_to_the_tightest_picture_only() -> None:
+    outer = _cluster(1, _bbox(50, 50, 900, 900), DocItemLabel.PICTURE)
+    inner = _cluster(2, _bbox(300, 700, 600, 850), DocItemLabel.PICTURE)
+    outer_text = _cluster(3, _bbox(100, 100, 200, 120))
+    inner_text = _cluster(4, _bbox(320, 720, 400, 740))
+
+    result = _process_pictures(
+        outer, inner, outer_text, inner_text, keep_nested_pictures=True
+    )
+
+    assert set(result) == {1, 2}
+    assert [child.id for child in result[1].children] == [3]
+    assert [child.id for child in result[2].children] == [4]
+
+
+def test_keep_nested_pictures_does_not_change_the_children_of_a_table() -> None:
+    table = _cluster(1, _bbox(50, 50, 900, 900), DocItemLabel.TABLE)
+    outer = _cluster(2, _bbox(100, 100, 700, 700), DocItemLabel.PICTURE)
+    inner = _cluster(3, _bbox(200, 200, 400, 400), DocItemLabel.PICTURE)
+    text = _cluster(4, _bbox(220, 220, 300, 240))
+
+    result = _process_pictures(table, outer, inner, text, keep_nested_pictures=True)
+
+    assert set(result) == {1, 2, 3}
+    assert [child.id for child in result[1].children] == [4]
+    assert result[2].children == []
+    assert [child.id for child in result[3].children] == [4]

@@ -1813,6 +1813,16 @@ class BaseLayoutOptions(BaseOptions):
             )
         ),
     ] = True
+    keep_nested_pictures: Annotated[
+        bool,
+        Field(
+            description=(
+                "Keep a picture that lies inside a larger picture as its own picture. When False, only one of the two "
+                "is kept. Enable to classify or describe inner elements such as signatures, stamps, or logos. "
+                "Multi-panel figures can then also yield one picture per panel."
+            )
+        ),
+    ] = False
 
 
 class LayoutOptions(BaseLayoutOptions):
@@ -1911,7 +1921,8 @@ class BaseLayoutPostprocessorOptions(BaseOptions):
     """Algorithm parameters consumed by ``LayoutPostprocessor``.
 
     These controls drive the post-processing of raw layout clusters
-    (cell assignment, empty-cluster handling, orphan-cluster creation).
+    (cell assignment, empty-cluster handling, orphan-cluster creation,
+    nested pictures).
     They are decoupled from the layout (prediction) options so the
     post-processing stage and the predictor models can evolve
     independently.
@@ -1942,6 +1953,16 @@ class BaseLayoutPostprocessorOptions(BaseOptions):
             )
         ),
     ] = True
+    keep_nested_pictures: Annotated[
+        bool,
+        Field(
+            description=(
+                "Keep a picture that lies inside a larger picture as its own picture. When False, only one of the two "
+                "is kept. Enable to classify or describe inner elements such as signatures, stamps, or logos. "
+                "Multi-panel figures can then also yield one picture per panel."
+            )
+        ),
+    ] = False
 
 
 class LayoutPostprocessorOptions(BaseLayoutPostprocessorOptions):
