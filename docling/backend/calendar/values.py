@@ -170,14 +170,17 @@ def parse_duration(raw: str) -> timedelta | None:
     if match is None or not any(match.groups()[1:]):
         return None
     sign, weeks, days, hours, minutes, seconds = match.groups()
-    delta = timedelta(
-        weeks=int(weeks or 0),
-        days=int(days or 0),
-        hours=int(hours or 0),
-        minutes=int(minutes or 0),
-        seconds=int(seconds or 0),
-    )
-    return -delta if sign == "-" else delta
+    try:
+        delta = timedelta(
+            weeks=int(weeks or 0),
+            days=int(days or 0),
+            hours=int(hours or 0),
+            minutes=int(minutes or 0),
+            seconds=int(seconds or 0),
+        )
+        return -delta if sign == "-" else delta
+    except (OverflowError, ValueError):
+        return None
 
 
 def _plural(count: int, unit: str) -> str:
@@ -357,6 +360,8 @@ def describe_rrule(raw: str) -> str | None:
         try:
             count = int(parts["COUNT"])
         except ValueError:
+            return None
+        if count < 1:
             return None
         text += ", once" if count == 1 else f", {count} times"
     if "UNTIL" in parts:
