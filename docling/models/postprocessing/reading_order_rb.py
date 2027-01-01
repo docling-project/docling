@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from functools import cmp_to_key
 from itertools import islice, takewhile
-from typing import ClassVar, Dict, Iterable, List, Literal, Set, Tuple
+from typing import ClassVar, Dict, Iterable, List, Literal, Sequence, Set, Tuple
 
 from docling_core.types.doc.base import BoundingBox, CoordOrigin, Size
 from docling_core.types.doc.document import RefItem
@@ -82,6 +82,16 @@ ReadingOrderNode = PageElement | SeparatorElement
 
 def _is_horizontal_separator(element: ReadingOrderNode) -> bool:
     return isinstance(element, SeparatorElement) and element.orientation == "horizontal"
+
+
+def _build_spatial_index(elements: Sequence[BoundingBox]) -> "rtree_index.Index":
+    """Return an R-tree of the element boxes, keyed by list position."""
+    if _RTREE_IMPORT_ERROR is not None:
+        raise ImportError(_INSTALL_HINT) from _RTREE_IMPORT_ERROR
+    spatial_idx = rtree_index.Index()
+    for i, element in enumerate(elements):
+        spatial_idx.insert(i, (element.l, element.b, element.r, element.t))
+    return spatial_idx
 
 
 _MIN_HORIZONTAL_SEPARATOR_LENGTH_NORM = 0.08
@@ -764,8 +774,18 @@ class ReadingOrderPredictor:
         state.l2r_map = {}
         state.r2l_map = {}
 
+        # follows_maintext_order() pairs an element only with the element whose
+        # cid is one higher. Look that element up by cid: a test of all pairs is
+        # quadratic, and a page of plot markers gives tens of thousands of
+        # elements.
+        indices_by_cid: Dict[int, List[int]] = {}
+        for j, pelem_j in enumerate(page_elems):
+            indices_by_cid.setdefault(pelem_j.cid, []).append(j)
+        spatial_idx = _build_spatial_index(page_elems)
+
         for i, pelem_i in enumerate(page_elems):
-            for j, pelem_j in enumerate(page_elems):
+            for j in indices_by_cid.get(pelem_i.cid + 1, []):
+                pelem_j = page_elems[j]
                 if (
                     pelem_i.follows_maintext_order(pelem_j)
                     and pelem_i.is_strictly_left_of(pelem_j)
@@ -778,7 +798,7 @@ class ReadingOrderPredictor:
                         vertical_separators=vertical_separators,
                     )
                     and not self._has_page_element_between(
-                        page_elems, left_index=i, right_index=j
+                        page_elems, spatial_idx, left_index=i, right_index=j
                     )
                 ):
                     state.l2r_map[i] = j
@@ -787,6 +807,7 @@ class ReadingOrderPredictor:
     @staticmethod
     def _has_page_element_between(
         page_elems: List[ReadingOrderNode],
+        spatial_idx: "rtree_index.Index",
         *,
         left_index: int,
         right_index: int,
@@ -796,15 +817,26 @@ class ReadingOrderPredictor:
         overlap_bottom = max(left.b, right.b)
         overlap_top = min(left.t, right.t)
 
-        return any(
-            index not in (left_index, right_index)
-            and isinstance(element, PageElement)
-            and left.r < element.r
-            and element.l < right.l
-            and overlap_bottom < element.t
-            and element.b < overlap_top
-            for index, element in enumerate(page_elems)
+        # Each element that passes the test below intersects this box, so the
+        # query only removes elements that cannot pass.
+        query_bbox = (
+            min(left.r, right.l),
+            min(overlap_bottom, overlap_top),
+            max(left.r, right.l),
+            max(overlap_bottom, overlap_top),
         )
+        for index in spatial_idx.intersection(query_bbox):
+            element = page_elems[index]
+            if (
+                index not in (left_index, right_index)
+                and isinstance(element, PageElement)
+                and left.r < element.r
+                and element.l < right.l
+                and overlap_bottom < element.t
+                and element.b < overlap_top
+            ):
+                return True
+        return False
 
     def _init_ud_maps(
         self, page_elems: List[ReadingOrderNode], state: _ReadingOrderPredictorState
@@ -822,12 +854,8 @@ class ReadingOrderPredictor:
             state.up_map[i] = []
             state.dn_map[i] = []
 
-        # Build R-tree spatial index
-        if _RTREE_IMPORT_ERROR is not None:
-            raise ImportError(_INSTALL_HINT) from _RTREE_IMPORT_ERROR
-        spatial_idx = rtree_index.Index()
-        for i, pelem in enumerate(page_elems):
-            spatial_idx.insert(i, (pelem.l, pelem.b, pelem.r, pelem.t))
+        spatial_idx = _build_spatial_index(page_elems)
+        page_top = max((element.t for element in page_elems), default=0.0)
 
         for j, pelem_j in enumerate(page_elems):
             if j in state.r2l_map:
@@ -837,12 +865,25 @@ class ReadingOrderPredictor:
                     state.dn_map[left_partner].append(j)
                 if left_partner not in state.up_map[j]:
                     state.up_map[j].append(left_partner)
-            # Find elements above current that might precede it in reading order
+            # Find elements above current that might precede it in reading order.
+            # A candidate with its bottom above the lowest candidate top lies
+            # strictly above that lowest candidate, which interrupts the pair.
+            # So the query can stop at that top, which keeps it near pelem_j
+            # in a tall column of plot markers. The R-tree returns the elements
+            # of the smaller box in the same order, so up_map keeps its order.
+            # When pelem_j is a horizontal separator, _has_sequence_interruption
+            # tests the lane of each candidate instead, so the query keeps the
+            # full column.
+            query_top: float | None = float("inf")
+            if not _is_horizontal_separator(pelem_j):
+                query_top = self._lowest_top_above(spatial_idx, page_elems, j, page_top)
+            if query_top is None:
+                continue
             query_bbox = (
                 pelem_j.l - self._RTREE_QUERY_PADDING,
                 pelem_j.t,
                 pelem_j.r + self._RTREE_QUERY_PADDING,
-                float("inf"),
+                query_top,
             )
             candidates = list(spatial_idx.intersection(query_bbox))
 
@@ -900,6 +941,49 @@ class ReadingOrderPredictor:
                 state.dn_map[i].append(j)
                 state.up_map[j].append(i)
 
+    def _lowest_top_above(
+        self,
+        spatial_idx: "rtree_index.Index",
+        page_elems: List[ReadingOrderNode],
+        j: int,
+        page_top: float,
+    ) -> float | None:
+        """
+        Return the lowest top of the elements that are strictly above element j
+        and overlap it horizontally, or None if there is no such element.
+
+        The search reads a band above element j and doubles its height until
+        the band holds such an element, so it reads only nearby elements.
+        """
+        pelem_j = page_elems[j]
+        height = max(pelem_j.t - pelem_j.b, 1.0)
+        while True:
+            band_top = pelem_j.t + height
+            band = (
+                pelem_j.l - self._RTREE_QUERY_PADDING,
+                pelem_j.t,
+                pelem_j.r + self._RTREE_QUERY_PADDING,
+                band_top,
+            )
+            lowest = min(
+                (
+                    page_elems[i].t
+                    for i in spatial_idx.intersection(band)
+                    if i != j
+                    and page_elems[i].is_strictly_above(pelem_j)
+                    and page_elems[i].overlaps_horizontally(pelem_j)
+                ),
+                default=None,
+            )
+            # The band holds every such element with a top up to band_top.
+            if lowest is not None and lowest <= band_top:
+                return lowest
+            # The band covers the page. The negated test also stops the
+            # loop when a coordinate is NaN.
+            if not band_top < page_top:
+                return lowest
+            height *= 2
+
     def _has_sequence_interruption(
         self,
         spatial_idx: "rtree_index.Index",
@@ -910,9 +994,22 @@ class ReadingOrderPredictor:
         pelem_j: ReadingOrderNode,
     ) -> bool:
         """Check if elements interrupt the reading sequence between i and j."""
+        # A page-wide separator is a synchronization point, not an extension
+        # of the ordinary element's horizontal lane. Only an element that
+        # overlaps that lane can interrupt the pair, so the query reads only
+        # the lane and not the full width of the separator.
+        horizontal_i = _is_horizontal_separator(pelem_i)
+        lane_element: ReadingOrderNode | None = None
+        if horizontal_i != _is_horizontal_separator(pelem_j):
+            lane_element = pelem_j if horizontal_i else pelem_i
+
         # Query R-tree for elements between i and j
-        x_min = min(pelem_i.l, pelem_j.l) - self._INTERRUPTION_QUERY_PADDING
-        x_max = max(pelem_i.r, pelem_j.r) + self._INTERRUPTION_QUERY_PADDING
+        if lane_element is not None:
+            x_min = lane_element.l - self._INTERRUPTION_QUERY_PADDING
+            x_max = lane_element.r + self._INTERRUPTION_QUERY_PADDING
+        else:
+            x_min = min(pelem_i.l, pelem_j.l) - self._INTERRUPTION_QUERY_PADDING
+            x_max = max(pelem_i.r, pelem_j.r) + self._INTERRUPTION_QUERY_PADDING
         y_min = pelem_j.t
         y_max = pelem_i.b
 
@@ -923,20 +1020,14 @@ class ReadingOrderPredictor:
         y_min, y_max = min(y_min, y_max), max(y_min, y_max)
         x_min, x_max = min(x_min, x_max), max(x_min, x_max)
 
-        candidates = list(spatial_idx.intersection((x_min, y_min, x_max, y_max)))
-
-        for w in candidates:
+        # Iterate lazily: the first interrupting element settles the answer.
+        for w in spatial_idx.intersection((x_min, y_min, x_max, y_max)):
             if w in (i, j):
                 continue
 
             pelem_w = page_elems[w]
 
-            horizontal_i = _is_horizontal_separator(pelem_i)
-            horizontal_j = _is_horizontal_separator(pelem_j)
-            if horizontal_i != horizontal_j:
-                # A page-wide separator is a synchronization point, not an
-                # extension of the ordinary element's horizontal lane.
-                lane_element = pelem_j if horizontal_i else pelem_i
+            if lane_element is not None:
                 overlaps_sequence = lane_element.overlaps_horizontally(pelem_w)
             else:
                 overlaps_sequence = pelem_i.overlaps_horizontally(
@@ -966,6 +1057,7 @@ class ReadingOrderPredictor:
         if page_elems:
             page_size = page_elems[0].page_size
             th = self._HORIZONTAL_DILATION_THRESHOLD_NORM * page_size.width
+        spatial_idx = _build_spatial_index(page_elems)
 
         for i, pelem_i in enumerate(dilated_page_elems):
             if _is_horizontal_separator(pelem_i):
@@ -1023,13 +1115,14 @@ class ReadingOrderPredictor:
                 l=x0, b=y0, r=x1, t=y1, coord_origin=pelem_i.coord_origin
             )
 
-            overlaps_with_rest: bool = False
-            for j, pelem_j in enumerate(page_elems):
-                if i == j:
-                    continue
-
-                if not overlaps_with_rest:
-                    overlaps_with_rest = pelem_j.overlaps(dilated_box)
+            # Each element that overlaps the dilated box intersects it, so the
+            # query only removes elements that cannot overlap.
+            overlaps_with_rest = any(
+                j != i and page_elems[j].overlaps(dilated_box)
+                for j in spatial_idx.intersection(
+                    (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+                )
+            )
 
             # update
             if not overlaps_with_rest:
@@ -1106,11 +1199,7 @@ class ReadingOrderPredictor:
             print(f"{l}\t{str(elem)}")
         """
 
-        if _RTREE_IMPORT_ERROR is not None:
-            raise ImportError(_INSTALL_HINT) from _RTREE_IMPORT_ERROR
-        spatial_idx = rtree_index.Index()
-        for i, pelem in enumerate(page_elems):
-            spatial_idx.insert(i, (pelem.l, pelem.b, pelem.r, pelem.t))
+        spatial_idx = _build_spatial_index(page_elems)
 
         def compare(lhs: ReadingOrderNode, rhs: ReadingOrderNode) -> int:
             if self._is_separated_above(spatial_idx, page_elems, lhs, rhs):
