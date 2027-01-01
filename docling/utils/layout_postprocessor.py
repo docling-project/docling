@@ -15,7 +15,7 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
-from docling.utils.borderless_tables import find_aligned_columns, has_split_lines
+from docling.utils.borderless_tables import find_aligned_columns
 
 _log = logging.getLogger(__name__)
 
@@ -339,7 +339,7 @@ class LayoutPostprocessor:
             parts += [
                 c
                 for c in text_clusters
-                if c is not cluster and found.fits_header(c.cells)
+                if c is not cluster and found.fits_header(self._words_of(c))
             ]
             tables.append(
                 Cluster(
@@ -352,17 +352,13 @@ class LayoutPostprocessor:
         return tables
 
     def _words_of(self, cluster: Cluster) -> list[TextCell]:
-        """The words of a cluster whose lines are in pieces, else its own cells.
+        """The words of a cluster, or its own cells if it has no matching words.
 
-        A text line cell can run over a narrow gutter, e.g. between a date and a
-        description. Pages with OCR text have no words that match their cells.
+        A text line cell can run over the gutters of a tight table. Pages with OCR
+        text have no words that match their cells.
         """
         parsed_page = self.page.parsed_page
-        if (
-            parsed_page is None
-            or any(cell.from_ocr for cell in cluster.cells)
-            or not has_split_lines(cluster.cells)
-        ):
+        if parsed_page is None or any(cell.from_ocr for cell in cluster.cells):
             return cluster.cells
         return (
             parsed_page.get_cells_in_bbox(

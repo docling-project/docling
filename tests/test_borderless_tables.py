@@ -213,16 +213,9 @@ def test_numbered_list_stays_text() -> None:
     assert [c.label for c in result] == [DocItemLabel.TEXT]
 
 
-def test_text_lines_that_run_over_a_narrow_gutter_are_split_into_words() -> None:
-    # The backend joins the date and the description into one text line cell.
-    lines, words = [], []
-    for number in range(1, 11):
-        top = 104 + LINE_PITCH * number
-        date, _, ref, *_ = _statement_row(number)
-        row = [(68.0, date), (114.0, "Rent"), (200.0, ref)]
-        words += _line(row, top)
-        lines += _line([(68.0, f"{date} Rent"), (200.0, ref)], top)
-        lines[-2][0].r = words[-2][0].r
+def _parsed_page(
+    words: list[tuple[BoundingBox, str]], lines: list[tuple[BoundingBox, str]]
+) -> Page:
     page_box = BoundingBox(l=0, t=842, r=595, b=0, coord_origin=CoordOrigin.BOTTOMLEFT)
     page = Page(page_no=1, size=Size(width=595, height=842))
     page.parsed_page = SegmentedPdfPage(
@@ -242,10 +235,78 @@ def test_text_lines_that_run_over_a_narrow_gutter_are_split_into_words() -> None
         has_words=True,
         has_lines=True,
     )
+    return page
 
-    result = LayoutPostprocessor(page, [_cluster(0, 117, 252)], OPTIONS).postprocess()
+
+def _joined(words: list[tuple[BoundingBox, str]]) -> tuple[BoundingBox, str]:
+    """One text line cell over `words`, as the backend makes of a tight line."""
+    return (
+        BoundingBox.enclosing_bbox([box for box, _ in words]),
+        " ".join(text for _, text in words),
+    )
+
+
+def _tight_rows(joined_words: int) -> tuple[list, list]:
+    """Rows with narrow gutters whose first words share one text line cell."""
+    words, lines = [], []
+    for number in range(1, 11):
+        row = _line(
+            [
+                (68.0, f"{number:02d}/01/2027"),
+                (114.0, "Rent"),
+                (140.0, f"TXN{number:04d}"),
+            ],
+            104 + LINE_PITCH * number,
+        )
+        words += row
+        lines += [_joined(row[:joined_words]), *row[joined_words:]]
+    return words, lines
+
+
+@pytest.mark.parametrize("joined_words", [2, 3])
+def test_rows_that_the_backend_joins_are_split_into_words(joined_words: int) -> None:
+    words, lines = _tight_rows(joined_words)
+
+    result = LayoutPostprocessor(
+        _parsed_page(words, lines), [_cluster(0, 117, 252)], OPTIONS
+    ).postprocess()
 
     assert [c.label for c in result] == [DocItemLabel.TABLE]
+
+
+def test_header_that_the_backend_joins_goes_into_the_table() -> None:
+    words, lines = _tight_rows(joined_words=3)
+    header = _line([(68.0, "Date"), (114.0, "For"), (140.0, "Ref")], 104)
+
+    result = LayoutPostprocessor(
+        _parsed_page(header + words, [_joined(header), *lines]),
+        [
+            _cluster(0, 103, 112, DocItemLabel.SECTION_HEADER),
+            _cluster(1, 117, 252),
+        ],
+        OPTIONS,
+    ).postprocess()
+
+    assert [c.label for c in result] == [DocItemLabel.TABLE]
+
+
+def test_sentence_above_the_table_is_not_its_header() -> None:
+    # Each word is over one column, but the word gaps are those of a sentence.
+    words, lines = _tight_rows(joined_words=3)
+    heading = _line(
+        [(80.0, "Statement"), (114.0, "of"), (123.5, "many"), (140.0, "shops")], 104
+    )
+
+    result = LayoutPostprocessor(
+        _parsed_page(heading + words, [_joined(heading), *lines]),
+        [
+            _cluster(0, 103, 112, DocItemLabel.SECTION_HEADER),
+            _cluster(1, 117, 252),
+        ],
+        OPTIONS,
+    ).postprocess()
+
+    assert sorted(c.label.value for c in result) == ["section_header", "table"]
 
 
 @pytest.mark.parametrize(

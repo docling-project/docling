@@ -33,6 +33,9 @@ MIN_GUTTER_WIDTH = 1.0
 MAX_CROSSING_SHARE = 0.05
 # Share of numbers that makes a column numeric.
 MIN_NUMERIC_SHARE = 0.6
+# In units of the line height: the least gap between two header labels. It is
+# smaller than a gutter, as a label can be wider than the cells below it.
+MIN_HEADER_GAP = 0.5
 # In units of the line pitch: how far a header may be from its table.
 MAX_HEADER_DISTANCE = 2.5
 
@@ -73,25 +76,24 @@ class AlignedColumns:
             return False
 
         filled = set()
-        for word in words:
-            hits = [
-                i
-                for i, (left, right) in enumerate(self.columns)
-                if word.left < right and word.right > left
-            ]
-            if len(hits) != 1:
-                return False
-            filled.add(hits[0])
+        for line in lines:
+            previous: tuple[_Word, int] | None = None
+            for word in sorted(line, key=lambda w: w.left):
+                hits = [
+                    i
+                    for i, (left, right) in enumerate(self.columns)
+                    if word.left < right and word.right > left
+                ]
+                if len(hits) != 1:
+                    return False
+                if previous is not None and previous[1] != hits[0]:
+                    # Two labels, not two words of one sentence.
+                    gap = word.left - previous[0].right
+                    if gap < MIN_HEADER_GAP * (word.bottom - word.top):
+                        return False
+                previous = (word, hits[0])
+                filled.add(hits[0])
         return len(filled) >= MIN_COLUMNS
-
-
-def has_split_lines(cells: Iterable[TextCell]) -> bool:
-    """Whether enough lines are in two or more pieces to be rows of a table.
-
-    A line of running text is one piece, so this rules out most clusters.
-    """
-    lines = _group_lines(_to_words(cells))
-    return sum(len(line) > 1 for line in lines) >= MIN_FULL_LINES
 
 
 def find_aligned_columns(cells: Iterable[TextCell]) -> AlignedColumns | None:
