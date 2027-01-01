@@ -686,6 +686,60 @@ def test_latex_custom_environment_is_expanded(definitions, body, expected):
     assert _custom_environment_markdown(definitions, body) == expected
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        r"\vskip 6pt plus 2pt",
+        r"\kern-2pt",
+        r"\topskip=0pt",
+        r"\textfloatsep 0pt",
+        r"\penalty 100",
+        r"\widowpenalty=10000",
+        r"\looseness=-1",
+        r"\hrule height 1pt",
+        r"\linespread{1.3}",
+        r"\usefont{OT1}{ptm}{m}{n}",
+        r"\selectlanguage{english}",
+        r"\thispagestyle{empty}",
+        r"\setlist[itemize]{nosep}",
+        r"\captionsetup{font={small,bf}}",
+        r"\addcontentsline{toc}{section}{Notes}",
+        r"\pagebreak[2]",
+        r"\def\x{1}",
+    ],
+)
+def test_latex_setting_in_a_definition_is_not_text(setting):
+    definitions = r"\newenvironment{box}{" + setting + "}{" + setting + "}"
+
+    assert _custom_environment_markdown(definitions, r"\begin{box}Body.\end{box}") == (
+        "Body."
+    )
+
+
+@pytest.mark.parametrize(
+    ("begin", "expected"),
+    [
+        (r"\textbf{Tip}\hskip 1em", "Tip Body."),
+        (r"\linespread{1.3}[Note] ", "[Note] Body."),
+        (r"\raisebox{1ex}{Raised} ", "Raised Body."),
+    ],
+)
+def test_latex_setting_does_not_take_the_text_around_it(begin, expected):
+    definitions = r"\newenvironment{box}{" + begin + "}{}"
+
+    assert _custom_environment_markdown(definitions, r"\begin{box}Body.\end{box}") == (
+        expected
+    )
+
+
+def test_latex_text_after_a_line_break_is_not_a_setting():
+    markdown = _custom_environment_markdown(
+        r"\newenvironment{box}{Size\\depth 2cm. }{}", r"\begin{box}Body.\end{box}"
+    )
+
+    assert "depth 2cm." in markdown
+
+
 def test_latex_custom_environment_is_not_expanded_in_verbatim():
     markdown = _custom_environment_markdown(
         r"\newenvironment{note}{Note: }{}",

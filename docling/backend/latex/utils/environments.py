@@ -130,16 +130,62 @@ _DIMEN = (
     r"|\\[A-Za-z@]+)"
 )
 _LAYOUT_SETTING = re.compile(
-    r"\\fontsize\s*\{[^{}]*\}\s*\{[^{}]*\}"
-    r"|(?:\\advance\s*)?\\(?:parindent|parskip|parfillskip|itemsep|parsep|topsep"
-    r"|partopsep|leftskip|rightskip|baselineskip|lineskip|leftmargin|rightmargin"
-    r"|itemindent|labelsep|labelwidth|listparindent|hangindent|tabcolsep"
-    r"|arraycolsep|columnsep|columnseprule|arrayrulewidth|fboxsep|fboxrule"
-    r"|abovedisplayskip|belowdisplayskip|emergencystretch|linewidth|textwidth"
-    r"|hsize)(?![A-Za-z@])\s*(?:by\s*)?"
+    # Not after the "\\" of a line break, where the letters are text.
+    r"(?<!(?<!\\)\\)(?:"
+    r"\\[hv]rule(?![A-Za-z@])"
+    rf"(?:\s*(?:height|width|depth)\s*{_DIMEN})+"
+    # Integer registers, such as \widowpenalty=10000.
+    r"|\\(?:[A-Za-z@]*(?:penalty|badness|tolerance)|hangafter|looseness)"
+    r"(?![A-Za-z@])\s*=?\s*[+-]?\d+"
+    # Length registers and skips, such as \topskip=0pt or \vskip 1em.
+    r"|(?:\\advance\s*)?\\(?:[A-Za-z@]*(?:skip|sep|width|height|depth|indent"
+    r"|margin|rule|stretch|surround|offset|fuzz|kern)i*|jot|hsize|vsize)"
+    r"(?![A-Za-z@])\s*(?:by\s*)?"
     # After "=", a length can also be another register, as in \parindent=\z@.
     rf"(?:=\s*(?:{_DIMEN}|-?\\[A-Za-z@]+)|{_DIMEN})"
     rf"(?:\s*(?:plus|minus)\s*{_DIMEN})*"
+    r")"
+)
+# Commands whose arguments read as text, with the number of braced ones to drop.
+_SETTING_ARGUMENTS = {
+    "addcontentsline": 3,
+    "addtocontents": 2,
+    "addvspace": 1,
+    "allowdisplaybreaks": 0,
+    "captionsetup": 1,
+    "enlargethispage": 1,
+    "fontencoding": 1,
+    "fontfamily": 1,
+    "fontseries": 1,
+    "fontshape": 1,
+    "fontsize": 2,
+    "linebreak": 0,
+    "linespread": 1,
+    "lstset": 1,
+    "markboth": 2,
+    "markright": 1,
+    "newcounter": 1,
+    "newgeometry": 1,
+    "nopagebreak": 0,
+    "pagebreak": 0,
+    "pagecolor": 1,
+    "pagenumbering": 1,
+    "pagestyle": 1,
+    "raisebox": 1,
+    "selectlanguage": 1,
+    "setlist": 1,
+    "setstretch": 1,
+    "sisetup": 1,
+    "tcbset": 1,
+    "thispagestyle": 1,
+    "tikzset": 1,
+    "usefont": 4,
+}
+_SETTING_COMMAND = re.compile(
+    r"(?<!(?<!\\)\\)\\(?:"
+    rf"(?P<name>{'|'.join(_SETTING_ARGUMENTS)})(?![A-Za-z@])\*?"
+    # A definition with \def prints nothing either.
+    r"|[gex]?def\s*\\[A-Za-z@]+[^{}]*)"
 )
 _BEGIN_WITH_OPTIONS = re.compile(r"\\begin\s*\{([^{}]+)\}\s*(?=\[)")
 # Environments where text in brackets after \begin is printed.
@@ -147,14 +193,42 @@ _PRINTS_BRACKETS = HANDLED_ENVIRONMENTS | {"center", "flushleft", "flushright"}
 _ENDS_WITH_COMMAND = re.compile(r"\\[A-Za-z@]+$")
 
 
+def _strip_setting_commands(code: str) -> str:
+    """Remove commands that only change settings, together with their arguments."""
+    cursor = 0
+    while match := _SETTING_COMMAND.search(code, cursor):
+        name = match.group("name")
+        braced = _SETTING_ARGUMENTS[name] if name else 1
+        end = match.end()
+        # Optional arguments come before the braced ones.
+        while braced or end == match.end():
+            start = _skip_latex_space(code, end)
+            if code.startswith("[", start):
+                end = _latex_group_end(code, start, "[", "]")
+            elif braced and code.startswith("{", start):
+                end = _latex_group_end(code, start, "{", "}")
+                braced -= 1
+            else:
+                break
+        cursor = match.start()
+        # Keep the text or the command name before apart from what follows.
+        code = f"{code[:cursor]} {code[end:]}"
+        cursor += 1
+    return code
+
+
 def _strip_layout(code: str) -> str:
     """Remove layout settings from expanded begin or end code."""
 
     def remove(match: re.Match) -> str:
-        # Keep a command name apart from the text that follows the setting.
+        # A horizontal skip separates words. A space also keeps a command name
+        # apart from the text that follows the setting.
+        if match.group().startswith(r"\hskip"):
+            return " "
         return " " if _ENDS_WITH_COMMAND.search(match.string[: match.start()]) else ""
 
     code = _LAYOUT_SETTING.sub(remove, code)
+    code = _strip_setting_commands(code)
     cursor = 0
     while match := _BEGIN_WITH_OPTIONS.search(code, cursor):
         cursor = match.end()
