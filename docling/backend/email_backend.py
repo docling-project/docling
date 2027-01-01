@@ -125,6 +125,37 @@ def _get_param(part: Message, name: str) -> str:
     return collapse_rfc2231_value(part.get_param(name, "")).lower()
 
 
+def _relabel_windows_1252_parts(message: Message) -> bool:
+    """Label ISO-8859-1 text parts that hold Windows-1252 bytes as Windows-1252.
+
+    The two encodings differ only in the bytes 0x80-0x9F, which are control
+    characters in ISO-8859-1. Browsers read both labels as Windows-1252
+    (https://encoding.spec.whatwg.org/#names-and-labels).
+
+    Returns:
+        True if a label changed, so that the message must be parsed again.
+    """
+    changed = False
+    for part in message.walk():
+        if part.get_content_type() not in ("text/plain", "text/html"):
+            continue
+        if not _is_plain_text_body(part, inside_attachment=False):
+            continue  # an attachment keeps its label
+        try:
+            if codecs.lookup(part.get_content_charset("")).name != "iso8859-1":
+                continue
+            payload = part.get_payload(decode=True)
+            if not payload:
+                continue
+            if payload.decode("cp1252") == payload.decode("latin-1"):
+                continue
+        except (LookupError, ValueError):
+            continue  # unknown label, or a byte that Windows-1252 does not define
+        part.set_param("charset", "windows-1252")
+        changed = True
+    return changed
+
+
 def _is_plain_text_body(part: Message, inside_attachment: bool) -> bool:
     """Tell whether mailparser adds a ``text/plain`` part to ``text_plain``.
 
@@ -372,6 +403,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            if _relabel_windows_1252_parts(self.mail.message):
+                self.mail.parse()
 
             self.valid = self.mail is not None
         except ImportError:
