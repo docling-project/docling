@@ -554,6 +554,57 @@ def test_caption_between_two_pictures_binds_to_the_nearer_one():
     assert result == {2: [1]}
 
 
+def test_captions_below_side_by_side_pictures_pair_with_both():
+    # Issue #5573: two pictures side by side, each with its caption directly
+    # below it. The pictures are read first, then both captions, so the right
+    # caption has the left caption between it and the pictures.
+    elements = [
+        _box(0, DocItemLabel.PICTURE, 149.0, 312.0, l=67.0, r=282.0),
+        _box(1, DocItemLabel.PICTURE, 149.0, 348.0, l=297.0, r=511.0),
+        _box(2, DocItemLabel.CAPTION, 120.0, 140.0, l=67.0, r=282.0),
+        _box(3, DocItemLabel.CAPTION, 120.0, 140.0, l=297.0, r=511.0),
+    ]
+    predictor = ReadingOrderPredictor()
+
+    ordered = predictor.predict_reading_order(page_elements=elements)
+
+    assert [e.cid for e in ordered] == [0, 1, 2, 3]
+    assert predictor.predict_to_captions(sorted_elements=ordered) == {
+        0: [2],
+        1: [3],
+    }
+
+
+def test_captions_above_side_by_side_tables_pair_with_both():
+    # The same layout with the captions above: the left caption is between
+    # the right caption and the tables.
+    elements = [
+        _box(0, DocItemLabel.CAPTION, 330.0, 350.0, l=67.0, r=282.0),
+        _box(1, DocItemLabel.CAPTION, 330.0, 350.0, l=297.0, r=511.0),
+        _box(2, DocItemLabel.TABLE, 149.0, 320.0, l=67.0, r=282.0),
+        _box(3, DocItemLabel.TABLE, 149.0, 320.0, l=297.0, r=511.0),
+    ]
+
+    result = ReadingOrderPredictor()._find_to_captions(elements)
+
+    assert result == {2: [0], 3: [1]}
+
+
+def test_caption_next_to_picture_keeps_it_from_a_caption_further_away():
+    # Two captions above one picture, for example a caption that layout split
+    # in two. The caption next to the picture keeps it; the one above it may
+    # not take the picture by looking past the nearer caption.
+    elements = [
+        _box(0, DocItemLabel.CAPTION, 360.0, 380.0),
+        _box(1, DocItemLabel.CAPTION, 330.0, 350.0),
+        _box(2, DocItemLabel.PICTURE, 149.0, 320.0),
+    ]
+
+    result = ReadingOrderPredictor()._find_to_captions(elements)
+
+    assert result == {2: [1]}
+
+
 def _predicted_cids(elements: List[PageElement]) -> List[int]:
     return [
         e.cid

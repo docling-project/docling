@@ -8,7 +8,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from functools import cmp_to_key
-from itertools import islice, takewhile
+from itertools import dropwhile, islice, takewhile
 from typing import ClassVar, Dict, Iterable, List, Literal, Set, Tuple
 
 from docling_core.types.doc.base import BoundingBox, CoordOrigin, Size
@@ -429,8 +429,17 @@ def _is_graphic(element: PageElement) -> bool:
     return element.label in GRAPHIC_LABELS
 
 
-def _graphic_run(elements: Iterable[PageElement]) -> List[PageElement]:
-    """The unbroken run of graphics `elements` opens with."""
+def _graphic_run(
+    elements: Iterable[PageElement], skip_captions: bool = False
+) -> List[PageElement]:
+    """
+    The unbroken run of graphics `elements` opens with, after any captions at
+    its start when `skip_captions` is set.
+    """
+    if skip_captions:
+        elements = dropwhile(
+            lambda element: element.label == DocItemLabel.CAPTION, elements
+        )
     return list(takewhile(_is_graphic, elements))
 
 
@@ -1251,7 +1260,7 @@ class ReadingOrderPredictor:
 
     @staticmethod
     def _rank_caption_candidates(
-        page_elements: List[PageElement],
+        page_elements: List[PageElement], skip_captions: bool = False
     ) -> Dict[int, List[int]]:
         """
         Map each caption cid to the cids of the graphics it could belong to,
@@ -1260,6 +1269,7 @@ class ReadingOrderPredictor:
         A caption only reaches the graphics in an unbroken run on either side
         of it, ranked by the gap each leaves on the page rather than by
         position in the run: the nearer graphic is not always the one above.
+        With `skip_captions`, the run may start past adjacent captions.
         Equal gaps go to the preceding graphic.
         """
         # Reversed once for the whole page, so that each caption can scan back
@@ -1271,8 +1281,10 @@ class ReadingOrderPredictor:
         for ind, caption in enumerate(page_elements):
             if caption.label != DocItemLabel.CAPTION:
                 continue
-            preceding = _graphic_run(islice(backwards, size - ind, None))
-            following = _graphic_run(islice(page_elements, ind + 1, None))
+            preceding = _graphic_run(islice(backwards, size - ind, None), skip_captions)
+            following = _graphic_run(
+                islice(page_elements, ind + 1, None), skip_captions
+            )
             # The candidates, in run order, tagged 0 preceding / 1 following so
             # that equal gaps go to the graphic above.
             ranked = {
@@ -1336,6 +1348,16 @@ class ReadingOrderPredictor:
         matched: Dict[int, int] = {}
         for cid in preferred:
             matched = self._match_caption(cid, preferred, matched, set()) or matched
+
+        # Side-by-side graphics are read before their captions, so the second
+        # caption has the first one between it and the graphics. Captions left
+        # without a graphic may look past adjacent captions, but only take a
+        # graphic if every caption already linked keeps one.
+        extended = self._rank_caption_candidates(page_elements, skip_captions=True)
+        linked = set(matched.values())
+        for cid in extended:
+            if cid not in linked:
+                matched = self._match_caption(cid, extended, matched, set()) or matched
 
         return {graphic: [caption] for graphic, caption in matched.items()}
 
