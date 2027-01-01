@@ -9,7 +9,7 @@ from typing import Literal, Optional
 
 import numpy as np
 from docling_core.types.doc import BoundingBox
-from docling_core.types.doc.page import TextCell
+from docling_core.types.doc.page import PdfTextCell, TextCell
 from PIL import ImageDraw
 from PIL.Image import Image
 from pydantic import BaseModel
@@ -21,7 +21,7 @@ from docling.datamodel.settings import settings
 from docling.models.base_model import BasePageModel
 from docling.models.base_ocr_model import segregate_by_visibility
 from docling.utils.profiling import TimeRecorder
-from docling.utils.text_quality import is_broken_text_layer
+from docling.utils.text_quality import is_broken_text_layer, is_legacy_font_text
 
 
 def resolve_skip_cell_extraction(pipeline_options: PdfPipelineOptions) -> bool:
@@ -130,7 +130,13 @@ class PagePreprocessingModel(BasePageModel):
         # also comes from a few unmapped glyphs, such as bullets, on a good page.
         if self.options.detect_broken_text_layer and not np.isnan(parse_score):
             visible_cells, _ = segregate_by_visibility(page.cells)
-            if is_broken_text_layer("\n".join(c.text for c in visible_cells)):
+            if is_broken_text_layer(
+                "\n".join(c.text for c in visible_cells)
+            ) or is_legacy_font_text(
+                (c.font_name, c.text)
+                for c in visible_cells
+                if isinstance(c, PdfTextCell)
+            ):
                 page._broken_text_layer = True
                 parse_score = 0.0
         conv_res.confidence.pages[page.page_no].parse_score = parse_score

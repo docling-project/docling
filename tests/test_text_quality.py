@@ -3,9 +3,18 @@
 
 """Detection of PDF text layers that do not match the text drawn on the page."""
 
+from pathlib import Path
+
 import pytest
 
-from docling.utils.text_quality import is_broken_text_layer
+from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
+from docling.datamodel.base_models import InputFormat, Page
+from docling.datamodel.document import ConversionResult, InputDocument
+from docling.models.stages.page_preprocessing.page_preprocessing_model import (
+    PagePreprocessingModel,
+    PagePreprocessingOptions,
+)
+from docling.utils.text_quality import is_broken_text_layer, is_legacy_font_text
 
 
 def _words(first: int, last: int, count: int = 40) -> str:
@@ -181,3 +190,99 @@ def test_unmapped_font_is_detected(name: str) -> None:
 def test_short_or_empty_text_is_left_alone() -> None:
     assert not is_broken_text_layer("")
     assert not is_broken_text_layer("\x01\x02\x03")  # too little text to judge
+
+
+# "Main advisor, member, New Delhi" in Hindi, as a legacy font stores it. The
+# share of vowels is ordinary, so only the font shows that the text is broken.
+_LEGACY_HINDI = "eq[; lykgdkj lnL; u;h fnYyh " * 6
+
+
+@pytest.mark.parametrize(
+    "font",
+    [
+        "/ACXAIL+Walkman-Chanakya905Normal",
+        "/KrutiDev010",
+        "Kruti Dev 010",
+        "DevLys_010",
+    ],
+)
+def test_legacy_font_text_is_detected(font: str) -> None:
+    assert is_legacy_font_text([(font, _LEGACY_HINDI), ("/Arial", "Reprint 2026-27")])
+
+
+@pytest.mark.parametrize(
+    "spans",
+    [
+        pytest.param([("/Arial", _PROSE)], id="ordinary_font"),
+        pytest.param(
+            [("/KrutiDev010", "eq[; lykgdkj " * 6), ("/Arial", _PROSE)],
+            id="legacy_quote_on_an_english_page",
+        ),
+        pytest.param(
+            [("/KrutiDev010", _words(0x0905, 0x0939))], id="mapped_to_unicode"
+        ),
+        pytest.param([("/KrutiDev010", "eq[; 22")], id="too_little_text"),
+        pytest.param([], id="no_font_names"),
+    ],
+)
+def test_text_without_a_dominant_legacy_font_is_kept(
+    spans: list[tuple[str, str]],
+) -> None:
+    assert not is_legacy_font_text(spans)
+
+
+def _text_pdf(path: Path, font: str, text: str) -> Path:
+    """One page with one line of `text` in a font named `font`."""
+    stream = f"BT /F1 6 Tf 20 100 Td ({text}) Tj ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 200] /Contents 5 0 R "
+        "/Resources << /Font << /F1 4 0 R >> >> >>",
+        f"<< /Type /Font /Subtype /Type1 /BaseFont /{font} "
+        "/Encoding /WinAnsiEncoding >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+    ]
+    pdf = "%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
+    size = len(objects) + 1
+    pdf += (
+        f"xref\n0 {size}\n0000000000 65535 f \n{table}"
+        f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{len(pdf)}\n%%EOF\n"
+    )
+    path.write_text(pdf, encoding="ascii")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("font", "enabled", "broken"),
+    [
+        ("KrutiDev010", True, True),
+        ("KrutiDev010", False, False),
+        ("Helvetica", True, False),
+    ],
+)
+def test_page_in_a_legacy_font_is_marked_broken(
+    tmp_path: Path, font: str, enabled: bool, broken: bool
+) -> None:
+    """The font names of the PDF reach the check, only when the option is on."""
+    in_doc = InputDocument(
+        path_or_stream=_text_pdf(tmp_path / "page.pdf", font, _LEGACY_HINDI),
+        format=InputFormat.PDF,
+        backend=ThreadedDoclingParseDocumentBackend,
+    )
+    backend = in_doc._backend
+    assert isinstance(backend, ThreadedDoclingParseDocumentBackend)
+    page = Page(page_no=1)
+    page._backend = next(backend.iter_pages())
+    model = PagePreprocessingModel(
+        PagePreprocessingOptions(images_scale=None, detect_broken_text_layer=enabled)
+    )
+
+    [page] = model(ConversionResult(input=in_doc), [page])
+
+    assert page._broken_text_layer is broken

@@ -189,6 +189,11 @@ script, for example `Îò÷¸ò ïîêàçûâàåò` for Russian text, and lett
 the example above. The vowel check uses no language profile, so it works the same for every
 Latin-script language. One broken cell on an otherwise good page does not replace the page.
 
+Docling also detects a page set mostly in a known legacy Hindi font (Kruti Dev, DevLys or
+Walkman-Chanakya). These fonts draw Devanagari on ASCII letters, so the text layer contains
+`eq[; lykgdkj` instead of `मुख्य सलाहकार`. This check needs the font names, which the docling-parse
+backend supplies and the pypdfium2 backend does not.
+
 Docling cannot detect a page whose text uses the right alphabet but the wrong letters, or the right
 letters in the wrong order, for example `Cartifecita` instead of `Certificate`. Such pages keep
 their PDF text. To read every page with OCR, set `mode=OcrMode.FULL_PAGE` (`--ocr-mode full_page`).
