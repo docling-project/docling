@@ -72,6 +72,9 @@ from docling.models.stages.form_field.form_field_model import PdfFormFieldModel
 from docling.models.stages.heading_hierarchy.heading_hierarchy_model import (
     HeadingHierarchyModel,
 )
+from docling.models.stages.inline_hyperlink.inline_hyperlink_model import (
+    InlineHyperlinkModel,
+)
 from docling.models.stages.layout.layout_postprocessing_model import (
     LayoutPostprocessingModel,
 )
@@ -703,6 +706,9 @@ class StandardPdfPipeline(ConvertPipeline):
         self.heading_hierarchy_model = HeadingHierarchyModel(
             options=self.pipeline_options.heading_hierarchy_options
         )
+        self.inline_hyperlink_model = InlineHyperlinkModel(
+            options=self.pipeline_options.inline_hyperlink_options
+        )
         self.script_position_model = ScriptPositionModel(
             options=self.pipeline_options.script_position_options
         )
@@ -1214,6 +1220,7 @@ class StandardPdfPipeline(ConvertPipeline):
                 conv_res, time_budget_s=time_budget_s
             )
             conv_res.document = self.heading_hierarchy_model(conv_res)
+            conv_res.document = self.inline_hyperlink_model(conv_res)
             conv_res.document = self.script_position_model(conv_res)
             if not self.pipeline_options.generate_parsed_pages:
                 for p in conv_res.pages:

@@ -2520,6 +2520,32 @@ class ScriptPositionOptions(BaseModel):
     ] = False
 
 
+class InlineHyperlinkOptions(BaseModel):
+    """Options for keeping the links of single words in the PDF pipeline.
+
+    When ``enabled``, a text item with web links on part of its text keeps its place, and
+    its text moves into an inline group of runs that carry their own ``hyperlink``.
+
+    Notes:
+        - Links and character positions are read with pypdfium2 whichever backend parsed
+          the page; the step is skipped with a warning when pypdfium2 is not installed.
+        - Body text, list items and footnotes are handled; headings, captions, tables,
+          code, formulas and OCR text are left unchanged.
+        - Superscript and subscript text is not marked in the items that are split.
+    """
+
+    enabled: Annotated[
+        bool,
+        Field(
+            description=(
+                "Enable links on part of a text item for the PDF pipeline. When disabled "
+                "(default), a text item has at most one link, which must cover at least "
+                "half of its area (unchanged behavior)."
+            )
+        ),
+    ] = False
+
+
 class PdfPipelineOptions(PaginatedPipelineOptions):
     """Configuration options for the PDF document processing pipeline.
 
@@ -2741,6 +2767,16 @@ class PdfPipelineOptions(PaginatedPipelineOptions):
             )
         ),
     ] = ScriptPositionOptions()
+    inline_hyperlink_options: Annotated[
+        InlineHyperlinkOptions,
+        Field(
+            description=(
+                "Configuration for keeping web links on part of a text item. Disabled by "
+                "default; when enabled, text items with such links become inline groups "
+                "whose runs carry their own hyperlink."
+            )
+        ),
+    ] = InlineHyperlinkOptions()
 
     ### Arguments for threaded PDF pipeline with batching and backpressure control
 
