@@ -2008,8 +2008,6 @@ def convert(  # noqa: C901
                 simple_format_option.media_asr_options = _cli_asr_options(
                     asr_model, device, asr_language, asr_timestamps, asr_speakers
                 )
-            if artifacts_path is not None:
-                simple_format_option.artifacts_path = artifacts_path
             if picture_description_max_new_tokens is not None:
                 simple_format_option.picture_description_options.generation_config[
                     "max_new_tokens"
@@ -2230,7 +2228,6 @@ def convert(  # noqa: C901
             allow_external_plugins=allow_external_plugins,
             enable_remote_services=enable_remote_services,
             keep_media=keep_media,
-            # artifacts_path = artifacts_path
         )
 
         transcribed_formats = (InputFormat.AUDIO, InputFormat.VIDEO) + (
@@ -2279,7 +2276,11 @@ def convert(  # noqa: C901
             # uses video_frame_interval, and scene-change auto-calibrates its
             # prominence threshold when neither --video-prominence nor
             # --video-cuts-per-minute is given (see _auto_prominence).
-            video_pipeline_options = VideoPipelineOptions()
+            video_pipeline_options = VideoPipelineOptions(
+                accelerator_options=accelerator_options,
+                allow_external_plugins=allow_external_plugins,
+                enable_remote_services=enable_remote_services,
+            )
             video_pipeline_options.enable_diarization = video_diarization
             video_pipeline_options.keep_media = keep_media
             video_pipeline_options.document_timeout = document_timeout
@@ -2309,10 +2310,9 @@ def convert(  # noqa: C901
 
         # Common options for all pipelines
         if artifacts_path is not None:
-            # The asr pipeline has only asr_pipeline_options.
-            if pipeline != ProcessingPipeline.ASR:
-                pipeline_options.artifacts_path = artifacts_path
-            asr_pipeline_options.artifacts_path = artifacts_path
+            for format_option in format_options.values():
+                if format_option.pipeline_options is not None:
+                    format_option.pipeline_options.artifacts_path = artifacts_path
 
         doc_converter = DocumentConverter(
             allowed_formats=from_formats,
