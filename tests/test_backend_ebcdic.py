@@ -262,6 +262,58 @@ def test_truncated_record_is_reported(employee_layout):
         _backend(truncated, EbcdicBackendOptions(layout=employee_layout)).convert()
 
 
+def _zoned_layout() -> EbcdicLayout:
+    return EbcdicLayout(
+        records=[
+            EbcdicRecordLayout(
+                fields=[
+                    EbcdicField(
+                        name="amount",
+                        size=5,
+                        type=EbcdicFieldType.ZONED_DECIMAL,
+                        scale=2,
+                    )
+                ]
+            )
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param("4040404040", id="blank"),
+        pytest.param("0000000000", id="low-values"),
+        pytest.param("c1c2c3c4c5", id="text"),
+        pytest.param("f1f2f34040", id="trailing-spaces"),
+        pytest.param("f1f2f3f405", id="no-sign-zone"),
+        pytest.param("d1f2f3f4f5", id="leading-sign"),
+    ],
+)
+def test_zoned_decimal_with_an_invalid_zone_is_reported(raw: str):
+    """Bytes that are not a zoned number must not decode to a made-up amount."""
+    options = EbcdicBackendOptions(layout=_zoned_layout())
+
+    with pytest.raises(EbcdicDecodeError, match="field 'amount'"):
+        _backend(bytes.fromhex(raw), options).convert()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("f1f2f3f4f5", "123.45", id="unsigned"),
+        pytest.param("f1f2f3f4c5", "123.45", id="positive"),
+        pytest.param("f1f2f3f4d5", "-123.45", id="negative"),
+        pytest.param("4040f1f2f3", "1.23", id="leading-spaces"),
+        pytest.param("40404040d7", "-0.07", id="leading-spaces-negative"),
+    ],
+)
+def test_zoned_decimal_accepts_valid_zones(raw: str, expected: str):
+    result = _convert(bytes.fromhex(raw), EbcdicBackendOptions(layout=_zoned_layout()))
+
+    assert result.document.tables[0].data.grid[1][0].text == expected
+
+
 def test_record_length_shorter_than_layout_is_reported():
     layout = EbcdicLayout(
         record_length_field=EbcdicField(

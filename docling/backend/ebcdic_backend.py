@@ -54,6 +54,8 @@ _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # other value (0xa, 0xc, 0xe, 0xf and unsigned digits) is positive.
 _NEGATIVE_SIGNS = frozenset({0xB, 0xD})
 
+_EBCDIC_SPACE = b"\x40"
+
 _DecodedValue = Union[str, int, Decimal]
 
 
@@ -114,8 +116,19 @@ class _FieldDecoder:
 
     @staticmethod
     def _zoned_decimal(data: bytes) -> int:
-        """Unpack a signed display numeric: one digit per low nibble."""
-        nibbles = [byte & 0x0F for byte in data]
+        """Unpack a signed display numeric: one digit per low nibble.
+
+        The zone nibble is 0xf, except in the last byte, where it is the sign.
+        Leading spaces pad the number and are ignored.
+        """
+        digit_bytes = data.lstrip(_EBCDIC_SPACE)
+        if (
+            not digit_bytes
+            or any(byte >> 4 != 0xF for byte in digit_bytes[:-1])
+            or digit_bytes[-1] >> 4 < 0xA
+        ):
+            raise ValueError(f"{data.hex()} is not a zoned decimal")
+        nibbles = [byte & 0x0F for byte in digit_bytes]
         if any(nibble > 9 for nibble in nibbles):
             raise ValueError(f"{data.hex()} holds a non-decimal digit")
         digits = int("".join(str(nibble) for nibble in nibbles))
