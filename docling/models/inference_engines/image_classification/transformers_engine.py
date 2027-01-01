@@ -182,7 +182,7 @@ class TransformersImageClassificationEngine(HfImageClassificationEngineBase):
         if self._model is None or self._processor is None or self._device is None:
             raise RuntimeError("Engine not initialized. Call initialize() first.")
 
-        images = [item.image.convert("RGB") for item in input_batch]
+        images = self._prepare_images(input_batch)
         inputs = self._processor(images=images, return_tensors="pt").to(
             self._device, self._model.dtype
         )

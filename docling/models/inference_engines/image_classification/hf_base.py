@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, Union
 
 import numpy as np
+from PIL import Image
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.models.inference_engines.common import HfVisionModelMixin
@@ -21,6 +22,24 @@ from docling.models.inference_engines.image_classification.base import (
 
 if TYPE_CHECKING:
     from docling.datamodel.stage_model_specs import EngineModelConfig
+
+
+def _fit_with_padding(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Scale an image to fit into ``size`` and pad the rest with white."""
+    width, height = size
+    scale = min(width / image.width, height / image.height)
+    scaled_width = max(1, round(image.width * scale))
+    scaled_height = max(1, round(image.height * scale))
+    resized = image.resize((scaled_width, scaled_height), Image.Resampling.BILINEAR)
+    if (scaled_width, scaled_height) == size:
+        return resized
+
+    padded = Image.new("RGB", size, "white")
+    padded.paste(
+        resized,
+        ((width - scaled_width) // 2, (height - scaled_height) // 2),
+    )
+    return padded
 
 
 class HfImageClassificationEngineBase(
@@ -44,6 +63,39 @@ class HfImageClassificationEngineBase(
             artifacts_path=artifacts_path,
             model_family_name="image-classification",
         )
+
+    def _processor_input_size(self) -> tuple[int, int] | None:
+        """Return the fixed (width, height) of the processor input, if it has one."""
+        if self._processor is None:
+            return None
+
+        size = self._processor.size  # ty: ignore[unresolved-attribute]
+        if isinstance(size, int):
+            return size, size
+
+        width = size.get("width")
+        height = size.get("height")
+        if isinstance(width, int) and isinstance(height, int):
+            return width, height
+        return None
+
+    def _prepare_images(
+        self, input_batch: list[ImageClassificationEngineInput]
+    ) -> list[Image.Image]:
+        """Convert a batch to RGB and fit each image into the processor input size.
+
+        The image processors resize every input to a fixed height and width,
+        which squeezes a wide picture. Fit each picture into that size with
+        its aspect ratio intact and fill the remaining space with white.
+        """
+        target = self._processor_input_size()
+        images: list[Image.Image] = []
+        for item in input_batch:
+            image = item.image.convert("RGB")
+            if target is not None:
+                image = _fit_with_padding(image, target)
+            images.append(image)
+        return images
 
     def _build_output(
         self,
