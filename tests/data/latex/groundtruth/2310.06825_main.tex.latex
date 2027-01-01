@@ -108,8 +108,6 @@ Mistral\textasciitilde{}7B\textbackslash{}xspaceis based on a transformer archit
 
 =-1 Rolling Buffer Cache. A fixed attention span means that we can limit our cache size using a rolling buffer cache. The cache has a fixed size of $W$, and the keys and values for the timestep $i$ are stored in position $i \bmod W$ of the cache. As a result, when the position $i$ is larger than $W$, past values in the cache are overwritten, and the size of the cache stops increasing. We provide an illustration in Figure [fig:cache] for $W=3$. On a sequence length of 32k tokens, this reduces the cache memory usage by 8x, without impacting the model quality.
 
-[][c]
-
 \begin{figure}[h]
 % image
 \caption{Rolling buffer cache. The cache has a fixed size of $W=4$. Keys and values for position $i$ are stored in position $i \bmod W$ of the cache. When the position $i$ is larger than $W$, past values in the cache are overwritten. The hidden state corresponding to the latest generated tokens are colored in orange.}
@@ -197,7 +195,7 @@ In this evaluation, participants were provided with a set of questions along wit
 
 We introduce a system prompt (see below) to guide the model to generate answers within specified guardrails, similar to the work done with Llama\textbackslash{}xspace2. Using this prompt allows the user to move on the Pareto front of model utility / guardrails enforcement, as indicated in Table [tab:guardrails].
 
-0.98 Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity.
+Always assist with care, respect, and truth. Respond with utmost utility yet securely. Avoid harmful, unethical, prejudiced, or negative content. Ensure replies promote fairness and positivity.
 
 \begin{table}[h]
 \begin{tabular}{|l|l|}

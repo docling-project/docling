@@ -190,11 +190,13 @@ class LatexMetadataHandler:
             if isinstance(node, LatexSpecialsNode) and node.specials_chars == "~":
                 unwrapped.append(LatexCharsNode(chars=" "))
                 continue
-            if isinstance(node, LatexMacroNode) and node.macroname == "parbox":
-                if node.nodeargd is not None and node.nodeargd.argnlist:
-                    argument = node.nodeargd.argnlist[-1]
-                    if isinstance(argument, LatexGroupNode):
-                        unwrapped.extend(argument.nodelist or [])
-                        continue
+            previous = unwrapped[-1] if unwrapped else None
+            if (
+                isinstance(node, LatexGroupNode)
+                and isinstance(previous, LatexMacroNode)
+                and previous.macroname == "parbox"
+            ):
+                unwrapped.extend(node.nodelist or [])
+                continue
             unwrapped.append(node)
         return unwrapped
