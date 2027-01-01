@@ -1224,10 +1224,14 @@ class ReadingOrderModel:
                 sorted_elements=relation_elements
             )
             el_merges_mapping: dict[int, list[int]] = {}
+            converted_pages = {page.page_no for page in conv_res.pages}
             for siblings in ordered_siblings.values():
                 if len(siblings) > 1:
                     el_merges_mapping.update(
-                        self.ro_model.predict_merges(sorted_elements=siblings)
+                        self.ro_model.predict_merges(
+                            sorted_elements=siblings,
+                            converted_pages=converted_pages,
+                        )
                     )
             host_cids = {
                 element.cid

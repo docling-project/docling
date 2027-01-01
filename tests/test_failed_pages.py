@@ -10,13 +10,27 @@ ensure page break markers are generated correctly during export.
 Related: https://github.com/docling-project/docling-core/pull/466
 """
 
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
+from docling_core.types.doc import BoundingBox, DocItemLabel, Size
 
-from docling.datamodel.base_models import ConversionStatus, InputFormat
+from docling.datamodel.base_models import (
+    AssembledUnit,
+    Cluster,
+    ConversionStatus,
+    InputFormat,
+    Page,
+    PageElement,
+    TextElement,
+)
+from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.models.stages.reading_order.readingorder_model import (
+    ReadingOrderModel,
+    ReadingOrderOptions,
+)
 from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline
 
 
@@ -224,3 +238,47 @@ def test_errors_recorded_for_failed_pages(skipped_1page_path):
         assert len(result.errors) > 0, (
             "PARTIAL_SUCCESS status should have errors recorded"
         )
+
+
+@pytest.mark.parametrize(
+    ("converted_pages", "expected"),
+    [
+        ([1, 3], ["the sentence on page one", "continues on page three"]),
+        ([1, 2, 3], ["the sentence on page one continues on page three"]),
+    ],
+    ids=["page_2_failed", "page_2_without_text"],
+)
+def test_text_is_not_joined_across_a_failed_page(
+    converted_pages: list[int], expected: list[str]
+) -> None:
+    elements: list[PageElement] = [
+        TextElement(
+            label=DocItemLabel.TEXT,
+            id=page_no,
+            text=text,
+            page_no=page_no,
+            cluster=Cluster(
+                id=page_no,
+                label=DocItemLabel.TEXT,
+                bbox=BoundingBox(l=10, t=10, r=90, b=20),
+            ),
+        )
+        for page_no, text in [
+            (1, "the sentence on page one"),
+            (3, "continues on page three"),
+        ]
+    ]
+    conv_res = ConversionResult(
+        input=InputDocument.model_construct(
+            file=PurePath("input.pdf"), document_hash="0" * 64, format=InputFormat.PDF
+        ),
+        pages=[
+            Page(page_no=page_no, size=Size(width=100, height=100))
+            for page_no in converted_pages
+        ],
+        assembled=AssembledUnit(elements=elements, body=elements),
+    )
+
+    document = ReadingOrderModel(ReadingOrderOptions())(conv_res)
+
+    assert [item.text for item in document.texts] == expected

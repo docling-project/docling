@@ -589,7 +589,9 @@ class ReadingOrderPredictor:
         return to_footnotes
 
     def predict_merges(
-        self, sorted_elements: List[PageElement]
+        self,
+        sorted_elements: List[PageElement],
+        converted_pages: Set[int] | None = None,
     ) -> Dict[int, List[int]]:
 
         merges: Dict[int, List[int]] = {}
@@ -631,6 +633,18 @@ class ReadingOrderPredictor:
                             )
                         )
                     ):
+                        # Text never continues across a page that was not converted.
+                        if (
+                            converted_pages is not None
+                            and not converted_pages.issuperset(
+                                range(
+                                    sorted_elements[check_ind].page_no + 1,
+                                    sorted_elements[ind_p1].page_no,
+                                )
+                            )
+                        ):
+                            break
+
                         m1 = re.fullmatch(
                             r".+([a-z,\-\u00AD])(\s*)", sorted_elements[check_ind].text
                         )
