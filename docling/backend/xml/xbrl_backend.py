@@ -58,10 +58,12 @@ try:
     from arelle import (
         Cntlr,
         PackageManager as _ArellePackageManager,
+        XbrlConst,
         XmlUtil,
     )
     from arelle.ModelDocument import Type
     from arelle.ModelDtsObject import ModelConcept
+    from arelle.ModelInstanceObject import ModelContext
     from arelle.ModelXbrl import ModelXbrl
 
     from docling.backend.xml.xbrl_web_cache import FetchPolicyWebCache
@@ -159,6 +161,30 @@ def _absolutize_missing_refs(content: bytes, base_dir: Path, source_uri: str) ->
     return _REF_TAG_RE.sub(_replace_tag, content)
 
 
+def _numeric_fact_entities(model: ModelXbrl) -> dict[str, tuple[str, str]]:
+    """Identify reporting entities only when numeric facts span multiple entities."""
+    entities: dict[str, tuple[str, str]] = {}
+    for fact in model.facts:
+        if not (
+            fact.concept is not None
+            and fact.concept.isNumeric
+            and fact.localName
+            and fact.value
+        ):
+            continue
+        context = fact.context
+        if (
+            context is None
+            or context.id in entities
+            or context.entityIdentifierElement is None
+        ):
+            continue
+        scheme, identifier = context.entityIdentifier
+        if scheme and identifier:
+            entities[context.id] = (scheme, identifier)
+    return entities if len(set(entities.values())) > 1 else {}
+
+
 def _warn_unresolved_facts(model: ModelXbrl) -> None:
     """Warn when the facts of the instance cannot be linked to their concepts.
 
@@ -176,6 +202,29 @@ def _warn_unresolved_facts(model: ModelXbrl) -> None:
             " catalog needs the extension taxonomy files next to it),"
             " `enable_remote_fetch` and `source_uri`."
         )
+
+
+def _period_text(context: ModelContext | None) -> str:
+    """Keep the dates or timestamps declared in a numeric fact's context."""
+    if context is None or context.period is None:
+        return ""
+
+    # Use Arelle's parsed dates to guard against incomplete contexts, but render
+    # the source values. The date accessors drop times and offsets and can move
+    # an explicit midnight instant or end date back a day.
+    period = context.period
+    if context.isInstantPeriod and context.instantDate is not None:
+        return XmlUtil.childText(period, XbrlConst.xbrli, "instant") or ""
+    if (
+        context.isStartEndPeriod
+        and context.startDatetime is not None
+        and context.endDate is not None
+    ):
+        start = XmlUtil.childText(period, XbrlConst.xbrli, "startDate")
+        end = XmlUtil.childText(period, XbrlConst.xbrli, "endDate")
+        if start and end:
+            return f"{start} - {end}"
+    return ""
 
 
 class XBRLDocumentBackend(DeclarativeDocumentBackend):
@@ -197,6 +246,9 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
       When the facts cannot be read, the report converts as HTML only.
 
     In both cases, the taxonomy can be supplied via `XBRLBackendOptions.taxonomy`.
+
+    Period cells keep the dates and times from each numeric fact's context.
+    For example, `2025-01-01T00:00:00Z` and `2025-01-01` remain distinct.
 
     Refer to https://www.xbrl.org for more details on XBRL. In particular, refer to
     https://www.xbrl.org/Specification/taxonomy-package/REC-2016-04-19/taxonomy-package-REC-2016-04-19.html
@@ -563,6 +615,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
 
         # Text blocks (as HTML)
 
+        entities = _numeric_fact_entities(self.model_xbrl)
         html_options = HTMLBackendOptions(
             enable_local_fetch=False,
             enable_remote_fetch=False,
@@ -571,6 +624,7 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
             add_title=False,
         )
 
+        text_blocks: list[DoclingDocument] = []
         _log.debug("Parsing text block items and key-value items...")
 
         for fact in self.model_xbrl.facts:
@@ -596,29 +650,10 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                     path_or_stream=stream,
                     options=html_options,
                 )
-                html_doc = html_backend.convert()
-                doc = DoclingDocument.concatenate(docs=(doc, html_doc))
+                text_blocks.append(html_backend.convert())
 
             if fact.concept.isNumeric and fact.localName and fact.value:
-                # period
-                # Arelle adjusts date-only instants and end dates by one day
-                # (they denote the end of that day); `instantDate`/`endDate`
-                # report the dates as declared in the instance contexts.
-                # The properties are `date | None`, so guard against a
-                # malformed context producing a literal "None" in the cell.
-                period_text = ""
-                if fact.context is not None:
-                    if (
-                        fact.context.isInstantPeriod
-                        and fact.context.instantDate is not None
-                    ):
-                        period_text = str(fact.context.instantDate)
-                    elif (
-                        fact.context.isStartEndPeriod
-                        and fact.context.startDatetime is not None
-                        and fact.context.endDate is not None
-                    ):
-                        period_text = f"{fact.context.startDatetime.date()} - {fact.context.endDate}"
+                period_text = _period_text(fact.context)
 
                 # unit
                 unit_text = ""
@@ -656,6 +691,11 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                 ]
 
                 if fact.context is not None:
+                    if fact.context.id in entities:
+                        scheme, identifier = entities[fact.context.id]
+                        value_cells.append(
+                            (f"entity: {{{scheme}}}{identifier}", "entity")
+                        )
                     for dimension_qname, dimension in fact.context.qnameDims.items():
                         member_text = None
                         if dimension.isExplicit and dimension.memberQname is not None:
@@ -691,6 +731,10 @@ class XBRLDocumentBackend(DeclarativeDocumentBackend):
                         )
                     )
                     self._kv_idx += 1
+
+        # Reindex each disclosure only once, in filing order.
+        if text_blocks:
+            doc = DoclingDocument.concatenate(docs=[doc, *text_blocks])
 
         self._build_presentation_hierarchy()
         self._build_calculation_hierarchy()

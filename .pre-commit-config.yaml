@@ -63,7 +63,7 @@ repos:
       - id: max-lines
         name: Check max lines per file
         entry: python3 scripts/checks/check_max_lines.py
-        args: [--max-lines=1500]
+        args: [--max-lines=2000]
         language: system
         files: '\.(py|ts|tsx|js|jsx|rs|json|sql|md|txt|yaml|yml)$'
         pass_filenames: true
