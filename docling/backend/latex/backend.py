@@ -230,7 +230,8 @@ class LatexDocumentBackend(
                     in_preamble = False
                 elif not (
                     isinstance(node, LatexEnvironmentNode)
-                    and node.envname in {"verbatim", "lstlisting", "minted"}
+                    and node.envname
+                    in {"verbatim", "verbatim*", "lstlisting", "minted"}
                 ):
                     for children in iter_child_nodelists(node):
                         visit(children, in_preamble)

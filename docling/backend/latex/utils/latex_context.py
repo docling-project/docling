@@ -210,13 +210,13 @@ def _build_context_db() -> Any:
         ],
         prepend=True,
     )
-    # pylatexenc reads the body of verbatim as it is, but not that of the other
-    # environments that are converted to code.
+    # pylatexenc reads the body of verbatim as it is, but not that of verbatim*
+    # or the other environments that are converted to code.
     db.add_context_category(
         "docling-code",
         environments=[
             EnvironmentSpec(name, _CodeEnvironmentArgsParser(name))
-            for name in ("lstlisting", "minted")
+            for name in ("verbatim*", "lstlisting", "minted")
         ],
         prepend=True,
     )
