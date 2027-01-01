@@ -588,6 +588,24 @@ class ReadingOrderPredictor:
 
         return to_footnotes
 
+    @staticmethod
+    def _continues_on_next_page(elem: PageElement, next_elem: PageElement) -> bool:
+        """Tell if a page break splits a sentence, in any script with letter case.
+
+        The same rule as for ASCII text: the first part ends on a lowercase letter,
+        a comma or a hyphen, and the next part starts with a letter. It does not
+        apply on one page, where such pairs can be a label and its value.
+        """
+        if elem.page_no == next_elem.page_no:
+            return False
+        text, next_text = elem.text.strip(), next_elem.text.strip()
+        if len(text) < 2 or len(next_text) < 2:
+            return False  # a lone bullet, dash or page number
+        end, start = text[-1], next_text[0]
+        return (end.islower() or end in {",", "-", "\u00ad"}) and (
+            start.islower() or start.isupper()
+        )
+
     def predict_merges(
         self, sorted_elements: List[PageElement]
     ) -> Dict[int, List[int]]:
@@ -639,7 +657,9 @@ class ReadingOrderPredictor:
                             sorted_elements[ind_p1].text,
                         )
 
-                        if m1 and m2:
+                        if (m1 and m2) or self._continues_on_next_page(
+                            sorted_elements[check_ind], sorted_elements[ind_p1]
+                        ):
                             merge_list.append(sorted_elements[ind_p1].cid)
                             curr_ind = ind_p1
                             check_ind = ind_p1

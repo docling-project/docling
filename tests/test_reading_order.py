@@ -1250,6 +1250,58 @@ def test_merge_chain_stops_at_the_continuation(
     assert merges == {0: [1]}
 
 
+@pytest.mark.parametrize(
+    ("end", "start"),
+    [
+        ("Комитет согласился с тем, что", "годовой отчет должен быть опубликован."),  # noqa: RUF001
+        ("Комитет рассмотрел отчет,", "который был опубликован в марте."),
+        ("Η επιτροπή συμφώνησε ότι η", "ετήσια έκθεση πρέπει να δημοσιευτεί."),  # noqa: RUF001
+        ("Le comité a décidé que la société", "doit publier le rapport annuel."),
+        ("Die Prüfung ergab, daß", "Änderungen nötig sind."),
+    ],
+    ids=["russian", "russian_comma", "greek", "french", "german"],
+)
+def test_merge_paragraph_split_at_page_break_outside_ascii(
+    end: str, start: str
+) -> None:
+    head = _text(0, 60, 100, 40, 280).model_copy(update={"text": end})
+    next_page = _text(1, 700, 740, 40, 280).model_copy(
+        update={"page_no": 1, "text": start}
+    )
+
+    merges = ReadingOrderPredictor().predict_merges(sorted_elements=[head, next_page])
+
+    assert merges == {0: [1]}
+
+
+def test_label_and_value_outside_ascii_stay_apart_on_one_page() -> None:
+    label = _text(0, 60, 100, 40, 280).model_copy(update={"text": "Имя"})
+    value = _text(1, 60, 100, 320, 550).model_copy(update={"text": "Иван"})
+
+    assert ReadingOrderPredictor().predict_merges(sorted_elements=[label, value]) == {}
+
+
+@pytest.mark.parametrize(
+    ("end", "start"),
+    [
+        ("Комитет опубликовал отчет.", "Затем он утвердил бюджет."),
+        ("Комитет рассмотрел отчет", "2. Бюджет на следующий год"),
+        ("ОТЧЕТ КОМИТЕТА", "Комитет рассмотрел бюджет."),
+        ("-", "Комитет рассмотрел бюджет."),
+    ],
+    ids=["full_stop", "numbered_item", "capitals", "lone_dash"],
+)
+def test_separate_paragraphs_stay_apart_at_page_break(end: str, start: str) -> None:
+    head = _text(0, 60, 100, 40, 280).model_copy(update={"text": end})
+    next_page = _text(1, 700, 740, 40, 280).model_copy(
+        update={"page_no": 1, "text": start}
+    )
+
+    assert (
+        ReadingOrderPredictor().predict_merges(sorted_elements=[head, next_page]) == {}
+    )
+
+
 def test_upward_walk_stops_on_up_map_cycle() -> None:
     from docling.models.postprocessing.reading_order_rb import (
         _ReadingOrderPredictorState,
