@@ -21,4 +21,9 @@ Prefetch the models:
 
 - Use the `docling-tools models download` utility:
 - Alternatively, models can be programmatically downloaded using `docling.utils.model_downloader.download_models()`.
-- Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id: `$ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...`
+- Also, you can use download-hf-repo parameter to download arbitrary models from HuggingFace by specifying repo id:
+
+  ```
+              $ docling-tools models download-hf-repo ds4sd/SmolDocling-256M-preview
+              Downloading ds4sd/SmolDocling-256M-preview model from HuggingFace...
+  ```

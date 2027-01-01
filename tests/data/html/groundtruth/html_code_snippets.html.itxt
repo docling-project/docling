@@ -33,7 +33,5 @@ item-0 at level 0: unspecified: group _root_
           item-32 at level 5: text: Alternatively, models can be programmatically downloaded using 
           item-33 at level 5: code: docling.utils.model_downloader.download_models()
           item-34 at level 5: text: .
-      item-35 at level 3: list_item: 
-        item-36 at level 4: inline: group group
-          item-37 at level 5: text: Also, you can use download-hf-re ... om HuggingFace by specifying repo id: 
-          item-38 at level 5: code: $ docling-tools models download- ... 256M-preview model from HuggingFace...
+      item-35 at level 3: list_item: Also, you can use download-hf-re ... rom HuggingFace by specifying repo id:
+        item-36 at level 4: code:             $ docling-tools mode ... 256M-preview model from HuggingFace...
