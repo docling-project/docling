@@ -2089,7 +2089,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     break
         return left or 0
 
-    def _get_start_value(self, numid: int, ilvl: int) -> int:
+    def _get_start_value(self, numid: int, ilvl: int, default: int = 1) -> int:
         """Read the start value of a numbering level.
 
         The ``w:startOverride`` of the numbering instance has priority over the
@@ -2111,7 +2111,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 val = start_element.get(self.XML_KEY)
                 if val is not None:
                     return int(val)
-        return 1
+        return default
 
     def _get_list_counter(self, numid: int, ilvl: int) -> int:
         """Get and increment the counter for a specific numId and ilvl combination."""
@@ -2196,14 +2196,115 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
         return ".".join(parts) + "."
 
+    def _sync_list_counters_for_heading(
+        self, numid: int, heading_ilevel: int, heading_counter: int
+    ) -> None:
+        """Expose a numbered heading's counter to list numbering templates.
+
+        Preserve deeper list counters: a heading between list items must not
+        restart them, except those whose template depends on this heading level
+        (e.g. "Tabell %1.%7"). A heading also marks the numId as started so the
+        first list item does not reset the shared numbering sequence.
+        """
+        self.list_counters[(numid, heading_ilevel)] = heading_counter
+
+        heading_placeholder = re.compile(rf"%{heading_ilevel + 1}(?!\d)")
+        for counter_numid, counter_ilevel in list(self.list_counters):
+            if counter_numid != numid or counter_ilevel <= heading_ilevel:
+                continue
+            counter_level = self._get_level_element(counter_numid, counter_ilevel)
+            lvl_text_element = (
+                counter_level.find("w:lvlText", namespaces=_OOXML_NAMESPACES)
+                if counter_level is not None
+                else None
+            )
+            lvl_text = (
+                lvl_text_element.get(self.XML_KEY)
+                if lvl_text_element is not None
+                else None
+            )
+            if lvl_text and heading_placeholder.search(lvl_text):
+                self.list_counters[(counter_numid, counter_ilevel)] = 0
+
+        self.started_numids.add(numid)
+
+    def _heading_list_key(self, numid: int) -> int:
+        """Key of the list whose counters a numbered heading shares.
+
+        Word counts the numbering instances (``w:num``) of one abstract
+        numbering definition as one list, so heading styles with different
+        numIds that point to the same ``w:abstractNumId`` share their counters.
+        An instance with ``w:lvlOverride`` elements restarts its own list.
+        """
+        num_element = self._get_num_element(numid)
+        if num_element is None:
+            return numid
+        abstract_id = num_element.find("w:abstractNumId", namespaces=_OOXML_NAMESPACES)
+        has_override = (
+            num_element.find("w:lvlOverride", namespaces=_OOXML_NAMESPACES) is not None
+        )
+        if abstract_id is None or has_override:
+            return numid
+        try:
+            # Negative: never equal to a numId.
+            return -1 - int(abstract_id.get(self.XML_KEY))
+        except (TypeError, ValueError):
+            return numid
+
+    def _get_num_element(self, numid: int) -> BaseOxmlElement | None:
+        for part in self.docx_obj.part.package.parts:
+            if "numbering" in part.partname:
+                return part.element.find(
+                    f".//w:num[@w:numId='{numid}']", namespaces=_OOXML_NAMESPACES
+                )
+        return None
+
     def _set_heading_counter(self, numid: int, ilvl: int, counter: int) -> None:
         """Store the counter of a numbered heading and clear the deeper levels."""
+        key_id = self._heading_list_key(numid)
         self.heading_counters = {
             key: value
             for key, value in self.heading_counters.items()
-            if key[0] != numid or key[1] < ilvl
+            if key[0] != key_id or key[1] < ilvl
         }
-        self.heading_counters[(numid, ilvl)] = counter
+        self.heading_counters[(key_id, ilvl)] = counter
+
+    def _get_heading_start(self, numid: int, ilvl: int) -> int:
+        """Start value of a heading level: 0 without ``w:start``, 1 if undefined."""
+        level = self._get_numbering_level(numid, ilvl)
+        return self._get_start_value(numid, ilvl, default=0 if level else 1)
+
+    def _advance_heading_counter(self, numid: int, ilvl: int) -> int:
+        """Count one numbered heading of a level and return its number.
+
+        A level without ``w:start`` starts at 0 (ECMA-376 Part 1, 17.9.25). A
+        shallower level that has no heading yet shows its start value and is
+        counted as started, so the next heading of that level follows it.
+        """
+        key_id = self._heading_list_key(numid)
+        for level in range(ilvl):
+            if (key_id, level) not in self.heading_counters:
+                self._set_heading_counter(
+                    numid, level, self._get_heading_start(numid, level)
+                )
+        counter = self.heading_counters.get((key_id, ilvl))
+        if counter is None:
+            counter = self._get_heading_start(numid, ilvl)
+        else:
+            counter += 1
+        self._set_heading_counter(numid, ilvl, counter)
+        return counter
+
+    def _build_dotted_heading_number(self, numid: int, ilvl: int) -> str:
+        """Join the counters of level 0 to ``ilvl``: ``1.0.2``."""
+        key_id = self._heading_list_key(numid)
+        parts = []
+        for level in range(ilvl + 1):
+            counter = self.heading_counters.get((key_id, level))
+            if counter is None:
+                counter = self._get_heading_start(numid, level)
+            parts.append(str(counter))
+        return ".".join(parts)
 
     def _build_heading_marker(self, numid: int, ilvl: int) -> str | None:
         """Return the heading number that the ``w:lvlText`` of the level gives.
@@ -2244,15 +2345,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         if only_separators and all_levels_in_order and all_decimal:
             return None
 
+        key_id = self._heading_list_key(numid)
+
         def _level_number(match: re.Match[str]) -> str:
             level = int(match.group(1)) - 1
             if num_fmts[level] in _HIDDEN_NUMBERING_FORMATS:
                 return ""
             # A level with no heading under the current parent heading shows
             # its start value.
-            counter = self.heading_counters.get((numid, level))
+            counter = self.heading_counters.get((key_id, level))
             if counter is None:
-                counter = self._get_start_value(numid, level)
+                counter = self._get_heading_start(numid, level)
             return _format_enum_counter(counter, num_fmts[level])
 
         return _LEVEL_PLACEHOLDER.sub(_level_number, lvl_text).strip()
@@ -3556,6 +3659,15 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         )
         p_style_id, p_level = self._get_label_and_level(paragraph)
         if not text and "Heading" in p_style_id:
+            # An empty numbered heading still takes its number in Word.
+            empty_numid, empty_ilvl = self._get_numId_and_ilvl(paragraph)
+            if empty_numid and self._is_numbered_heading(paragraph):
+                empty_counter = self._advance_heading_counter(
+                    empty_numid, empty_ilvl or 0
+                )
+                self._sync_list_counters_for_heading(
+                    empty_numid, empty_ilvl or 0, empty_counter
+                )
             return elem_ref
 
         numid, ilevel = self._get_numId_and_ilvl(paragraph)
@@ -3831,6 +3943,33 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         return elem_ref
 
+    def _legacy_numbered_heading_text(self, add_level: int, text: str) -> str:
+        """Number a heading with per-level counters (no numbering definition)."""
+        if add_level in self.numbered_headers:
+            self.numbered_headers[add_level] += 1
+        else:
+            self.numbered_headers[add_level] = 1
+        text = f"{self.numbered_headers[add_level]} {text}"
+
+        # Reset deeper levels
+        next_level = add_level + 1
+        while next_level in self.numbered_headers:
+            self.numbered_headers[next_level] = 0
+            next_level += 1
+
+        # Scan upper levels
+        previous_level = add_level - 1
+        while previous_level in self.numbered_headers:
+            # MSWord convention: no empty sublevels
+            # I.e., sub-sub section (2.0.1) without a sub-section (2.1)
+            # is processed as 2.1.1
+            if self.numbered_headers[previous_level] == 0:
+                self.numbered_headers[previous_level] += 1
+
+            text = f"{self.numbered_headers[previous_level]}.{text}"
+            previous_level -= 1
+        return text
+
     def _add_heading(
         self,
         doc: DoclingDocument,
@@ -3873,70 +4012,24 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
 
         if is_numbered_style:
             unnumbered_text = text
-            if add_level in self.numbered_headers:
-                self.numbered_headers[add_level] += 1
+            heading_counter = 0
+            if numid:
+                # Count with the numbering definition, as Word does.
+                heading_counter = self._advance_heading_counter(numid, ilevel or 0)
+                # Counters joined with dots, unless w:lvlText gives the number.
+                text = f"{self._build_dotted_heading_number(numid, ilevel or 0)} {text}"
             else:
-                self.numbered_headers[add_level] = 1
-            text = f"{self.numbered_headers[add_level]} {text}"
-
-            # Reset deeper levels
-            next_level = add_level + 1
-            while next_level in self.numbered_headers:
-                self.numbered_headers[next_level] = 0
-                next_level += 1
-
-            # Scan upper levels
-            previous_level = add_level - 1
-            while previous_level in self.numbered_headers:
-                # MSWord convention: no empty sublevels
-                # I.e., sub-sub section (2.0.1) without a sub-section (2.1)
-                # is processed as 2.1.1
-                if self.numbered_headers[previous_level] == 0:
-                    self.numbered_headers[previous_level] += 1
-
-                text = f"{self.numbered_headers[previous_level]}.{text}"
-                previous_level -= 1
+                text = self._legacy_numbered_heading_text(add_level, text)
 
             # Make the heading counter available to numbering templates that
-            # reference this same numId, such as "Table %1.%7". Preserve deeper
-            # list counters: a heading between list items must not restart them.
+            # reference this same numId, such as "Table %1.%7".
             if numid is not None:
                 heading_ilevel = ilevel if ilevel is not None else 0
-                self.list_counters[(numid, heading_ilevel)] = self.numbered_headers[
-                    add_level
-                ]
-
-                # Restart deeper counters whose numbering templates depend on
-                # this heading level (e.g. "Tabell %1.%7"). Unrelated list
-                # counters sharing the same numId should retain their state.
-                heading_placeholder = re.compile(rf"%{heading_ilevel + 1}(?!\d)")
-                for counter_numid, counter_ilevel in list(self.list_counters):
-                    if counter_numid != numid or counter_ilevel <= heading_ilevel:
-                        continue
-                    counter_level = self._get_level_element(
-                        counter_numid, counter_ilevel
-                    )
-                    lvl_text_element = (
-                        counter_level.find("w:lvlText", namespaces=_OOXML_NAMESPACES)
-                        if counter_level is not None
-                        else None
-                    )
-                    lvl_text = (
-                        lvl_text_element.get(self.XML_KEY)
-                        if lvl_text_element is not None
-                        else None
-                    )
-                    if lvl_text and heading_placeholder.search(lvl_text):
-                        self.list_counters[(counter_numid, counter_ilevel)] = 0
-
-                # A heading may seed a counter used by a later list template
-                # with the same numId (e.g. "Tabell %1.%7"). Don't let the
-                # first list item reset that shared numbering sequence.
-                self.started_numids.add(numid)
-
-                self._set_heading_counter(
-                    numid, heading_ilevel, self.numbered_headers[add_level]
+                self._sync_list_counters_for_heading(
+                    numid, heading_ilevel, heading_counter
                 )
+
+                self._set_heading_counter(numid, heading_ilevel, heading_counter)
                 # Use the number from the w:lvlText of the level when it gives one.
                 marker = self._build_heading_marker(numid, heading_ilevel)
                 if marker is not None:

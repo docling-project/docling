@@ -21,13 +21,15 @@ def _numbered_headings_docx(
     levels: list[tuple[str, str | None]],
     headings: list[tuple[str, int]],
     starts: dict[int, int] | None = None,
+    second_num_id: int | None = None,
 ):
     """Build a document whose heading styles use one numbering definition.
 
     ``levels`` gives the ``(w:numFmt, w:lvlText)`` of each numbering level, from
     level 0. A ``w:lvlText`` of ``None`` leaves out the element. The style ``Heading N`` uses level ``N - 1``, as in a Word document
     with numbered headings. ``starts`` maps a level to its ``w:start``, which is
-    1 by default. ``headings`` are ``(text, heading level)`` pairs. A heading
+    1 by default. With ``second_num_id``, the styles of the levels after level 0
+    use a second ``w:num`` of the same abstract definition. ``headings`` are ``(text, heading level)`` pairs. A heading
     level of 0 gives a paragraph without a heading style.
     """
     starts = starts or {}
@@ -53,11 +55,20 @@ def _numbered_headings_docx(
             '<w:abstractNumId w:val="90"/></w:num>'
         )
     )
+    if second_num_id is not None:
+        numbering.append(
+            parse_xml(
+                f'<w:num {nsdecls("w")} w:numId="{second_num_id}">'
+                '<w:abstractNumId w:val="90"/></w:num>'
+            )
+        )
     for ilvl in range(len(levels)):
         style = document.styles[f"Heading {ilvl + 1}"]
         num_pr = style.element.get_or_add_pPr().get_or_add_numPr()
         num_pr.get_or_add_ilvl().val = ilvl
-        num_pr.get_or_add_numId().val = _NUM_ID
+        num_pr.get_or_add_numId().val = (
+            second_num_id if second_num_id is not None and ilvl else _NUM_ID
+        )
     for text, heading_level in headings:
         if heading_level:
             document.add_heading(text, level=heading_level)
@@ -311,3 +322,119 @@ def test_heading_without_a_number_stays_between_template_numbers(tmp_path):
     doc = _convert_docx(document, tmp_path)
 
     assert _heading_texts(doc) == ["1.1.1 Purpose", "Note", "1.1.2 Scope"]
+
+
+def _drop_start(document, ilvl: int) -> None:
+    """Remove the ``w:start`` of a level of the numbering definition."""
+    numbering = document.part.numbering_part.element
+    for abstract in numbering.findall(qn("w:abstractNum")):
+        if abstract.get(qn("w:abstractNumId")) != "90":
+            continue
+        for lvl in abstract.findall(qn("w:lvl")):
+            if lvl.get(qn("w:ilvl")) == str(ilvl):
+                for start in lvl.findall(qn("w:start")):
+                    lvl.remove(start)
+
+
+def test_heading_level_without_start_begins_at_zero(tmp_path):
+    """A level without ``w:start`` starts at 0 (ECMA-376 Part 1, 17.9.25)."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2")],
+        [("Chapter", 1), ("Section zero", 2), ("Section one", 2)],
+    )
+    _drop_start(document, 1)
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.0 Section zero", "1.1 Section one"]
+
+
+def test_empty_numbered_heading_still_takes_its_number(tmp_path):
+    """An empty numbered heading is counted, but is not added to the document."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("", 2), ("Second section", 2), ("Clause", 3)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == [
+        "1 Chapter",
+        "1.2 Second section",
+        "1.2.1 Clause",
+    ]
+
+
+def test_skipped_heading_level_shows_its_start_value(tmp_path):
+    """Heading 1 followed by Heading 3 shows the start value of level 2."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("Clause under a skipped level", 3)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.1.1 Clause under a skipped level"]
+
+
+def test_heading_after_a_skipped_level_follows_the_start_value(tmp_path):
+    """The skipped level counts as started: the next Heading 2 is 1.2."""
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+        [("Chapter", 1), ("Deep clause", 3), ("Section", 2)],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 Chapter", "1.1.1 Deep clause", "1.2 Section"]
+
+
+def test_empty_numbered_heading_syncs_caption_numbering(tmp_path):
+    """An empty heading moves the chapter number used by a caption template.
+
+    Level 1 is a caption template, ``Table %1.%2``, that shares the numId of the
+    headings. The empty second ``Heading 1`` still takes number 2, so a caption
+    right after it is ``Table 2.1``, and the caption counter restarts.
+    """
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "Table %1.%2")],
+        [("First chapter", 1)],
+    )
+    document.add_paragraph("First caption", style="Caption")
+    document.add_heading("", level=1)
+    document.add_paragraph("Second caption", style="Caption")
+    document.add_heading("Third chapter", level=1)
+    for paragraph in document.paragraphs:
+        if paragraph.style.name == "Caption":
+            num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+            num_pr.get_or_add_ilvl().val = 1
+            num_pr.get_or_add_numId().val = _NUM_ID
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == ["1 First chapter", "3 Third chapter"]
+    captions = [item.text for item in doc.texts if "caption" in item.text]
+    assert captions == ["Table 1.1 First caption", "Table 2.1 Second caption"]
+
+
+def test_heading_styles_with_two_numids_share_one_abstract_numbering(tmp_path):
+    """Heading styles on two numIds of one definition follow the same chapter.
+
+    Word counts the ``w:num`` elements of one ``w:abstractNum`` as one list, so
+    Heading 2 on a second numId still numbers under the chapter of Heading 1.
+    """
+    document = _numbered_headings_docx(
+        [("decimal", "%1"), ("decimal", "%1.%2")],
+        [("Deck", 1), ("Mooring", 2), ("Engine", 1), ("Fuel", 2), ("Pump", 2)],
+        second_num_id=92,
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    assert _heading_texts(doc) == [
+        "1 Deck",
+        "1.1 Mooring",
+        "2 Engine",
+        "2.1 Fuel",
+        "2.2 Pump",
+    ]

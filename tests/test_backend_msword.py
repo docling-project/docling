@@ -1554,7 +1554,7 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
         ilevel=0,
     )
 
-    assert backend.numbered_headers[1] == 1
+    assert backend.heading_counters[(200, 0)] == 1
     assert backend.list_counters[(200, 0)] == 1
 
     backend._add_heading(
@@ -1566,7 +1566,7 @@ def test_numbered_heading_syncs_list_counter(docx_paths, monkeypatch):
         ilevel=0,
     )
 
-    assert backend.numbered_headers[1] == 2
+    assert backend.heading_counters[(200, 0)] == 2
     assert backend.list_counters[(200, 0)] == 2
 
     # A table-title numbering template can refer to the chapter counter

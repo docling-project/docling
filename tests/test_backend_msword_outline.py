@@ -370,8 +370,8 @@ def test_empty_headings_preserve_parent_chunk_headings_and_list(tmp_path: Path):
     assert list_items[0].parent == list_items[1].parent
 
 
-def test_empty_numbered_headings_do_not_advance_numbering(tmp_path: Path):
-    """Empty numbered headings do not advance heading counters."""
+def test_empty_numbered_headings_still_advance_numbering(tmp_path: Path):
+    """Empty numbered headings take a number in Word, so later ones are shifted."""
     doc = Document()
     num_id = _add_decimal_numbering(doc, 90)
     for text in ("First", "", "   ", "Second"):
@@ -384,4 +384,4 @@ def test_empty_numbered_headings_do_not_advance_numbering(tmp_path: Path):
     converter = DocumentConverter(allowed_formats=[InputFormat.DOCX])
     converted = converter.convert(docx_path).document
     headers = [item for item in converted.texts if isinstance(item, SectionHeaderItem)]
-    assert [h.text for h in headers] == ["1 First", "2 Second"]
+    assert [h.text for h in headers] == ["1 First", "4 Second"]
