@@ -1,10 +1,16 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
+from PIL import Image
+from pydantic import ValidationError
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.pipeline_options import RapidOcrOptions
@@ -106,3 +112,95 @@ def test_rapidocr_pins_explicit_model_paths(
     assert params["Rec.model_path"] is not None
     assert "Det.lang_type" not in params
     assert "Rec.lang_type" not in params
+
+
+@pytest.mark.parametrize(
+    ("num_workers", "threads_per_worker"), [(1, 4), (2, 2), (3, 1), (8, 1)]
+)
+def test_rapidocr_workers_share_the_thread_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    num_workers: int,
+    threads_per_worker: int,
+):
+    params = _capture_params(
+        monkeypatch, RapidOcrOptions(num_workers=num_workers), tmp_path
+    )
+    key = "EngineConfig.onnxruntime.intra_op_num_threads"
+    assert params[key] == threads_per_worker
+
+
+def test_rapidocr_num_workers_must_be_positive():
+    with pytest.raises(ValidationError, match="greater than or equal to 1"):
+        RapidOcrOptions(num_workers=0)
+
+
+def _model_with_fake_readers(
+    monkeypatch: pytest.MonkeyPatch, num_workers: int, device: str = "cpu"
+) -> tuple[RapidOcrModel, list]:
+    import rapidocr
+
+    readers: list = []
+
+    class FakeRapidOCR:
+        def __init__(self, *, params):
+            self.busy = threading.Lock()
+            self.loaded: list[str] = []
+            readers.append(self)
+
+        def _load_det_model(self):
+            self.loaded.append("det")
+
+        def _load_cls_model(self):
+            self.loaded.append("cls")
+
+        def _load_rec_model(self):
+            self.loaded.append("rec")
+
+        def __call__(self, image, **kwargs):
+            assert self.busy.acquire(blocking=False), "reader used by two threads"
+            try:
+                all_reading.wait()
+            finally:
+                self.busy.release()
+            text = str(image[0, 0, 0])
+            box = [[0, 0], [1, 0], [1, 1], [0, 1]]
+            return SimpleNamespace(boxes=np.array([box]), txts=(text,), scores=(1.0,))
+
+    all_reading = threading.Barrier(num_workers, timeout=30)
+    monkeypatch.setattr(rapidocr, "RapidOCR", FakeRapidOCR)
+    monkeypatch.setattr(
+        "docling.models.stages.ocr.rapid_ocr_model.decide_device", lambda _: device
+    )
+    model = RapidOcrModel(
+        enabled=True,
+        artifacts_path=None,
+        options=RapidOcrOptions(num_workers=num_workers),
+        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+    )
+    return model, readers
+
+
+def test_rapidocr_workers_use_separate_readers(monkeypatch: pytest.MonkeyPatch):
+    model, readers = _model_with_fake_readers(monkeypatch, num_workers=4)
+    assert model.num_workers == 4
+    # The models are loaded up front, so that workers do not download them at once.
+    assert [reader.loaded for reader in readers] == [["det", "cls", "rec"]]
+
+    images = [Image.new("RGB", (4, 4), (value,) * 3) for value in range(20)]
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        lines = list(executor.map(model._read, images))
+
+    assert [line[0][1] for line in lines] == [str(value) for value in range(20)]
+    assert len(readers) == 4
+
+
+def test_rapidocr_ignores_num_workers_on_cuda(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    model, readers = _model_with_fake_readers(
+        monkeypatch, num_workers=4, device="cuda:0"
+    )
+    assert model.num_workers == 1
+    assert len(readers) == 1
+    assert "num_workers is only used on the CPU" in caplog.text

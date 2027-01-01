@@ -178,6 +178,10 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     # Whether the engine can run several languages at once
     multiple_languages: ClassVar[bool] = False
 
+    # How many threads may call the model at the same time, each with its own pages.
+    # `StandardPdfPipeline` starts this many OCR workers for a document.
+    num_workers: int = 1
+
     def __init__(
         self,
         *,

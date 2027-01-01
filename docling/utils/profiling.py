@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import threading
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -13,6 +14,10 @@ from docling.datamodel.settings import settings
 
 if TYPE_CHECKING:
     from docling.datamodel.document import ConversionResult
+
+
+# Several OCR workers can record under the same key at the same time
+_timings_lock = threading.Lock()
 
 
 class ProfilingScope(str, Enum):
@@ -50,24 +55,26 @@ class TimeRecorder:
         scope: ProfilingScope = ProfilingScope.PAGE,
     ):
         if settings.debug.profile_pipeline_timings:
-            if key not in conv_res.timings:
-                conv_res.timings[key] = ProfilingItem(scope=scope)
+            with _timings_lock:
+                if key not in conv_res.timings:
+                    conv_res.timings[key] = ProfilingItem(scope=scope)
             self.conv_res = conv_res
             self.key = key
 
     def __enter__(self):
         if settings.debug.profile_pipeline_timings:
             self.start = time.monotonic()
-            self.conv_res.timings[self.key].start_timestamps.append(
-                datetime.now(timezone.utc)
-            )
+            self.start_timestamp = datetime.now(timezone.utc)
         return self
 
     def __exit__(self, *args):
         if settings.debug.profile_pipeline_timings:
             elapsed = time.monotonic() - self.start
-            self.conv_res.timings[self.key].times.append(elapsed)
-            self.conv_res.timings[self.key].count += 1
+            with _timings_lock:
+                item = self.conv_res.timings[self.key]
+                item.start_timestamps.append(self.start_timestamp)
+                item.times.append(elapsed)
+                item.count += 1
 
 
 class TimeIntervalRecorder:

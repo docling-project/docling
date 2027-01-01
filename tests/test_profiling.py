@@ -9,6 +9,8 @@ be inert when profiling is off, and must enforce their interval state machine
 when it is on.
 """
 
+import threading
+
 import pytest
 
 from docling.datamodel.settings import settings
@@ -75,6 +77,31 @@ def test_time_recorder_accumulates_across_reuse_of_one_key(profiling_enabled):
     assert len(item.times) == 3
     # The item is created once and reused, not replaced per invocation.
     assert len(item.start_timestamps) == 3
+
+
+def test_time_recorder_keeps_samples_aligned_across_threads(profiling_enabled):
+    """Parallel OCR workers record under one key and may finish in any order."""
+    conv_res = _StubConversionResult()
+    second_done = threading.Event()
+
+    first = TimeRecorder(conv_res, "ocr")
+    with first:
+
+        def record_second() -> None:
+            with TimeRecorder(conv_res, "ocr"):
+                pass
+            second_done.set()
+
+        worker = threading.Thread(target=record_second)
+        worker.start()
+        assert second_done.wait(timeout=10)
+        worker.join()
+
+    item = conv_res.timings["ocr"]
+    assert item.count == 2
+    # The second sample ended first, so its start and duration both come first.
+    assert item.start_timestamps[0] > item.start_timestamps[1]
+    assert item.times[0] < item.times[1]
 
 
 def test_time_recorder_defaults_to_page_scope(profiling_enabled):
