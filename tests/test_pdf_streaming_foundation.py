@@ -314,3 +314,37 @@ def test_threaded_layout_vlm_finalizes_pages_with_absolute_numbers(
         (page.image is not None) is generate_page_images
         for page in document.pages.values()
     )
+
+
+def test_standard_pipeline_timeout_releases_unfinished_pages() -> None:
+    """Pages still in the pipeline when a document times out are unloaded."""
+    page_count = 20
+    tracker = _BackendTracker()
+    backend = _StreamingBackend(list(range(1, page_count + 1)), tracker)
+    pipeline = StandardPdfPipeline.__new__(StandardPdfPipeline)
+    pipeline._run_seq = itertools.count(1)
+    pipeline.keep_images = False
+    pipeline.keep_backend = False
+    pipeline.pipeline_options = SimpleNamespace(
+        heading_hierarchy_options=SimpleNamespace(enabled=False, use_bookmarks=False),
+        document_timeout=0.2,
+        stage_shutdown_timeout_seconds=1.0,
+        generate_parsed_pages=False,
+        max_pages_in_flight=None,
+        ocr_batch_size=4,
+        layout_batch_size=4,
+        table_batch_size=4,
+    )
+
+    def _make_slow_context(self) -> RunContext:
+        ctx = _make_run_context(self._release_page_resources)
+        ctx.first_stage.model = lambda conv_res, pages: time.sleep(0.5) or pages
+        return ctx
+
+    pipeline._create_run_ctx = MethodType(_make_slow_context, pipeline)
+    conv_res = _make_conversion_result(backend, page_count)
+
+    pipeline._build_document(conv_res)
+
+    assert len(conv_res.pages) < page_count
+    assert tracker.live == 0

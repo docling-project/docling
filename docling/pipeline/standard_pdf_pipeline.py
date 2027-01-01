@@ -92,6 +92,7 @@ from docling.models.stages.script_position.script_position_model import (
     ScriptPositionModel,
 )
 from docling.pipeline.base_pipeline import (
+    BasePipeline,
     ConvertPipeline,
     get_expected_page_nos,
 )
@@ -1128,6 +1129,11 @@ class StandardPdfPipeline(ConvertPipeline):
                     run_id,
                     shutdown_timeout,
                 )
+            # _unload() only sees the finished pages kept in conv_res.pages
+            finished = {page.page_no for page in proc.pages}
+            for page_no, page in page_by_no.items():
+                if page_no not in finished:
+                    BasePipeline._release_page_resources(page)
 
         conv_res._progress.fail_unfinished_pages(
             expected_page_nos, total_pages=total_pages
