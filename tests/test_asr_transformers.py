@@ -180,3 +180,25 @@ def test_other_transformers_models_keep_text_without_segment_timestamps(
         ("recognized speech", 0.0, 2.5)
     ]
     asr_pipeline.assert_called_once_with("sample.wav")
+
+
+def test_audio_duration_seconds_passes_timeout_and_handles_timeout_expired(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import subprocess
+
+    from docling.pipeline.asr_transcriber import _audio_duration_seconds
+
+    captured: dict[str, object] = {}
+
+    def fake_run(*args, **kwargs):
+        captured.update(kwargs)
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr("docling.pipeline.asr_transcriber.subprocess.run", fake_run)
+
+    with pytest.raises(TimeoutError, match="ffprobe timed out"):
+        _audio_duration_seconds(Path("sample.wav"))
+
+    assert isinstance(captured.get("timeout"), (int, float))
+    assert captured["timeout"] > 0

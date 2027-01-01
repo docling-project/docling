@@ -193,23 +193,34 @@ def _resolve_asr_artifacts(artifacts_path: Path, repo_id: str) -> Path:
     )
 
 
-def _audio_duration_seconds(fpath: Path) -> float:
+_FFPROBE_TIMEOUT_SECONDS: Final[float] = 30.0
+
+
+def _audio_duration_seconds(
+    fpath: Path, timeout: float = _FFPROBE_TIMEOUT_SECONDS
+) -> float:
     """Read audio duration for ASR models that return text without timestamps."""
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "json",
-            str(fpath),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(fpath),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(
+            f"ffprobe timed out after {timeout}s while reading duration of {fpath}"
+        ) from exc
     return float(json.loads(result.stdout)["format"]["duration"])
 
 
