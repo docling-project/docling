@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 import importlib.util
 import zipfile
 from io import BytesIO
@@ -411,6 +412,17 @@ def test_guess_format_markdown_extension(tmp_path):
     dci = _DocumentConversionInput(path_or_stream_iterator=[])
 
     assert dci._guess_format(markdown_path) is InputFormat.MD
+
+
+@pytest.mark.parametrize(
+    "name", ["./notes.md", "../docs/notes.md", ".cache/notes.md", ".notes.md"]
+)
+def test_guess_format_stream_name_with_leading_dot(name):
+    # A stream name keeps its extension when it starts with a dot, as a Path does.
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    stream = DocumentStream(name=name, stream=BytesIO(b"# Title\n"))
+
+    assert dci._guess_format(stream) is InputFormat.MD
 
 
 _HTML_PAST_SNIFF_WINDOW = (
@@ -1020,6 +1032,49 @@ def test_guess_format(tmp_path):
     assert dci._guess_format(doc_path) == InputFormat.JSON_DOCLING
 
 
+@pytest.mark.parametrize(
+    ("encoding", "bom"),
+    [("utf-16-le", codecs.BOM_UTF16_LE), ("utf-16-be", codecs.BOM_UTF16_BE)],
+)
+@pytest.mark.parametrize("from_stream", [False, True])
+def test_utf16_xml_with_bom_converts_from_path_and_stream(
+    tmp_path: Path, encoding: str, bom: bytes, from_stream: bool
+) -> None:
+    prefix = (
+        '<?xml version="1.0" encoding="UTF-16"?>'
+        '<!DOCTYPE article SYSTEM "JATS-journalpublishing1-3.dtd">'
+        "<article><front><article-meta><title-group><article-title>Étude</article-title>"
+        "</title-group></article-meta></front><body><!--"
+    )
+    # End the detection sample between the two surrogates of the emoji.
+    prefix = prefix.ljust((_CONTENT_SNIFF_BYTES - len(bom)) // 2 - 1)
+    xml = prefix + "🌐--><p>Résultats préliminaires.</p></body></article>"
+    content = bom + xml.encode(encoding)
+    path = tmp_path / "article.nxml"
+    if from_stream:
+        source: Path | DocumentStream = DocumentStream(
+            name=path.name, stream=BytesIO(content)
+        )
+    else:
+        path.write_bytes(content)
+        source = path
+    converter = DocumentConverter(allowed_formats=[InputFormat.XML_JATS])
+
+    result = converter.convert(source)
+    assert result.status == ConversionStatus.SUCCESS
+    assert result.input.format == InputFormat.XML_JATS
+    assert "Résultats préliminaires." in result.document.export_to_markdown()
+
+
+def test_utf16_xml_example_in_text_file_stays_markdown() -> None:
+    content = '<?xml version="1.0" encoding="UTF-16"?>\n<note>Example</note>'
+    stream = DocumentStream(name="notes.txt", stream=BytesIO(content.encode("utf-16")))
+    result = DocumentConverter(allowed_formats=[InputFormat.MD]).convert(stream)
+
+    assert result.input.format == InputFormat.MD
+    assert "Example" in result.document.export_to_markdown()
+
+
 def test_guess_format_xml_with_undecodable_head(tmp_path):
     """XML whose sniffed head is not valid UTF-8 must still be detected (#1762).
 
@@ -1059,6 +1114,57 @@ def test_guess_format_xml_with_undecodable_head(tmp_path):
     doc_path = temp_dir / "doclang_split.xml"
     doc_path.write_bytes(split_utf8)
     assert dci._guess_format(doc_path) == InputFormat.XML_DOCLANG
+
+
+@pytest.mark.parametrize(
+    ("source", "name", "expected"),
+    [
+        ("pdf/sources/multi_page.pdf", "upload", InputFormat.PDF),
+        ("docx/sources/word_sample.docx", "upload", InputFormat.DOCX),
+        ("html/sources/example_01.html", "upload", InputFormat.HTML),
+        ("epub/sources/epub_purvis_poetry.epub", None, InputFormat.EPUB),
+        ("uspto/sources/ipa20110039701.xml", None, InputFormat.XML_USPTO),
+        ("jats/sources/elife-56337.nxml", None, InputFormat.XML_JATS),
+    ],
+)
+def test_guess_format_stream_not_at_start(source, name, expected):
+    """A stream is sniffed from its start, wherever its position is.
+
+    The backends read a stream from position 0, so a stream that was just
+    written to, or one that an earlier conversion left at its end, must get
+    the same format as a rewound one.
+    """
+    dci = _DocumentConversionInput(path_or_stream_iterator=[])
+    path = Path("./tests/data") / source
+    data = path.read_bytes()
+    stream = BytesIO()
+    stream.write(data)  # left at the end, as after writing a download
+    doc_stream = DocumentStream(name=name or path.name, stream=stream)
+
+    assert dci._guess_format(doc_stream) == expected
+    assert stream.tell() == 0
+
+    stream.seek(len(data) // 2)  # partially read
+    assert dci._guess_format(doc_stream) == expected
+    assert stream.tell() == 0
+
+
+def test_convert_same_stream_twice():
+    """Converting a DocumentStream again gives the same single result."""
+    path = Path("./tests/data/epub/sources/epub_purvis_poetry.epub")
+    doc_stream = DocumentStream(name=path.name, stream=BytesIO(path.read_bytes()))
+    converter = DocumentConverter(allowed_formats=[InputFormat.EPUB])
+
+    first = list(converter.convert_all([doc_stream], raises_on_error=False))
+    second = list(converter.convert_all([doc_stream], raises_on_error=False))
+
+    assert len(first) == len(second) == 1
+    assert first[0].status == second[0].status == ConversionStatus.SUCCESS
+    assert second[0].input.file.name == path.name
+    assert (
+        second[0].document.export_to_markdown()
+        == first[0].document.export_to_markdown()
+    )
 
 
 def _make_input_doc(path):

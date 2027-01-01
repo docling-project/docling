@@ -144,6 +144,9 @@ class TestSanitizeTextHyphenation:
             (["the veri-", "fication step"], "the verification step"),
             # Uppercase hyphenation continues in uppercase, so the hyphen is a break.
             (["INFOR-", "MATION"], "INFORMATION"),
+            # A mixed-case word split before a capital is still a break.
+            (["Table-", "Former"], "TableFormer"),
+            (["Java-", "Script"], "JavaScript"),
         ],
     )
     def test_attached_hyphen_joins_split_word(self, model, lines, expected):
@@ -169,6 +172,20 @@ class TestSanitizeTextHyphenation:
             # Uppercase abbreviation + lowercase continuation is a real hyphen.
             (["the DNA-", "binding domain"], "the DNA-binding domain"),
             (["EØS-", "rettslige"], "EØS-rettslige"),
+            # Lowercase prefix + capitalized continuation is a real hyphen.
+            (
+                ["patients with non-", "Hodgkin lymphoma"],
+                "patients with non-Hodgkin lymphoma",
+            ),
+            (["the anti-", "American campaign"], "the anti-American campaign"),
+            (["before the pre-", "COVID period"], "before the pre-COVID period"),
+            # Trade-off: a lowerCamelCase word split at its capital also keeps
+            # the hyphen. Prefix + proper noun (non-Hodgkin) is far more common.
+            (["use the get-", "Value method"], "use the get-Value method"),
+            # A vowel sign ends the word: Hindi, Bengali and Telugu compounds.
+            (["वह कभी-", "कभी आता है"], "वह कभी-कभी आता है"),
+            (["উত্তর-পশ্চিমী-", "দক্ষিণ"], "উত্তর-পশ্চিমী-দক্ষিণ"),
+            (["ఆయన కవి-", "పండితుడు"], "ఆయన కవి-పండితుడు"),
         ],
     )
     def test_attached_hyphen_belonging_to_word_is_kept(self, model, lines, expected):
@@ -195,6 +212,8 @@ class TestSanitizeTextHyphenation:
             ),
             # Wrapped negative number: the sign must survive.
             (["cost is -", "5.00 USD"], "cost is - 5.00 USD"),
+            # Separator dash after a word that ends with a vowel sign.
+            (["दिल्ली -", "भारत"], "दिल्ली - भारत"),
         ],
     )
     def test_detached_hyphen_is_preserved(self, model, lines, expected):

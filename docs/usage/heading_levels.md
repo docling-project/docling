@@ -33,7 +33,7 @@ On a paper with numbered sections, that turns a flat run of headings into (abrid
 
 ```text
 L1  TableFormer: Table Structure Understanding with Transformers.
-  L2  Abstract
+L1  Abstract
 L1  1. Introduction
 L1  4. The TableFormer model
   L2  4.1. Model architecture.
@@ -69,10 +69,12 @@ finds the heading "1.1 Definitions", and a truncated bookmark still finds its fu
 Two things are worth knowing about this pass:
 
 - Layout models sometimes classify a heading as a list item. When such an item matches a bookmark
-  confidently, it is **promoted** to a section header in place, keeping its text and position.
-  This is the only structural change the stage ever makes.
+  confidently, it is **promoted** to a section header, keeping its number, text and position. It
+  leaves its list, which is split at that place. Apart from the opt-in demotion described below,
+  this is the only structural change the stage makes.
 - Bookmarks that match nothing are simply dropped. A stale or partial outline can only add
-  correct levels, never take away the ones numbering and style would have found.
+  correct levels, never take away the ones numbering and style would have found. The opt-in
+  demotion described below is the exception.
 
 !!! note "Which backends supply bookmarks"
 
@@ -80,6 +82,46 @@ Two things are worth knowing about this pass:
     vertical position of each bookmark. An entry without a resolvable target page is matched by
     title alone, with a stricter similarity threshold to compensate. Backends with no embedded
     outline, image inputs among them, report nothing and the stage moves on to numbering.
+
+#### Demoting headings that a complete outline leaves out
+
+The layout model sometimes labels a line as a section header when it is not one: a running
+header, a bold lead-in, a theorem label. When the PDF has a complete outline, the outline already
+says which headings are real. Set `demote_unmatched_headings=True` to turn every detected heading
+that matches no bookmark into plain text in that case. Matched headings keep the bookmark level as
+usual, and standard unnumbered headings that outlines often skip (Abstract, Keywords,
+Acknowledgements, References, Bibliography, Appendix) are always kept, also when they are set with
+letter spacing (`A B S T R A C T`). A heading also counts as matched when its section number
+or its title belongs to a bookmark that matched no heading, because a bookmark title can differ
+from the printed heading (for example, unresolved LaTeX references in the bookmark) and a
+bookmark can point to another page.
+
+Many outlines are partial, so Docling demotes nothing unless the outline looks complete. All of
+these must be true:
+
+- the outline has more than one level (a flat outline usually lists only the chapters);
+- every detected heading with a dotted number, such as `2.1`, matches a bookmark;
+- at least half of the detected headings match a bookmark;
+- no two of the headings to demote share a heading-like style: larger than the body text, bold,
+  or set in a font face other than the body text's (this also catches bold and italic fonts whose
+  names carry no readable style, such as the TeX font `CMBX10`). A family of such headings usually
+  means that the outline omits a level. Without font names (OCR text, the pypdfium2 backend),
+  every heading counts as heading-like.
+
+These checks cannot prove that the outline is complete. A real heading still becomes text when it
+is the only one that the outline omits, or when the omitted headings are set like body text
+without a dotted number. The document title, which outlines seldom list, usually becomes text too.
+
+The option is off by default and never promotes body text. Its style check compares the headings
+with the body text, so with the option on the pipeline keeps all text lines of each page (not the
+characters or words) until the stage has run. You do not need `generate_parsed_pages=True`.
+
+```python
+pipeline_options.heading_hierarchy_options = HeadingHierarchyOptions(
+    enabled=True,
+    demote_unmatched_headings=True,
+)
+```
 
 ### Numbering
 
@@ -106,10 +148,12 @@ Dotted decimals share the `arabic` rank and sort by their depth, so `1.1` lands 
 `1.` and `1.1.1` one below that. If your documents follow a different convention, reorder the
 scheme names with `numbering_schemes` (highest level first).
 
-A lone `I.` is genuinely ambiguous — Roman one, or the ninth letter? Docling resolves it from the
-rest of the document: if unambiguous Roman markers (`II.`, `III.`) appear elsewhere it reads as
-Roman, if unambiguous letters (`B.`, `F.`) appear it reads as alpha, and with no evidence either
-way `I`/`i` default to Roman, which is the common legal case.
+A lone `I.` is genuinely ambiguous — Roman one, or the ninth letter? The markers around it decide
+first: `V.` after `IV.` is Roman five, and `I.` between `H.` and `J.` is the ninth letter, also in a
+document that has both Roman sections and lettered subsections. When they do not decide, Docling
+looks at the rest of the document: if unambiguous Roman markers (`II.`, `III.`) appear elsewhere it
+reads as Roman, if unambiguous letters (`B.`, `F.`) appear it reads as alpha, and with no evidence
+either way `I`/`i` default to Roman, which is the common legal case.
 
 #### Keywords in other languages
 
@@ -194,6 +238,24 @@ page. They are ranked by font size first and then — when `use_font_style` is o
 and letter case, so headings that share a size are still separated: bold above regular, upright
 above italic, all caps above mixed case.
 
+When the document also has numbered headings, the style rank of an unnumbered heading is not used
+as its level directly. Style and numbering each count their levels from 1, so style level 3 and
+numbering level 3 are not necessarily the same depth. Docling therefore compares the style of each
+unnumbered heading with the typical style of the numbered headings at each level:
+
+| The unnumbered heading is styled… | It gets… |
+| --------------------------------- | -------- |
+| like the numbered headings of one level | that level |
+| between the styles of two levels | the upper of the two, so the numbered headings after it nest below it |
+| more prominently than every numbered heading | the top level |
+| less prominently than every numbered heading | a level below the deepest numbered level |
+
+The numbered headings keep their levels. For example, a title set between `II. General Terms` and
+the `1.`, `2.`, `3.` sections that follow it gets the level of `II.`, so the sections nest below it
+and not beside it. This placement needs at least two numbered headings with a known style. A
+single numbered heading, such as `U.S. Citizens` read as the letter marker `U.`, does not set the
+scale for the others.
+
 Font size deserves a word of explanation. Docling measures a heading's size as the median height
 of the text cells under it, which is the height of the glyphs actually on that line rather than
 the declared point size. "Securing and protecting" therefore measures a couple of points taller
@@ -232,14 +294,18 @@ The third row is also where the ambiguity rule shows up: it is the `(ii)` that m
 Drop it and the lone `(i)` reads as the letter *i*, landing at the same level as `(a)`.
 
 The same compression applies to style: if every heading in a document is bold, weight adds no
-levels at all. Levels deeper than `max_level` (6 by default) are clamped.
+levels at all. In a document that mixes numbered and unnumbered headings, the unnumbered ones are
+placed on the numbering levels, as [Visual style](#visual-style) describes. Levels deeper than
+`max_level` (6 by default) are clamped.
 
 ## What the stage changes
 
 It rewrites `SectionHeaderItem.level`, and — only through a confident bookmark match — promotes a
-mis-classified list item to a section header. It never adds, removes or reorders anything else,
-and a heading for which no signal applies keeps the level it already had. Enable the stage on a
-document where nothing is recognizable and the output is exactly what you had before.
+mis-classified list item to a section header outside the list. With `demote_unmatched_headings`, it
+also turns headings that a complete outline does not list into text items. It never adds, removes or
+reorders anything else, and a heading for which no signal applies keeps the level it already had.
+Enable the stage on a document where nothing is recognizable and the output is exactly what you had
+before.
 
 ## Options
 
@@ -259,6 +325,7 @@ All of these live on `HeadingHierarchyOptions`, set as
 | `numbering_number_words` | `[]` | Extra number words that count as the enumerator after a keyword. |
 | `max_level` | `6` | Deepest level assigned; anything deeper is clamped. |
 | `bookmark_match_threshold` | `0.8` | Minimum title similarity (0–1) for a bookmark to claim a heading. Higher is stricter. |
+| `demote_unmatched_headings` | `False` | When the outline looks complete, demote headings that match no bookmark to text. |
 
 Signals can be switched off individually, which is worth doing when you know what your corpus
 looks like. Legal filings with immaculate numbering and erratic typography do better with
@@ -277,6 +344,8 @@ pipeline_options.heading_hierarchy_options = HeadingHierarchyOptions(
     The style fallback reads the text lines of the headings from the parsed PDF cells. The
     pipeline keeps only those lines until the heading-hierarchy stage has run, so you do not need
     `generate_parsed_pages=True`. Set it only if you want the full parsed pages in the result.
+    With `demote_unmatched_headings`, it keeps all text lines of each page instead, because the
+    demotion compares the headings with the body text.
 
 ## From the command line
 

@@ -708,6 +708,7 @@ class TestWhisperS2TOffline:
             with_tableformer=False,
             with_code_formula=False,
             with_picture_classifier=False,
+            with_form_field_classifier=False,
             with_rapidocr=False,
             whisper_s2t_models=["small.en", "large-v3"],
         )

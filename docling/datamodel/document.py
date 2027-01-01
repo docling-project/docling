@@ -8,9 +8,8 @@ import logging
 import platform
 import re
 import sys
-import tarfile
 import zipfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from datetime import datetime
 from enum import Enum
 from io import BytesIO
@@ -80,6 +79,7 @@ from docling.datamodel.base_models import (
 from docling.datamodel.progress import ProgressReporter
 from docling.datamodel.settings import DocumentLimits
 from docling.exceptions import DocumentLoadError
+from docling.utils.mediawiki_input import is_wikitext_name, probe_mediawiki_input
 from docling.utils.pdf_outline import _PdfOutlineItem
 from docling.utils.profiling import ProfilingItem
 from docling.utils.utils import create_file_hash, safe_version
@@ -779,7 +779,7 @@ class _DocumentConversionInput(BaseModel):
             else:
                 obj = item
                 backend_input = item
-            format = self._guess_format(obj)
+            format = self._guess_format(obj, format_options)
             if format is None:
                 path_or_stream = obj if isinstance(obj, Path) else obj.stream
                 try:
@@ -878,7 +878,9 @@ class _DocumentConversionInput(BaseModel):
                                     name=member_name,
                                     stream=BytesIO(member_content),
                                 )
-                                member_format = self._guess_format(member)
+                                member_format = self._guess_format(
+                                    member, format_options
+                                )
                                 option = format_options.get(member_format)
                                 member_backend = (
                                     option.backend
@@ -940,7 +942,9 @@ class _DocumentConversionInput(BaseModel):
         file_size: int = 0,
         rejection: Optional[InputRejection] = None,
     ) -> InputDocument:
-        guessed_format = self._guess_format(DocumentStream(name=name, stream=BytesIO()))
+        guessed_format = self._guess_format(
+            DocumentStream(name=name, stream=BytesIO()), format_options
+        )
         if guessed_format is None:
             guessed_format = next(iter(format_options.keys()))
 
@@ -986,7 +990,16 @@ class _DocumentConversionInput(BaseModel):
             return PurePath(source).name or source
         return resolve_remote_filename(http_url=http_url, response_headers={})
 
-    def _guess_format(self, obj: Union[Path, DocumentStream]) -> Optional[InputFormat]:
+    def _guess_format(
+        self,
+        obj: Union[Path, DocumentStream],
+        allowed_formats: Container[InputFormat] = frozenset(InputFormat),
+    ) -> Optional[InputFormat]:
+        mediawiki_allowed = InputFormat.MEDIAWIKI in allowed_formats
+        # Wikitext can contain byte sequences that match binary file signatures.
+        if mediawiki_allowed and is_wikitext_name(obj.name):
+            return InputFormat.MEDIAWIKI
+
         content = b""  # empty binary blob
         formats: list[InputFormat] = []
         obj_ext: Optional[str] = None
@@ -1035,14 +1048,14 @@ class _DocumentConversionInput(BaseModel):
                 return InputFormat.XML_DOCLANG
             if _DocumentConversionInput._has_dclx_extension(obj.name):
                 return InputFormat.DCLX
+            # Sniff the head of the document, not whatever follows the current
+            # position: the backends read a stream from its start, and a stream
+            # that was just written or already converted is left at its end.
+            obj.stream.seek(0)
             content = obj.stream.read(_CONTENT_SNIFF_BYTES)
             obj.stream.seek(0)
             mime = filetype.guess_mime(content)
-            obj_ext = (
-                obj.name.rsplit(".", 1)[-1]
-                if ("." in obj.name and not obj.name.startswith("."))
-                else ""
-            )
+            obj_ext = PurePath(obj.name).suffix[1:]
             if mime is None:
                 mime = _DocumentConversionInput._mime_from_extension(obj_ext.lower())
             if mime is not None and mime.lower() == "application/zip":
@@ -1065,14 +1078,27 @@ class _DocumentConversionInput(BaseModel):
 
         mime = _DocumentConversionInput._resolve_ole2_mime(mime, obj_ext)
 
-        if mime is not None and mime.lower() == "application/gzip":
-            if detected_mime := _DocumentConversionInput._detect_mets_gbs(obj):
-                mime = detected_mime
+        probe = probe_mediawiki_input(obj, mime, content, allowed_formats)
+        if probe.is_tar:
+            mime = self._detect_mets_gbs(obj) or mime
+        elif probe.mediawiki is not None:
+            return InputFormat.MEDIAWIKI
 
         if not mime or mime.lower() == "application/octet-stream":
             if detected_afp := _DocumentConversionInput._detect_afp(content):
                 mime = detected_afp
-        mime = mime or _DocumentConversionInput._detect_html_xhtml(content)
+        # Keep XML examples in plain-text files on the Markdown path.
+        markup_head = content
+        if (
+            content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+            and not content.startswith(codecs.BOM_UTF32_LE)
+            and (obj_ext or "").lower() not in FormatToExtensions[InputFormat.MD]
+        ):
+            # The markup probes match ASCII bytes. The sample may split a surrogate pair.
+            markup_head = content.decode("utf-16", errors="replace").encode("utf-8")
+        mime = mime or _DocumentConversionInput._detect_html_xhtml(markup_head)
+        if mime in {"application/xml", "application/xhtml+xml", "text/html"}:
+            content = markup_head
         mime = mime or _DocumentConversionInput._detect_latex(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_calendar(content, obj_ext)
         mime = mime or _DocumentConversionInput._detect_csv(content)
@@ -1191,11 +1217,8 @@ class _DocumentConversionInput(BaseModel):
         input_format: Optional[InputFormat] = None
 
         if mime in {"application/xml", "application/xhtml+xml"}:
-            # ``content`` is a truncated head of the document (see _guess_format),
-            # so it can end mid-codepoint even for well-formed UTF-8, and an XML
-            # document may legitimately declare a non-UTF-8 encoding. Every marker
-            # matched below is ASCII, so replacing undecodable bytes cannot change
-            # the outcome -- while a strict decode would abort the whole batch.
+            # The prefix can end mid-character or use a legacy encoding.
+            # Replacement keeps the ASCII markers available for detection.
             content_str = content.decode("utf-8", errors="replace")
 
             if InputFormat.XML_XBRL in formats and (
@@ -1328,15 +1351,7 @@ class _DocumentConversionInput(BaseModel):
     def _detect_html_xhtml(
         content: bytes,
     ) -> Optional[Literal["application/xhtml+xml", "application/xml", "text/html"]]:
-        """Guess the mime type of an XHTML, HTML, or XML file from its content.
-
-        Args:
-            content: A short piece of a document from its beginning.
-
-        Returns:
-            The mime type of an XHTML, HTML, or XML file, or None if the content does
-              not match any of these formats.
-        """
+        """Detect XHTML, HTML, or XML from the start of a document."""
         content_str = content.decode("ascii", errors="ignore").lower()
         # Remove XML comments
         content_str = re.sub(r"<!--(.*?)-->", "", content_str, flags=re.DOTALL)
@@ -1446,40 +1461,34 @@ class _DocumentConversionInput(BaseModel):
     def _detect_mets_gbs(
         obj: Union[Path, DocumentStream],
     ) -> Optional[Literal["application/mets+xml"]]:
-        # Use default limits for safe format detection
-        default_options = MetsGbsBackendOptions()
-        max_file_bytes = default_options.max_file_bytes
-        max_member_count = default_options.max_member_count
-
+        limits = MetsGbsBackendOptions()
         content = obj if isinstance(obj, Path) else obj.stream
-        tar: tarfile.TarFile
-        member: tarfile.TarInfo
-        member_count = 0
-
+        limit = limits.max_file_bytes
         try:
             with open_tar_gz(content) as tar:
-                # Iterate lazily so the member limit applies before all headers are read
-                for member in tar:
-                    member_count += 1
-                    if member_count > max_member_count:
+                for count, member in enumerate(tar, 1):
+                    if count > limits.max_member_count:
                         _log.warning(
-                            f"Archive exceeds member count limit ({max_member_count}) during format detection"
+                            "Archive exceeds member count limit (%d) during format detection",
+                            limits.max_member_count,
                         )
                         return None
-
-                    if member.name.endswith(".xml"):
-                        file = tar.extractfile(member)
-                        if file is not None:
-                            xml_content = file.read(max_file_bytes + 1)
-                            if len(xml_content) > max_file_bytes:
-                                _log.warning(
-                                    f"XML file {member.name} exceeds size limit ({max_file_bytes} bytes) during format detection"
-                                )
-                                continue
-
-                            content_str = xml_content.decode(errors="ignore")
-                            if "http://www.loc.gov/METS/" in content_str:
+                    if not member.name.endswith(".xml"):
+                        continue
+                    if member.size <= limit:
+                        if (file := tar.extractfile(member)) is None:
+                            continue
+                        with file:
+                            xml = file.read(limit + 1)
+                        if len(xml) <= limit:
+                            if b"http://www.loc.gov/METS/" in xml:
                                 return "application/mets+xml"
+                            continue
+                    _log.warning(
+                        "XML file %s exceeds size limit (%d bytes) during format detection",
+                        member.name,
+                        limit,
+                    )
         except Exception as e:
             _log.warning(f"Error during METS-GBS format detection: {e}")
             return None

@@ -25,10 +25,12 @@ _ESCAPED_BRACKET_TEXT = (
 )
 
 _MATH = re.compile(
-    r"(?<!\\)(?:\$\$([\s\S]*?)(?<!\\)\$\$"
+    r"(\\\\|\\\$)"
+    r"|\$\$((?:\\[\s\S]|(?!\$\$)[^\\])*?)\$\$"
     # A dollar before a digit starts an amount, not a closing math delimiter.
-    r"|(?<!\$)\$(?![\s$])([^\n$]*?)(?<![\\\s])\$(?![\d$])"
-    rf"|\\\(([\s\S]*?)\\\)|\\\[(?!{_ESCAPED_BRACKET_TEXT})([\s\S]*?)\\\])"
+    r"|(?<!\$)\$(?![\s$])((?:\\[\s\S]|[^\n\\$])*?(?<!\s))\$(?![\d$])"
+    r"|\\\(((?:\\[\s\S]|(?!\\\))[^\\])*?)\\\)"
+    rf"|\\\[(?!{_ESCAPED_BRACKET_TEXT})((?:\\[\s\S]|(?!\\\])[^\\])*?)\\\]"
 )
 
 
@@ -81,8 +83,10 @@ def create_markdown_parser(*, inline_only: bool = False) -> marko.Markdown:
             match = _MATH.fullmatch(element.children)
             if match is None:
                 return html.escape(element.children)
-            latex = next(group for group in match.groups() if group is not None)
-            display = match.group(1) is not None or match.group(4) is not None
+            if match.group(1) is not None:
+                return html.escape(match.group(1)[1:])
+            latex = next(group for group in match.groups()[1:] if group is not None)
+            display = match.group(2) is not None or match.group(5) is not None
             attrs = ' display="block"' if display else ""
             return f"<math{attrs}>{html.escape(latex.strip())}</math>"
 

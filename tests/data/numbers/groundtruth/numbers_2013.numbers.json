@@ -42,16 +42,19 @@
           "$ref": "#/texts/0"
         },
         {
+          "$ref": "#/texts/1"
+        },
+        {
           "$ref": "#/tables/0"
         },
         {
-          "$ref": "#/texts/1"
+          "$ref": "#/texts/2"
         },
         {
           "$ref": "#/pictures/0"
         },
         {
-          "$ref": "#/texts/2"
+          "$ref": "#/texts/3"
         },
         {
           "$ref": "#/tables/1"
@@ -68,7 +71,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/3"
+          "$ref": "#/texts/4"
         }
       ],
       "content_layer": "notes",
@@ -82,7 +85,7 @@
       },
       "children": [
         {
-          "$ref": "#/texts/4"
+          "$ref": "#/texts/5"
         },
         {
           "$ref": "#/tables/2"
@@ -96,6 +99,33 @@
   "texts": [
     {
       "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 363.19,
+            "t": 0.0,
+            "r": 770.93,
+            "b": 42.0,
+            "coord_origin": "TOPLEFT"
+          },
+          "charspan": [
+            0,
+            27
+          ]
+        }
+      ],
+      "orig": "Checking Account: 300545668",
+      "text": "Checking Account: 300545668"
+    },
+    {
+      "self_ref": "#/texts/1",
       "parent": {
         "$ref": "#/groups/0"
       },
@@ -122,7 +152,7 @@
       "text": "Account Categories"
     },
     {
-      "self_ref": "#/texts/1",
+      "self_ref": "#/texts/2",
       "parent": {
         "$ref": "#/groups/0"
       },
@@ -149,7 +179,7 @@
       "text": "Expenditure by Category"
     },
     {
-      "self_ref": "#/texts/2",
+      "self_ref": "#/texts/3",
       "parent": {
         "$ref": "#/groups/0"
       },
@@ -176,7 +206,7 @@
       "text": "Transactions"
     },
     {
-      "self_ref": "#/texts/3",
+      "self_ref": "#/texts/4",
       "parent": {
         "$ref": "#/groups/1"
       },
@@ -188,7 +218,7 @@
       "text": "[author: Author, time: 2016-05-04T13:08:26.653+00:00]: Try adding your own account transactions to this table. To automatically add data to a table, drag an OFX file to the table. Most banking and credit card websites let you download OFX files for your accounts."
     },
     {
-      "self_ref": "#/texts/4",
+      "self_ref": "#/texts/5",
       "parent": {
         "$ref": "#/groups/2"
       },
@@ -578,7 +608,7 @@
       ],
       "captions": [
         {
-          "$ref": "#/texts/1"
+          "$ref": "#/texts/2"
         }
       ],
       "references": [],
@@ -613,7 +643,7 @@
       ],
       "captions": [
         {
-          "$ref": "#/texts/0"
+          "$ref": "#/texts/1"
         }
       ],
       "references": [],
@@ -1033,7 +1063,7 @@
       ],
       "captions": [
         {
-          "$ref": "#/texts/2"
+          "$ref": "#/texts/3"
         }
       ],
       "references": [],
@@ -3235,7 +3265,7 @@
       ],
       "captions": [
         {
-          "$ref": "#/texts/4"
+          "$ref": "#/texts/5"
         }
       ],
       "references": [],
@@ -3979,7 +4009,7 @@
   "pages": {
     "1": {
       "size": {
-        "width": 764.0,
+        "width": 770.93,
         "height": 681.0
       },
       "page_no": 1

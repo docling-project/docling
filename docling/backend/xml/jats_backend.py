@@ -33,13 +33,17 @@ from urllib.parse import urlsplit
 
 from docling_core.types.doc import (
     ContentLayer,
+    DescriptionMetaField,
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
+    FloatingItem,
     GroupItem,
     GroupLabel,
     ImageRef,
     NodeItem,
+    PictureItem,
+    PictureMeta,
     RichTableCell,
     TableCell,
     TableData,
@@ -145,6 +149,7 @@ class AbstractSection(TypedDict):
     title: str
     # Raw <p> nodes are walked at emit time to preserve inline styling.
     paragraphs: list[etree._Element]
+    sections: list[AbstractSection]
 
 
 class Abstract(TypedDict):
@@ -381,7 +386,13 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             if child_node.tag == "p" and "".join(child_node.itertext()).strip()
         ]
 
-        return AbstractSection(title=title, paragraphs=paragraphs)
+        sections: list[AbstractSection] = []
+        for child in section_node.iterchildren("sec"):
+            section = JatsDocumentBackend._parse_abstract_section(child)
+            if section["paragraphs"] or section["sections"]:
+                sections.append(section)
+
+        return AbstractSection(title=title, paragraphs=paragraphs, sections=sections)
 
     @staticmethod
     def _parse_structured_name(
@@ -401,11 +412,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         return JatsDocumentBackend._get_node_text(name_node)
 
     @staticmethod
-    def _parse_name_alternatives(node: etree._Element) -> str:
+    def _parse_name_alternatives(
+        node: etree._Element,
+        order: tuple[str, ...] = ("prefix", "given-names", "surname", "suffix"),
+    ) -> str:
         for tag_name in ["name", "string-name", "collab-name", "collab"]:
             for name_node in node.xpath(tag_name):
                 if tag_name == "name":
-                    name = JatsDocumentBackend._parse_structured_name(name_node)
+                    name = JatsDocumentBackend._parse_structured_name(
+                        name_node, order=order
+                    )
                 else:
                     name = JatsDocumentBackend._get_node_text(name_node)
                 if name:
@@ -462,27 +478,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
         abs_list: list[Abstract] = []
 
         for abs_node in self.tree.xpath(".//abstract"):
-            paragraphs: list[etree._Element] = []
-            sections: list[AbstractSection] = []
-
-            for child_node in abs_node:
-                if child_node.tag == "p":
-                    if "".join(child_node.itertext()).strip():
-                        paragraphs.append(child_node)
-                elif child_node.tag == "sec":
-                    section = JatsDocumentBackend._parse_abstract_section(child_node)
-                    if section["paragraphs"]:
-                        sections.append(section)
-
-            label_node = abs_node.xpath("title|label")
-            label = " ".join(
-                filter(None, map(JatsDocumentBackend._get_node_text, label_node))
-            )
-
-            abstract: Abstract = Abstract(
-                label=label,
-                paragraphs=paragraphs,
-                sections=sections,
+            section = self._parse_abstract_section(abs_node)
+            abstract = Abstract(
+                label=section["title"],
+                paragraphs=section["paragraphs"],
+                sections=section["sections"],
             )
             abs_list.append(abstract)
 
@@ -599,26 +599,29 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 parent=self.root, text=title, level=self.hlevel + 1
             )
 
-            # Inline-group serializer spacing is tracked in docling-core#693.
-            for paragraph in paragraphs:
-                self._walk_linear(doc, abstract_heading, paragraph)
+            self._add_abstract_content(doc, abstract_heading, abstract, self.hlevel + 2)
 
-            # Structured abstract: emit each <sec> as a sub-heading with
-            # its own paragraph(s) beneath the abstract heading.
-            for section in sections:
-                section_title = section["title"]
-                if section_title:
-                    section_parent: NodeItem = doc.add_heading(
-                        parent=abstract_heading,
-                        text=section_title,
-                        level=self.hlevel + 2,
-                    )
-                else:
-                    section_parent = abstract_heading
-                for paragraph in section["paragraphs"]:
-                    self._walk_linear(doc, section_parent, paragraph)
+    def _add_abstract_content(
+        self,
+        doc: DoclingDocument,
+        parent: NodeItem,
+        content: Abstract | AbstractSection,
+        level: int,
+    ) -> None:
+        """Keep each subsection under its nearest titled ancestor."""
+        for paragraph in content["paragraphs"]:
+            self._walk_linear(doc, parent, paragraph)
 
-        return
+        for section in content["sections"]:
+            if section["title"]:
+                # SectionHeaderItem allows levels 1 through 100. Keep deeper
+                # headings in the tree without exceeding that field limit.
+                heading = doc.add_heading(
+                    parent=parent, text=section["title"], level=min(level, 100)
+                )
+                self._add_abstract_content(doc, heading, section, level + 1)
+            else:
+                self._add_abstract_content(doc, parent, section, level)
 
     def _add_statements(
         self, doc: DoclingDocument, xml_components: XMLComponents
@@ -730,10 +733,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         # Author names: surname before given-names (citation format).
         names = []
-        for name_node in node.xpath(".//name"):
-            name_str = JatsDocumentBackend._parse_structured_name(
-                name_node, order=("surname", "given-names")
-            )
+        order = ("surname", "given-names")
+        for name_node in node.xpath("./* | ./person-group/*"):
+            if name_node.tag == "name":
+                name_str = self._parse_structured_name(name_node, order=order)
+            elif name_node.tag == "name-alternatives":
+                name_str = self._parse_name_alternatives(name_node, order=order)
+            elif name_node.tag in ("collab", "collab-name", "string-name"):
+                name_str = self._get_node_text(name_node)
+            else:
+                continue
             if name_str:
                 names.append(name_str)
         etal_node = node.xpath(".//etal")
@@ -926,11 +935,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     ) -> list[InlineSegment]:
         """Walk inline content of ``node`` into text and formula segments.
 
-        With ``resolve_ext_links``, an ``ext-link`` with a valid ``xlink:href`` sets
-        the hyperlink of the runs it contains.
+        With ``resolve_ext_links``, an ``ext-link`` or ``uri`` with a valid
+        ``xlink:href`` sets the hyperlink of the runs it contains.
         """
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
-        if resolve_ext_links and node.tag == "ext-link":
+        if resolve_ext_links and node.tag in {"ext-link", "uri"}:
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 hyperlink = ext_link
@@ -1092,7 +1101,7 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     def _add_figure_captions(
         self, doc: DoclingDocument, parent: NodeItem, node: etree._Element
-    ) -> None:
+    ) -> PictureItem:
         label_node = node.xpath("label")
         label: str | None = (
             JatsDocumentBackend._get_text(label_node[0]).strip() if label_node else ""
@@ -1115,13 +1124,31 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             else None
         )
 
-        doc.add_picture(
+        picture = doc.add_picture(
             parent=parent,
             caption=fig_caption,
             image=self._load_figure_image(node),
         )
+        if node.tag == "fig":
+            alt_text = node.findall("alt-text")
+            description = self._get_node_text(alt_text[0]) if len(alt_text) == 1 else ""
+            # Do not select an arbitrary language or image rendition.
+            graphics = node.xpath(_GRAPHIC_XPATH)
+            if (
+                not description
+                and len(alt_text) <= 1
+                and len(graphics) == 1
+                and graphics[0].getparent() == node
+            ):
+                alt_text = graphics[0].findall("alt-text")
+                if len(alt_text) == 1:
+                    description = self._get_node_text(alt_text[0])
+            if description:
+                picture.meta = PictureMeta(
+                    description=DescriptionMetaField(text=description)
+                )
 
-        return
+        return picture
 
     def _load_figure_image(self, node: etree._Element) -> ImageRef | None:
         """Load an explicitly enabled local JATS figure image."""
@@ -1253,7 +1280,11 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
                 ):
                     # The MathML alternative of a formula already kept as tex-math.
                     continue
-                href = child.get("xlink:href") if child.name == "ext-link" else None
+                href = (
+                    child.get("xlink:href")
+                    if child.name in {"ext-link", "uri"}
+                    else None
+                )
                 child_segments = JatsDocumentBackend._walk_table_cell(
                     child,
                     JatsDocumentBackend._merge_formatting(formatting, child.name),
@@ -1452,10 +1483,10 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _add_table_footnotes(
-        doc: DoclingDocument, table_item: TableItem, node: etree._Element
+        doc: DoclingDocument, table_item: FloatingItem, node: etree._Element
     ) -> None:
-        """Attach each direct ``table-wrap-foot/fn`` as one table FOOTNOTE item."""
-        for fn in node.xpath("table-wrap-foot/fn"):
+        """Attach direct and grouped footnotes to a table or its picture."""
+        for fn in node.xpath("table-wrap-foot/fn | table-wrap-foot/fn-group/fn"):
             # Coalesce equivalent text runs (e.g. a literal <xref>) first.
             merged: list[InlineSegment] = []
             JatsDocumentBackend._extend_segments(
@@ -1495,9 +1526,10 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             table_content_node = node.xpath("alternatives/table")[0]
         else:
             # A table published as an image, as PMC often does, is kept as a
-            # picture with its label and caption.
+            # picture with its label, caption, and footnotes.
             if node.xpath(_GRAPHIC_XPATH):
-                self._add_figure_captions(doc, parent, node)
+                picture = self._add_figure_captions(doc, parent, node)
+                self._add_table_footnotes(doc, picture, node)
             return
         table["content"] = etree.tostring(table_content_node).decode("utf-8")
 
@@ -1628,10 +1660,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             "preformat",
             "code",
         ]
-        new_parent: NodeItem = parent
         current = JatsDocumentBackend._merge_formatting(formatting, node.tag)
         current_hyperlink = hyperlink
-        if node.tag == "ext-link":
+        if node.tag in {"ext-link", "uri"}:
             ext_link = JatsDocumentBackend._parse_ext_link_href(node.get(_XLINK_HREF))
             if ext_link is not None:
                 current_hyperlink = ext_link
@@ -1643,6 +1674,9 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
 
         for child in list(node):
             stop_walk: bool = False
+            # The heading or group made for a child only holds that child's
+            # content, not the siblings after it.
+            new_parent: NodeItem = parent
 
             # flush pending inline content before a block child in a paragraph
             if node.tag == "p" and child.tag in flush_tags:
