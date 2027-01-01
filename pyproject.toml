@@ -170,6 +170,10 @@ format-xml-uspto = [
   'defusedxml>=0.7.1,<0.8.0',
 ]
 
+format-xml-epo = [
+  'lxml>=4.0.0,<7.0.0',
+]
+
 format-xml-xbrl = [
   'arelle-release>=2.38.17,<3.0.0',
 ]
@@ -337,7 +341,7 @@ all = [
   # (Python.h) plus a C compiler to build from source. `all` must install
   # cleanly without a compiler, so speaker diarization stays opt-in via
   # docling-slim[format-video].
-  'docling-slim[standard,models-vlm-inline,models-asr-inline,format-html-render,format-xml-jats,format-xml-uspto,format-xml-xbrl,models-remote,models-onnxruntime,feat-ocr-easyocr,feat-ocr-tesserocr,feat-ocr-mac]',
+  'docling-slim[standard,models-vlm-inline,models-asr-inline,format-html-render,format-xml-jats,format-xml-uspto,format-xml-epo,format-xml-xbrl,models-remote,models-onnxruntime,feat-ocr-easyocr,feat-ocr-tesserocr,feat-ocr-mac]',
 ]
 
 [dependency-groups]

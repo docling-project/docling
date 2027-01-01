@@ -43,7 +43,7 @@ Extras compose — combine them with commas:
 - `format-web` (`format-html`, `format-markdown`)
 - `format-opendocument` (ODT/ODS/ODP)
 - `format-latex`, `format-email`
-- `format-xml-jats`, `format-xml-uspto`, `format-xml-xbrl`
+- `format-xml-jats`, `format-xml-uspto`, `format-xml-epo`, `format-xml-xbrl`
 - `format-html-render` (Playwright for JS-rendered HTML)
 - `format-audio` (ASR), `format-video` (ASR + diarization; needs a C compiler)
 
