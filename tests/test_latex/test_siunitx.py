@@ -47,6 +47,11 @@ def _body_text(body: str, preamble: str = "") -> str:
         (r"\SIrange{1}{2}{\metre}", "1 m to 2 m"),
         (r"\qtylist{1;2;3}{\second}", "1 s, 2 s and 3 s"),
         (r"\SIlist{1;2}{\metre}", "1 m and 2 m"),
+        (r"Gain: \numrange{10}{30}\%.", "Gain: 10 to 30%."),
+        (r"\numrange[range-phrase=--]{8}{16} threads", "8 to 16 threads"),
+        (r"\numlist{1;2;3}", "1, 2 and 3"),
+        (r"\numlist{1;2}", "1 and 2"),
+        (r"\num[round-mode=places]{10.5}", "10.5"),
         (r"\SI{5}{\milli\barn}", "5 mb"),
         (r"\SI{5}{\um}", "5 µm"),
         (r"\qty{2}{V_{pp}}", "2 V_pp"),
@@ -116,6 +121,8 @@ def test_siunitx_with_document_macros(preamble: str, body: str, expected: str):
         (r"\newcommand{\SI}[3]{#1-#2-#3}", r"A \SI{a}{b}{c} end", "A a-b-c end"),
         ("", r"See the \SI [12] here", "See the [12] here"),
         ("", r"A \unit[5]{kg} mass", "A 5 kg mass"),
+        (r"\newcommand{\num}[1]{(#1)}", r"Two \num{ab} items", "Two (ab) items"),
+        ("", r"A \numrange{10} end", "A 10 end"),
     ],
 )
 def test_siunitx_names_used_by_other_packages_lose_no_text(

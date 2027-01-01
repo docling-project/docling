@@ -38,6 +38,7 @@ from docling.backend.latex.utils.pifont import DINGBATS
 from docling.backend.latex.utils.siunitx import (
     SIUNITX_LIST_MACROS,
     SIUNITX_MACROS,
+    SIUNITX_NUMBER_MACROS,
     unit_to_text,
 )
 
@@ -336,7 +337,19 @@ class TextHelperMixin:
         if len(braced_args) < SIUNITX_MACROS[node.macroname]:
             return self._nodes_to_text(braced_args)
 
-        *number_args, unit_arg = braced_args
+        if node.macroname in SIUNITX_NUMBER_MACROS:
+            number_args = braced_args
+            unit = ""
+        else:
+            *number_args, unit_arg = braced_args
+            unit_source = unit_arg.latex_verbatim()
+            if "$" in unit_source:
+                unit = self._nodes_to_text([unit_arg])
+            else:
+                unit = unit_to_text(
+                    self._expand_macros(unit_source), self._declared_units
+                )
+
         numbers = [self._nodes_to_text([arg]) for arg in number_args]
         # In the older units package, \unit[5]{kg} holds the number in brackets.
         # A siunitx option starts with a letter, as in [per-mode=symbol].
@@ -344,12 +357,6 @@ class TextHelperMixin:
             option_text = self._nodes_to_text(options.nodelist)
             if not option_text[:1].isalpha():
                 numbers.append(option_text)
-
-        unit_source = unit_arg.latex_verbatim()
-        if "$" in unit_source:
-            unit = self._nodes_to_text([unit_arg])
-        else:
-            unit = unit_to_text(self._expand_macros(unit_source), self._declared_units)
 
         if not numbers:
             return unit
