@@ -16,13 +16,18 @@ def parse_hyperlink(address: str) -> AnyUrl | Path | None:
     """Return the link target as a URL, a path, or nothing.
 
     An address without a URL scheme, such as ``sub/page.html``, is a ``Path``.
+    A protocol-relative address, such as ``//example.com/page``, names a host
+    rather than a path, so it is read as ``https``, as the image loader does.
     An address with a scheme that ``AnyUrl`` rejects, such as
     ``https://api.example.com:{port}/v1``, gives ``None`` with a warning, so the
     link text is kept without a target. ``Path`` would collapse its ``//`` into a
     different URL. An empty address gives ``None``.
     """
+    address = address.strip()
     if not address:
         return None
+    if address.startswith("//"):
+        address = "https:" + address
     try:
         # A one-letter scheme is a Windows drive, as in "C:\docs\page.html".
         has_scheme = len(urlparse(address).scheme) > 1
