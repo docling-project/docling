@@ -32,6 +32,7 @@ from docling.backend.calendar.parser import Component, parse_components, unfold_
 from docling.backend.calendar.render import add_calendar_components
 from docling.backend.calendar_backend import holds_calendar, read_calendar_text
 from docling.backend.html_backend import HTMLDocumentBackend
+from docling.backend.utils.email_charsets import relabel_extended_charsets
 from docling.datamodel.backend_options import EmailBackendOptions, HTMLBackendOptions
 from docling.datamodel.base_models import FormatToExtensions, InputFormat
 from docling.datamodel.document import InputDocument
@@ -372,6 +373,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            if relabel_extended_charsets(self.mail.message):
+                self.mail.parse()
 
             self.valid = self.mail is not None
         except ImportError:
