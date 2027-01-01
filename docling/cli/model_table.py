@@ -170,7 +170,7 @@ def _asr_features(options: InlineAsrOptions) -> dict[str, bool]:
         # The Whisper backends without a model family.
         return {"timestamps": True, "speaker_labels": False}
     family = options.model_family
-    if family == "granite_plus":
+    if family in {"granite_plus", "nemotron_transcribe"}:
         return {
             "timestamps": options.word_timestamps,
             "speaker_labels": options.speaker_attribution,

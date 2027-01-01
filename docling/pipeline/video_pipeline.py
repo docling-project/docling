@@ -98,7 +98,7 @@ def _gives_finished_phrases(asr_options: object) -> bool:
         isinstance(
             asr_options, (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions)
         )
-        and asr_options.model_family == "granite_plus"
+        and asr_options.model_family in {"granite_plus", "nemotron_transcribe"}
         and (asr_options.word_timestamps or asr_options.speaker_attribution)
     )
 

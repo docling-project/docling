@@ -31,6 +31,27 @@ MISSING_MLX_AUDIO_MESSAGE: Final[str] = (
     "`pip install 'docling-slim[feat-asr-mlx-audio]'`."
 )
 
+
+def nemotron_transcribe_upgrade_message(
+    python_version: tuple[int, int] = (sys.version_info.major, sys.version_info.minor),
+) -> str:
+    """Explain how to get an mlx-audio release with Nemotron Transcribe.
+
+    mlx-audio 0.6.6 and later require Python 3.11, so on Python 3.10 an upgrade
+    of mlx-audio alone cannot help.
+    """
+    message = (
+        "Nemotron Transcribe requires mlx-audio 0.6.8 or later, which requires "
+        "Python 3.11 or later."
+    )
+    if python_version < (3, 11):
+        return (
+            f"{message} This Python is {python_version[0]}.{python_version[1]}. "
+            "Use Python 3.11 or later, or select a different ASR model."
+        )
+    return f"{message} Upgrade with `pip install -U 'mlx-audio>=0.6.8'`."
+
+
 # The Nemotron streaming decoder holds back the last tokens of the audio. Added
 # silence lets it emit them.
 _NEMOTRON_TAIL_PADDING_SECONDS: Final = 2.0
@@ -114,6 +135,11 @@ class MlxAudioAsrDecoder:
             from mlx_audio.stt.utils import SAMPLE_RATE, load_audio
         except ImportError as exc:
             raise ImportError(MISSING_MLX_AUDIO_MESSAGE) from exc
+        if options.model_family == "nemotron_transcribe":
+            try:
+                from mlx_audio.stt.models import nemotron_transcribe
+            except ImportError as exc:
+                raise ImportError(nemotron_transcribe_upgrade_message()) from exc
         if not mx.metal.is_available():
             raise RuntimeError("The mlx-audio ASR backend needs a Metal device.")
 
@@ -156,6 +182,7 @@ class MlxAudioAsrDecoder:
             "whisper",
             "granite",
             "granite_plus",
+            "nemotron_transcribe",
         }:
             raise ValueError(f"The {family} family does not support a prompt.")
         if (
@@ -179,6 +206,8 @@ class MlxAudioAsrDecoder:
         if family == "parakeet":
             with MLX_GLOBAL_LOCK:
                 return self._sentence_segments(self.model.generate(str(path)))
+        if family == "nemotron_transcribe":
+            return self._transcribe_nemotron_offline(path)
         if family == "nemotron":
             return self._transcribe_nemotron(path)
         raise ValueError(f"mlx-audio backend has no support for family {family}")
@@ -244,6 +273,78 @@ class MlxAudioAsrDecoder:
             result = self.model.generate(mx.concatenate([speech, silence]), **kwargs)
         # The added silence must not extend a timestamp past the real audio.
         return self._sentence_segments(result, speech.size / self._sample_rate)
+
+    def _transcribe_nemotron_offline(self, path: Path) -> list[_ConversationItem]:
+        options = self.options
+        hotwords = (
+            [term.strip() for term in options.prompt.split(",") if term.strip()]
+            if options.prompt
+            else None
+        )
+        with MLX_GLOBAL_LOCK:
+            speech = self._load_audio(str(path))
+            result = self.model.generate(
+                speech,
+                task="saa" if options.speaker_attribution else "asr",
+                language=options.language,
+                hotwords=hotwords,
+                word_timestamps=options.word_timestamps,
+                temperature=options.temperature,
+            )
+
+        # Untimed turns share the recording bounds. The document needs a time
+        # range for every item, and the model gives no individual turn times.
+        duration = speech.size / self._sample_rate
+        if not result.segments:
+            text = result.text.strip()
+            return (
+                [_ConversationItem(text=text, start_time=0, end_time=duration)]
+                if text
+                else []
+            )
+
+        items: list[_ConversationItem] = []
+        words: list[_ConversationWord] = []
+        separator = "" if options.language in {"zh", "ja"} else " "
+        speaker_id: int | None = None
+
+        def end_phrase() -> None:
+            if words:
+                items.append(
+                    _ConversationItem(
+                        text=separator.join(word.text for word in words),
+                        start_time=words[0].start_time,
+                        end_time=words[-1].end_time,
+                        speaker_id=speaker_id,
+                        speaker=f"Speaker {speaker_id}"
+                        if speaker_id is not None
+                        else None,
+                        words=words if options.word_timestamps else None,
+                    )
+                )
+                words.clear()
+
+        for segment in result.segments:
+            text = segment["text"].strip()
+            if not text:
+                continue
+            speaker = segment.get("speaker") if options.speaker_attribution else None
+            if speaker != speaker_id:
+                end_phrase()
+                speaker_id = speaker
+            words.append(
+                _ConversationWord(
+                    text=text,
+                    start_time=segment.get("start", 0),
+                    end_time=segment.get("end", duration),
+                )
+            )
+            if not options.word_timestamps or text.endswith(
+                (".", "?", "!", "。", "？", "！")  # noqa: RUF001
+            ):
+                end_phrase()
+        end_phrase()
+        return items
 
     def _granite_kwargs(self) -> dict[str, Any]:
         options = self.options

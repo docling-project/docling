@@ -135,6 +135,7 @@ def test_vlm_uses_transformers_without_mlx_vlm(monkeypatch: pytest.MonkeyPatch):
         # Parakeet has sentence times on mlx-audio, and one segment on Transformers.
         ("parakeet_ctc_1_1b", True, True, False),
         ("parakeet_ctc_1_1b", False, False, False),
+        ("nemotron_3_5_transcribe_30b_a4b", True, True, True),
         ("nemotron_3_5_asr_streaming", True, True, False),
         ("nemotron_3_5_asr_streaming", False, False, False),
     ],

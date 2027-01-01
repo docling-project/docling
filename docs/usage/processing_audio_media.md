@@ -320,7 +320,7 @@ Docling includes these local backends. The [Installation](#installation) table s
 | **Native Whisper** | `openai-whisper` (PyTorch) | CPU, CUDA | Whisper | Default; broadest compatibility |
 | **MLX Whisper** | `mlx-whisper` | Apple Silicon (MPS) | Whisper | Optimized for M-series Macs |
 | **mlx-audio** | `mlx-audio` | Apple Silicon (MPS), macOS 14 or later | Whisper tiny, Granite Speech 5.0, Granite Speech 4.1 Plus, Parakeet, Nemotron | No PyTorch; preferred for these models on Apple Silicon |
-| **Transformers** | `transformers` (PyTorch) | CPU, CUDA, MPS, XPU | Whisper, Granite Speech, Parakeet, Nemotron | All speech models on all platforms |
+| **Transformers** | `transformers` (PyTorch) | CPU, CUDA, MPS, XPU | Whisper, Granite Speech, Parakeet, Nemotron streaming | Works on all platforms |
 | **WhisperS2T** | `whisper-s2t-reborn` (CTranslate2) | CPU, CUDA | Whisper | Optional & experimental; batched decoding for high throughput |
 
 ### Automatic backend selection
@@ -412,9 +412,31 @@ pipeline_options.asr_options = InlineAsrOptions.from_preset(
 )
 ```
 
+### Nemotron 3.5 Transcribe on Apple Silicon
+
+Use `nemotron_3_5_transcribe_30b_a4b` for offline transcription with the
+[NVFP4 checkpoint](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4).
+This preset requires `mlx-audio` 0.6.8 or later, and that release requires Python 3.11 or later.
+On Python 3.10, the `feat-asr-mlx-audio` extra installs an older `mlx-audio`, and the preset
+gives an error. It has no Transformers fallback.
+
+```python
+from docling.datamodel import asr_model_specs
+
+pipeline_options.asr_options = asr_model_specs.NEMOTRON_3_5_TRANSCRIBE_30B_A4B.model_copy(
+    update={"language": "en", "prompt": "Docling, Granite Speech"}
+)
+```
+
+Use `prompt` for comma-separated names and technical terms. By default, Docling
+groups timed words into phrases and starts a new phrase when the speaker changes.
+Set `speaker_attribution=False` to omit speaker labels. Set `word_timestamps=False`
+to skip word alignment. Each untimed turn then uses the full recording time range.
+The CLI accepts `--no-asr-speakers` and `--no-asr-timestamps` for these options.
+
 ### Speech models
 
-These presets run on Transformers or, when the model has an export, on `mlx-audio`. The SDK constants are in `docling.datamodel.asr_model_specs`; the CLI names are their lower-case names. [Automatic backend selection](#automatic-backend-selection) explains how a preset selects its backend, and the [Installation](#installation) table shows the extras.
+The presets in the table run on Transformers or, when the model has an export, on `mlx-audio`. The SDK constants are in `docling.datamodel.asr_model_specs`; the CLI names are their lower-case names. [Automatic backend selection](#automatic-backend-selection) explains how a preset selects its backend, and the [Installation](#installation) table shows the extras.
 
 | SDK constant | Hugging Face repository | `mlx-audio` export |
 |---|---|---|
@@ -446,7 +468,7 @@ docling recording.wav --asr-model parakeet_ctc_1_1b --to md
 The backend changes the output:
 
 - Granite gives one segment for each window on both backends. See [Long recordings](#long-recordings).
-- Parakeet and Nemotron give one segment for each sentence on `mlx-audio`, and one segment for the full audio on Transformers.
+- Parakeet and the streaming Nemotron models give one segment for each sentence on `mlx-audio`, and one segment for the full audio on Transformers.
 - The backends can also give slightly different text for the same model.
 
 More notes:
@@ -542,15 +564,16 @@ The `--asr-language` CLI flag applies to the Transformers and `mlx-audio` preset
 | Granite Speech Plus | Ignored | Ignored | An error on both backends |
 | Granite CTC (TurboCTC) | Ignored | English only | Ignored on Transformers; an error on `mlx-audio` |
 | Parakeet | Ignored | English only | Ignored on Transformers; an error on `mlx-audio` |
-| Nemotron | Ignored | Must be a language of the checkpoint | Ignored on Transformers; an error on `mlx-audio` |
+| Nemotron Transcribe | Unavailable | Language for word alignment | An error on `mlx-audio` |
+| Nemotron streaming | Ignored | Must be a language of the checkpoint | Ignored on Transformers; an error on `mlx-audio` |
 
-On `mlx-audio`, an unsupported language is an error. A custom `prompt` works with Granite on both backends and with Whisper on `mlx-audio`. On `mlx-audio`, the other families reject it.
+On `mlx-audio`, an unsupported language is an error. A custom `prompt` works with Granite on both backends and with Whisper on `mlx-audio`. Nemotron Transcribe uses `prompt` for vocabulary terms. The other families reject it on `mlx-audio`.
 
 ### Local checkpoints
 
 With `artifacts_path`, provide the local checkpoint or its parent directory. The loader does not download missing weights.
 
-The checkpoint must match the selected backend. The `mlx-audio` exports of Parakeet and Nemotron 3.5 are in other repositories, and `WHISPER_TINY_MLX_AUDIO` also has its own. On Apple Silicon, select a `_TRANSFORMERS` preset to keep using a local Transformers checkpoint of these models.
+The checkpoint must match the selected backend. The `mlx-audio` exports of Parakeet and Nemotron 3.5 ASR Streaming are in other repositories, and `WHISPER_TINY_MLX_AUDIO` also has its own. On Apple Silicon, select a `_TRANSFORMERS` preset to keep using a local Transformers checkpoint of these models.
 
 ### WhisperS2T: high-throughput transcription
 

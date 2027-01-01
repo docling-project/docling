@@ -861,6 +861,19 @@ GRANITE_4_0_1B_SPEECH_PRESET = AsrModelPreset(
         supported_engines={InferenceAsrFramework.TRANSFORMERS},
     ),
 )
+NEMOTRON_3_5_TRANSCRIBE_30B_A4B_PRESET = AsrModelPreset(
+    preset_id="nemotron_3_5_transcribe_30b_a4b",
+    default_engine_type=InferenceAsrFramework.MLX_AUDIO,
+    model_spec=AsrModelSpec(
+        name="Nemotron 3.5 Transcribe 30B-A4B",
+        default_repo_id="nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4",
+        revision="66c6adc4020179567074d0399cda2a4eeb2bb347",
+        model_family="nemotron_transcribe",
+        supported_engines={InferenceAsrFramework.MLX_AUDIO},
+    ),
+)
+NEMOTRON_3_5_TRANSCRIBE_30B_A4B = NEMOTRON_3_5_TRANSCRIBE_30B_A4B_PRESET.to_options()
+
 NEMOTRON_3_5_ASR_STREAMING_PRESET = AsrModelPreset(
     preset_id="nemotron_3_5_asr_streaming_0_6b",
     default_engine_type=InferenceAsrFramework.TRANSFORMERS,
@@ -1075,6 +1088,7 @@ class AsrModelType(str, Enum):
     NEMOTRON_SPEECH_STREAMING_EN_0_6B = "nemotron_speech_streaming_en_0_6b"
     PARAKEET_CTC_1_1B = "parakeet_ctc_1_1b"
     GRANITE_4_0_1B_SPEECH = "granite_4_0_1b_speech"
+    NEMOTRON_3_5_TRANSCRIBE_30B_A4B = "nemotron_3_5_transcribe_30b_a4b"
     NEMOTRON_3_5_ASR_STREAMING = "nemotron_3_5_asr_streaming"
     # Auto-selecting models (choose best implementation for hardware)
     WHISPER_TINY = "whisper_tiny"

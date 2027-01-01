@@ -64,6 +64,11 @@ _ASR_PRESETS: dict[AsrModelType, _AsrPresetEntry] = {
         "Granite 4.0 1B Speech",
         "Granite 4.0 1B Speech (ibm-granite/granite-4.0-1b-speech) with Transformers.",
     ),
+    AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B: _AsrPresetEntry(
+        specs.NEMOTRON_3_5_TRANSCRIBE_30B_A4B,
+        "Nemotron 3.5 Transcribe 30B-A4B",
+        "Offline transcription with the NVFP4 checkpoint on Apple Silicon (mlx-audio 0.6.8 or later, Python 3.11 or later).",
+    ),
     AsrModelType.NEMOTRON_3_5_ASR_STREAMING: _AsrPresetEntry(
         specs.NEMOTRON_3_5_ASR_STREAMING_PRESET,
         "Nemotron 3.5 ASR Streaming 0.6B",

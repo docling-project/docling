@@ -36,6 +36,7 @@ def test_public_presets_are_the_model_level_ids():
         "nemotron_speech_streaming_en_0_6b",
         "parakeet_ctc_1_1b",
         "granite_4_0_1b_speech",
+        "nemotron_3_5_transcribe_30b_a4b",
         "nemotron_3_5_asr_streaming",
         "whisper_tiny",
         "whisper_base",

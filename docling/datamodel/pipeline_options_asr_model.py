@@ -411,6 +411,7 @@ AsrModelFamily = Literal[
     "granite_ctc",
     "parakeet",
     "nemotron",
+    "nemotron_transcribe",
 ]
 
 
@@ -443,7 +444,7 @@ class _WindowedAsrOptions(InlineAsrOptions):
             description=(
                 "Give word timing. On the `granite_plus` family, each phrase becomes "
                 "one item with its real times, at the cost of one decoding pass. On "
-                "`mlx_audio`, the `whisper` family also uses it. Other families "
+                "`mlx_audio`, `whisper` and `nemotron_transcribe` also use it. Other families "
                 "ignore it."
             )
         ),
@@ -452,8 +453,8 @@ class _WindowedAsrOptions(InlineAsrOptions):
         bool,
         Field(
             description=(
-                "Add a speaker label to each item, at the cost of one decoding pass. "
-                "Only the `granite_plus` family uses it."
+                "Add speaker labels with `granite_plus` (one extra decoding pass) "
+                "or `nemotron_transcribe` on mlx-audio."
             )
         ),
     ] = True
@@ -701,7 +702,8 @@ class InlineAsrMlxAudioOptions(_WindowedAsrOptions):
         Field(
             description=(
                 "Text that guides the model: the initial prompt for `whisper`, and "
-                "the instruction for `granite`. Other families do not support it."
+                "the instruction for `granite`. For `nemotron_transcribe`, give "
+                "comma-separated vocabulary terms."
             )
         ),
     ] = None

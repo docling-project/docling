@@ -455,7 +455,7 @@ def _cli_asr_options(
     )
     if isinstance(options, (InlineAsrMlxAudioOptions, InlineAsrTransformersOptions)):
         options = options.model_copy(update={"language": language})
-        if options.model_family == "granite_plus":
+        if options.model_family in {"granite_plus", "nemotron_transcribe"}:
             options = options.model_copy(
                 update={"word_timestamps": timestamps, "speaker_attribution": speakers}
             )
@@ -1069,8 +1069,8 @@ def convert(  # noqa: C901
         typer.Option(
             "--asr-timestamps/--no-asr-timestamps",
             help=(
-                "Give real phrase times with Granite Speech Plus. Each option costs one "
-                "decoding pass. Other models ignore it."
+                "Give real phrase times with Nemotron Transcribe or Granite Speech "
+                "Plus. Granite Speech Plus uses one extra decoding pass."
             ),
         ),
     ] = True,
@@ -1079,8 +1079,8 @@ def convert(  # noqa: C901
         typer.Option(
             "--asr-speakers/--no-asr-speakers",
             help=(
-                "Add speaker labels with Granite Speech Plus. Each option costs one "
-                "decoding pass. Other models ignore it."
+                "Add speaker labels with Nemotron Transcribe or Granite Speech "
+                "Plus. Granite Speech Plus uses one extra decoding pass."
             ),
         ),
     ] = True,

@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from docling.cli.main import _resolve_asr_options
+from docling.cli.main import _cli_asr_options, _resolve_asr_options
 from docling.datamodel import asr_presets
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
 from docling.datamodel.asr_model_specs import (
@@ -294,6 +294,104 @@ def test_parakeet_sentences_become_items(fake_mlx_audio: Mock):
     assert [(i.text, i.start_time, i.end_time) for i in items] == [
         ("one two", 0.5, 1.5)
     ]
+
+
+@pytest.fixture
+def offline_mlx(fake_mlx_audio: Mock, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    models = ModuleType("mlx_audio.stt.models")
+    models.nemotron_transcribe = ModuleType("nemotron_transcribe")
+    monkeypatch.setitem(sys.modules, "mlx_audio.stt.models", models)
+    return fake_mlx_audio
+
+
+def test_nemotron_transcribe_requires_offline_model_support(fake_mlx_audio: Mock):
+    with pytest.raises(ImportError, match=r"0\.6\.8"):
+        MlxAudioAsrDecoder(_options("nemotron_transcribe"), None)
+    fake_mlx_audio.assert_not_called()
+
+
+def test_nemotron_transcribe_message_names_the_python_limit():
+    old_python = asr_mlx_audio.nemotron_transcribe_upgrade_message((3, 10))
+    new_python = asr_mlx_audio.nemotron_transcribe_upgrade_message((3, 12))
+
+    assert "Python 3.11 or later" in old_python
+    assert "This Python is 3.10" in old_python
+    assert "pip install -U" not in old_python
+    assert "pip install -U 'mlx-audio>=0.6.8'" in new_python
+
+
+def test_nemotron_transcribe_keeps_speaker_changes_and_word_times(offline_mlx: Mock):
+    options = _resolve_asr_options(AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B)
+    assert isinstance(options, InlineAsrMlxAudioOptions)
+    assert options.repo_id.endswith("30B-A4B-NVFP4")
+    assert len(options.revision) == 40
+    options.prompt = "Docling, New York"
+    options.language = "en"
+    segments = [
+        {"text": "Hello", "start": 0.1, "end": 0.2, "speaker": 0},
+        {"text": "Docling", "start": 0.2, "end": 0.4, "speaker": 0},
+        {"text": "Yes.", "start": 0.5, "end": 0.6, "speaker": 1},
+        {"text": "Go", "start": 0.7, "end": 0.9, "speaker": 1},
+    ]
+    offline_mlx.return_value = _Model(SimpleNamespace(segments=segments))
+    items = MlxAudioAsrDecoder(options, None).transcribe(Path("a.wav"))
+    audio, kwargs = offline_mlx.return_value.calls[0]
+    assert audio.size == SAMPLE_RATE
+    assert kwargs["task"] == "saa"
+    assert kwargs["hotwords"] == ["Docling", "New York"]
+    assert kwargs["language"] == "en"
+    assert kwargs["word_timestamps"] is True
+    assert [(i.text, i.speaker, i.start_time, i.end_time) for i in items] == [
+        ("Hello Docling", "Speaker 0", 0.1, 0.4),
+        ("Yes.", "Speaker 1", 0.5, 0.6),
+        ("Go", "Speaker 1", 0.7, 0.9),
+    ]
+    assert [w.start_time for w in items[0].words] == [0.1, 0.2]
+
+
+def test_nemotron_transcribe_without_speakers_keeps_aligned_characters(
+    offline_mlx: Mock,
+):
+    options = _cli_asr_options(
+        AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B, "auto", "zh", True, False
+    )
+    # The aligner gives untagged text a default speaker index of zero.
+    offline_mlx.return_value = _Model(
+        SimpleNamespace(
+            segments=[
+                {"text": "你", "start": 0.1, "end": 0.3, "speaker": 0},
+                {"text": "好", "start": 0.3, "end": 0.5, "speaker": 0},
+            ]
+        )
+    )
+    (item,) = MlxAudioAsrDecoder(options, None).transcribe(Path("a.wav"))
+    assert (item.text, item.speaker, item.speaker_id) == ("你好", None, None)
+    assert (item.start_time, item.end_time) == (0.1, 0.5)
+
+
+@pytest.mark.parametrize("speakers", [True, False])
+def test_nemotron_transcribe_without_alignment(offline_mlx: Mock, speakers: bool):
+    options = _cli_asr_options(
+        AsrModelType.NEMOTRON_3_5_TRANSCRIBE_30B_A4B, "auto", None, False, speakers
+    )
+    segments = (
+        [{"text": "Hi", "speaker": 0}, {"text": "Hello", "speaker": 1}]
+        if speakers
+        else None
+    )
+    offline_mlx.return_value = _Model(
+        SimpleNamespace(text="Hi Hello", segments=segments)
+    )
+    items = MlxAudioAsrDecoder(options, None).transcribe(Path("a.wav"))
+    kwargs = offline_mlx.return_value.calls[0][1]
+    assert kwargs["task"] == ("saa" if speakers else "asr")
+    assert kwargs["word_timestamps"] is False
+    assert [(i.text, i.speaker) for i in items] == (
+        [("Hi", "Speaker 0"), ("Hello", "Speaker 1")]
+        if speakers
+        else [("Hi Hello", None)]
+    )
+    assert all((i.start_time, i.end_time, i.words) == (0, 1, None) for i in items)
 
 
 def test_nemotron_adds_silence_so_the_decoder_emits_the_last_word(
