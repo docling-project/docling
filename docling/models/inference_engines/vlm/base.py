@@ -109,6 +109,10 @@ class BaseVlmEngineOptions(BaseModel):
         if engine_type is not None:
             BaseVlmEngineOptions._registry[engine_type] = cls
 
+    def model_post_init(self, context: Any, /) -> None:
+        # The server selects the engine by this tag, so exclude_unset must keep it.
+        self.model_fields_set.add("engine_type")
+
 
 class VlmEngineOptionsMixin(BaseModel):
     engine_options: SerializeAsAny[BaseVlmEngineOptions] = Field(
