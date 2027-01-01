@@ -1813,6 +1813,17 @@ class BaseLayoutOptions(BaseOptions):
             )
         ),
     ] = True
+    recover_borderless_tables: Annotated[
+        bool,
+        Field(
+            description=(
+                "Turn a text block into a table when its lines are set in three or more columns and one of them holds "
+                "numbers. The layout model can miss a table without any rule or shading, which then becomes one "
+                "paragraph. This uses the position of the words only, so a form header or a list of values in columns "
+                "can become a table too."
+            )
+        ),
+    ] = False
 
 
 class LayoutOptions(BaseLayoutOptions):
@@ -1942,6 +1953,17 @@ class BaseLayoutPostprocessorOptions(BaseOptions):
             )
         ),
     ] = True
+    recover_borderless_tables: Annotated[
+        bool,
+        Field(
+            description=(
+                "Turn a text block into a table when its lines are set in three or more columns and one of them holds "
+                "numbers. The layout model can miss a table without any rule or shading, which then becomes one "
+                "paragraph. This uses the position of the words only, so a form header or a list of values in columns "
+                "can become a table too."
+            )
+        ),
+    ] = False
 
 
 class LayoutPostprocessorOptions(BaseLayoutPostprocessorOptions):

@@ -186,7 +186,8 @@ class LayoutPostprocessor:
     def postprocess(self) -> list[Cluster]:
         """Main processing pipeline."""
         self.regular_clusters = self._process_regular_clusters()
-        self.special_clusters += self._find_borderless_tables()
+        if self.options.recover_borderless_tables:
+            self.special_clusters += self._find_borderless_tables()
         self.special_clusters = self._process_special_clusters()
 
         # Remove regular clusters that are included in wrappers

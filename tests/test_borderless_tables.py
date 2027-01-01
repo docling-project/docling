@@ -3,6 +3,7 @@
 
 """Tables without rules that the layout model labels as running text."""
 
+import pytest
 from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, Size
 from docling_core.types.doc.page import (
     BoundingRectangle,
@@ -92,11 +93,18 @@ def _cluster(
     )
 
 
-def _postprocess(cells: list[TextCell], clusters: list[Cluster]) -> list[Cluster]:
+OPTIONS = LayoutPostprocessorOptions(recover_borderless_tables=True)
+
+
+def _postprocess(
+    cells: list[TextCell],
+    clusters: list[Cluster],
+    options: LayoutPostprocessorOptions = OPTIONS,
+) -> list[Cluster]:
     page = Page(page_no=1, size=Size(width=595, height=842))
     # Page.cells is a read-only view of the parsed page, which a page built by
     # hand does not have.
-    processor = LayoutPostprocessor(page, clusters, LayoutPostprocessorOptions())
+    processor = LayoutPostprocessor(page, clusters, options)
     processor.cells = cells
     return processor.postprocess()
 
@@ -120,6 +128,18 @@ def test_text_cluster_over_aligned_columns_becomes_a_table_with_its_header() -> 
 
     assert [c.label for c in result] == [DocItemLabel.TABLE]
     assert len(result[0].cells) == len(boxes)
+
+
+def test_text_stays_text_by_default() -> None:
+    boxes = []
+    for number in range(1, 11):
+        boxes += _table_line(_statement_row(number), 104 + LINE_PITCH * number)
+
+    result = _postprocess(
+        _cells(boxes), [_cluster(0, 117, 252)], LayoutPostprocessorOptions()
+    )
+
+    assert [c.label for c in result] == [DocItemLabel.TEXT]
 
 
 def test_wrapped_description_lines_stay_inside_the_table() -> None:
@@ -223,8 +243,49 @@ def test_text_lines_that_run_over_a_narrow_gutter_are_split_into_words() -> None
         has_lines=True,
     )
 
-    result = LayoutPostprocessor(
-        page, [_cluster(0, 117, 252)], LayoutPostprocessorOptions()
-    ).postprocess()
+    result = LayoutPostprocessor(page, [_cluster(0, 117, 252)], OPTIONS).postprocess()
 
     assert [c.label for c in result] == [DocItemLabel.TABLE]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param(
+            [["No 123", "", "Date 01/02/24", "", "", "Page 1"]], id="invoice-header"
+        ),
+        pytest.param(
+            [
+                ["Subtotal", "", "", "", "", "1,200.00"],
+                ["Tax", "", "", "", "", "216.00"],
+                ["Shipping", "", "", "", "", "40.00"],
+                ["Discount", "", "", "", "", "-100.00"],
+                ["Total", "", "", "", "", "1,356.00"],
+            ],
+            id="key-value-amounts",
+        ),
+        pytest.param(
+            [
+                ["Weight", "", "12 kg"],
+                ["Height", "", "340 mm"],
+                ["Width", "", "210 mm"],
+                ["Power", "", "65 W"],
+                ["Voltage", "", "230 V"],
+            ],
+            id="spec-list",
+        ),
+    ],
+)
+def test_short_or_two_column_blocks_with_numbers_stay_text(
+    rows: list[list[str]],
+) -> None:
+    boxes = []
+    for i, row in enumerate(rows):
+        for box, text in _table_line(row, 104 + LINE_PITCH * i):
+            boxes += _prose_line(text, box.t, box.l)
+
+    result = _postprocess(
+        _cells(boxes), [_cluster(0, 103, 112 + LINE_PITCH * len(rows))]
+    )
+
+    assert [c.label for c in result] == [DocItemLabel.TEXT]

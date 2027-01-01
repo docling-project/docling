@@ -675,6 +675,7 @@ class StandardPdfPipeline(ConvertPipeline):
                 skip_cell_assignment=lo.skip_cell_assignment,
                 keep_empty_clusters=lo.keep_empty_clusters,
                 create_orphan_clusters=lo.create_orphan_clusters,
+                recover_borderless_tables=lo.recover_borderless_tables,
                 run_postprocessor=self.layout_model.requires_layout_postprocessing,
             )
         )
