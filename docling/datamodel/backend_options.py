@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path, PurePath
 from typing import Annotated, Literal, Optional, Union
@@ -20,6 +21,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 # Default limit on the pixels of one decoded image or image frame. It is the
 # default of Pillow's ``Image.MAX_IMAGE_PIXELS`` (about 268 MB once decoded to
@@ -836,6 +838,13 @@ class XBRLBackendOptions(BaseBackendOptions):
     """
 
     kind: Annotated[Literal["xbrl"], Field("xbrl", exclude=True, repr=False)] = "xbrl"
+    inline_transforms: SkipJsonSchema[dict[tuple[str, str], Callable[[str], str]]] = (
+        Field(default_factory=dict, exclude=True, repr=False)
+    )
+    """Trusted Python transforms keyed by (namespace URI, local name) of the
+    inline fact's format. Each receives the displayed text and returns the
+    lexical value before Arelle applies the sign and scale."""
+
     source_uri: Annotated[
         AnyHttpUrl | None,
         Field(
