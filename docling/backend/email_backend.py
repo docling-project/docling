@@ -230,6 +230,65 @@ def _unflow(text: str, delsp: bool) -> str:
     return "\n".join(lines)
 
 
+def _holds_file(part: Message) -> bool:
+    """Tell whether a part holds a file, such as an image or a PDF, and not text.
+
+    The content decides, because the content type of a part can be wrong. As in Git,
+    content with a NUL character is not text. A PDF does not always have one.
+
+    Args:
+        part: The message part.
+
+    Returns:
+        True if the part holds a file, False if it holds text or nothing.
+    """
+    if part.get_content_maintype() in {"multipart", "text"}:
+        return False
+    payload = part.get_payload(decode=True)
+    if not isinstance(payload, bytes):
+        return False
+    try:
+        text = payload.decode(part.get_content_charset("utf-8"))
+    except (LookupError, ValueError):
+        text = payload.decode("latin-1")
+    return "\x00" in text or text.startswith("%PDF-")
+
+
+def _has_name(part: Message) -> bool:
+    """Tell whether a part has a file name, also one that cannot be decoded."""
+    try:
+        return bool(part.get_filename())
+    except (TypeError, ValueError):
+        return True
+
+
+def _mark_unnamed_files(message: Message) -> bool:
+    """Make each file that mailparser adds to the body an attachment.
+
+    mailparser adds a part to the body, whatever it holds, if the part has no file
+    name and no ``Content-ID`` and is not marked as an attachment. The new header
+    keeps the file name empty. Without this, mailparser would read the name in
+    ``Content-Type``, and fail if that name is damaged.
+
+    Args:
+        message: The parsed message.
+
+    Returns:
+        True if a part changed, so that the message must be parsed again.
+    """
+    files = [
+        part
+        for part in message.walk()
+        if not (_has_name(part) or part["Content-ID"])
+        and part.get_content_disposition() != "attachment"
+        and _holds_file(part)
+    ]
+    for part in files:
+        del part["Content-Disposition"]
+        part["Content-Disposition"] = 'attachment; filename=""'
+    return bool(files)
+
+
 def _is_calendar_part(part: Message) -> bool:
     if part.get_content_type() in _CALENDAR_CONTENT_TYPES:
         return True
@@ -372,6 +431,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            if _mark_unnamed_files(self.mail.message):
+                self.mail.parse()
 
             self.valid = self.mail is not None
         except ImportError:
