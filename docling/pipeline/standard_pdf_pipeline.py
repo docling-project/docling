@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
+import sys
 import threading
 import time
 import warnings
@@ -103,6 +105,31 @@ _log = logging.getLogger(__name__)
 _MODEL_STAGE_NAMES = ("ocr", "layout", "layout_postprocess", "table", "assemble")
 # Smaller default limits slow conversion down (about 10 % at batch size 1)
 _MIN_DEFAULT_PAGES_IN_FLIGHT = 8
+
+# Idle model-thread sets, shared by all pipeline instances in the process.
+# PyTorch never frees per-thread state when a thread exits (#2788), so a new
+# set of threads per pipeline would leak that state every time a converter is
+# rebuilt. The executors run whatever callables a run submits, so any idle set
+# can serve any pipeline.
+_IDLE_MODEL_THREADS: list[dict[str, ThreadPoolExecutor]] = []
+_MODEL_THREADS_LOCK = threading.Lock()
+
+
+def _reset_model_threads_after_fork() -> None:
+    """Drop the inherited pool in a forked child.
+
+    Only the forking thread survives a fork, so the idle executors a child
+    inherits have no worker threads: a run that borrowed one would submit its
+    stages and wait forever. The lock may also have been held by another
+    thread at fork time.
+    """
+    global _MODEL_THREADS_LOCK
+    _IDLE_MODEL_THREADS.clear()
+    _MODEL_THREADS_LOCK = threading.Lock()
+
+
+if sys.platform != "win32":  # Windows has no fork
+    os.register_at_fork(after_in_child=_reset_model_threads_after_fork)
 
 STAGE_FAILURE_CATEGORY = {
     "ocr": FailureCategory.INFERENCE_FAILURE,
@@ -624,9 +651,6 @@ class StandardPdfPipeline(ConvertPipeline):
         super().__init__(pipeline_options)
         self.pipeline_options: ThreadedPdfPipelineOptions = pipeline_options
         self._run_seq = itertools.count(1)  # deterministic, monotonic run ids
-        # Reused model threads: PyTorch never frees per-thread state when a thread exits (#2788)
-        self._idle_model_threads: list[dict[str, ThreadPoolExecutor]] = []
-        self._model_threads_lock = threading.Lock()
 
         # initialise heavy models once
         self._init_models()
@@ -800,9 +824,9 @@ class StandardPdfPipeline(ConvertPipeline):
 
     def _borrow_model_threads(self) -> dict[str, ThreadPoolExecutor]:
         """Take an idle set of model threads, one per model stage, or create one."""
-        with self._model_threads_lock:
-            if self._idle_model_threads:
-                return self._idle_model_threads.pop()
+        with _MODEL_THREADS_LOCK:
+            if _IDLE_MODEL_THREADS:
+                return _IDLE_MODEL_THREADS.pop()
         return {
             name: ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"Model-{name}")
             for name in _MODEL_STAGE_NAMES
@@ -818,8 +842,8 @@ class StandardPdfPipeline(ConvertPipeline):
             for executor in model_threads.values():
                 executor.shutdown(wait=False, cancel_futures=True)
             return
-        with self._model_threads_lock:
-            self._idle_model_threads.append(model_threads)
+        with _MODEL_THREADS_LOCK:
+            _IDLE_MODEL_THREADS.append(model_threads)
 
     def _create_run_ctx(self) -> RunContext:
         opts = self.pipeline_options
