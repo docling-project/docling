@@ -67,7 +67,7 @@ from docling.backend.utils.charts import (
     max_chart_data_rows,
     read_chart_category_levels,
 )
-from docling.backend.utils.image import normalize_image_for_png
+from docling.backend.utils.image import crop_to_src_rect, normalize_image_for_png
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.datamodel.backend_options import MsWordBackendOptions
 from docling.datamodel.base_models import FormatToMimeType
@@ -4915,8 +4915,12 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                     _log.warning("Warning: image cannot be found")
                 else:
                     try:
-                        pil_image = normalize_image_for_png(
-                            open_image(image_data, PICTURE_IMAGE_FORMATS)
+                        # The blip's parent blipFill records the crop.
+                        pil_image = crop_to_src_rect(
+                            normalize_image_for_png(
+                                open_image(image_data, PICTURE_IMAGE_FORMATS)
+                            ),
+                            image.getparent(),
                         )
                         # Try to ensure the image is usable by converting to PNG
                         # This will fail for WMF/EMF files that PIL can't render

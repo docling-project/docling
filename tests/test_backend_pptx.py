@@ -1322,7 +1322,9 @@ def test_pptx_picture_in_placeholder(tmp_path: Path):
     picture = doc.pictures[0]
     assert picture.image is not None
     assert picture.image.mimetype == "image/png"
-    assert picture.image.size.width == 200.0
+    # insert_picture crops the picture to the 4:3 placeholder, as PowerPoint
+    # does: 1/6 of the width is cut from each side of the 200x100 picture.
+    assert picture.image.size.width == 134.0
     assert picture.image.size.height == 100.0
 
 

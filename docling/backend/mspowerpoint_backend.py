@@ -86,7 +86,7 @@ from docling.backend.utils.charts import (
     max_chart_data_rows,
     read_chart_category_levels,
 )
-from docling.backend.utils.image import normalize_image_for_png
+from docling.backend.utils.image import crop_to_src_rect, normalize_image_for_png
 from docling.backend.utils.media import MediaKind, load_linked_media, media_ref
 from docling.backend.utils.symbol_fonts import SYMBOL_FONT_TO_UNICODE
 from docling.backend.utils.table_spans import MAX_COLSPAN, MAX_ROWSPAN, clamp_span
@@ -1781,13 +1781,16 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 # The picture fill of an ordinary shape lives in the image part
                 # its a:blip references.
                 image = shape.part.related_part(fill_rid).image
+                blip_fill = shape._element.find(f"{qn('p:spPr')}/{qn('a:blipFill')}")
             elif isinstance(shape, Movie):
                 # A video shows its poster frame where a picture shows its image.
                 image = shape.poster_frame
                 if image is None:
                     raise ValueError("video has no poster frame")
+                blip_fill = shape._element.find(qn("p:blipFill"))
             else:
                 image = shape.image
+                blip_fill = shape._element.find(qn("p:blipFill"))
             image_bytes = image.blob
             im_dpi, _ = image.dpi
             prov = self._generate_prov(shape, slide_ind, "", slide_size)
@@ -1807,7 +1810,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return
 
         try:
-            image_ref = self._decode_picture(image_bytes, im_dpi)
+            image_ref = self._decode_picture(image_bytes, im_dpi, blip_fill)
         except (
             Image.DecompressionBombError,
             UnidentifiedImageError,
@@ -1875,12 +1878,19 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return None
         return kind, ref
 
-    def _decode_picture(self, image_bytes: bytes, dpi: int) -> Optional[ImageRef]:
+    def _decode_picture(
+        self,
+        image_bytes: bytes,
+        dpi: int,
+        blip_fill: Optional[etree._Element] = None,
+    ) -> Optional[ImageRef]:
         """Open the bytes of a picture as an image.
 
         Args:
             image_bytes: The picture as stored in the package.
             dpi: The resolution the picture declares.
+            blip_fill: The ``blipFill`` that shows the picture. Its
+                ``a:srcRect`` crop is applied to a raster picture.
 
         Returns:
             The image. A metafile that Pillow cannot draw is rasterized with
@@ -1891,8 +1901,9 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 a supported raster image nor a metafile.
         """
         try:
-            pil_image = normalize_image_for_png(
-                open_image(image_bytes, PICTURE_IMAGE_FORMATS)
+            pil_image = crop_to_src_rect(
+                normalize_image_for_png(open_image(image_bytes, PICTURE_IMAGE_FORMATS)),
+                blip_fill,
             )
             return ImageRef.from_pil(image=pil_image, dpi=dpi)
         except (UnidentifiedImageError, OSError, ValueError) as e:
@@ -2435,7 +2446,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             return None
         try:
             image = shape.part.related_part(blip.get(qn("r:embed"))).image
-            return self._decode_picture(image.blob, image.dpi[0])
+            return self._decode_picture(image.blob, image.dpi[0], blip.getparent())
         except (
             UnidentifiedImageError,
             InvalidXmlError,
