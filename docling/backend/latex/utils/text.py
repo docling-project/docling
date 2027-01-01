@@ -111,6 +111,7 @@ class TextHelperMixin:
             text_label: Any = ...,
         ) -> None: ...
         def _extract_macro_arg(self, node: Any) -> str: ...
+        def _extract_macro_arg_nodes(self, node: Any, index: int) -> list: ...
         def _href_link_text(self, node: Any) -> str: ...
         def _expand_macros(self, latex_str: str) -> str: ...
         def _expand_custom_macro_invocation(
@@ -506,6 +507,8 @@ class TextHelperMixin:
                 math_text = self._clean_math(node.latex_verbatim(), node.envname)
                 if math_text:
                     text_buffer.append(InlineFormula(math_text))
+            elif isinstance(node, LatexEnvironmentNode):
+                text_buffer.append(self._nodes_to_text([node]))
             elif isinstance(node, LatexGroupNode):
                 self._append_inline_nodes(
                     node.nodelist or [],
@@ -628,6 +631,18 @@ class TextHelperMixin:
                 return "" if term in ("\N{EN DASH}", "\N{EM DASH}") else term
         return ""
 
+    def _texorpdfstring_nodes(self, node: LatexMacroNode) -> list:
+        """Return the nodes that ``\\texorpdfstring{TeX}{PDF}`` adds to the text.
+
+        The page shows the TeX string. The PDF string is its plain-text version for
+        the PDF bookmarks. It is used only when the TeX string gives no text, for
+        example for a macro that a package defines.
+        """
+        tex_nodes = self._extract_macro_arg_nodes(node, 0)
+        if tex_nodes and not self._nodes_to_text(tex_nodes):
+            return self._extract_macro_arg_nodes(node, 1)
+        return tex_nodes
+
     def _macro_node_to_text(
         self, node: LatexMacroNode, siblings: list, next_index: int
     ) -> tuple:
@@ -675,6 +690,12 @@ class TextHelperMixin:
                 self._parse_custom_macro_expansion(node.macroname, expansion),
                 consumed,
             )
+        if node.macroname == "texorpdfstring":
+            tex_nodes = self._extract_macro_arg_nodes(node, 0)
+            text = self._nodes_to_text(tex_nodes)
+            if tex_nodes and not text:
+                text = self._nodes_to_text(self._extract_macro_arg_nodes(node, 1))
+            return (text, consumed)
         if node.macroname in MACROS_SPACING or node.macroname in MACROS_IGNORED:
             return ("", consumed)
         arg_parts = []

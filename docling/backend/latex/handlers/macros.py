@@ -265,6 +265,8 @@ class MacroHandlerMixin:
             heading_level: int | None = ...,
         ) -> None: ...
         def _nodes_to_text(self, nodes: Any) -> str: ...
+        def _append_inline_nodes(self, nodes: list, *args: Any) -> None: ...
+        def _texorpdfstring_nodes(self, node: Any) -> list: ...
         def _char_macro_to_text(self, node: Any) -> str | None: ...
         def _item_term(self, node: Any) -> str: ...
 
@@ -759,6 +761,11 @@ class MacroHandlerMixin:
                     self._parse_custom_macro_expansion(node.macroname, expansion)
                 )
             return consumed
+        elif node.macroname == "texorpdfstring":
+            nodes = self._texorpdfstring_nodes(node)
+            self._append_inline_nodes(
+                nodes, doc, parent, formatting, text_label, text_buffer, flush_fn
+            )
         elif node.macroname in MACROS_CITATION:
             citation = self._citation_text(node)
             if citation:
@@ -1085,6 +1092,8 @@ class MacroHandlerMixin:
                 arg = node.nodeargd.argnlist[index]
                 if isinstance(arg, LatexGroupNode):
                     return arg.nodelist
+                if arg is not None:
+                    return [arg]
         return []
 
     def _extract_all_macro_args_inline(self, node: LatexMacroNode) -> str:

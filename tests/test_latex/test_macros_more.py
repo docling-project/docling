@@ -577,3 +577,48 @@ def test_latex_iffalse_in_table_and_input_file(tmp_path):
         ["Ours", "79.3"],
         ["Base", "70.2"],
     ]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"\\section{\\texorpdfstring{H\\textsubscript{2}O}{Water}}", "## H2O"),
+        (
+            b"\\section{The \\texorpdfstring{$\\alpha$}{alpha} decay}",
+            "## The $\\alpha$ decay",
+        ),
+        (b"\\title{\\texorpdfstring{On $B$}{On B}}", "# On $B$"),
+        (b"\\textbf{The \\texorpdfstring{TeX}{PDF} string}", "The TeX string"),
+        # The argument is a macro without braces.
+        (b"\\newcommand{\\pT}{PT}The \\texorpdfstring\\pT{pT} cut", "The PT cut"),
+        # The text of an environment in the argument is kept.
+        (
+            b"\\title{\\texorpdfstring{\\begin{tabular}{c}One\\\\Two\\end{tabular}}{x}}",
+            "# One Two",
+        ),
+        # The TeX string gives no text, so the PDF string is used.
+        (b"\\title{\\texorpdfstring{\\ours}{Tool}: fast}", "# Tool: fast"),
+        (b"\\section{A\\texorpdfstring{\\newline}{ }B}", "## A B"),
+        (b"\\textbf{\\texorpdfstring{\\ours}{Tool} is fast}", "Tool is fast"),
+        (b"See \\hyperlink{sec-a}{the methods}.", "See the methods."),
+        (b"\\hypertarget{sec-a}{Methods} here", "Methods here"),
+        # Pandoc writes a section inside the second argument of \hypertarget.
+        (
+            b"\\hypertarget{sec-a}{%\n\\section{Methods}\\label{sec-a}}\n\nBody.",
+            "## Methods\n\nBody.",
+        ),
+        (b"\\hypertarget{sec-a}{}\nBody.", "Body."),
+    ],
+)
+def test_latex_hyperref_macros_keep_only_the_printed_text(body: bytes, expected: str):
+    assert _convert_latex_body(body).export_to_markdown() == expected
+
+
+def test_latex_hyperref_macros_in_table_cells():
+    doc = _convert_latex_body(
+        b"\\begin{tabular}{ll}\\texorpdfstring{A}{x} & \\hyperlink{x}{B}\\\\"
+        b"\\end{tabular}"
+    )
+
+    cells = [cell.text for cell in doc.tables[0].data.table_cells]
+    assert cells == ["A", "B"]
