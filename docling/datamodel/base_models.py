@@ -103,6 +103,7 @@ class InputFormat(str, Enum):
     RTF = "rtf"
     PPTX = "pptx"
     PPT = "ppt"
+    HWPX = "hwpx"
     HTML = "html"
     MHTML = "mhtml"
     IMAGE = "image"
@@ -159,6 +160,7 @@ FormatToExtensions: dict[InputFormat, list[str]] = {
     InputFormat.RTF: ["rtf"],
     InputFormat.PPTX: ["pptx", "potx", "ppsx", "pptm", "potm", "ppsm"],
     InputFormat.PPT: ["ppt", "pot", "pps"],
+    InputFormat.HWPX: ["hwpx"],
     InputFormat.PDF: ["pdf"],
     InputFormat.MD: ["md", "markdown", "txt", "text", "qmd", "rmd", "Rmd"],
     InputFormat.HTML: ["html", "htm", "xhtml"],
@@ -215,6 +217,11 @@ FormatToMimeType: dict[InputFormat, list[str]] = {
     ],
     InputFormat.PPT: [
         "application/vnd.ms-powerpoint",
+    ],
+    InputFormat.HWPX: [
+        "application/hwp+zip",
+        "application/vnd.hancom.hwpx",
+        "application/x-hwpx",
     ],
     InputFormat.HTML: ["text/html", "application/xhtml+xml"],
     InputFormat.MHTML: ["application/x-mimearchive", "multipart/related"],

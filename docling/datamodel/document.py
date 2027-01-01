@@ -676,6 +676,7 @@ _ZIP_SUFFIX_MIMETYPES = {
     ".pages": FormatToMimeType[InputFormat.IWORK_PAGES][0],
     ".numbers": FormatToMimeType[InputFormat.IWORK_NUMBERS][0],
     ".key": FormatToMimeType[InputFormat.IWORK_KEYNOTE][0],
+    ".hwpx": FormatToMimeType[InputFormat.HWPX][0],
 }
 """Formats that are ZIP containers, by the extension that tells them apart.
 
@@ -1153,20 +1154,16 @@ class _DocumentConversionInput(BaseModel):
     def _detect_office_mime_from_zip(
         source: Union[Path, BytesIO],
     ) -> Optional[str]:
-        """Detect Office Open XML or ODF format by inspecting ZIP archive contents.
+        """Identify an Office document when filetype reports only a ZIP archive.
 
-        Useful when the filename has no extension (e.g. pre-signed URLs) and
-        filetype only reports ``application/zip``. For Office Open XML formats,
-        only the member list is inspected. For ODF archives, the ``mimetype``
-        member is also read, unless it exceeds ``_ODF_MIMETYPE_MAX_BYTES``.
+        Check member names for OOXML and the bounded mimetype entry for ODF or HWPX.
 
         Args:
             source: The ZIP file to inspect, as a path or an in-memory stream.
                 A stream is rewound to position 0 after the call.
 
         Returns:
-            The MIME type of the Office Open XML or ODF document, or None if
-            the source is not a ZIP archive or has no known Office/ODF structure.
+            The detected MIME type, or None for other inputs.
         """
         try:
             with zipfile.ZipFile(source) as zf:
@@ -1187,9 +1184,11 @@ class _DocumentConversionInput(BaseModel):
                     with zf.open("mimetype") as fp:
                         raw = fp.read(_ODF_MIMETYPE_MAX_BYTES + 1)
                     if len(raw) <= _ODF_MIMETYPE_MAX_BYTES:
-                        odf_mime = raw.decode("ascii", errors="ignore")
-                        if odf_mime.startswith("application/vnd.oasis.opendocument."):
-                            return odf_mime.strip()
+                        mime = raw.decode("ascii", errors="ignore")
+                        if mime.startswith("application/vnd.oasis.opendocument.") or (
+                            mime.strip() == FormatToMimeType[InputFormat.HWPX][0]
+                        ):
+                            return mime.strip()
         except (zipfile.BadZipFile, OSError):
             pass
         finally:
@@ -1308,6 +1307,8 @@ class _DocumentConversionInput(BaseModel):
             mime = FormatToMimeType[InputFormat.PPTX][0]
         elif ext in FormatToExtensions[InputFormat.PPT]:
             mime = FormatToMimeType[InputFormat.PPT][0]
+        elif ext in FormatToExtensions[InputFormat.HWPX]:
+            mime = FormatToMimeType[InputFormat.HWPX][0]
         elif ext in FormatToExtensions[InputFormat.XLSX]:
             mime = FormatToMimeType[InputFormat.XLSX][0]
         elif ext in FormatToExtensions[InputFormat.XLS]:
