@@ -3,16 +3,19 @@
 
 """Read iCalendar (RFC 5545) content into a tree of components."""
 
+import quopri
 import re
 from dataclasses import dataclass, field
 
-_FOLD_BYTES = re.compile(rb"\r\n[ \t]|\n[ \t]|\r[ \t]")
-_FOLD_TEXT = re.compile(r"\r\n[ \t]|\n[ \t]|\r[ \t]")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _PARAM_VALUE = re.compile(r'[^";:,]*')
 _CARET = re.compile(r"\^([n^'])")
 _CARET_CHARS = {"n": "\n", "^": "^", "'": '"'}
+# Longest quoted-printable value, in characters, that soft line breaks may join
+# into. Longer values keep their start and the rest is dropped, while the
+# continuation lines are still consumed so that they are not read as properties.
+_MAX_QUOTED_PRINTABLE_LENGTH = 1_000_000
 
 # Properties whose value type is TEXT, so backslash escapes apply.
 _TEXT_PROPERTIES = frozenset(
@@ -161,7 +164,9 @@ def unfold_bytes(raw: bytes) -> bytes:
     Returns:
         The content with every line break that starts a fold removed.
     """
-    return _FOLD_BYTES.sub(b"", raw)
+    # latin-1 maps every byte to one character, so the shared unfolding can run
+    # on text and the bytes, including a UTF-8 character split by a fold, survive.
+    return _unfold(raw.decode("latin-1")).encode("latin-1")
 
 
 def unfold_text(text: str) -> str:
@@ -173,7 +178,87 @@ def unfold_text(text: str) -> str:
     Returns:
         The text with every line break that starts a fold removed.
     """
-    return _FOLD_TEXT.sub("", text)
+    return _unfold(text)
+
+
+def _unfold(text: str) -> str:
+    """Remove RFC 5545 folds, keeping the space that starts a quoted-printable continuation.
+
+    A fold is a line break followed by one space or tab, and both are removed.
+    A vCalendar 1.0 quoted-printable soft line break is different: only the
+    ``=`` at the end of the line and the line break are insignificant, so a
+    space or tab that starts the next line is part of the text. When the
+    current quoted-printable line ends with ``=``, the line break is kept and
+    the next line keeps its leading whitespace, so that ``parse_components``
+    can join the soft break itself.
+    """
+    out: list[str] = []
+    # State of the logical line that the next physical line may continue.
+    is_qp = False
+    soft_break = False
+    header: list[str] = []
+    header_done = False
+    in_quotes = False
+    prev_break = ""
+    started = False
+
+    def feed_header(chunk: str) -> None:
+        nonlocal header_done, is_qp, in_quotes
+        if header_done:
+            return
+        header.append(chunk)
+        for char in chunk:
+            if char == '"':
+                in_quotes = not in_quotes
+            elif char == ":" and not in_quotes:
+                header_done = True
+                parsed = _split_line("".join(header))
+                is_qp = parsed is not None and _is_quoted_printable(parsed[1])
+                header.clear()
+                return
+
+    def update_soft_break(chunk: str, whitespace_only_ends_line: bool = False) -> None:
+        nonlocal soft_break
+        stripped = chunk.rstrip(" 	")
+        if stripped:
+            soft_break = stripped.endswith("=")
+        elif chunk and whitespace_only_ends_line:
+            # A continuation made of spaces or tabs does not end with "=".
+            soft_break = False
+
+    pos = 0
+    pieces: list[tuple[str, str]] = []
+    for match in _LINE_BREAK.finditer(text):
+        pieces.append((text[pos : match.start()], match.group()))
+        pos = match.end()
+    pieces.append((text[pos:], ""))
+
+    for line, brk in pieces:
+        if started and line[:1] in (" ", "\t"):
+            if is_qp and soft_break:
+                out.append(prev_break)
+                out.append(line)
+                feed_header(line)
+                update_soft_break(line, whitespace_only_ends_line=True)
+            else:
+                rest = line[1:]
+                out.append(rest)
+                feed_header(rest)
+                update_soft_break(rest)
+        else:
+            if started:
+                out.append(prev_break)
+            out.append(line)
+            is_qp = False
+            soft_break = False
+            header = []
+            header_done = False
+            in_quotes = False
+            feed_header(line)
+            update_soft_break(line)
+            started = True
+        prev_break = brk
+    return "".join(out)
 
 
 def _can_contain(parent: str, child: str) -> bool:
@@ -183,6 +268,28 @@ def _can_contain(parent: str, child: str) -> bool:
     if allowed is None:
         return child not in _ENTRY_COMPONENTS
     return child in allowed or child not in _KNOWN_COMPONENTS
+
+
+def _is_quoted_printable(params: dict[str, str]) -> bool:
+    return (
+        params.get("ENCODING", "").upper() == "QUOTED-PRINTABLE"
+        or "QUOTED-PRINTABLE" in params
+    )
+
+
+def _decode_quoted_printable(raw_value: str, charset: str | None) -> str:
+    decoded_bytes = quopri.decodestring(raw_value.encode("utf-8"))
+    if charset:
+        try:
+            text = decoded_bytes.decode(charset, errors="replace")
+        except LookupError:
+            text = decoded_bytes.decode("utf-8", errors="replace")
+    else:
+        try:
+            text = decoded_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            text = decoded_bytes.decode("cp1252", errors="replace")
+    return _LINE_BREAK.sub("\n", text)
 
 
 def parse_components(text: str) -> list[Component]:
@@ -201,10 +308,37 @@ def parse_components(text: str) -> list[Component]:
     roots: list[Component] = []
     stack: list[Component] = []
     # str.splitlines() would also break on U+2028 and similar inside a value.
-    for line in _LINE_BREAK.split(text):
-        prop = _parse_line(line)
-        if prop is None:
+    lines = _LINE_BREAK.split(text)
+    i = 0
+    while i < len(lines):
+        parsed = _split_line(lines[i])
+        i += 1
+        if parsed is None:
             continue
+        name, params, raw_value = parsed
+        if _is_quoted_printable(params):
+            # Collect the soft-broken pieces and join them once, so that many
+            # continuation lines take time linear in the input size.
+            pieces = [raw_value]
+            joined_length = len(raw_value)
+            while pieces[-1].rstrip(" \t").endswith("=") and i < len(lines):
+                piece = lines[i]
+                i += 1
+                room = _MAX_QUOTED_PRINTABLE_LENGTH - joined_length - 1
+                if room > 0:
+                    pieces.append(piece[:room])
+                joined_length += len(piece) + 1
+                if room < len(piece):
+                    # Over the limit: keep consuming continuation lines without
+                    # keeping them, following the soft breaks of the original lines.
+                    while piece.rstrip(" \t").endswith("=") and i < len(lines):
+                        piece = lines[i]
+                        i += 1
+                    break
+            if len(pieces) > 1:
+                raw_value = "\n".join(pieces)
+            raw_value = _decode_quoted_printable(raw_value, params.get("CHARSET"))
+        prop = _build_property(name, params, raw_value)
         if prop.name in ("BEGIN", "END"):
             component_name = prop.value.strip().upper()
             if not component_name:
@@ -224,7 +358,7 @@ def parse_components(text: str) -> list[Component]:
     return roots
 
 
-def _parse_line(line: str) -> Property | None:
+def _split_line(line: str) -> tuple[str, dict[str, str], str] | None:
     match = _NAME.match(line)
     if match is None:
         return None
@@ -264,7 +398,10 @@ def _parse_line(line: str) -> Property | None:
         )
     if pos >= len(line) or line[pos] != ":":
         return None
-    raw_value = line[pos + 1 :]
+    return name, params, line[pos + 1 :]
+
+
+def _build_property(name: str, params: dict[str, str], raw_value: str) -> Property:
     is_text = name in _TEXT_PROPERTIES or params.get("VALUE", "").upper() == "TEXT"
     if name in _LIST_PROPERTIES:
         values = _split_list(raw_value, unescape=is_text)
