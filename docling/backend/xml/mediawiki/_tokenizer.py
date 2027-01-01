@@ -750,6 +750,23 @@ class Tokenizer:
                 self._emit_text(this)
             self._head += 1
 
+    def _closes_enclosing_syntax(self, this, nxt) -> bool:
+        """Return whether "}}" or "]]" ends a template, argument or link around this tag.
+
+        MediaWiki expands templates and links before it reads HTML, so the body
+        of a tag such as <li> or <td>, which needs no closing tag, cannot run
+        past them.
+        """
+        if not is_single(self._stack[1]["text"]):
+            return False
+        if this == nxt == "}":
+            enclosing = contexts.TEMPLATE | contexts.ARGUMENT
+        elif this == nxt == "]":
+            enclosing = contexts.WIKILINK
+        else:
+            return False
+        return any(frame[1] & enclosing for frame in self._stacks[:-1])
+
     def _handle_single_only_tag_end(self):
         """Handle the end of an implicitly closing single-only HTML tag."""
         padding = self._stack.pop().get("padding")
@@ -757,7 +774,7 @@ class Tokenizer:
         self._head -= 1  # Offset displacement done by _handle_tag_close_open
         return self._pop()
 
-    def _handle_single_tag_end(self):
+    def _handle_single_tag_end(self, *, enclosing_syntax: bool = False):
         """Handle the stream end when inside a single-supporting HTML tag."""
         stack = self._stack
         # We need to find the index of the TagCloseOpen token corresponding to
@@ -780,6 +797,8 @@ class Tokenizer:
             raise ParserError("_handle_single_tag_end() missed a TagCloseOpen")
         padding = stack[index].get("padding")
         stack[index] = tokens.TagCloseSelfclose(padding=padding, implicit=True)
+        if enclosing_syntax:
+            stack[0]["enclosing_syntax"] = True
         return self._pop()
 
     def _really_parse_tag(self):
@@ -1352,6 +1371,11 @@ class Tokenizer:
             if this is END:
                 return self._handle_end()
             nxt = self._read(1)
+            if self._context & contexts.TAG_BODY and self._closes_enclosing_syntax(
+                this, nxt
+            ):
+                self._head -= 1  # The enclosing syntax reads the closer next
+                return self._handle_single_tag_end(enclosing_syntax=True)
             if this == nxt == "{":
                 if self._can_recurse():
                     self._parse_template_or_argument()
