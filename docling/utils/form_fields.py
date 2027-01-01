@@ -24,7 +24,8 @@ def reading_order(a: BoundingBox, b: BoundingBox) -> int:
     boxes in one column (sharing any width) read top to bottom. Boxes that
     share neither, as across two columns, set no order.
     """
-    if a.y_overlap_with(b) >= 0.5 * min(a.height, b.height):
+    y_overlap = a.y_overlap_with(b)
+    if y_overlap > 0 and y_overlap >= 0.5 * min(a.height, b.height):
         first, second = a.l + a.r, b.l + b.r
     elif a.x_overlap_with(b) > 0:
         first, second = a.t + a.b, b.t + b.b
