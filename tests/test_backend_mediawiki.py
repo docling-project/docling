@@ -700,6 +700,121 @@ def test_mediawiki_formula_code_and_picture_caption() -> None:
     assert "Before $x^2$ after." in doc.export_to_markdown()
 
 
+def test_mediawiki_gallery_matches_file_links() -> None:
+    converter = DocumentConverter()
+    doc = converter.convert_string(
+        '==Gallery==\n<gallery mode="packed-hover">\n'
+        "File:A.jpg|thumb|A [[Topic|link]]\n\n"
+        "File:B.jpg\n</gallery>\n==Next==\nText.",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    control = converter.convert_string(
+        "==Gallery==\n[[File:A.jpg|thumb|A [[Topic|link]]]]\n"
+        "[[File:B.jpg]]\n==Next==\nText.",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert len(doc.pictures) == 2
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "A link",
+        "B.jpg",
+    ]
+    assert all(picture.image is None for picture in doc.pictures)
+    assert doc.export_to_markdown() == control.export_to_markdown()
+
+
+def test_mediawiki_gallery_skips_invalid_entries() -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            "<gallery>\n"
+            "No namespace.jpg\n"
+            "File: |Empty filename\n"
+            "File:Broken.jpg]] trailing text\n"
+            "iMaGe:Valid.jpg\n"
+            "</gallery>",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "No namespace.jpg",
+        "Valid.jpg",
+    ]
+    markdown = doc.export_to_markdown()
+    assert "File: |Empty filename" in markdown
+    assert "File:Broken.jpg]] trailing text" in markdown
+
+
+def test_mediawiki_gallery_uses_file_namespace_without_prefix() -> None:
+    converter = DocumentConverter()
+    doc = converter.convert_string(
+        "<gallery>\nA.jpg|Cap A\n</gallery>",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    control = converter.convert_string(
+        "[[File:A.jpg|Cap A]]",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Cap A"]
+    assert doc.export_to_markdown() == control.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Datei:A.jpg|Cap A",
+        "File:A.jpg|a]] b",
+    ],
+)
+def test_mediawiki_gallery_keeps_unreadable_entry_text(entry: str) -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            f"<gallery>\n{entry}\n</gallery>",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    assert doc.pictures == []
+    assert entry in doc.export_to_markdown()
+    assert entry in doc.export_to_text()
+
+
+@pytest.mark.parametrize("mode", ["inline", "list"])
+def test_mediawiki_gallery_caption_keeps_references(mode: str) -> None:
+    converter = _converter(reference_mode=mode)
+    gallery = converter.convert_string(
+        "<gallery>\nFile:A.jpg|Cap<ref>Note text</ref>\n</gallery>",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    link = converter.convert_string(
+        "[[File:A.jpg|Cap<ref>Note text</ref>]]",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert gallery.export_to_markdown() == link.export_to_markdown()
+    assert "Note text" in gallery.export_to_markdown()
+
+
+def test_mediawiki_gallery_keeps_caption_attribute() -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            '<gallery caption="Gallery title">\nFile:A.jpg|Cap A\n</gallery>',
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    markdown = doc.export_to_markdown()
+    assert "Gallery title" in markdown
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Cap A"]
+
+
 def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:
     doc = (
         _converter()
@@ -822,6 +937,20 @@ def test_inline_reference_budget_applies_to_the_whole_export() -> None:
     assert result.status is ConversionStatus.FAILURE
     assert any(
         "max_inline_reference_bytes" in error.error_message for error in result.errors
+    )
+
+
+def test_gallery_entries_share_the_tokenizer_work_budget() -> None:
+    source = "<gallery>\nFile:A.jpg\nFile:B.jpg\n</gallery>"
+    # The budget covers the literal gallery and the first entry only.
+    result = _converter(max_total_tokenizer_work=200).convert(
+        DocumentStream(name="gallery.wiki", stream=BytesIO(source.encode())),
+        raises_on_error=False,
+    )
+
+    assert result.status is ConversionStatus.FAILURE
+    assert any(
+        "max_total_tokenizer_work" in error.error_message for error in result.errors
     )
 
 
