@@ -35,8 +35,13 @@ class _StubBackend:
 
 def _conv_res() -> SimpleNamespace:
     # A full ConversionResult requires a real InputDocument; the stage only
-    # touches `.confidence` (a real ConfidenceReport) and `.timings`.
-    return SimpleNamespace(confidence=ConfidenceReport(), timings={})
+    # touches `.confidence` (a real ConfidenceReport), `.timings` and the
+    # OTel context of `.input`.
+    return SimpleNamespace(
+        confidence=ConfidenceReport(),
+        timings={},
+        input=SimpleNamespace(_otel_context=None),
+    )
 
 
 def _cluster(cid: int, confidence: float, bbox: tuple) -> Cluster:
