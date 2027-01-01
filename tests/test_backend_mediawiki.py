@@ -738,7 +738,81 @@ def test_mediawiki_gallery_skips_invalid_entries() -> None:
         .document
     )
 
-    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Valid.jpg"]
+    assert [picture.caption_text(doc) for picture in doc.pictures] == [
+        "No namespace.jpg",
+        "Valid.jpg",
+    ]
+    markdown = doc.export_to_markdown()
+    assert "File: |Empty filename" in markdown
+    assert "File:Broken.jpg]] trailing text" in markdown
+
+
+def test_mediawiki_gallery_uses_file_namespace_without_prefix() -> None:
+    converter = DocumentConverter()
+    doc = converter.convert_string(
+        "<gallery>\nA.jpg|Cap A\n</gallery>",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    control = converter.convert_string(
+        "[[File:A.jpg|Cap A]]",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Cap A"]
+    assert doc.export_to_markdown() == control.export_to_markdown()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Datei:A.jpg|Cap A",
+        "File:A.jpg|a]] b",
+    ],
+)
+def test_mediawiki_gallery_keeps_unreadable_entry_text(entry: str) -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            f"<gallery>\n{entry}\n</gallery>",
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    assert doc.pictures == []
+    assert entry in doc.export_to_markdown()
+    assert entry in doc.export_to_text()
+
+
+@pytest.mark.parametrize("mode", ["inline", "list"])
+def test_mediawiki_gallery_caption_keeps_references(mode: str) -> None:
+    converter = _converter(reference_mode=mode)
+    gallery = converter.convert_string(
+        "<gallery>\nFile:A.jpg|Cap<ref>Note text</ref>\n</gallery>",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+    link = converter.convert_string(
+        "[[File:A.jpg|Cap<ref>Note text</ref>]]",
+        format=InputFormat.MEDIAWIKI,
+    ).document
+
+    assert gallery.export_to_markdown() == link.export_to_markdown()
+    assert "Note text" in gallery.export_to_markdown()
+
+
+def test_mediawiki_gallery_keeps_caption_attribute() -> None:
+    doc = (
+        DocumentConverter()
+        .convert_string(
+            '<gallery caption="Gallery title">\nFile:A.jpg|Cap A\n</gallery>',
+            format=InputFormat.MEDIAWIKI,
+        )
+        .document
+    )
+
+    markdown = doc.export_to_markdown()
+    assert "Gallery title" in markdown
+    assert [picture.caption_text(doc) for picture in doc.pictures] == ["Cap A"]
 
 
 def test_mediawiki_keeps_formula_and_caption_owners_in_nested_content() -> None:

@@ -417,6 +417,7 @@ class _Renderer:
         self._reference_seen: set[tuple[str, str]] = set()
         self._reference_numbers: dict[tuple[str, str], int] = {}
         self._emitted_groups: set[str] = set()
+        self._gallery_entries: dict[int, list[Syntax | str]] = {}
 
     def collect_references(
         self, nodes: Sequence[Node], definitions: bool = False
@@ -441,6 +442,13 @@ class _Renderer:
                     continue
                 if tag.name == "references":
                     self.collect_references(tag.body, definitions=True)
+                    continue
+                if tag.name == "gallery":
+                    # Gallery bodies are raw text, so references in captions
+                    # appear only after each entry is parsed as a file link.
+                    for entry in self._parsed_gallery_entries(node, tag.body):
+                        if isinstance(entry, Syntax):
+                            self.collect_references(entry.children, definitions)
                     continue
             self.collect_references(node.children, definitions)
 
@@ -641,7 +649,7 @@ class _Renderer:
                 return self._reference(node, tag)
             if tag.name == "references":
                 return self._reference_list(tag.attrs.get("group", ""))
-            return self._render_tag(tag)
+            return self._render_tag(node, tag)
         # Comments and unexpanded templates have no visible content.
         return ""
 
@@ -803,27 +811,64 @@ class _Renderer:
             href = urljoin(self.wiki_base, href)
         return _link(href, visible, allow_relative=True) if href else visible
 
-    def _gallery(self, body: Sequence[Node]) -> str:
-        figures: list[str] = []
+    def _gallery_file_link(self, entry: str) -> str | None:
+        title = entry.split("|", 1)[0].strip()
+        if not title:
+            return None
+        namespace, colon, filename = title.partition(":")
+        if not colon:
+            return f"File:{entry}"
+        if namespace.lower() in {"file", "image"} and filename.strip():
+            return entry
+        return None
+
+    def _parse_gallery_entry(self, entry: str) -> Syntax | None:
+        source = self._gallery_file_link(entry)
+        if source is None:
+            return None
+        nodes = parse_wikitext(f"[[{source}]]", work_budget=self._work_budget)
+        if len(nodes) != 1:
+            return None
+        link = nodes[0]
+        if not isinstance(link, Syntax) or not isinstance(
+            link.start, tokens.WikilinkOpen
+        ):
+            return None
+        target = _plain(_split(link.children, tokens.WikilinkSeparator)[0])
+        namespace, _, filename = target.strip().partition(":")
+        if namespace.lower() in {"file", "image"} and filename.strip():
+            return link
+        return None
+
+    def _parsed_gallery_entries(
+        self, node: Syntax, body: Sequence[Node]
+    ) -> list[Syntax | str]:
+        cached = self._gallery_entries.get(id(node))
+        if cached is not None:
+            return cached
+        entries: list[Syntax | str] = []
         for line in _plain(body).splitlines():
             entry = line.strip()
-            if not entry.lower().startswith(("file:", "image:")):
+            if not entry:
                 continue
-            nodes = parse_wikitext(f"[[{entry}]]", work_budget=self._work_budget)
-            if len(nodes) != 1:
-                continue
-            link = nodes[0]
-            if not isinstance(link, Syntax) or not isinstance(
-                link.start, tokens.WikilinkOpen
-            ):
-                continue
-            target = _plain(_split(link.children, tokens.WikilinkSeparator)[0])
-            namespace, _, filename = target.strip().partition(":")
-            if namespace.lower() in {"file", "image"} and filename.strip():
-                figures.append(self._wiki_link(link.children))
-        return "".join(figures)
+            parsed = self._parse_gallery_entry(entry)
+            entries.append(parsed if parsed is not None else entry)
+        self._gallery_entries[id(node)] = entries
+        return entries
 
-    def _render_tag(self, tag: _Tag, content: str | None = None) -> str:
+    def _gallery(self, node: Syntax, tag: _Tag) -> str:
+        parts: list[str] = []
+        caption = tag.attrs.get("caption", "").strip()
+        if caption:
+            parts.append(f"<p>{escape(caption, quote=False)}</p>")
+        for entry in self._parsed_gallery_entries(node, tag.body):
+            if isinstance(entry, Syntax):
+                parts.append(self._wiki_link(entry.children))
+            else:
+                parts.append(f"<p>{escape(entry, quote=False)}</p>")
+        return "".join(parts)
+
+    def _render_tag(self, node: Syntax, tag: _Tag, content: str | None = None) -> str:
         name = _EMPHASIS_ALIASES.get(tag.name, tag.name)
         if name in _HIDDEN_TAGS:
             return ""
@@ -845,7 +890,7 @@ class _Renderer:
         if name == "table":
             return self._table(tag.body)
         if name == "gallery":
-            return self._gallery(tag.body)
+            return self._gallery(node, tag)
         if content is None:
             content = self.inlines(tag.body)
         if name == "a":
@@ -880,12 +925,12 @@ class _Renderer:
                 if tag.marker == "|" and content.startswith("+"):
                     output.append(f"<caption>{content[1:].strip()}</caption>")
                 else:
-                    cells.append(self._render_tag(tag, content))
+                    cells.append(self._render_tag(node, tag, content))
                 continue
             if cells:
                 output.append("<tr>" + "".join(cells) + "</tr>")
                 cells.clear()
-            output.append(self._render_tag(tag))
+            output.append(self._render_tag(node, tag))
         if cells:
             output.append("<tr>" + "".join(cells) + "</tr>")
         return "<table>" + "".join(output) + "</table>"
