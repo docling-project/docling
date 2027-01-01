@@ -17,6 +17,7 @@ the CC0 1.0 Universal Public Domain Dedication.
 For more information about Standard Ebooks visit: https://standardebooks.org/about
 """
 
+import gc
 import logging
 import struct
 import warnings
@@ -31,6 +32,7 @@ from docling_core.types.doc import TextItem
 from PIL import Image
 
 from docling.backend.epub_backend import EpubDocumentBackend
+from docling.backend.utils.archive_limits import ArchiveLimitError
 from docling.datamodel.backend_options import EpubBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import (
@@ -40,6 +42,7 @@ from docling.datamodel.document import (
     InputDocument,
 )
 from docling.document_converter import DocumentConverter, EpubFormatOption
+from docling.exceptions import DocumentLoadError
 
 from .test_data_gen_flag import GEN_TEST_DATA
 from .verify_utils import verify_document, verify_export
@@ -121,6 +124,86 @@ def test_epub_backend_initialization(backend):
     """Test that the EPUB backend initializes correctly."""
     assert backend is not None
     assert isinstance(backend, EpubDocumentBackend)
+
+
+def _input_document(path_or_stream: Path | BytesIO) -> InputDocument:
+    return InputDocument.model_construct(
+        file=path_or_stream if isinstance(path_or_stream, Path) else Path("test.epub"),
+        document_hash="test-hash",
+        format=InputFormat.EPUB,
+    )
+
+
+def test_epub_backend_closes_zip_when_structure_is_invalid(tmp_path, monkeypatch):
+    """Failed initialization closes its archive and emits no ResourceWarning."""
+    epub_path = tmp_path / "missing-container.epub"
+    with zipfile.ZipFile(epub_path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+
+    opened_archives = []
+    real_zip_file = zipfile.ZipFile
+
+    def recording_zip_file(*args, **kwargs):
+        archive = real_zip_file(*args, **kwargs)
+        opened_archives.append(archive)
+        return archive
+
+    monkeypatch.setattr("docling.backend.epub_backend.ZipFile", recording_zip_file)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        with pytest.raises(DocumentLoadError):
+            EpubDocumentBackend(_input_document(epub_path), epub_path)
+
+        assert opened_archives[0].fp is None
+        opened_archives.clear()
+        gc.collect()
+
+    assert not [
+        warning for warning in caught if issubclass(warning.category, ResourceWarning)
+    ]
+
+
+def test_epub_backend_closes_zip_when_archive_limit_is_exceeded(tmp_path, monkeypatch):
+    epub_path = tmp_path / "oversized-member.epub"
+    with zipfile.ZipFile(epub_path, "w") as archive:
+        archive.writestr("META-INF/container.xml", "x" * 32)
+
+    opened_archives = []
+    real_zip_file = zipfile.ZipFile
+
+    def recording_zip_file(*args, **kwargs):
+        archive = real_zip_file(*args, **kwargs)
+        opened_archives.append(archive)
+        return archive
+
+    monkeypatch.setattr("docling.backend.epub_backend.ZipFile", recording_zip_file)
+    options = EpubBackendOptions(max_file_bytes=8)
+    with pytest.raises(ArchiveLimitError):
+        EpubDocumentBackend(_input_document(epub_path), epub_path, options)
+
+    assert opened_archives[0].fp is None
+
+
+def test_epub_backend_keeps_caller_stream_open_when_initialization_fails(monkeypatch):
+    stream = BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+    stream.seek(0)
+
+    opened_archives = []
+    real_zip_file = zipfile.ZipFile
+
+    def recording_zip_file(*args, **kwargs):
+        archive = real_zip_file(*args, **kwargs)
+        opened_archives.append(archive)
+        return archive
+
+    monkeypatch.setattr("docling.backend.epub_backend.ZipFile", recording_zip_file)
+    with pytest.raises(DocumentLoadError):
+        EpubDocumentBackend(_input_document(stream), stream)
+
+    assert opened_archives[0].fp is None
+    assert not stream.closed
 
 
 def test_epub_document_structure(documents):
