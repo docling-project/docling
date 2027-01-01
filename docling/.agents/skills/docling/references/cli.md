@@ -57,6 +57,9 @@ Supported input formats include: `pdf`, `docx`/`doc`, `pptx`/`ppt`, `xlsx`/`xls`
 XML flavors. Restrict/force detection with `--from` (repeatable), e.g.
 `--from pdf --from docx ./inbox` to batch-convert a directory.
 
+Use `--from docx` for Word documents (`.docx`, `.docm`) and templates
+(`.dotx`, `.dotm`).
+
 `--from mediawiki` accepts MediaWiki XML exports and `.wiki` or `.wikitext`
 files, with optional gzip compression. Each input produces one document.
 For default size and parser limits, see the [MediaWiki supported formats](https://docling-project.github.io/docling/usage/supported_formats/#mediawiki).
