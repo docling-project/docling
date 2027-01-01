@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, List, Optional
 
 from PIL.Image import Image
 
+from docling.datamodel.base_models import VlmStopReason
 from docling.datamodel.vlm_engine_options import ApiVlmEngineOptions
 from docling.exceptions import OperationNotAllowed
 from docling.models.inference_engines.vlm._utils import (
@@ -208,9 +209,11 @@ class ApiVlmEngine(BaseVlmEngine):
             generation_time = time.time() - request_start_time
 
             # The server returns only the continuation of a prefilled reply. A
-            # failed request has no stop reason and stays empty, so callers can
-            # tell it from a reply the model ended right after the prefix.
-            request_completed = bool(generated_text) or stop_reason != "unspecified"
+            # failed request carries INFERENCE_ERROR and must stay empty. A
+            # successful reply can end right after the prefix.
+            request_completed = stop_reason != VlmStopReason.INFERENCE_ERROR and (
+                bool(generated_text) or stop_reason != VlmStopReason.UNSPECIFIED
+            )
             if input_data.response_prefix and request_completed:
                 generated_text = input_data.response_prefix + generated_text
 
