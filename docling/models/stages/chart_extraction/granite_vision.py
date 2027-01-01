@@ -25,7 +25,7 @@ from docling_core.types.doc import (
 from docling_core.types.doc.document import CodeMetaField
 
 from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.datamodel.base_models import ItemAndImageEnrichmentElement
+from docling.datamodel.base_models import ItemAndImageEnrichmentElement, VlmStopReason
 from docling.datamodel.chart_extraction_options import (
     ChartExtractionOutputFormat,
     ChartExtractionVlmEngineOptions,
@@ -38,6 +38,7 @@ from docling.models.inference_engines.vlm import (
     VlmEngineType,
     create_vlm_engine,
 )
+from docling.utils.stop_reason import normalize_stop_reason
 
 _log = logging.getLogger(__name__)
 
@@ -219,8 +220,6 @@ class ChartExtractionVlmEngineModel(BaseItemAndImageEnrichmentModel):
         if self.engine is None:
             raise RuntimeError("Engine not initialized")
 
-        outputs = list(self.engine.predict_batch(batch_inputs))
-
         handler = _OUTPUT_FORMAT_HANDLERS.get(self.options.output_format)
         if handler is None:
             _log.error(
@@ -230,7 +229,21 @@ class ChartExtractionVlmEngineModel(BaseItemAndImageEnrichmentModel):
             yield from elements
             return
 
+        try:
+            outputs = list(self.engine.predict_batch(batch_inputs))
+        except Exception as exc:
+            _log.error(f"Error processing chart extraction batch: {exc}")
+            yield from elements
+            return
+
         for (img_idx, prompt), output in zip(requests, outputs):
+            error_msg = _output_inference_error(output)
+            if error_msg is not None:
+                _log.error(
+                    f"Chart extraction [{prompt}] failed for image {img_idx}: "
+                    f"{error_msg}"
+                )
+                continue
             item = elements[img_idx]
             if item.meta is None or not isinstance(item.meta, PictureMeta):
                 item.meta = PictureMeta()
@@ -250,6 +263,24 @@ class ChartExtractionVlmEngineModel(BaseItemAndImageEnrichmentModel):
                 self.engine.cleanup()
             except Exception as exc:
                 _log.warning(f"Error cleaning up chart extraction engine: {exc}")
+
+
+def _output_inference_error(output: object) -> Optional[str]:
+    """Return an error reason if a VLM engine output indicates a failed call."""
+    metadata = getattr(output, "metadata", None)
+    error = metadata.get("error") if isinstance(metadata, dict) else None
+    if error:
+        return str(error)
+    raw_stop_reason = getattr(output, "stop_reason", None)
+    if raw_stop_reason is None:
+        return None
+    stop_reason = normalize_stop_reason(raw_stop_reason)
+    if stop_reason in (
+        VlmStopReason.INFERENCE_ERROR,
+        VlmStopReason.CONTENT_FILTERED,
+    ):
+        return f"stop_reason={stop_reason.value}"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +311,9 @@ def _handle_granite_vision_charts(prompt: str, result: str, item: PictureItem) -
             chart_data=_dataframe_to_tabledata(chart_df)
         )
     elif prompt == "<chart2summary>":
-        item.meta.description = DescriptionMetaField(text=result)
+        summary = result.strip()
+        if summary:
+            item.meta.description = DescriptionMetaField(text=summary)
     elif prompt == "<chart2code>":
         code = _extract_python_code(result)
         if code is not None:
