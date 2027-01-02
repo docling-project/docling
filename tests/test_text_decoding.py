@@ -27,6 +27,39 @@ def test_explicit_utf8_drops_leading_bom_like_autodetect() -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # Lead bytes that form no well-formed UTF-8 sequence are not damage.
+        (b"x \xc0\xa9 \xc1\xbf", "x \u00c0\u00a9 \u00c1\u00bf"),  # overlong
+        (b"x \xe0\x80\x80", "x \u00e0\u20ac\u20ac"),  # overlong
+        (b"x \xed\xa0\x80", "x \u00ed\u00a0\u20ac"),  # surrogate
+        (b"x \xf5\x80\x80\x80", "x \u00f5\u20ac\u20ac\u20ac"),  # above U+10FFFF
+        (b"x \xe2\x82", "x \u00e2\u201a"),  # cut off at the end
+        # Well-formed sequences with one stray byte are damage.
+        ("\U0001f600\U0001f600".encode() + b"\xff", None),
+        ("caf\u00e9 \u2013 50 \u20ac".encode()[:-1], None),
+    ],
+    ids=[
+        "overlong-2-byte",
+        "overlong-3-byte",
+        "surrogate",
+        "above-unicode",
+        "cut-off",
+        "4-byte-with-stray-byte",
+        "cut-off-utf-8",
+    ],
+)
+def test_fallback_tells_damaged_utf8_from_cp1252(
+    raw: bytes, expected: str | None
+) -> None:
+    if expected is None:
+        with pytest.raises(DocumentLoadError, match="damaged UTF-8"):
+            decode_text(BytesIO(raw))
+    else:
+        assert decode_text(BytesIO(raw)) == expected
+
+
+@pytest.mark.parametrize(
     ("encoding", "bom"),
     [
         ("utf-8", codecs.BOM_UTF8),
