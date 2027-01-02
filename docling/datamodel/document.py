@@ -28,14 +28,14 @@ import filetype
 
 # DO NOT REMOVE; explicitly exposed from this location
 from docling_core.types.doc import (
-    DocItem,
-    DocItemLabel,
-    DoclingDocument,
-    PictureItem,
-    SectionHeaderItem,
-    Size,
-    TableItem,
-    TextItem,
+    DocItem as DocItem,
+    DocItemLabel as DocItemLabel,
+    DoclingDocument as DoclingDocument,
+    PictureItem as PictureItem,
+    SectionHeaderItem as SectionHeaderItem,
+    Size as Size,
+    TableItem as TableItem,
+    TextItem as TextItem,
 )
 from docling_core.utils.file import (
     FileSizeLimitExceededError,
