@@ -480,10 +480,13 @@ class FieldItemPrediction(BaseModel):
     # a single value. hint_text is extra context emitted as a field hint:
     # outside detected tables, an aligned header along the other axis of a
     # grid of like values. Items in a table cell never carry a hint.
+    # description is the tooltip (/TU) the form's author gave the widgets. It is
+    # metadata, not printed text: it never supplies a key or a hint.
     key_text: str = ""
     key_bbox: BoundingBox | None = None
     values: list[FieldValuePrediction] = []
     hint_text: str = ""
+    description: str = ""
 
 
 class FormFieldPrediction(BaseModel):

@@ -204,7 +204,14 @@ cell holding the field). Its key comes only from text printed in that same
 cell; the table's row and column headers already carry the association.
 Text used as a field key leaves the body text; a section header or formula
 used as a key stays inside the key, as a field heading or a formula. PDF field
-names are not used as keys.
+names and tooltips are not used as keys.
+
+A widget's tooltip (the PDF `/TU` entry) is text that the form's author wrote for
+the field. It is not printed on the page, so it is kept apart from the key, as
+`FieldItem.description`. When the widgets of one field item have different
+tooltips, each one is on its own line, in widget order. The description is empty
+when the form has no tooltips; their quality depends on the form. It is in the
+JSON and YAML output, and not in the Markdown, HTML or text exports.
 
 Fields keep the native order of their widgets. Page geometry places them
 among the text printed around them: the reading-order model orders the text
@@ -219,7 +226,7 @@ block, or form; it does not mean a field key or hint.
 
 The docling-parse backend supplies the widgets. Scanned or flattened forms,
 backends without page widgets and full-page OCR produce no field items; table
-cells need `do_table_structure=True`. Raw widget metadata is not stored in the
+cells need `do_table_structure=True`. Other raw widget metadata is not stored in the
 `DoclingDocument`; keep parsed pages with `generate_parsed_pages=True` when
 that PDF-specific data is needed. Field items are not supported by the DocTags
 export.

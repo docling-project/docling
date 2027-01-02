@@ -76,6 +76,15 @@ def test_pipeline_materializes_format_neutral_fields() -> None:
         "Subscribe to newsletter",
         "Monthly mail digest",
     ]
+    # Two of the widgets have a tooltip: it describes the field, and the printed
+    # text stays the key.
+    assert [item.description for item in items] == [
+        "Full legal name",
+        "I agree to the terms",
+        None,
+        None,
+    ]
+    assert "Full legal name" not in {item.text for item in result.document.texts}
 
     values = [
         item for item in result.document.texts if isinstance(item, FieldValueItem)

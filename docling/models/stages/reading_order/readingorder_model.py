@@ -873,7 +873,9 @@ class ReadingOrderModel:
         page_no: int,
         page_height: float,
     ) -> None:
-        field_item = out_doc.add_field_item(parent=parent)
+        field_item = out_doc.add_field_item(
+            parent=parent, description=item.description or None
+        )
         if item.key_text and item.key_bbox is not None:
             out_doc.add_field_key(
                 text=item.key_text,
@@ -977,7 +979,9 @@ class ReadingOrderModel:
             else:
                 current_list = None
                 item_parent = parent
-            field_item = out_doc.add_field_item(parent=item_parent)
+            field_item = out_doc.add_field_item(
+                parent=item_parent, description=element.field_item.description or None
+            )
             # A checkbox block also boxes the drawn checkbox, which is where the
             # value is: its key is located by its text alone.
             key_bbox = element.cluster.bbox
