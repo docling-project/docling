@@ -93,6 +93,16 @@ def test_a_short_repeat_does_not_trip_before_the_span_threshold(stopper):
     assert not stopper.should_stop("x = 1 " + r"\ " * 16)
 
 
+@pytest.mark.parametrize(
+    "thresholds", [{}, {"max_unit": 128}, {"min_repeats": 2, "min_span": 900}]
+)
+def test_the_default_window_holds_a_loop_of_the_longest_unit(thresholds):
+    """The MLX and API engines cut the text to this many characters."""
+    stopper = TailRepetitionStopper(**thresholds)
+    unit = "".join(chr(0x4E00 + i) for i in range(stopper.max_unit))
+    assert stopper.should_stop((unit * 200)[-stopper.lookback_tokens() :])
+
+
 @pytest.mark.parametrize("text", LEGITIMATE)
 def test_legitimate_repetition_is_left_alone(stopper, text):
     assert not stopper.should_stop(text)

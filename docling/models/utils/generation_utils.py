@@ -144,6 +144,10 @@ class TailRepetitionStopper(GenerationStopper):
 
     The check is a handful of slice comparisons on the decoded tail, cheap
     enough to run at every generation step.
+
+    The MLX and API engines apply `lookback_tokens` to characters, not tokens.
+    By default it is therefore the length in characters of the longest span the
+    thresholds ask for, so that every unit up to `max_unit` can be detected.
     """
 
     def __init__(
@@ -152,11 +156,13 @@ class TailRepetitionStopper(GenerationStopper):
         min_repeats: int = 16,
         min_span: int = 320,
         max_unit: int = 64,
-        lookback_tokens: int = 640,
+        lookback_tokens: int | None = None,
     ):
         self.min_repeats = max(2, int(min_repeats))
         self.min_span = max(1, int(min_span))
         self.max_unit = max(1, int(max_unit))
+        if lookback_tokens is None:
+            lookback_tokens = max(self.min_span, self.max_unit * self.min_repeats)
         self._lookback_tokens = max(1, int(lookback_tokens))
 
     def lookback_tokens(self) -> int:

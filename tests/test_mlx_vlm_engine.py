@@ -125,6 +125,10 @@ def test_mlx_engine_prefills_the_reply_and_forwards_processor_kwargs() -> None:
     assert captured["fine_route"] is True
 
 
+# 64 characters, the longest unit the default TailRepetitionStopper looks for.
+_LONG_UNIT = r" \frac { \partial u } { \partial x } & = \lambda _ { 10 } u , \\"
+
+
 class _ClosingTagStopper(GenerationStopper):
     """Stops when the model closes the document: a valid end of the output."""
 
@@ -151,6 +155,13 @@ class _ClosingTagStopper(GenerationStopper):
             "<doctag>abababab",
             VlmStopReason.STOP_SEQUENCE,
             id="repetition-cut",
+        ),
+        pytest.param(
+            TailRepetitionStopper(),
+            ["<formula>"] + [_LONG_UNIT] * 100,
+            "<formula>" + _LONG_UNIT * 16,
+            VlmStopReason.STOP_SEQUENCE,
+            id="long-unit-repetition-cut",
         ),
     ],
 )
