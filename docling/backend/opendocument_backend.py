@@ -1347,6 +1347,29 @@ def _add_odf_images(
     return image_count
 
 
+def _add_odf_block_pictures(
+    doc: DoclingDocument,
+    blocks: list[Element],
+    *,
+    parent: NodeItem | None,
+    content_layer: ContentLayer | None,
+    odf_obj: OdfDocument | None,
+    image_loader: ImageResourceLoader | None,
+) -> None:
+    """Add the charts and images anchored in the given blocks."""
+    for block in blocks:
+        chart_count = _add_odf_charts(doc, block, parent, content_layer, odf_obj)
+        _add_odf_images(
+            doc,
+            block.get_images(),
+            parent,
+            content_layer,
+            odf_obj,
+            image_loader=image_loader,
+            skip_object_replacements=chart_count > 0,
+        )
+
+
 def _add_odf_media_track(
     doc: DoclingDocument,
     frame: Frame,
@@ -1409,6 +1432,16 @@ def _add_odf_child(
             odf_obj=odf_obj,
             comments=comments,
         )
+        _add_odf_block_pictures(
+            doc,
+            [element],
+            parent=parent,
+            content_layer=ContentLayer.INVISIBLE
+            if odf_obj is not None and _odf_hides_text(odf_obj, element)
+            else content_layer,
+            odf_obj=odf_obj,
+            image_loader=image_loader,
+        )
     elif isinstance(element, Paragraph) and not isinstance(element, Header):
         _add_odf_paragraph(
             doc,
@@ -1429,6 +1462,13 @@ def _add_odf_child(
             enumerated=False,
             flatten_nested_text=False,
             comments=comments,
+            add_pictures=functools.partial(
+                _add_odf_block_pictures,
+                doc,
+                content_layer=content_layer,
+                odf_obj=odf_obj,
+                image_loader=image_loader,
+            ),
         )
     elif isinstance(element, OdfTable):
         _add_table_from_odf(
@@ -1455,15 +1495,13 @@ def _add_odf_child(
             comments=comments,
         )
     elif isinstance(element, Frame):
-        chart_count = _add_odf_charts(doc, element, parent, content_layer, odf_obj)
-        _add_odf_images(
+        _add_odf_block_pictures(
             doc,
-            element.get_images(),
-            parent,
-            content_layer,
-            odf_obj,
+            [element],
+            parent=parent,
+            content_layer=content_layer,
+            odf_obj=odf_obj,
             image_loader=image_loader,
-            skip_object_replacements=chart_count > 0,
         )
     else:
         get_images = getattr(element, "get_images", None)
@@ -1506,6 +1544,13 @@ def _add_odf_children(
                 continued_state=previous_list_state,
                 flatten_nested_text=False,
                 comments=comments,
+                add_pictures=functools.partial(
+                    _add_odf_block_pictures,
+                    doc,
+                    content_layer=content_layer,
+                    odf_obj=odf_obj,
+                    image_loader=image_loader,
+                ),
             )
         else:
             previous_list_state = None
@@ -1646,6 +1691,7 @@ def _add_odf_list(
     continued_state: _OdfListState | None = None,
     flatten_nested_text: bool = True,
     comments: _OdfComments | None = None,
+    add_pictures: Callable[..., None] | None = None,
 ) -> _OdfListState | None:
     if not _odf_list_has_renderable_content(
         odf_list, flatten_nested_text=flatten_nested_text
@@ -1682,6 +1728,7 @@ def _add_odf_list(
                     level=level + 1,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
+                    add_pictures=add_pictures,
                 )
         return None
 
@@ -1726,6 +1773,7 @@ def _add_odf_list(
                     level=level + 1,
                     flatten_nested_text=flatten_nested_text,
                     comments=comments,
+                    add_pictures=add_pictures,
                 )
             continue
         counter += 1
@@ -1775,6 +1823,8 @@ def _add_odf_list(
                 )
         if comments is not None:
             comments.attach(doc, item, child.get_elements("text:p | text:h"))
+        if add_pictures is not None:
+            add_pictures(child.get_elements("text:p | text:h"), parent=item)
         previous_item = item
         for nested_list in nested:
             _add_odf_list(
@@ -1787,6 +1837,7 @@ def _add_odf_list(
                 level=level + 1,
                 flatten_nested_text=flatten_nested_text,
                 comments=comments,
+                add_pictures=add_pictures,
             )
     return _OdfListState(
         group=list_group,
@@ -2531,7 +2582,8 @@ class OdpDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
         first_picture = len(doc.pictures)
         _add_odf_images(
             doc,
-            frame.get_images(),
+            # The cells of a table add their own pictures.
+            frame.get_elements("descendant::draw:image[not(ancestor::table:table)]"),
             parent,
             None,
             self.odf_obj,
