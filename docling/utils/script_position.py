@@ -68,6 +68,13 @@ _PUNCTUATION_FOLD = str.maketrans(
 )
 
 
+class TextChar(Protocol):
+    """A character as text matching needs it."""
+
+    @property
+    def text(self) -> str: ...
+
+
 class ScriptChar(Protocol):
     """A character as detection needs it, see ``pdf_char_geometry.PdfChar``."""
 
@@ -115,7 +122,7 @@ def script_runs(text: str, chars: Sequence[ScriptChar]) -> list[ScriptRun] | Non
     PDF does not show beside a script is dropped. Returns None when the text has no script
     or cannot be matched.
     """
-    mapping = _align(text, chars)
+    mapping = align_chars(text, chars)
     if mapping is None:
         return None
     matched = sorted(set(mapping.values()))
@@ -345,7 +352,7 @@ def _folded(text: str) -> list[tuple[str, int]]:
     return out
 
 
-def _align(text: str, chars: Sequence[ScriptChar]) -> dict[int, int] | None:
+def align_chars(text: str, chars: Sequence[TextChar]) -> dict[int, int] | None:
     """Map the characters of ``text`` to PDF character indexes, or None if too few match."""
     ours = _folded(text)
     theirs = _folded("".join(c.text for c in chars))

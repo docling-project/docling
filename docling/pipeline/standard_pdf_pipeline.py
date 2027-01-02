@@ -91,6 +91,7 @@ from docling.models.stages.reading_order.readingorder_model import (
 from docling.models.stages.script_position.script_position_model import (
     ScriptPositionModel,
 )
+from docling.models.stages.text_style.text_style_model import TextStyleModel
 from docling.pipeline.base_pipeline import (
     ConvertPipeline,
     get_expected_page_nos,
@@ -706,6 +707,9 @@ class StandardPdfPipeline(ConvertPipeline):
         self.script_position_model = ScriptPositionModel(
             options=self.pipeline_options.script_position_options
         )
+        self.text_style_model = TextStyleModel(
+            options=self.pipeline_options.text_style_options
+        )
 
         # --- optional enrichment ------------------------------------------------
         # Create a copy to avoid mutating pipeline_options in-place,
@@ -1215,6 +1219,7 @@ class StandardPdfPipeline(ConvertPipeline):
             )
             conv_res.document = self.heading_hierarchy_model(conv_res)
             conv_res.document = self.script_position_model(conv_res)
+            conv_res.document = self.text_style_model(conv_res)
             if not self.pipeline_options.generate_parsed_pages:
                 for p in conv_res.pages:
                     p.parsed_page = None
