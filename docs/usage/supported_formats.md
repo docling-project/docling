@@ -14,9 +14,9 @@ Below you can find a listing of all supported input and output formats.
 | RTF | Rich Text Format; requires LibreOffice |
 | ODT, ODS, ODP | OpenDocument Format for text documents, spreadsheets, and presentations |
 | EPUB | Electronic Publication format for e-books |
-| Pages | Apple Pages documents (`.pages`), both container generations (Pages 5+ and iWork '09); requires the `format-iwork` extra |
-| Numbers | Apple Numbers spreadsheets (`.numbers`), both container generations (Numbers 3+ and iWork '09); requires the `format-iwork` extra |
-| Keynote | Apple Keynote presentations (`.key`), every container generation (Keynote 6+, the flattened package Keynote 2018+ writes, and iWork '09); requires the `format-iwork` extra |
+| Pages | Apple Pages documents (`.pages`), both container generations (Pages 5+ and iWork '09); included in the default install; the `format-iwork` extra of `docling-slim` for slim installs |
+| Numbers | Apple Numbers spreadsheets (`.numbers`), both container generations (Numbers 3+ and iWork '09); included in the default install; the `format-iwork` extra of `docling-slim` for slim installs |
+| Keynote | Apple Keynote presentations (`.key`), every container generation (Keynote 6+, the flattened package Keynote 2018+ writes, and iWork '09); included in the default install; the `format-iwork` extra of `docling-slim` for slim installs |
 | Markdown | |
 | MediaWiki wikitext | `.wiki`, `.wikitext`, and gzip-compressed copies |
 | AsciiDoc | Human-readable, plain-text markup language for structured technical content |
