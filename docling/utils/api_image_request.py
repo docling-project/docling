@@ -51,6 +51,9 @@ def _make_retry_session() -> requests.Session:
     adapter = HTTPAdapter(max_retries=retry_strategy)
 
     session = requests.Session()
+    # Refuse redirects: requests would re-send the configured headers (e.g. an
+    # `api-key`) and, for 307/308, the page images to the host they name.
+    session.max_redirects = 0
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     return session
