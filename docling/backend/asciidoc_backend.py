@@ -11,6 +11,7 @@ from typing import Final, Optional, Union
 
 from docling_core.types.doc import (
     ContentLayer,
+    DescriptionMetaField,
     DocItemLabel,
     DoclingDocument,
     DocumentOrigin,
@@ -20,6 +21,7 @@ from docling_core.types.doc import (
     ImageRef,
     ListItem,
     NodeItem,
+    PictureMeta,
     TableCell,
     TableData,
     TextItem,
@@ -129,6 +131,44 @@ _INLINE_FORMAT_RE: Final = re.compile(
     r"|(?<!\w)\*(?P<bold>[^*\s](?:[^*]*?[^*\s])?)\*(?!\w)"
     r"|(?<!\w)_(?P<italic>[^_\s](?:[^_]*?[^_\s])?)_(?!\w)"
 )
+
+
+def _split_attributes(text: str) -> list[str]:
+    """Split an attribute list on commas outside quoted values."""
+    parts: list[str] = []
+    start = 0
+    quote = ""
+    escaped = False
+    last_char = ""  # the last non-blank character since the last comma
+    for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char == ",":
+            parts.append(text[start:index])
+            start = index + 1
+            last_char = ""
+            continue
+        elif char in ('"', "'") and last_char in ("", "="):
+            # AsciiDoc quoting only starts an attribute value.
+            quote = char
+        if not char.isspace():
+            last_char = char
+    # Fall back only for the unterminated field, not earlier quoted values.
+    parts.extend(text[start:].split(",") if quote else [text[start:]])
+    return parts
+
+
+def _unquote_attribute(value: str) -> str:
+    """Strip matching quotes around an AsciiDoc attribute value."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
+        return value[1:-1].replace("\\" + value[0], value[0])
+    return value
 
 
 @dataclass(frozen=True)
@@ -789,11 +829,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 else None
             )
             image = self._image_loader.load_image_ref(item["uri"], base_path)
-        doc.add_picture(
+        picture = doc.add_picture(
             image=image,
             caption=caption,
             parent=last_list_item if in_list else self._get_current_parent(parents),
         )
+        alt_text = item.get("alt", "").strip()
+        if alt_text:
+            picture.meta = PictureMeta(description=DescriptionMetaField(text=alt_text))
         return caption_data, in_list, last_list_item
 
     def _add_block(
@@ -1537,22 +1580,59 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         Parse an image macro, extracting its path and attributes.
         Syntax: image::path/to/image.png[Alt Text, width=200, height=150, align=center]
         """
-        mtch = re.match(r"^image::(.+)\[(.*)\]$", line)
-        if mtch:
-            picture_path = mtch.group(1).strip()
-            attributes = mtch.group(2).split(",")
+        # Keep bracket pairs in paths and IPv6 hosts separate from brackets
+        # inside the attribute list. Escaped brackets are literal text.
+        macro = line.rstrip()
+        start = depth = 0
+        for match in re.finditer(r"\\[\[\]]|[\[\]]", macro):
+            if match[0] == "[":
+                if depth == 0:
+                    start = match.start()
+                depth += 1
+            elif match[0] == "]" and depth:
+                depth -= 1
+        if (
+            macro.startswith("image::")
+            and start > len("image::")
+            and macro.endswith("]")
+        ):
+            picture_path = macro[len("image::") : start].strip()
+            attributes = _split_attributes(macro[start + 1 : -1])
             picture_info = {"type": "picture", "uri": picture_path}
 
             # Extract optional attributes (alt text, width, height, alignment)
-            if attributes:
-                alt_parts = [attributes[0].strip()] if attributes[0] else [""]
-                for attr in attributes[1:]:
-                    if "=" in attr:
-                        key, value = attr.split("=", 1)
-                        picture_info[key.strip()] = value.strip()
-                    else:
-                        alt_parts.append(attr.strip())
-                picture_info["alt"] = ", ".join(alt_parts)
+            alt_parts: list[str] = []
+            quoted_alt = attributes[0].strip().startswith(('"', "'"))
+            named_alt: Optional[str] = None
+            for index, raw_attr in enumerate(attributes):
+                attr = raw_attr.strip()
+                if not attr:
+                    continue
+                key, sep, value = attr.partition("=")
+                key = key.strip()
+                if sep and re.fullmatch(r"[\w.-]+", key):
+                    if key == "alt":
+                        named_alt = _unquote_attribute(value)
+                    elif key not in ("uri", "type"):
+                        picture_info[key] = _unquote_attribute(value)
+                    continue
+
+                value = _unquote_attribute(attr).strip()
+                if not value:
+                    continue
+                # Positions two and three are width and height. Preserve the
+                # backend's fallback for unquoted prose containing commas.
+                if index in (1, 2) and re.fullmatch(
+                    r"(?:auto|(?:\d+(?:\.\d+)?|\.\d+|\{[\w.-]+\})(?:%|[a-zA-Z]+)?)",
+                    value,
+                ):
+                    picture_info.setdefault("width" if index == 1 else "height", value)
+                elif index == 0 or (alt_parts and not quoted_alt):
+                    alt_parts.append(value)
+
+            alt_text = named_alt if named_alt is not None else ", ".join(alt_parts)
+            if alt_text:
+                picture_info["alt"] = re.sub(r"\\([\[\]])", r"\1", alt_text)
 
             return picture_info
 

@@ -904,6 +904,169 @@ def test_parse_picture() -> None:
     )
 
 
+def test_parse_picture_named_and_quoted_alt() -> None:
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example2.png[alt="A queue, two workers", width=120]'
+    )
+    assert res
+    assert res.get("alt", "") == "A queue, two workers"
+    assert res.get("width", 0) == "120"
+    assert "height" not in res
+
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example3.png["A queue, two workers", width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == "A queue, two workers"
+    assert res.get("width", 0) == "100"
+
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example4.png[The 5" pipe, width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == 'The 5" pipe'
+    assert res.get("width", 0) == "100"
+
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example5.png["y = mx + b", width=200]'
+    )
+    assert res
+    assert res.get("alt", "") == "y = mx + b"
+    assert res.get("width", 0) == "200"
+
+    res = AsciiDocBackend._parse_picture(
+        r'image::images/example6.png[alt="A \"quoted\", B", width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == 'A "quoted", B'
+    assert res.get("width", 0) == "100"
+
+    res = AsciiDocBackend._parse_picture("image::images/example3.png[]")
+    assert res
+    assert "alt" not in res
+
+
+def test_image_alt_text_becomes_picture_description() -> None:
+    """The alt text of a block image macro is kept as the picture description.
+
+    A block title remains the picture caption, and an image without alt text
+    keeps no description.
+    """
+    adoc = (
+        b"= Demo\n\n"
+        b".Pipeline overview\n"
+        b"image::flow.png[An intake queue feeding two workers]\n\n"
+        b"image::plain.png[]\n\n"
+        b'image::named.png[alt="A queue, two workers", width=100]\n'
+    )
+    doc = _convert_adoc(adoc)
+    assert len(doc.pictures) == 3
+
+    positional, plain, named = doc.pictures
+    assert positional.caption_text(doc) == "Pipeline overview"
+    assert positional.meta is not None
+    assert positional.meta.description is not None
+    assert positional.meta.description.text == "An intake queue feeding two workers"
+    assert plain.meta is None
+    assert named.meta is not None
+    assert named.meta.description is not None
+    assert named.meta.description.text == "A queue, two workers"
+
+    pictures = doc.export_to_dict()["pictures"]
+    assert (
+        pictures[0]["meta"]["description"]["text"]
+        == "An intake queue feeding two workers"
+    )
+    assert pictures[1].get("meta") is None
+    assert pictures[2]["meta"]["description"]["text"] == "A queue, two workers"
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        (",320,200", None),
+        ("Diagram,320,200", "Diagram"),
+        ('"Queue, workers",50%,auto', "Queue, workers"),
+        ("Diagram,,200", "Diagram"),
+        ("2027,100", "2027"),
+        ("Diagram,{w}px,200", "Diagram"),
+        ("Diagram,100,{h}rem", "Diagram"),
+        ('alt="Queue, workers",width=320', "Queue, workers"),
+    ],
+)
+def test_picture_description_excludes_dimensions(
+    attributes: str, expected: str | None
+) -> None:
+    doc = _convert_adoc(f"image::flow.png[{attributes}]\n".encode())
+    picture = doc.export_to_dict()["pictures"][0]
+    if expected is None:
+        assert picture.get("meta") is None
+    else:
+        assert picture["meta"]["description"]["text"] == expected
+    markdown = "<!-- image -->"
+    if expected is not None:
+        markdown += f"\n\n{expected}"
+    assert doc.export_to_markdown() == markdown
+
+
+def test_picture_attribute_boundaries() -> None:
+    doc = _convert_adoc(
+        b"image::flow.png[alt='A, B',320]  \n\n"
+        b'image::flow.png["","",200]\n\n'
+        b'image::flow.png[Diagram,"",200]\n\n'
+        b"image::flow.png[Load at x=3,{width},200]\n\n"
+        b'image::flow.png[Fallback,alt="Load [A]"]\n\n'
+        b"image::flow.png[Fallback,alt='']\n"
+    )
+    assert [
+        pic.get("meta", {}).get("description", {}).get("text")
+        for pic in doc.export_to_dict()["pictures"]
+    ] == ["A, B", None, "Diagram", "Load at x=3", "Load [A]", None]
+
+
+def test_picture_attributes_do_not_redirect_the_image() -> None:
+    picture = AsciiDocBackend._parse_picture("image::flow.png[uri=other.png]")
+    assert picture["uri"] == "flow.png"
+    picture = AsciiDocBackend._parse_picture(
+        'image::flow.png[uri=other.png,type=text,alt="Load [A]"]'
+    )
+    assert picture["uri"] == "flow.png"
+    assert picture["type"] == "picture"
+    picture = AsciiDocBackend._parse_picture(r"image::fig[1].png[Load \[A\]]")
+    assert picture["uri"] == "fig[1].png"
+    assert picture["alt"] == "Load [A]"
+
+
+def test_parse_picture_unterminated_quote_keeps_comma_split() -> None:
+    # A quoted value that never closes falls back to the plain comma split, so
+    # the attributes after the next comma are still read. The opening quote
+    # stays in the alt text because nothing closes it.
+    res = AsciiDocBackend._parse_picture(
+        'image::images/example7.png[alt="unterminated, width=100]'
+    )
+    assert res
+    assert res.get("alt", "") == '"unterminated'
+    assert res.get("width", 0) == "100"
+
+
+def test_many_quotes_in_image_attributes_stay_linear() -> None:
+    # A long alt text with many quotes that open no value must convert in
+    # linear time and stay the picture description.
+    alt = 'a"' * 600_000
+    adoc = f"image::flow.png[{alt}]\n".encode()
+
+    start = time.monotonic()
+    doc = _convert_adoc(adoc)
+    elapsed = time.monotonic() - start
+
+    assert len(doc.pictures) == 1
+    picture = doc.pictures[0]
+    assert picture.meta is not None
+    assert picture.meta.description is not None
+    assert picture.meta.description.text == alt
+    assert elapsed < 2.0
+
+
 def _cell_texts(line: str) -> list[str]:
     return [cell.text for cell in AsciiDocBackend._parse_table_cells(line)]
 

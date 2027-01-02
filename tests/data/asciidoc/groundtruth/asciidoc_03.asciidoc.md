@@ -11,9 +11,13 @@ Renaming the bookmark does not rename the folder.
 
    <!-- image -->
 
+   Rename bookmark menu
+
 3. In the *Name* field, enter the new name for the bookmark.
 
    <!-- image -->
+
+   Bookmark name field
 
 4. Click btn:[Rename].
 
@@ -22,3 +26,5 @@ Renaming the bookmark does not rename the folder.
 - Check that the side bar lists the bookmark under the new name.
 
   <!-- image -->
+
+  Renamed bookmark
