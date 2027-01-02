@@ -1418,11 +1418,12 @@ class _DocumentConversionInput(BaseModel):
         """
         if (ext or "").lower() in FormatToExtensions[InputFormat.MD]:
             return None
-        codec = (
-            "utf-16"
-            if content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
-            else "utf-8"
-        )
+        codec = "utf-8"
+        # The UTF-32 LE byte-order mark starts with the UTF-16 LE mark.
+        if content.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+            codec = "utf-32"
+        elif content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            codec = "utf-16"
         content_str = content.decode(codec, errors="ignore").lstrip("﻿ \t\r\n")
         if re.match(r"BEGIN:VCALENDAR\b", content_str, re.IGNORECASE):
             return FormatToMimeType[InputFormat.CALENDAR][0]

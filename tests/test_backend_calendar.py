@@ -110,9 +110,13 @@ def test_line_endings_and_folds(converter, newline):
     assert 'Organizer: "Martin, Carla" <carla@example.com>' in texts
 
 
-def test_utf16_file_is_unfolded_after_decoding(converter):
+@pytest.mark.parametrize(
+    "encoding", ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]
+)
+def test_extensionless_calendar_is_unfolded_after_decoding(converter, encoding):
+    """The byte-order mark must be recognized before the calendar can be unfolded."""
     raw = _calendar("BEGIN:VEVENT", "SUMMARY:Résumé re", " view", "END:VEVENT")
-    raw = raw.decode("utf-8").encode("utf-16")
+    raw = ("\ufeff" + raw.decode("utf-8")).encode(encoding)
 
     texts = _texts(_convert(converter, raw, name="calendar").document)
 
