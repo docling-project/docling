@@ -844,3 +844,48 @@ def test_epub_image_source_that_is_not_a_relative_path_is_not_loaded(
     texts = [t.text for t in doc.texts]
     assert texts[0] == "Start."
     assert texts[-1] == "End."
+
+
+def test_epub_internal_links_with_uppercase_extensions_and_attr_names(
+    tmp_path: Path,
+):
+    """Cross-document links with uppercase extensions or HREF are reduced to anchors.
+
+    Content documents produced on case-insensitive filesystems can carry
+    extensions like .XHTML or .HTML, and HTML attribute names are
+    case-insensitive. External URLs with uppercase extensions must keep their
+    host intact.
+    """
+    names = ["Chapter1.XHTML", "Chapter2.HTML", "Chapter3.HTM", "Chapter4.XHT"]
+    absolute = "https://example.com/Page.HTML#about"
+    bodies = [
+        f'<p id="note1">See <a href="{names[1]}#note2">note 2</a>.</p>'
+        f'<p>Read <a href="{absolute}">about</a>.</p>',
+        f'<p id="note2">Note 2. Then <a HREF="{names[2]}#note3">note 3</a>.</p>',
+        f'<p id="note3">Note 3. Then <a href="{names[3]}#note4">note 4</a>.</p>',
+        f'<p id="note4">Note 4. Back to <a href="{names[0]}#note1">note 1</a>.</p>',
+    ]
+    epub_path = _build_epub_with_hrefs(
+        tmp_path / "uppercase_links.epub", hrefs=names, names=names, bodies=bodies
+    )
+
+    doc = get_converter().convert(epub_path, raises_on_error=True).document
+
+    hyperlinks = [
+        str(item.hyperlink)
+        for item, _ in doc.iterate_items()
+        if isinstance(item, TextItem) and item.hyperlink is not None
+    ]
+
+    assert hyperlinks == ["#note2", absolute, "#note3", "#note4", "#note1"]
+
+
+def test_epub_internal_link_rewrite_skips_data_href_attribute():
+    """Attributes that only end in 'href', such as data-href, are left untouched."""
+    backend = object.__new__(EpubDocumentBackend)
+    html = '<a data-href="chapter2.xhtml#keep" href="chapter2.xhtml#note2">link</a>'
+
+    assert (
+        backend._fix_internal_links(html)
+        == '<a data-href="chapter2.xhtml#keep" href="#note2">link</a>'
+    )
