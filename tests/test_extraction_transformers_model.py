@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: MIT
 
 import json
+from importlib import metadata
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 import torch
+from packaging.version import Version
 from transformers import GenerationConfig
 
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
@@ -87,7 +89,9 @@ def test_transformers_engine_options_control_model_loading(
 
     assert processor_loader.call_args.kwargs["trust_remote_code"] is False
     assert model_loader.call_args.kwargs["device_map"] == "cpu"
-    assert model_loader.call_args.kwargs["dtype"] == "float16"
+    transformers_version = Version(metadata.version("transformers"))
+    dtype_key = "dtype" if transformers_version.major >= 5 else "torch_dtype"
+    assert model_loader.call_args.kwargs[dtype_key] == "float16"
     assert model_loader.call_args.kwargs["trust_remote_code"] is False
 
 
