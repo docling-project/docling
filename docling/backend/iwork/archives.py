@@ -43,6 +43,7 @@ from docling.backend.iwork.content import (
     StorageRuns,
     authored,
     build_formatting,
+    entries_between,
     label_for_style,
     list_label_at,
     runs_for,
@@ -536,7 +537,8 @@ def iwa_object_runs(
     Every run table of a storage has this shape: entries pairing a character
     index with a reference to the object that applies from there. An entry
     without a reference clears the value from that character on, which is how
-    Pages ends a bold phrase or leaves a list.
+    Pages ends a bold phrase or leaves a list. A document has far more runs than
+    styles, so each object is decoded once however many runs name it.
 
     Args:
         fields: Decoded fields of the storage.
@@ -553,6 +555,7 @@ def iwa_object_runs(
         return []
 
     runs: list[tuple[int, _T | None]] = []
+    decoded: dict[int | None, _T | None] = {None: None}
     for entry in safe_fields(table[0]).get(1, []):
         if not isinstance(entry, bytes):
             continue
@@ -562,13 +565,15 @@ def iwa_object_runs(
             continue
 
         reference = parsed.get(2, [None])[0]
-        value: _T | None = None
-        if isinstance(reference, bytes):
-            target = read_reference(reference)
-            referenced = objects.get(target) if target is not None else None
-            if referenced is not None and referenced.message_type == message_type:
-                value = decode(referenced.payload)
-        runs.append((index, value))
+        target = read_reference(reference) if isinstance(reference, bytes) else None
+        if target is not None and target not in decoded:
+            referenced = objects.get(target)
+            decoded[target] = (
+                decode(referenced.payload)
+                if referenced is not None and referenced.message_type == message_type
+                else None
+            )
+        runs.append((index, decoded[target]))
 
     runs.sort(key=lambda run: run[0])
     return runs
@@ -1037,16 +1042,15 @@ class IWAReader:
             if pieces:
                 label, level = label_for_style(value_at(runs.styles, offset))
                 anchors = tuple(
-                    str(field) for index, field in comments if offset <= index < end
+                    str(field) for _, field in entries_between(comments, offset, end)
                 )
                 blocks.append(
                     Paragraph(
                         pieces, label, level, list_label_at(runs, offset), anchors
                     )
                 )
-            for index, identifier in attachments:
-                if offset <= index < end:
-                    blocks.extend(self._drawable_blocks(identifier))
+            for _, identifier in entries_between(attachments, offset, end):
+                blocks.extend(self._drawable_blocks(identifier))
             offset = end  # the + 1 above covers the newline that split consumed
 
         return blocks
