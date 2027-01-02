@@ -4045,12 +4045,15 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 ),
             )
             text = self.get_text(tag).strip()
-            doc.add_text(
-                label=DocItemLabel.TEXT,
-                text=HTMLDocumentBackend._clean_unicode(text),
-                orig=text,
-                parent=placeholder,
-            )
+            if text:
+                doc.add_text(
+                    label=DocItemLabel.TEXT,
+                    text=HTMLDocumentBackend._clean_unicode(text),
+                    orig=text,
+                    content_layer=self.content_layer,
+                    parent=placeholder,
+                )
+            added_refs.append(placeholder.get_ref())
 
         elif tag_name in {"pre"}:
             # handle monospace code snippets (pre).
