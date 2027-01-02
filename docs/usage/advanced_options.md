@@ -571,7 +571,8 @@ has no effect on them.
 ### Apple iWork options
 
 Pages (`.pages`), Numbers (`.numbers`) and Keynote (`.key`) share their
-options, since they share their container.
+options, since they share their container. In all three, a merged table cell
+keeps the rows and columns it covers.
 
 In a Pages document, headers, footers and footnotes go into the `furniture`
 content layer and comments into `notes`. In a Keynote presentation, each slide

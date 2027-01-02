@@ -45,11 +45,14 @@ class Cell(NamedTuple):
 
     ``comments`` is the thread on the cell: the comment first, then its replies.
     A cell can hold a comment and nothing else.
+
+    A merged cell spans more than one row or column, and can hold nothing at all.
     """
 
     row: int
     col: int
     text: str
+    row_span: int = 1
     col_span: int = 1
     picture: Picture | None = None
     comments: tuple[Comment, ...] = ()

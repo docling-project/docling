@@ -28,6 +28,7 @@ from docling.backend.iwork.archives import IWAReader, drawable_geometry, read_ob
 from docling.backend.iwork.charts import TSCH_CHART_DRAWABLE, iwa_chart
 from docling.backend.iwork.content import Geometry, moment, titled
 from docling.backend.iwork.iwa import IWAObject, read_reference
+from docling.backend.iwork.merges import iwa_merges, merge_spans
 from docling.backend.iwork.numbers_content import (
     MAX_TABLE_CELLS,
     Cell,
@@ -378,6 +379,7 @@ def read_table(
     store_raw = fields.get(archives.TABLE_DATA_STORE_FIELD, [None])[0]
     store = archives.safe_fields(store_raw) if isinstance(store_raw, bytes) else {}
     values = archives.iwa_cell_values(store, objects)
+    spans = merge_spans(iwa_merges(fields, store, objects), num_rows, num_cols)
 
     return Table(
         name=text_of(fields.get(TABLE_NAME_FIELD, [None])[0]) or "",
@@ -385,7 +387,9 @@ def read_table(
         num_cols=num_cols,
         header_rows=count(fields.get(archives.TABLE_HEADER_ROWS_FIELD, [None])[0]),
         header_cols=count(fields.get(TABLE_HEADER_COLS_FIELD, [None])[0]),
-        cells=read_cells(store, objects, values, num_rows, num_cols, reader),
+        cells=span_cells(
+            read_cells(store, objects, values, num_rows, num_cols, reader), spans
+        ),
         geometry=drawable_frame(info_fields.get(INFO_SUPER_FIELD, [None])[0]),
     )
 
@@ -438,6 +442,28 @@ def read_cells(
                 )
             )
     return placed_cells
+
+
+def span_cells(
+    placed: list[Cell], spans: dict[tuple[int, int], tuple[int, int]]
+) -> list[Cell]:
+    """Give each merged cell the rows and columns it covers.
+
+    Args:
+        placed: The cells of a table that hold something.
+        spans: The spans of its merged cells, by row and column.
+
+    Returns:
+        The cells with their spans, and the merged cells that hold nothing, row by
+        row.
+    """
+    if not spans:
+        return placed
+    cells_by_place = {(cell.row, cell.col): cell for cell in placed}
+    for (row, col), (row_span, col_span) in spans.items():
+        cell = cells_by_place.get((row, col), Cell(row=row, col=col, text=""))
+        cells_by_place[row, col] = cell._replace(row_span=row_span, col_span=col_span)
+    return [cells_by_place[place] for place in sorted(cells_by_place)]
 
 
 def image_fill(

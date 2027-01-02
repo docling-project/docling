@@ -22,9 +22,9 @@ import math
 import struct
 from typing import NamedTuple
 
-from docling.backend.iwork.archives import iwa_reference_field, safe_fields
+from docling.backend.iwork.archives import iwa_reference_field
 from docling.backend.iwork.content import Chart, ChartKind, ChartSeries
-from docling.backend.iwork.iwa import IWAObject
+from docling.backend.iwork.iwa import IWAObject, safe_fields
 
 _log = logging.getLogger(__name__)
 

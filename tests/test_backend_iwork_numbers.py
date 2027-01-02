@@ -313,9 +313,9 @@ def test_both_generations_agree_on_the_spreadsheet():
 
 
 def test_sparse_rows_land_in_the_columns_the_spreadsheet_shows():
-    """An iWork '09 datasource stores only the cells a row uses and gives them no
-    coordinates, so a sparse row has to be placed from the grid's occupancy
-    counts. Packing it to the left instead would silently shift its values.
+    """An iWork '09 datasource stores only the cells a row uses, and each of them
+    says how far it sits from the one before it. Packing a sparse row to the left
+    instead would silently shift its values.
 
     The 2013+ fixture states each cell's column outright, which is what makes it
     the reference here.
@@ -326,6 +326,19 @@ def test_sparse_rows_land_in_the_columns_the_spreadsheet_shows():
     assert modern == legacy
     # "=C3 + D3" over the two numbers, so the columns are the ones that matter.
     assert modern == {(1, 1): "Test", (2, 2): "0.5", (2, 3): "0.1", (3, 3): "0.6"}
+
+
+def test_a_table_with_an_empty_corner_keeps_its_headers_over_their_columns():
+    """The first cell this iWork '09 table stores is the second of its row, which is
+    written on the cell and cannot be told from how many cells a column holds."""
+    tables = _tables(_backend(NUMBERS_IWORK09_CHARTS).convert())
+    table = next(table for table in tables if "2007" in _grid(table).values())
+
+    assert [[cell.text for cell in row] for row in table.data.grid] == [
+        ["", "2007", "2008", "2009", "2010"],
+        ["Region 1", "17", "26", "53", "96"],
+        ["Region 2", "55", "43", "70", "58"],
+    ]
 
 
 def test_sheet_names_filter_selects_sheets():

@@ -55,7 +55,9 @@ from docling.backend.iwork.iwa import (
     iter_stream_objects,
     read_fields,
     read_reference,
+    safe_fields,
 )
+from docling.backend.iwork.merges import iwa_merges, merge_spans
 from docling.backend.utils.archive_limits import ArchiveLimitError
 from docling.exceptions import DocumentLoadError
 
@@ -669,7 +671,8 @@ def iwa_table(model: IWAObject, objects: dict[int, IWAObject]) -> TableData | No
     A table keeps its geometry on the model, its cell contents in a shared value
     list, and the placement of those values in tiles. Cells reference their value
     by key, so equal values share one entry — which is why the tiles have to be
-    read rather than assuming the value list is already in cell order.
+    read rather than assuming the value list is already in cell order. A merged
+    cell is placed even when it shows nothing, since it still shapes the grid.
 
     Args:
         model: The table's ``TST.TableModelArchive``.
@@ -692,27 +695,34 @@ def iwa_table(model: IWAObject, objects: dict[int, IWAObject]) -> TableData | No
         header_rows = 0
     store = safe_fields(store_raw)
     values = iwa_cell_values(store, objects)
+    spans = merge_spans(iwa_merges(fields, store, objects), num_rows, num_cols)
 
-    cells: list[TableCell] = []
+    texts: dict[tuple[int, int], str] = {}
     for placed in iwa_placements(store, objects):
         if placed.row >= num_rows or placed.col >= num_cols:
             continue
         text = iwa_cell_text(placed.storage, placed.start, values)
-        if text is None:
-            continue
+        if text is not None:
+            texts[placed.row, placed.col] = text
+
+    if not texts:
+        return None
+
+    cells: list[TableCell] = []
+    for row, col in sorted({*texts, *spans}):
+        row_span, col_span = spans.get((row, col), (1, 1))
         cells.append(
             TableCell(
-                text=text,
-                start_row_offset_idx=placed.row,
-                end_row_offset_idx=placed.row + 1,
-                start_col_offset_idx=placed.col,
-                end_col_offset_idx=placed.col + 1,
-                column_header=placed.row < header_rows,
+                text=texts.get((row, col), ""),
+                row_span=row_span,
+                col_span=col_span,
+                start_row_offset_idx=row,
+                end_row_offset_idx=row + row_span,
+                start_col_offset_idx=col,
+                end_col_offset_idx=col + col_span,
+                column_header=row < header_rows,
             )
         )
-
-    if not cells:
-        return None
     return TableData(num_rows=num_rows, num_cols=num_cols, table_cells=cells)
 
 
@@ -965,19 +975,6 @@ def read_point(raw: int | bytes | None) -> tuple[float, float] | None:
     if len(x) != 4 or len(y) != 4:
         return None
     return struct.unpack("<f", x)[0], struct.unpack("<f", y)[0]
-
-
-def safe_fields(payload: bytes) -> dict[int, list[int | bytes]]:
-    """Decode a message, treating an unreadable one as empty.
-
-    The table archives carry sub-messages this reader has no need to understand,
-    some of which use wire types the fields it does want never use. Failing the
-    whole document over one of them would be wrong.
-    """
-    try:
-        return read_fields(payload)
-    except DocumentLoadError:
-        return {}
 
 
 class IWAReader:

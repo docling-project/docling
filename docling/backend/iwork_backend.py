@@ -1391,9 +1391,10 @@ def _add_sheet_table(
     for cell in table.cells:
         table_cell = TableCell(
             text=cell.text,
+            row_span=cell.row_span,
             col_span=cell.col_span,
             start_row_offset_idx=cell.row,
-            end_row_offset_idx=cell.row + 1,
+            end_row_offset_idx=cell.row + cell.row_span,
             start_col_offset_idx=cell.col,
             end_col_offset_idx=cell.col + cell.col_span,
             column_header=cell.row < table.header_rows,
