@@ -7,7 +7,9 @@ This section describes RapidOCR for versions `v3.9.1`, `v3.9.2`.
 ### RapidOCR backends
 
 RapidOCR supports multiple backends.
-Docling currently (2026.07.28) supports: "onnxruntime" (default), "openvino", "paddle", "torch".
+Docling currently (2026.07.28) supports: "onnxruntime", "openvino", "paddle", "torch".
+The default backend is "onnxruntime" when it is installed, otherwise "torch" --
+the default install ships torch but not onnxruntime.
 
 RapidOCR relies on the [PP-OCR](https://rapidai.github.io/RapidOCRDocs/main/model_list/#_2) models.
 Docling currently (2026.07.28) supports: "PP-OCR v4", "PP-OCR v5", "PP-OCR v6".
