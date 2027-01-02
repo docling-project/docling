@@ -67,6 +67,13 @@ _BORDER_BOX_HIDE_TAGS: Final[tuple[str, ...]] = (
 
 _log = logging.getLogger(__name__)
 
+_SAFE_XML_PARSER: Final = ET.XMLParser(
+    resolve_entities=False,
+    load_dtd=False,
+    no_network=True,
+    dtd_validation=False,
+)
+
 
 def _is_omml_on(elm: _Element | None) -> bool:
     """Return whether an OOXML CT_OnOff property element is turned on."""
@@ -85,7 +92,7 @@ def load(stream: Any) -> Iterator[str]:
     Yields:
         LaTeX string representation of each oMath element found.
     """
-    tree = ET.parse(stream)
+    tree = ET.parse(stream, parser=_SAFE_XML_PARSER)
     for omath in tree.findall(OMML_NS + "oMath"):
         yield str(oMath2Latex(omath))
 
@@ -99,7 +106,7 @@ def load_string(string: str) -> Iterator[str]:
     Yields:
         LaTeX string representation of each oMath element found.
     """
-    root = ET.fromstring(string)
+    root = ET.fromstring(string, parser=_SAFE_XML_PARSER)
     for omath in root.findall(OMML_NS + "oMath"):
         yield str(oMath2Latex(omath))
 
