@@ -340,7 +340,7 @@ def test_ptoca_code_points_after_an_unchained_sequence_are_not_a_chain():
     (cp500 "i" is X'89') must not be read as a chained control sequence."""
     data = _trn("A") + "Hi".encode("cp500") + _trn("B")
 
-    assert _extract_ptoca_text(data, "cp500") == "AB"
+    assert _extract_ptoca_text(data, "cp500") == "AHiB"
 
 
 def _move(function_type: int, displacement: int) -> bytes:
@@ -378,6 +378,37 @@ def test_ptoca_same_baseline_keeps_one_line():
     )
 
     assert _extract_ptoca_text(data, "cp500") == "Hello World"
+
+
+def test_ptoca_keeps_code_points_between_control_sequences():
+    """PTOCA: graphic characters can stand between control sequences instead
+    of in a TRN. Producers that write text this way place each line with a
+    move control sequence and follow it with the code points of the line."""
+    data = (
+        "Cover".encode("cp500")
+        + _move(0xD2, 100)
+        + _move(0xC6, 50)
+        + "Invoice 4711".encode("cp500")
+        + _move(0xD2, 120)
+        + "Net 30".encode("cp500")
+    )
+
+    assert _extract_ptoca_text(data, "cp500") == "Cover\nInvoice 4711\nNet 30"
+
+
+def test_afp_page_with_code_points_between_control_sequences_keeps_its_text():
+    ptoca = (
+        _move(0xD2, 100)
+        + "First line".encode("cp500")
+        + _move(0xD2, 120)
+        + "Second line".encode("cp500")
+    )
+    data = _structured_field(BDT) + _page(ptoca) + _structured_field(EDT)
+
+    assert [item.text for item in _backend(data).convert().texts] == [
+        "First line",
+        "Second line",
+    ]
 
 
 def test_afp_lines_placed_with_amb_become_separate_paragraphs():

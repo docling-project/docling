@@ -4,8 +4,9 @@
 """Minimal AFP MO:DCA backend.
 
 The backend preserves MO:DCA page boundaries and extracts character strings
-from PTOCA Transparent Data (TRN) control sequences, using cp500 when code-page
-resources cannot be resolved. It does not reconstruct page geometry or render
+from PTOCA Transparent Data (TRN) control sequences and from the code points
+between control sequences, using cp500 when code-page resources cannot be
+resolved. It does not reconstruct page geometry or render
 non-text resources such as images, graphics, barcodes, and object containers.
 """
 
@@ -162,7 +163,10 @@ def _iter_structured_fields(content: bytes) -> Iterator[_StructuredField]:
 
 
 def _extract_ptoca_text(data: bytes, encoding: str) -> str:
-    """Extract TRN character strings and line boundaries from PTOCA data.
+    """Extract the text and line boundaries from PTOCA data.
+
+    Text comes from TRN control sequences and from the code points that stand
+    between control sequences.
 
     A line ends at BLN, or at an AMB to a baseline other than the current one.
     """
@@ -179,7 +183,13 @@ def _extract_ptoca_text(data: bytes, encoding: str) -> str:
         elif data.startswith(_CONTROL_SEQUENCE_PREFIX, offset):
             length_offset = offset + len(_CONTROL_SEQUENCE_PREFIX)
         else:
-            offset += 1
+            # PTOCA: code points between control sequences are graphic
+            # characters, presented just like the data of a TRN.
+            next_offset = data.find(_CONTROL_SEQUENCE_PREFIX, offset)
+            if next_offset < 0:
+                next_offset = len(data)
+            chunks.append(data[offset:next_offset].decode(encoding, errors="replace"))
+            offset = next_offset
             continue
 
         if length_offset + 2 > len(data):
