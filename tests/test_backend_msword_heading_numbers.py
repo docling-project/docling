@@ -7,7 +7,14 @@ Kept separate from ``test_backend_msword.py`` so that file stays under the
 repository's per-file line limit.
 """
 
-from docling_core.types.doc import DoclingDocument, SectionHeaderItem
+from docling_core.types.doc import (
+    DoclingDocument,
+    ListGroup,
+    NodeItem,
+    SectionHeaderItem,
+    TableItem,
+    TextItem,
+)
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
@@ -311,3 +318,126 @@ def test_heading_without_a_number_stays_between_template_numbers(tmp_path):
     doc = _convert_docx(document, tmp_path)
 
     assert _heading_texts(doc) == ["1.1.1 Purpose", "Note", "1.1.2 Scope"]
+
+
+# Content after a heading numbered through list numbering (issue #5351).
+# The heading carries the numId of the outline numbering, but it is not a list
+# item: the paragraphs, lists and tables that follow belong to its section, as
+# they do when the headings are not numbered.
+
+_BULLET_NUM_ID = 92
+
+
+def _add_bullet_numbering(document) -> None:
+    """Add an ordinary bulleted list definition with the numId ``_BULLET_NUM_ID``."""
+    numbering = document.part.numbering_part.element
+    numbering.find(qn("w:num")).addprevious(
+        parse_xml(
+            f'<w:abstractNum {nsdecls("w")} w:abstractNumId="91">'
+            '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/>'
+            '<w:lvlText w:val="-"/></w:lvl></w:abstractNum>'
+        )
+    )
+    numbering.append(
+        parse_xml(
+            f'<w:num {nsdecls("w")} w:numId="{_BULLET_NUM_ID}">'
+            '<w:abstractNumId w:val="91"/></w:num>'
+        )
+    )
+
+
+def _add_bullet_item(document, text: str) -> None:
+    paragraph = document.add_paragraph(text, style="List Paragraph")
+    num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+    num_pr.get_or_add_ilvl().val = 0
+    num_pr.get_or_add_numId().val = _BULLET_NUM_ID
+
+
+def _item_with_text(doc: DoclingDocument, text: str) -> TextItem:
+    """Return the text item whose text is ``text`` or ends with `` text``."""
+    for item, _ in doc.iterate_items():
+        if isinstance(item, TextItem) and (
+            item.text == text or item.text.endswith(f" {text}")
+        ):
+            return item
+    raise AssertionError(f"no item with the text {text!r}")
+
+
+def _parent(doc: DoclingDocument, item: NodeItem) -> NodeItem:
+    assert item.parent is not None
+    return item.parent.resolve(doc)
+
+
+def _ancestors(doc: DoclingDocument, item: NodeItem) -> list[NodeItem]:
+    ancestors = []
+    while item.parent is not None:
+        item = item.parent.resolve(doc)
+        ancestors.append(item)
+    return ancestors
+
+
+_OUTLINE_LEVELS = [("decimal", "%1."), ("decimal", "%1.%2")]
+
+
+def test_paragraphs_stay_in_the_section_of_a_numbered_heading(tmp_path):
+    document = _numbered_headings_docx(
+        _OUTLINE_LEVELS,
+        [
+            ("Scope", 1),
+            ("Scope text.", 0),
+            ("Limits", 2),
+            ("Limits text.", 0),
+            ("Terms", 1),
+            ("Terms text.", 0),
+        ],
+    )
+
+    doc = _convert_docx(document, tmp_path)
+
+    scope = _item_with_text(doc, "Scope")
+    limits = _item_with_text(doc, "Limits")
+    terms = _item_with_text(doc, "Terms")
+    assert all(isinstance(h, SectionHeaderItem) for h in (scope, limits, terms))
+    assert _parent(doc, _item_with_text(doc, "Scope text.")) is scope
+    assert _parent(doc, limits) is scope
+    assert _parent(doc, _item_with_text(doc, "Limits text.")) is limits
+    assert _parent(doc, _item_with_text(doc, "Terms text.")) is terms
+
+
+def test_list_after_a_numbered_heading_stays_in_its_section(tmp_path):
+    document = _numbered_headings_docx(
+        _OUTLINE_LEVELS, [("Scope", 1), ("The rule covers:", 0)]
+    )
+    _add_bullet_numbering(document)
+    _add_bullet_item(document, "pumps")
+    document.add_heading("Terms", level=1)
+    document.add_paragraph("Terms text.")
+
+    doc = _convert_docx(document, tmp_path)
+
+    scope = _item_with_text(doc, "Scope")
+    terms = _item_with_text(doc, "Terms")
+    assert _parent(doc, _item_with_text(doc, "The rule covers:")) is scope
+    pumps = _item_with_text(doc, "pumps")
+    assert isinstance(_parent(doc, pumps), ListGroup)
+    assert scope in _ancestors(doc, pumps)
+    # The next heading is not added inside the list.
+    assert not any(isinstance(a, ListGroup) for a in _ancestors(doc, terms))
+    assert _parent(doc, _item_with_text(doc, "Terms text.")) is terms
+
+
+def test_table_after_a_numbered_heading_stays_in_its_section(tmp_path):
+    document = _numbered_headings_docx(_OUTLINE_LEVELS, [("Scope", 1)])
+    table = document.add_table(rows=2, cols=2)
+    for r, row in enumerate([("Size", "Limit"), ("DN50", "16 bar")]):
+        for c, value in enumerate(row):
+            table.cell(r, c).text = value
+    document.add_paragraph("Scope text.")
+
+    doc = _convert_docx(document, tmp_path)
+
+    scope = _item_with_text(doc, "Scope")
+    tables = [item for item, _ in doc.iterate_items() if isinstance(item, TableItem)]
+    assert len(tables) == 1
+    assert _parent(doc, tables[0]) is scope
+    assert _parent(doc, _item_with_text(doc, "Scope text.")) is scope
