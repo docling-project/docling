@@ -2914,6 +2914,55 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
                 else:
                     yield child
 
+        def _read_hyperlink(
+            link_el,
+        ) -> list[tuple[str, Formatting | None, AnyUrl | Path | None]]:
+            """Read a hyperlink as consecutive pieces, each with its own target.
+
+            A ``w:hyperlink`` can hold another ``w:hyperlink``. The runs of each
+            link keep the target of the link that holds them directly, so the
+            text of a nested link is kept and still points to its own address.
+            Runs in wrappers such as ``w:ins`` belong to the enclosing link.
+
+            ``Hyperlink.text`` and ``Hyperlink.runs`` only read the direct
+            ``w:r`` children, so the runs are collected from the element tree.
+            """
+            pieces: list[tuple[str, Formatting | None, AnyUrl | Path | None]] = []
+            target = (
+                self._get_hyperlink_target(Hyperlink(link_el, paragraph))
+                if with_format
+                else None
+            )
+            own_runs: list[Run] = []
+            has_nested = False
+
+            def _flush_own_runs() -> None:
+                if not own_runs and has_nested:
+                    return  # nothing of this link between or around nested links
+                runs = [run for run in own_runs if _is_shown(run)]
+                if own_runs and not runs:
+                    own_runs.clear()
+                    return  # a fully hidden piece
+                pieces.append(
+                    (
+                        "".join(_get_run_text(run) for run in runs),
+                        _get_format(runs[0]) if runs else None,
+                        target,
+                    )
+                )
+                own_runs.clear()
+
+            for part in _get_children_recursive(link_el):
+                part_tag = etree.QName(part).localname
+                if part_tag == "r":
+                    own_runs.append(Run(part, paragraph))
+                elif part_tag == "hyperlink":
+                    _flush_own_runs()
+                    has_nested = True
+                    pieces.extend(_read_hyperlink(part))
+            _flush_own_runs()
+            return pieces
+
         for child in _get_children_recursive(paragraph._p):
             tag_name = etree.QName(child).localname
 
@@ -2942,24 +2991,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             )
 
             if isinstance(item, Hyperlink):
-                # Hyperlink.text and Hyperlink.runs only read the direct w:r
-                # children, so also read the runs nested in the same wrappers
-                # as above (e.g. a tracked insertion inside the link).
-                all_runs = [
-                    Run(r_el, paragraph)
-                    for r_el in _get_children_recursive(child)
-                    if r_el.tag == f"{_W_NS_CLARK}r"
-                ]
-                runs = [run for run in all_runs if _is_shown(run)]
-                if all_runs and not runs:
-                    continue  # a fully hidden link
-                content.append(
-                    (
-                        "".join(_get_run_text(run) for run in runs),
-                        _get_format(runs[0]) if runs else None,
-                        self._get_hyperlink_target(item) if with_format else None,
-                    )
-                )
+                content.extend(_read_hyperlink(child))
             elif _is_shown(item):
                 content.append(
                     (

@@ -2094,6 +2094,150 @@ def test_hyperlink_keeps_runs_nested_in_a_wrapper(tmp_path, wrapper):
     assert links == [("the docs", "https://example.com/")]
 
 
+def _nested_hyperlink_paragraph(document, paragraph):
+    """Put ``OUTER [INNER] TAIL`` into ``paragraph``: a link that holds a link."""
+    outer = document.part.relate_to(
+        "https://example.com/outer", RT.HYPERLINK, is_external=True
+    )
+    inner = document.part.relate_to(
+        "https://example.com/inner", RT.HYPERLINK, is_external=True
+    )
+
+    def _run(text):
+        run = OxmlElement("w:r")
+        t = OxmlElement("w:t")
+        t.text = text
+        t.set(qn("xml:space"), "preserve")
+        run.append(t)
+        return run
+
+    link = etree.SubElement(paragraph._p, qn("w:hyperlink"))
+    link.set(qn("r:id"), outer)
+    link.append(_run("OUTER "))
+    nested = etree.SubElement(link, qn("w:hyperlink"))
+    nested.set(qn("r:id"), inner)
+    nested.append(_run("INNER"))
+    link.append(_run(" TAIL"))
+
+
+def test_nested_hyperlink_text_is_kept(tmp_path):
+    """A ``w:hyperlink`` inside another ``w:hyperlink`` keeps its text, and its
+    own target. The runs of the nested link used to be dropped, so
+    ``OUTER INNER TAIL`` came out as ``OUTER  TAIL``.
+    """
+    doc = Document()
+    para = doc.add_paragraph("See ")
+    _nested_hyperlink_paragraph(doc, para)
+
+    result = _convert_built(doc, tmp_path)
+
+    assert [
+        (item.text, str(item.hyperlink) if item.hyperlink is not None else None)
+        for item, _ in result.iterate_items()
+        if isinstance(item, TextItem)
+    ] == [
+        ("See ", None),
+        ("OUTER ", "https://example.com/outer"),
+        ("INNER", "https://example.com/inner"),
+        (" TAIL", "https://example.com/outer"),
+    ]
+    assert result.export_to_text() == "See OUTER INNER TAIL"
+
+
+def test_nested_hyperlink_text_in_table_cell_is_kept(tmp_path):
+    """The same nested link inside a plain table cell keeps its text."""
+    doc = Document()
+    table = doc.add_table(rows=1, cols=2)
+    table.cell(0, 1).text = "Other"
+    cell_para = table.cell(0, 0).paragraphs[0]
+    cell_para.add_run("See ")
+    _nested_hyperlink_paragraph(doc, cell_para)
+
+    result = _convert_built(doc, tmp_path)
+
+    cells = [cell.text for cell in result.tables[0].data.table_cells]
+    assert cells == ["See OUTER INNER TAIL", "Other"]
+
+
+def _hyperlink_with_children(document, paragraph, children):
+    """Append a link to ``https://example.com/outer`` holding ``children``.
+
+    ``children`` is a list of ``("run", text)`` and ``("link", text)`` items.
+    A ``("link", text)`` item is a nested link to ``https://example.com/inner``.
+    """
+    outer = document.part.relate_to(
+        "https://example.com/outer", RT.HYPERLINK, is_external=True
+    )
+    inner = document.part.relate_to(
+        "https://example.com/inner", RT.HYPERLINK, is_external=True
+    )
+
+    def _run(text):
+        run = OxmlElement("w:r")
+        t = OxmlElement("w:t")
+        t.text = text
+        t.set(qn("xml:space"), "preserve")
+        run.append(t)
+        return run
+
+    link = etree.SubElement(paragraph._p, qn("w:hyperlink"))
+    link.set(qn("r:id"), outer)
+    for kind, text in children:
+        if kind == "run":
+            link.append(_run(text))
+        else:
+            nested = etree.SubElement(link, qn("w:hyperlink"))
+            nested.set(qn("r:id"), inner)
+            nested.append(_run(text))
+
+
+def _text_items_with_links(result):
+    return [
+        (item.text, str(item.hyperlink) if item.hyperlink is not None else None)
+        for item, _ in result.iterate_items()
+        if isinstance(item, TextItem)
+    ]
+
+
+def test_nested_hyperlink_at_end_of_outer_link(tmp_path):
+    """A nested link that ends the outer link: the outer link has no runs after
+    it, so it adds no empty piece of its own after the nested link.
+    """
+    doc = Document()
+    para = doc.add_paragraph("See ")
+    _hyperlink_with_children(doc, para, [("run", "OUTER "), ("link", "INNER")])
+    outer = para._p[-1]
+    start = etree.Element(qn("w:bookmarkStart"))
+    start.set(qn("w:id"), "7")
+    start.set(qn("w:name"), "mark")
+    outer.insert(0, start)
+    etree.SubElement(outer, qn("w:bookmarkEnd")).set(qn("w:id"), "7")
+
+    path = tmp_path / "case.docx"
+    doc.save(str(path))
+    backend = InputDocument(
+        path_or_stream=path, format=InputFormat.DOCX, backend=MsWordDocumentBackend
+    )._backend
+    content = backend._iter_paragraph_content(backend.docx_obj.paragraphs[0])
+    assert [
+        (text, str(link) if link is not None else None)
+        for text, _format, link in content
+    ] == [
+        ("See ", None),
+        ("OUTER ", "https://example.com/outer"),
+        ("INNER", "https://example.com/inner"),
+    ]
+
+    result = _convert_built(doc, tmp_path)
+
+    assert _text_items_with_links(result) == [
+        ("See ", None),
+        ("OUTER ", "https://example.com/outer"),
+        ("INNER", "https://example.com/inner"),
+    ]
+    assert result.export_to_text() == "See OUTER INNER"
+
+
 def test_trailing_whitespace_run_keeps_paragraph_formatting(tmp_path):
     """A whitespace-only trailing run must not overwrite the paragraph's formatting.
 
