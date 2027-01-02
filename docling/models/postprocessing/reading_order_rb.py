@@ -870,6 +870,46 @@ class ReadingOrderPredictor:
                     state.dn_map[i].append(j)
                     state.up_map[j].append(i)
 
+        # A short section heading at the left margin can miss the indented
+        # body below it entirely: with no horizontal overlap it gets no down
+        # link, and the previous section's last paragraph links straight to
+        # the heading's first paragraph. The heading then starts a chain of
+        # its own and is read after its section. Link such an orphaned
+        # heading to the nearest element directly below it when that element
+        # sits to its right and nothing interrupts the link, so a side-by-side
+        # column is never pulled in.
+        for i, upper in enumerate(page_elems):
+            if not isinstance(upper, PageElement):
+                continue
+            if upper.label != DocItemLabel.SECTION_HEADER:
+                continue
+            if state.dn_map[i]:
+                continue
+            candidates = [
+                j
+                for j, lower in enumerate(page_elems)
+                if isinstance(lower, PageElement)
+                and j != i
+                and upper.is_strictly_above(lower)
+                and upper.is_strictly_left_of(lower)
+            ]
+            if not candidates:
+                continue
+            best = min(
+                candidates,
+                key=lambda j: (
+                    -page_elems[j].t,
+                    page_elems[j].l,
+                    page_elems[j].cid,
+                ),
+            )
+            if self._has_sequence_interruption(
+                spatial_idx, page_elems, i, best, upper, page_elems[best]
+            ):
+                continue
+            state.dn_map[i].append(best)
+            state.up_map[best].append(i)
+
         # Consecutive text boxes in a column can overlap slightly at their edges.
         # Keep their source sequence when the strict-above check misses the link.
         cid_to_index = {
