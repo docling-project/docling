@@ -373,6 +373,140 @@ def test_source_listing_block_becomes_code_item() -> None:
     assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
 
 
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        b"[,python]",
+        b"[source%linenums,python]",
+        b"[%linenums,python]",
+        b"[,python,linenums]",
+        b"[source#hello.example,python]",
+    ],
+)
+def test_source_block_attribute_forms_keep_the_language(attribute: bytes) -> None:
+    # Asciidoctor reads a listing as a source block when the style is "source"
+    # or when the style is empty and a language is given, and the style can
+    # carry "%option", "#id" and ".role" shorthands. Only "[source,lang]" was
+    # read, so these forms lost the language.
+    doc = _convert_adoc(attribute + b"\n----\nx = 1\n----\n")
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [item.text for item in code_items] == ["x = 1"]
+    assert code_items[0].code_language == CodeLanguageLabel.PYTHON
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_source_language_attribute_sets_the_default_language() -> None:
+    # ":source-language:" sets the language of the source blocks after it,
+    # and of a listing without an attribute line. An explicit language wins,
+    # a literal block stays without a language, and ":source-language!:"
+    # removes the default.
+    src = (
+        b"----\nbefore = 1\n----\n\n"
+        b":source-language: java\n\n"
+        b"[source]\n----\nsource_style = 1\n----\n\n"
+        b"----\nplain_listing = 1\n----\n\n"
+        b"[source,python]\n----\nexplicit = 1\n----\n\n"
+        b"....\nliteral = 1\n....\n\n"
+        b":source-language!:\n\n"
+        b"[source]\n----\nafter_unset = 1\n----\n"
+    )
+    doc = _convert_adoc(src)
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [(item.text, item.code_language) for item in code_items] == [
+        ("before = 1", CodeLanguageLabel.UNKNOWN),
+        ("source_style = 1", CodeLanguageLabel.JAVA),
+        ("plain_listing = 1", CodeLanguageLabel.JAVA),
+        ("explicit = 1", CodeLanguageLabel.PYTHON),
+        ("literal = 1", CodeLanguageLabel.UNKNOWN),
+        ("after_unset = 1", CodeLanguageLabel.UNKNOWN),
+    ]
+    assert [item.text for item in doc.texts if item.label != DocItemLabel.CODE] == []
+
+
+def test_non_source_attribute_does_not_open_a_source_block() -> None:
+    # A styled block ("[quote,...]") or a named attribute ('cols="1,2"') before
+    # a listing is not a source block, so the listing keeps no language.
+    doc = _convert_adoc(
+        b'[quote,python]\n----\nx = 1\n----\n\n[cols="1,python"]\n----\ny = 2\n----\n'
+    )
+    code_items = [item for item in doc.texts if item.label == DocItemLabel.CODE]
+    assert [(item.text, item.code_language) for item in code_items] == [
+        ("x = 1", CodeLanguageLabel.UNKNOWN),
+        ("y = 2", CodeLanguageLabel.UNKNOWN),
+    ]
+
+
+def _code_languages(src: bytes) -> list[CodeLanguageLabel]:
+    doc = _convert_adoc(src)
+    return [item.code_language for item in doc.texts if item.label == DocItemLabel.CODE]
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        b".Example\n",
+        b"[[example]]\n",
+        b"\n",
+        b"// a comment\n",
+        b"////\na comment block\n////\n",
+        b"[%linenums]\n",
+        b"[#example]\n",
+        b"[.highlight]\n",
+        b":icons: font\n",
+    ],
+)
+def test_source_attribute_applies_across_block_metadata(between: bytes) -> None:
+    # Asciidoctor applies the attribute lines to the next block across block
+    # titles, anchors, blank lines, comments, attribute entries and further
+    # attribute lines. Only the line directly above the listing was read, so
+    # these blocks lost the language. Expected values checked with
+    # Asciidoctor.js.
+    src = b"[source,python]\n" + between + b"----\nx = 1\n----\n"
+    assert _code_languages(src) == [CodeLanguageLabel.PYTHON]
+
+
+@pytest.mark.parametrize(
+    "attributes, expected",
+    [
+        # An explicit style other than "source" opts out of the default.
+        (b"[listing]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[literal]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[quote]\n", CodeLanguageLabel.UNKNOWN),
+        # An option, id or role is no style, so the listing takes the default.
+        (b"[%linenums]\n", CodeLanguageLabel.JAVA),
+        # A later attribute line replaces what an earlier one sets.
+        (b"[source,python]\n[listing]\n", CodeLanguageLabel.UNKNOWN),
+        (b"[source,python]\n[source,c]\n", CodeLanguageLabel.C),
+        (b"[source,python]\n[,c]\n", CodeLanguageLabel.C),
+        # The named "language" attribute of a source block.
+        (b"[source,language=python]\n", CodeLanguageLabel.PYTHON),
+        # A comma inside quotes does not split the list, and the third
+        # positional attribute is no language, so the default applies.
+        (b'[source,role="a,b",python]\n', CodeLanguageLabel.JAVA),
+        # Attribute lines do not carry past a paragraph to the next block.
+        (b"[source,python]\nsome text\n\n", CodeLanguageLabel.JAVA),
+    ],
+)
+def test_block_attributes_choose_the_listing_language(
+    attributes: bytes, expected: CodeLanguageLabel
+) -> None:
+    # Expected values checked with Asciidoctor.js, with ":source-language:
+    # java" set before the block.
+    src = b":source-language: java\n\n" + attributes + b"----\nx = 1\n----\n"
+    assert _code_languages(src) == [expected]
+
+
+def test_source_style_sets_the_language_of_a_literal_block() -> None:
+    # The "source" style also applies to a "...." literal block, but the
+    # ":source-language:" default alone does not.
+    src = (
+        b":source-language: java\n\n"
+        b"[source,python]\n....\nx = 1\n....\n\n"
+        b"....\ny = 2\n....\n"
+    )
+    assert _code_languages(src) == [CodeLanguageLabel.PYTHON, CodeLanguageLabel.UNKNOWN]
+
+
 def test_delimiter_longer_than_four_characters_opens_the_block() -> None:
     # A listing block opens on four or more hyphens and a literal block on four
     # or more dots, so a valid marker is not always exactly four characters
