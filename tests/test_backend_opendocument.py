@@ -1184,6 +1184,17 @@ def test_odt_footnote_recovered_not_spliced(tmp_path: Path):
     body = doc.body
     body.clear()
 
+    body.append(
+        Element.from_tag(
+            '<text:tracked-changes><text:changed-region text:id="ct1">'
+            "<text:deletion><text:p>Deleted sentence"
+            '<text:note text:id="old" text:note-class="footnote">'
+            "<text:note-citation>1</text:note-citation>"
+            "<text:note-body><text:p>Obsolete note.</text:p></text:note-body>"
+            "</text:note></text:p></text:deletion>"
+            "</text:changed-region></text:tracked-changes>"
+        )
+    )
     paragraph = Paragraph("Sentence before the marker")
     paragraph.append(
         Note(
