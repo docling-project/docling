@@ -1519,19 +1519,16 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
     ) -> None:
         table: Table = {"label": "", "caption": "", "content": ""}
 
-        # Content
-        if len(node.xpath("table")) > 0:
-            table_content_node = node.xpath("table")[0]
-        elif len(node.xpath("alternatives/table")) > 0:
-            table_content_node = node.xpath("alternatives/table")[0]
-        else:
+        # Content: a table-wrap can hold several tables, such as the panels of one
+        # table. The tables of an <alternatives> are versions of the same table.
+        table_nodes = node.xpath("table | alternatives/table[1]")
+        if not table_nodes:
             # A table published as an image, as PMC often does, is kept as a
             # picture with its label, caption, and footnotes.
             if node.xpath(_GRAPHIC_XPATH):
                 picture = self._add_figure_captions(doc, parent, node)
                 self._add_table_footnotes(doc, picture, node)
             return
-        table["content"] = etree.tostring(table_content_node).decode("utf-8")
 
         # Caption
         caption_node = node.xpath("caption")
@@ -1553,14 +1550,21 @@ class JatsDocumentBackend(DeclarativeDocumentBackend):
             # lxml sets .text to None for an empty element; fall back to "".
             table["label"] = node.xpath("label")[0].text or ""
 
-        try:
-            table_item = self._add_table(doc, parent, table)
-        except Exception:
-            _log.warning(f"Skipping unsupported table in {self.file!s}")
-            return
+        # The caption goes with the first table, the footnotes with the last one.
+        last_table: TableItem | None = None
+        for table_node in table_nodes:
+            table["content"] = etree.tostring(table_node).decode("utf-8")
+            try:
+                table_item = self._add_table(doc, parent, table)
+            except Exception:
+                _log.warning(f"Skipping unsupported table in {self.file!s}")
+                table_item = None
+            if table_item is not None:
+                last_table = table_item
+            table["label"] = table["caption"] = ""
 
-        if table_item is not None:
-            self._add_table_footnotes(doc, table_item, node)
+        if last_table is not None:
+            self._add_table_footnotes(doc, last_table, node)
 
         return
 
