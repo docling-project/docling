@@ -120,6 +120,7 @@ try:  # pragma: no cover - import-time guard
     from openpyxl.styles import PatternFill
     from openpyxl.styles.numbers import is_date_format
     from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
+    from openpyxl.utils.datetime import from_excel
     from openpyxl.worksheet.merge import MergedCellRange
     from openpyxl.worksheet.worksheet import Worksheet
     from openpyxl.xml.constants import IMAGE_NS
@@ -151,7 +152,15 @@ _CHART_RENDER_HINT = (
 
 _GENERAL_NUMBER_FORMATS: Final[frozenset[str]] = frozenset({"general", "@", ""})
 _EXCEL_DATE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
-    r'"[^"]*"|\\.|am/pm|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|[ :/.,-]',
+    r'"[^"]*"|\\.|am/pm|aaaa|aaa|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s'
+    r"|[ :/.,()-]",
+    re.IGNORECASE,
+)
+# The weekday codes of the East Asian versions of Excel and the end of a section,
+# outside quoted or escaped literals and bracketed tags. ``am/pm`` and ``a/p`` are
+# not weekdays.
+_EXCEL_WEEKDAY_CODE_RE: Final[re.Pattern[str]] = re.compile(
+    r'"[^"]*"|\\.|\[[^\]]*\]|(?P<weekday>aaaa?)|(?P<section_end>;)',
     re.IGNORECASE,
 )
 # An elapsed-time format such as ``[h]:mm:ss``: a bracketed total, then the
@@ -239,10 +248,36 @@ def _displayed_cell_text(cell: Cell | MergedCell) -> str:
     number format keeps currency, percentages, and dates from collapsing to
     ``str(value)`` (``12.5``, ``0.1``, ``2025-02-01 00:00:00``).
     """
-    value = cell.value
+    value = _cell_value(cell)
     if value is None:
         return ""
     return _format_excel_value(value, cell.number_format)
+
+
+def _cell_value(cell: Cell | MergedCell) -> Any:
+    """Return the value of a cell, as a date if the cell shows only its weekday.
+
+    Japanese, Chinese and Korean workbooks show the weekday of a date with the
+    format ``aaa`` or ``aaaa``. openpyxl does not know these codes. Unless the
+    format also has a year, month or day, it loads such a date as its serial
+    number (``46391``).
+    """
+    value = cell.value
+    # ``from_excel`` reads a number from 0 to 1 as a time, in both date systems.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 1:
+        return value
+    number_format = cell.number_format
+    if "aaa" not in number_format.lower():
+        return value
+    # Positive numbers use the first section. openpyxl also looks for date codes
+    # only there.
+    tokens = _EXCEL_WEEKDAY_CODE_RE.finditer(number_format)
+    if next((t.lastgroup for t in tokens if t.lastgroup), None) != "weekday":
+        return value
+    try:
+        return from_excel(value, cell.parent.parent.epoch)
+    except (OverflowError, ValueError):
+        return value  # Not a date, such as a number after the year 9999.
 
 
 def _format_excel_value(value: Any, number_format: str) -> str:
@@ -408,11 +443,11 @@ def _format_excel_date(value: Any, fmt: str) -> str:
         return str(value)
     tokens = [part.lower() for part in parts if part[0].isalpha()]
     if isinstance(value, time) and any(
-        token.startswith(("y", "d")) for token in tokens
+        token.startswith(("y", "d", "aaa")) for token in tokens
     ):
         return str(value)
     if not isinstance(value, (datetime, time)) and any(
-        token.startswith(("h", "s", "a")) for token in tokens
+        token.startswith(("h", "s", "am")) for token in tokens
     ):
         return str(value)
     twelve_hour = "am/pm" in tokens
@@ -474,6 +509,10 @@ def _format_excel_date(value: Any, fmt: str) -> str:
                     "mmmm": "%B",
                     "ddd": "%a",
                     "dddd": "%A",
+                    # Excel shows these in the language of the system, which the
+                    # file does not store.
+                    "aaa": "%a",
+                    "aaaa": "%A",
                 }[token]
                 rendered.append(dt.strftime(directive))
     return "".join(rendered)
@@ -3186,7 +3225,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
 
         for row in range(min_row, max_row + 1):
             for col in range(min_col, max_col + 1):
-                value = source_sheet.cell(row=row, column=col).value
+                value = _cell_value(source_sheet.cell(row=row, column=col))
                 if isinstance(value, str):
                     numeric = self._to_float(value)
                     if numeric is not None:
@@ -3323,7 +3362,7 @@ class MsExcelDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentBacken
         values: list[str] = []
         for row in range(min_row, max_row + 1):
             for col in range(min_col, max_col + 1):
-                value = target_sheet.cell(row=row, column=col).value
+                value = _cell_value(target_sheet.cell(row=row, column=col))
                 values.append(self._chart_cell_text(value))
 
         return values

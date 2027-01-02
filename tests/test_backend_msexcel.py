@@ -5,7 +5,7 @@ import logging
 import tracemalloc
 import zipfile
 from collections.abc import Iterator
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -40,6 +40,7 @@ from openpyxl.pivot.fields import Number, Text
 from openpyxl.pivot.record import Record, RecordList
 from openpyxl.pivot.table import Location, TableDefinition
 from openpyxl.styles.numbers import BUILTIN_FORMATS
+from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
 from openpyxl.worksheet.merge import MergedCellRange
 from PIL import Image
 
@@ -1867,6 +1868,17 @@ def test_format_excel_value_matches_excel_display() -> None:
         # Only a percent sign that is not a literal scales the value.
         (0.045, '0.0%" p.a."', "4.5% p.a."),
         (4.5, '0.0"%"', "4.5%"),
+        # The weekday codes of Japanese, Chinese and Korean workbooks.
+        (datetime(2027, 1, 4), "aaa", "Mon"),
+        (datetime(2027, 1, 4), "AAAA", "Monday"),
+        (datetime(2027, 1, 4), "m/d(aaa)", "1/4(Mon)"),
+        (
+            datetime(2027, 1, 4),
+            'yyyy"年"m"月"d"日"\\(aaa\\)',
+            "2027年1月4日(Mon)",
+        ),
+        (date(2027, 1, 4), "aaa", "Mon"),
+        (time(9, 0), "aaa", "09:00:00"),
         # Unsupported formats retain the value instead of dropping format semantics.
         # Excel shows ##### for a negative duration in the 1900 date system.
         (-timedelta(hours=1), "[h]:mm:ss", "-1 day, 23:00:00"),
@@ -1972,6 +1984,52 @@ def test_xlsx_number_formats_survive_document_conversion(tmp_path: Path) -> None
         (0, "Value"),
         *[(index, expected) for index, (_, _, _, expected) in enumerate(rows, start=1)],
     ]
+
+
+@pytest.mark.parametrize("epoch", [WINDOWS_EPOCH, MAC_EPOCH])
+def test_xlsx_weekday_cells_are_not_serial_numbers(
+    tmp_path: Path, epoch: datetime
+) -> None:
+    """A weekday column such as ``=A2`` with the format ``aaa`` holds dates."""
+    workbook = Workbook()
+    workbook.epoch = epoch
+    sheet = workbook.active
+    sheet.title = "Attendance"
+    rows = [
+        (datetime(2027, 1, 4), "aaa", "Mon"),
+        (datetime(2027, 1, 5), "aaaa", "Tuesday"),
+        (datetime(2027, 1, 6), "\\(aaa\\)", "(Wed)"),
+        (datetime(2027, 1, 9), '"; "aaa', "; Sat"),
+        # Language tags and sections are not supported, but the date is kept.
+        (datetime(2027, 1, 7), "[$-411]aaa", "2027-01-07 00:00:00"),
+        (datetime(2027, 1, 8), "aaa;;", "2027-01-08 00:00:00"),
+        # Numbers stay numbers.
+        (5, '0" aaa"', "5 aaa"),
+        (5, "0;aaa", "5"),
+        (0, "aaa", "0"),
+        (-3, "aaa", "-3"),
+        (9_999_999, "aaa", "9999999"),
+    ]
+    sheet.append(["Weekday", "Hours"])
+    for row_index, (value, number_format, _) in enumerate(rows, start=2):
+        sheet.cell(row_index, 1, value).number_format = number_format
+        sheet.cell(row_index, 2, 8)
+    chart = BarChart()
+    chart.add_data(
+        Reference(sheet, min_col=2, min_row=1, max_row=3), titles_from_data=True
+    )
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=3))
+    sheet.add_chart(chart, "D1")
+    path = tmp_path / "weekdays.xlsx"
+    workbook.save(path)
+
+    document = get_converter().convert(path).document
+
+    table = document.tables[0].data
+    assert [row[0].text for row in table.grid[1:]] == [text for _, _, text in rows]
+    # Chart data keeps the dates, as for every other date format.
+    chart_data = document.pictures[0].meta.tabular_chart.chart_data
+    assert [row[0].text for row in chart_data.grid[1:]] == ["2027-01-04", "2027-01-05"]
 
 
 def test_xlsx_keeps_excel_number_formats(tmp_path: Path) -> None:
