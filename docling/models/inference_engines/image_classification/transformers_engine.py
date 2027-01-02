@@ -69,6 +69,7 @@ class TransformersImageClassificationEngine(HfImageClassificationEngineBase):
                 AcceleratorDevice.CUDA,
                 AcceleratorDevice.MPS,
             ],
+            accelerator_options=self._accelerator_options,
         )
 
         if device_str.startswith("cuda"):

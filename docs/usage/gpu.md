@@ -43,6 +43,21 @@ Setting a higher `page_batch_size` will run the Docling models (in particular th
 
 For a complete example see [gpu_standard_pipeline.py](../examples/gpu_standard_pipeline.py).
 
+#### AMD ROCm GPUs and APUs
+
+On AMD ROCm builds (`torch.version.hip`), PyTorch exposes GPUs under the `cuda` device namespace (`cuda` / `cuda:N`). For ROCm architectures whose PyTorch wheels do not bundle precompiled FlashAttention or Composable-Kernel SDPA fatbins (such as AMD Strix Halo `gfx1151`), Docling automatically probes SDPA on the resolved GPU and falls back to PyTorch's Math SDPA backend when `hipErrorInvalidImage` is detected.
+
+You can also override this behavior explicitly via `AcceleratorOptions` or the `DOCLING_CUDA_USE_SDPA_MATH_FALLBACK` environment variable (`None` by default for automatic ROCm detection, `True` to force Math SDPA, or `False` to disable probing):
+
+```python
+from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+
+accelerator_options = AcceleratorOptions(
+    device=AcceleratorDevice.CUDA,
+    cuda_use_sdpa_math_fallback=True,  # or None (auto) / False (disable probe)
+)
+```
+
 #### OCR engines
 
 The current Docling OCR engines rely on third-party libraries, hence GPU support depends on the availability in the respective engines.

@@ -81,6 +81,7 @@ class TransformersObjectDetectionEngine(HfObjectDetectionEngineBase):
                 AcceleratorDevice.MPS,
                 AcceleratorDevice.XPU,
             ],
+            accelerator_options=self._accelerator_options,
         )
 
         # Map to PyTorch device

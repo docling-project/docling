@@ -70,6 +70,9 @@ def test_accelerator_options():
     ao = AcceleratorOptions()
     assert ao.num_threads == 4, "Wrong default num_threads"
     assert ao.device == AcceleratorDevice.AUTO, "Wrong default device"
+    assert ao.cuda_use_sdpa_math_fallback is None, (
+        "Wrong default cuda_use_sdpa_math_fallback"
+    )
 
     # Use API
     ao2 = AcceleratorOptions(num_threads=2, device=AcceleratorDevice.MPS)

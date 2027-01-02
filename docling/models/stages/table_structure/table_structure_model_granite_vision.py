@@ -53,6 +53,7 @@ class GraniteVisionTableStructureModel(BaseTableStructureModel):
                     AcceleratorDevice.CUDA,
                     AcceleratorDevice.MPS,
                 ],
+                accelerator_options=accelerator_options,
             )
 
             if artifacts_path is None:

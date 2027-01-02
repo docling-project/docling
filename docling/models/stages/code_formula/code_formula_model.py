@@ -107,6 +107,7 @@ class CodeFormulaModel(BaseItemAndImageEnrichmentModel):
                     AcceleratorDevice.CUDA,
                     AcceleratorDevice.XPU,
                 ],
+                accelerator_options=accelerator_options,
             )
 
             if artifacts_path is None:

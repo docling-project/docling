@@ -126,6 +126,7 @@ class NuExtractTransformersModel(BaseVlmModel, HuggingFaceModelDownloadMixin):
             self.device = decide_device(
                 accelerator_options.device,
                 supported_devices=vlm_options.supported_devices,
+                accelerator_options=accelerator_options,
             )
             _log.debug(f"Available device for NuExtract VLM: {self.device}")
 

@@ -216,6 +216,7 @@ class VllmVlmEngine(BaseVlmEngine):
         self.device = decide_device(
             self.options.device or self.accelerator_options.device,
             supported_devices=supported_devices,
+            accelerator_options=self.accelerator_options,
         )
         _log.info(f"Using device: {self.device}")
 

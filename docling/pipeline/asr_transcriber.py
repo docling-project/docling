@@ -249,6 +249,7 @@ class _NativeWhisperModel:
             self.device = decide_device(
                 accelerator_options.device,
                 supported_devices=asr_options.supported_devices,
+                accelerator_options=accelerator_options,
             )
             _log.info(f"Available device for Whisper: {self.device}")
 
@@ -504,6 +505,7 @@ class _MlxWhisperModel(_LocalAudioTranscriber):
             self.device = decide_device(
                 accelerator_options.device,
                 supported_devices=asr_options.supported_devices,
+                accelerator_options=accelerator_options,
             )
             _log.info(f"Available device for MLX Whisper: {self.device}")
 
@@ -618,6 +620,7 @@ class _TransformersAsrModel(_LocalAudioTranscriber):
         self.device = decide_device(
             accelerator_options.device,
             supported_devices=asr_options.supported_devices,
+            accelerator_options=accelerator_options,
         )
         model = (
             str(_resolve_asr_artifacts(artifacts_path, asr_options.repo_id))
@@ -756,6 +759,7 @@ class _WhisperS2TModel:
             raw_device = decide_device(
                 accelerator_options.device,
                 supported_devices=asr_options.supported_devices,
+                accelerator_options=accelerator_options,
             )
 
             self.device, self.device_index = self._parse_device(raw_device)

@@ -194,7 +194,10 @@ class EasyOcrModel(BaseOcrModel):
             )
 
             if self.options.use_gpu is None:
-                device = decide_device(accelerator_options.device)
+                device = decide_device(
+                    accelerator_options.device,
+                    accelerator_options=accelerator_options,
+                )
                 # Enable easyocr GPU if running on CUDA, MPS
                 use_gpu = any(
                     device.startswith(x)
