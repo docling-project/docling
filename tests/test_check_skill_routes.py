@@ -17,6 +17,13 @@ skill_routes = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(skill_routes)
 
 
+def _symlink_or_skip(link: Path, target: str) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
+
 def make_skill(repo_root: Path, name: str) -> Path:
     skill = repo_root / ".agents/skills" / name
     skill.mkdir(parents=True)
@@ -24,7 +31,7 @@ def make_skill(repo_root: Path, name: str) -> Path:
     for agent in ("codex", "claude"):
         link = repo_root / f".{agent}/skills" / name
         link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(f"../../.agents/skills/{name}", target_is_directory=True)
+        _symlink_or_skip(link, f"../../.agents/skills/{name}")
     return skill
 
 
@@ -40,7 +47,7 @@ def test_routing_rejects_missing_skills_and_broken_discovery(tmp_path: Path) -> 
     (skill / "SKILL.md").write_text("# Review\n", encoding="utf-8")
     link = tmp_path / ".codex/skills/review"
     link.unlink()
-    link.symlink_to("../../.agents/skills/missing", target_is_directory=True)
+    _symlink_or_skip(link, "../../.agents/skills/missing")
     assert any(
         ".codex/skills/review must link" in error
         for error in skill_routes.check_routes(tmp_path)
