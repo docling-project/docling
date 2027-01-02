@@ -19,7 +19,12 @@ from docling_core.types.doc import (
 )
 
 _MARKDOWN_HEADING_PATTERN = re.compile(r"^(#{1,6})[ \t]+(.*?)\s*$", re.DOTALL)
-_CJK_PATTERN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+# Scripts written without spaces between words: Han, kana and CJK punctuation.
+# Hangul is not here because Korean separates words with spaces.
+_NO_SPACE_SCRIPT_PATTERN = re.compile(
+    r"[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]"
+)
+_HANGUL_PATTERN = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 
 
 def link_adjacent_captions(
@@ -77,13 +82,31 @@ def append_text_fragment(
     The space separator is part of the new provenance range. DocLang saves only
     the provenance ranges, so a space outside them is lost after reload.
     """
-    separator = "" if _CJK_PATTERN.search(text) else " "
+    separator = _fragment_separator(item.text, text)
     start = len(item.text)
     item.text += separator + text
     item.orig += separator + orig
     if prov is not None:
         prov.charspan = (start, len(item.text))
         item.prov.append(prov)
+
+
+def _fragment_separator(left: str, right: str) -> str:
+    """Return the separator for joining two text fragments.
+
+    Only the two characters at the join decide: no space when either of them is
+    Chinese or Japanese (scripts written without spaces), a space otherwise.
+    Korean separates words with spaces, so Hangul at the join keeps the space,
+    also next to Hanja (``經濟`` + ``성장률``).
+    """
+    if not left or not right or left[-1].isspace() or right[0].isspace():
+        return ""
+    end, start = left[-1], right[0]
+    if _HANGUL_PATTERN.match(end) or _HANGUL_PATTERN.match(start):
+        return " "
+    if _NO_SPACE_SCRIPT_PATTERN.match(end) or _NO_SPACE_SCRIPT_PATTERN.match(start):
+        return ""
+    return " "
 
 
 def parse_markdown_heading(text: str) -> tuple[str, int | None]:
