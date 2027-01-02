@@ -75,6 +75,7 @@ from docling.utils.image_utils import open_image
 _ODFDO_AVAILABLE: bool = False
 _ODFDO_IMPORT_ERROR: ImportError | None = None
 try:  # pragma: no cover - import-time guard
+    from lxml import etree
     from odfdo import (
         Document as OdfDocument,
         DrawPage,
@@ -357,6 +358,17 @@ _ODF_TABLE_ROWS_XPATH = (
 _ODF_ROW_CELLS_XPATH = "table:table-cell|table:covered-table-cell"
 _ODF_ROWS_REPEATED = "table:number-rows-repeated"
 _ODF_COLUMNS_REPEATED = "table:number-columns-repeated"
+_ODF_ROW_GROUP_TAG = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}table-row-group"
+
+
+def _unwrap_odf_row_groups(body: Element) -> None:
+    """Replace each row group of the sheets with the rows that it holds.
+
+    Calc writes one nested ``table:table-row-group`` for each outline level, for
+    example for Data > Subtotals. odfdo finds only the rows directly in an outer
+    group, so the rows of the inner groups would be lost.
+    """
+    etree.strip_tags(body._xml_element, _ODF_ROW_GROUP_TAG)
 
 
 class _OdfRepeatBudget:
@@ -2658,6 +2670,8 @@ class OdsDocumentBackend(_OdfBaseBackend, PaginatedDocumentBackend):
 
         max_repeated_cells = cast(OdsBackendOptions, self.options).max_repeated_cells
         repeat_budget = _OdfRepeatBudget(max_repeated_cells)
+        # Before odfdo builds the tables, because each table caches its rows.
+        _unwrap_odf_row_groups(self.odf_obj.body)
         start_page, end_page = self.page_range
         page_no = 0
         for sheet_idx, table in enumerate(self.odf_obj.body.tables):
