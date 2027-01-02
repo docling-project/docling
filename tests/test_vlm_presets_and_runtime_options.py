@@ -11,6 +11,9 @@ This test suite validates:
 5. All three stage types (VlmConvert, PictureDescription, CodeFormula)
 """
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 from pydantic import ValidationError
 
@@ -126,6 +129,44 @@ class TestRuntimeOptions:
 
         with pytest.raises(ValidationError):
             VllmVlmEngineOptions(model_impl=None)
+
+    @pytest.mark.parametrize(
+        ("tensor_parallel_size", "extra_config", "expected"),
+        [(4, {}, 4), (4, {"tensor_parallel_size": 2}, 2)],
+    )
+    def test_vllm_engine_passes_tensor_parallel_size(
+        self, monkeypatch, tensor_parallel_size, extra_config, expected
+    ):
+        """The option reaches vllm.LLM, and extra_config overrides it."""
+        import docling.models.inference_engines.vlm.vllm_engine as vllm_engine
+
+        llm_kwargs = {}
+        fake_vllm = SimpleNamespace(
+            LLM=lambda **kwargs: llm_kwargs.update(kwargs),
+            SamplingParams=lambda **kwargs: kwargs,
+        )
+        monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+        monkeypatch.setattr(
+            vllm_engine, "resolve_model_artifacts_path", lambda **kwargs: "artifacts"
+        )
+        monkeypatch.setattr(
+            "transformers.AutoProcessor.from_pretrained",
+            lambda *args, **kwargs: object(),
+        )
+
+        vllm_engine.VllmVlmEngine(
+            options=VllmVlmEngineOptions(
+                device=AcceleratorDevice.CPU,
+                tensor_parallel_size=tensor_parallel_size,
+            ),
+            accelerator_options=AcceleratorOptions(),
+            artifacts_path=None,
+            model_config=EngineModelConfig(
+                repo_id="org/model", extra_config=extra_config
+            ),
+        )
+
+        assert llm_kwargs["tensor_parallel_size"] == expected
 
     def test_transformers_engine_accepts_json_model_type(self, monkeypatch):
         """Custom JSON configs carry enum values as strings."""
