@@ -220,19 +220,28 @@ class BaseItemAndImageEnrichmentModel(
         # Allow the case of documents without page images but embedded images (e.g. Word and HTML docs)
         if isinstance(element, PictureItem):
             embedded_im = element.get_image(conv_res.document)
-            if embedded_im is not None:
+            if (
+                embedded_im is not None
+                and embedded_im.width > 0
+                and embedded_im.height > 0
+            ):
                 return ItemAndImageEnrichmentElement(item=element, image=embedded_im)
-            elif len(element.prov) == 0 or not conv_res.pages:
-                return None
 
-        # Crop the image form the page
+        if len(element.prov) == 0 or not conv_res.pages:
+            return None
+
+        # Crop the image from the page
         element_prov = element.prov[0]
         bbox = element_prov.bbox
+        if bbox.width <= 0 or bbox.height <= 0:
+            return None
         expanded_bbox = bbox.expand_by_scale(
             self.expansion_factor, self.expansion_factor
         )
 
         page_ix = element_prov.page_no - conv_res.pages[0].page_no
+        if page_ix < 0 or page_ix >= len(conv_res.pages):
+            return None
         cropped_image = conv_res.pages[page_ix].get_image(
             scale=self.images_scale, cropbox=expanded_bbox
         )
@@ -240,10 +249,20 @@ class BaseItemAndImageEnrichmentModel(
         # Allow for images being embedded without the page backend or page images
         if cropped_image is None and isinstance(element, PictureItem):
             embedded_im = element.get_image(conv_res.document)
-            if embedded_im is not None:
+            if (
+                embedded_im is not None
+                and embedded_im.width > 0
+                and embedded_im.height > 0
+            ):
                 return ItemAndImageEnrichmentElement(item=element, image=embedded_im)
-            else:
-                return None
+            return None
+
+        if (
+            cropped_image is None
+            or cropped_image.width == 0
+            or cropped_image.height == 0
+        ):
+            return None
 
         # Return the proper cropped image
         return ItemAndImageEnrichmentElement(item=element, image=cropped_image)

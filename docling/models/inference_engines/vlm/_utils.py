@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import numpy as np
-from packaging import version
 from PIL import Image
 
 from docling.datamodel.base_models import VlmStopReason
@@ -66,6 +65,9 @@ def check_min_engine_version(
         # missing dependency with a clearer message than we could here.
         return
 
+    # Only installed inline engines need version parsing in the slim package.
+    from packaging import version
+
     if version.parse(installed) < version.parse(min_version):
         package = _ENGINE_PACKAGES[engine_type]
         raise RuntimeError(
@@ -87,6 +89,8 @@ def engine_version_satisfied(
     installed = _installed_engine_version(engine_type)
     if installed is None:
         return True
+
+    from packaging import version
 
     if version.parse(installed) >= version.parse(min_version):
         return True

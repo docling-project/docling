@@ -22,6 +22,7 @@ from docling.datamodel.accelerator_options import AcceleratorDevice, Accelerator
 from docling.datamodel.base_models import ItemAndImageEnrichmentElement
 from docling.datamodel.progress import EnrichmentStep
 from docling.models.base_model import BaseItemAndImageEnrichmentModel
+from docling.models.inference_engines.vlm._utils import normalize_image_to_pil
 from docling.models.utils.hf_model_download import download_hf_model
 from docling.utils.accelerator_utils import decide_device
 
@@ -311,18 +312,19 @@ class CodeFormulaModel(BaseItemAndImageEnrichmentModel):
             return
 
         labels: List[str] = []
-        images: List[Union[Image.Image, np.ndarray]] = []
+        images: List[Image.Image] = []
         elements: List[TextItem] = []
         for el in element_batch:
             elements.append(el.item)  # type: ignore[arg-type]
             labels.append(el.item.label)  # type: ignore[attr-defined]
-            images.append(el.image)
+            images.append(normalize_image_to_pil(el.image))
 
         prompts = [self._get_prompt(label) for label in labels]
         inputs = self._processor(
             text=prompts,
             images=images,
             return_tensors="pt",
+            input_data_format="channels_last",
         )
         inputs = inputs.to(self.device)
 
