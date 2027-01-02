@@ -138,6 +138,11 @@ class _RecordParser:
         }
         end = len(data) - self._layout.footer_size
         offset = self._layout.header_size
+        if offset > end:
+            raise EbcdicDecodeError(
+                f"Input has {len(data)} bytes, but the header and footer require "
+                f"{self._layout.header_size + self._layout.footer_size} bytes."
+            )
         count = 0
 
         while offset < end and (max_records is None or count < max_records):
