@@ -258,6 +258,7 @@ class FetchPolicyWebCache(WebCache):  # type: ignore[misc]
             except ValueError:
                 return "Malformed URL"
             scheme, sep, _ = target.partition("://")
+            scheme = scheme.lower()
             if sep and scheme in _REMOTE_SCHEMES:
                 if reason := self._cache_path_reason(target):
                     return reason
