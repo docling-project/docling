@@ -75,6 +75,27 @@ def _parse_sep_hint(line: str) -> Optional[str]:
     return char
 
 
+def _parse_quoted_sep_hint(line: str, content: StringIO) -> Optional[str]:
+    """Accept a quoted hint only if its separator splits the next record."""
+    line = line.rstrip("\r\n")
+    if len(line) != len('"sep=;"') or not (line.startswith('"') and line.endswith('"')):
+        return None
+    delimiter = _parse_sep_hint(line[1:-1])
+    if delimiter is None:
+        return None
+
+    # A quoted hint can be a literal cell. Ignore separators inside quoted
+    # fields and leave the stream ready for normal dialect detection.
+    start = content.tell()
+    try:
+        row = next(csv.reader(content, delimiter=delimiter, strict=True), [])
+    except csv.Error:
+        return None
+    finally:
+        content.seek(start)
+    return delimiter if len(row) > 1 else None
+
+
 def _sep_dialect(delimiter: str) -> type[csv.Dialect]:
     """Return `_BASE_DIALECT` with the delimiter named by a `sep=` hint."""
     attrs = {"delimiter": delimiter}
@@ -227,6 +248,9 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
     def convert(self) -> DoclingDocument:
         """Parse the CSV content into a DoclingDocument.
 
+        A quoted `"sep=<char>"` line is a separator hint only when the next
+        record has multiple fields under that delimiter.
+
         Dialect detection sniffs and validates the first line; a larger sample
         is only read when that fails (e.g. a quoted field spanning multiple
         lines cuts the first line mid-quote). If sniffing fails entirely, `csv.excel`
@@ -245,6 +269,8 @@ class CsvDocumentBackend(DeclarativeDocumentBackend):
             head = self.content.readline()
         data_start = 0
         sep = _parse_sep_hint(head)
+        if sep is None:
+            sep = _parse_quoted_sep_hint(head, self.content)
         if sep is not None:
             data_start = self.content.tell()
             head = self.content.readline()
