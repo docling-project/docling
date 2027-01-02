@@ -36,13 +36,250 @@ item-0 at level 0: unspecified: group _root_
       item-35 at level 3: text: • Annex B/C (informative)
       item-36 at level 3: text: • Bibliography (Mandatory, absolute end)
       item-37 at level 3: text: 
-  item-38 at level 1: text: 
-  item-39 at level 1: text: Phase 2
-  item-40 at level 1: table with [24x3]
-    item-41 at level 2: unspecified: group rich_cell_group_2_0_0
-      item-42 at level 3: text: Feature
-    item-43 at level 2: unspecified: group rich_cell_group_2_1_0
-      item-44 at level 3: text: Action Needed
-    item-45 at level 2: unspecified: group rich_cell_group_2_2_0
-      item-46 at level 3: text: Comment/Links
-  item-47 at level 1: text: 
+    item-38 at level 2: unspecified: group rich_cell_group_1_2_1
+      item-39 at level 3: inline: group group
+        item-40 at level 4: text: The current draft improperly mix ... d layout clauses are established. See 
+        item-41 at level 4: text: ISO/IEC Directives, Part 2, Clause 6.
+    item-42 at level 2: unspecified: group rich_cell_group_1_2_2
+      item-43 at level 3: inline: group group
+        item-44 at level 4: text: Personal names, corporate brandi ... tion. See ISO/IEC Directives, Part 2, 
+        item-45 at level 4: text: Clauses 4
+        item-46 at level 4: text:  and 
+        item-47 at level 4: text: 12.5.2.
+    item-48 at level 2: unspecified: group rich_cell_group_1_2_3
+      item-49 at level 3: inline: group group
+        item-50 at level 4: text: ISO forewords follow prescribed  ... ture. See ISO/IEC Directives, Part 2, 
+        item-51 at level 4: text: Clause 12.
+    item-52 at level 2: unspecified: group rich_cell_group_1_2_4
+      item-53 at level 3: inline: group group
+        item-54 at level 4: text: ISO standards shall remain techn ... aims. See ISO/IEC Directives, Part 2, 
+        item-55 at level 4: text: Clause 4
+        item-56 at level 4: text: .
+    item-57 at level 2: unspecified: group rich_cell_group_1_2_5
+      item-58 at level 3: inline: group group
+        item-59 at level 4: text: ISO standards describe current r ... e ISO/IEC Directives, Part 2, Clauses 
+        item-60 at level 4: text: 11
+        item-61 at level 4: text:  and 
+        item-62 at level 4: text: 12
+        item-63 at level 4: text: .
+    item-64 at level 2: unspecified: group rich_cell_group_1_2_6
+      item-65 at level 3: inline: group group
+        item-66 at level 4: text: Title-case headings are not perm ... ee ISO/IEC Directives, Part 2, Clause 
+        item-67 at level 4: text: 22.2.
+    item-68 at level 2: unspecified: group rich_cell_group_1_2_7
+      item-69 at level 3: inline: group group
+        item-70 at level 4: text: ISO publications refer to themse ... ee ISO/IEC Directives, Part 2, Clause 
+        item-71 at level 4: text: 10.6
+        item-72 at level 4: text: .
+    item-73 at level 2: unspecified: group rich_cell_group_1_2_8
+      item-74 at level 3: inline: group group
+        item-75 at level 4: text: The Scope clause shall define th ... ents. See ISO/IEC Directives, Part 2, 
+        item-76 at level 4: text: Clause 14
+        item-77 at level 4: text: .
+    item-78 at level 2: unspecified: group rich_cell_group_1_2_9
+      item-79 at level 3: inline: group group
+        item-80 at level 4: text: Clause 2 is mandatory. See ISO/IEC Directives, Part 2, 
+        item-81 at level 4: text: Clause 15
+        item-82 at level 4: text: .
+    item-83 at level 2: unspecified: group rich_cell_group_1_2_10
+      item-84 at level 3: inline: group group
+        item-85 at level 4: text: Any referenced document required ... se 2. See ISO/IEC Directives, Part 2, 
+        item-86 at level 4: text: Clause 15
+        item-87 at level 4: text: .
+    item-88 at level 2: unspecified: group rich_cell_group_1_2_11
+      item-89 at level 3: inline: group group
+        item-90 at level 4: text: Definitions shall follow the pre ... ture. See ISO/IEC Directives, Part 2, 
+        item-91 at level 4: text: Clause 16
+        item-92 at level 4: text: .
+    item-93 at level 2: unspecified: group rich_cell_group_1_2_12
+      item-94 at level 3: inline: group group
+        item-95 at level 4: text: Informal notes embedded in defin ... tted. See ISO/IEC Directives, Part 2, 
+        item-96 at level 4: text: Clause 16.5.9.
+    item-97 at level 2: unspecified: group rich_cell_group_1_2_13
+      item-98 at level 3: inline: group group
+        item-99 at level 4: text: Borrowed definitions require sou ... tion. See ISO/IEC Directives, Part 2, 
+        item-100 at level 4: text: Clause 16.5.10
+        item-101 at level 4: text: .
+    item-102 at level 2: unspecified: group rich_cell_group_1_2_14
+      item-103 at level 3: inline: group group
+        item-104 at level 4: text: ISO drafting follows a one-conce ... iple. See ISO/IEC Directives, Part 2, 
+        item-105 at level 4: text: Clause 16
+        item-106 at level 4: text: .
+    item-107 at level 2: unspecified: group rich_cell_group_1_2_15
+      item-108 at level 3: inline: group group
+        item-109 at level 4: text: Acronyms such as OTSL, XML, VLM, ... ment. See ISO/IEC Directives, Part 2, 
+        item-110 at level 4: text: Clause 17.
+    item-111 at level 2: unspecified: group rich_cell_group_1_2_16
+      item-112 at level 3: inline: group group
+        item-113 at level 4: text: Requirements cannot exist withou ... rget. See ISO/IEC Directives, Part 2, 
+        item-114 at level 4: text: Clause 33.
+    item-115 at level 2: unspecified: group rich_cell_group_1_2_17
+      item-116 at level 3: inline: group group
+        item-117 at level 4: text: Distinct implementation categori ... eria. See ISO/IEC Directives, Part 2, 
+        item-118 at level 4: text: Clause 33
+        item-119 at level 4: text: .
+    item-120 at level 2: unspecified: group rich_cell_group_1_2_18
+      item-121 at level 3: inline: group group
+        item-122 at level 4: text: Requirements must be measurable  ... able. See ISO/IEC Directives, Part 2, 
+        item-123 at level 4: text: Clause 33
+        item-124 at level 4: text: .
+    item-125 at level 2: unspecified: group rich_cell_group_1_2_19
+      item-126 at level 3: inline: group group
+        item-127 at level 4: text: ISO does not recognize RFC keywo ... ions. See ISO/IEC Directives, Part 2, 
+        item-128 at level 4: text: Clause 7
+        item-129 at level 4: text: .
+    item-130 at level 2: unspecified: group rich_cell_group_1_2_20
+      item-131 at level 3: inline: group group
+        item-132 at level 4: text: The Introduction is informative only. See ISO/IEC Directives, Part 2, 
+        item-133 at level 4: text: Clause 13
+        item-134 at level 4: text: .
+    item-135 at level 2: unspecified: group rich_cell_group_1_2_21
+      item-136 at level 3: inline: group group
+        item-137 at level 4: text: Informative annexes shall not co ... ents. See ISO/IEC Directives, Part 2, 
+        item-138 at level 4: text: Clause 20.2
+        item-139 at level 4: text: .
+    item-140 at level 2: unspecified: group rich_cell_group_1_2_22
+      item-141 at level 3: inline: group group
+        item-142 at level 4: text: ISO does not use the term “Appendix”. See ISO/IEC Directives, Part 2, 
+        item-143 at level 4: text: Clause 20
+        item-144 at level 4: text: .
+    item-145 at level 2: unspecified: group rich_cell_group_1_2_23
+      item-146 at level 3: inline: group group
+        item-147 at level 4: text: Unreferenced annexes are commonl ... view. See ISO/IEC Directives, Part 2, 
+        item-148 at level 4: text: Clause 20
+        item-149 at level 4: text: .
+  item-150 at level 1: text: 
+  item-151 at level 1: text: Phase 2
+  item-152 at level 1: table with [24x3]
+    item-153 at level 2: unspecified: group rich_cell_group_2_0_0
+      item-154 at level 3: text: Feature
+    item-155 at level 2: unspecified: group rich_cell_group_2_1_0
+      item-156 at level 3: text: Action Needed
+    item-157 at level 2: unspecified: group rich_cell_group_2_2_0
+      item-158 at level 3: text: Comment/Links
+    item-159 at level 2: unspecified: group rich_cell_group_2_2_1
+      item-160 at level 3: inline: group group
+        item-161 at level 4: text: References should use forms such ... x A”. See ISO/IEC Directives, Part 2, 
+        item-162 at level 4: text: Clause 10
+        item-163 at level 4: text: .
+    item-164 at level 2: unspecified: group rich_cell_group_2_2_2
+      item-165 at level 3: inline: group group
+        item-166 at level 4: text: Prevents hanging paragraphs and  ... ures. See ISO/IEC Directives, Part 2, 
+        item-167 at level 4: text: Clause 22.3.3
+        item-168 at level 4: text: .
+    item-169 at level 2: unspecified: group rich_cell_group_2_2_3
+      item-170 at level 3: inline: group group
+        item-171 at level 4: text: ISO numbering rules prohibit sin ... ions. See ISO/IEC Directives, Part 2, 
+        item-172 at level 4: text: Clause 22.3.2
+        item-173 at level 4: text: .
+    item-174 at level 2: unspecified: group rich_cell_group_2_2_4
+      item-175 at level 3: inline: group group
+        item-176 at level 4: text: Distinguishes identifiers from prose and reduces ambiguity. See
+        item-177 at level 4: text:  ISO/IEC Directives, Part 2, Clauses 9
+        item-178 at level 4: text:  and 
+        item-179 at level 4: text: 24
+        item-180 at level 4: text: .
+    item-181 at level 2: unspecified: group rich_cell_group_2_2_5
+      item-182 at level 3: inline: group group
+        item-183 at level 4: text: Formal languages should be speci ... lone. See ISO/IEC Directives, Part 2, 
+        item-184 at level 4: text: Clause 9.2
+        item-185 at level 4: text: .
+    item-186 at level 2: unspecified: group rich_cell_group_2_2_6
+      item-187 at level 3: inline: group group
+        item-188 at level 4: text: Improves implementability, valid ... ting. See ISO/IEC Directives, Part 2, 
+        item-189 at level 4: text: Clause 5.6
+        item-190 at level 4: text:  & 
+        item-191 at level 4: text: Clause 29
+        item-192 at level 4: text: .
+    item-193 at level 2: unspecified: group rich_cell_group_2_2_7
+      item-194 at level 3: inline: group group
+        item-195 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-196 at level 4: text: Clause 9.1.
+    item-197 at level 2: unspecified: group rich_cell_group_2_2_8
+      item-198 at level 3: inline: group group
+        item-199 at level 4: text: Documents must remain usable whe ... nted. See ISO/IEC Directives, Part 2, 
+        item-200 at level 4: text: Clause 10.3
+        item-201 at level 4: text: .
+    item-202 at level 2: unspecified: group rich_cell_group_2_2_9
+      item-203 at level 3: inline: group group
+        item-204 at level 4: text: Orphan references are not permitted. See ISO/IEC Directives, Part 2, 
+        item-205 at level 4: text: Clauses 10.1
+        item-206 at level 4: text:  and 
+        item-207 at level 4: text: 15.1
+        item-208 at level 4: text: .
+    item-209 at level 2: unspecified: group rich_cell_group_2_2_10
+      item-210 at level 3: inline: group group
+        item-211 at level 4: text: ISO publishing systems normalize ... ally. See ISO/IEC Directives, Part 2, 
+        item-212 at level 4: text: Clause 1
+        item-213 at level 4: text: .
+    item-214 at level 2: unspecified: group rich_cell_group_2_2_11
+      item-215 at level 3: inline: group group
+        item-216 at level 4: text: Examples must be clearly disting ... ents. See ISO/IEC Directives, Part 2, 
+        item-217 at level 4: text: Clause 25
+        item-218 at level 4: text: .
+    item-219 at level 2: unspecified: group rich_cell_group_2_2_12
+      item-220 at level 3: inline: group group
+        item-221 at level 4: text: Examples are informative only. See ISO/IEC Directives, Part 2, 
+        item-222 at level 4: text: Clause 25
+        item-223 at level 4: text: .
+    item-224 at level 2: unspecified: group rich_cell_group_2_2_13
+      item-225 at level 3: inline: group group
+        item-226 at level 4: text: Tables shall be structurally defined. See ISO/IEC Directives, Part 2, 
+        item-227 at level 4: text: Clause 29
+        item-228 at level 4: text: .
+    item-229 at level 2: unspecified: group rich_cell_group_2_2_14
+      item-230 at level 3: inline: group group
+        item-231 at level 4: text: Standards define technical outco ... lows. See ISO/IEC Directives, Part 2, 
+        item-232 at level 4: text: Clause 24
+        item-233 at level 4: text: .
+    item-234 at level 2: unspecified: group rich_cell_group_2_2_15
+      item-235 at level 3: inline: group group
+        item-236 at level 4: text: Text-based diagram source code i ... tems. See ISO/IEC Directives, Part 2, 
+        item-237 at level 4: text: Clause 28.6.4
+        item-238 at level 4: text: .
+    item-239 at level 2: unspecified: group rich_cell_group_2_2_16
+      item-240 at level 3: inline: group group
+        item-241 at level 4: text: Figures shall be neutral, comple ... eady. See ISO/IEC Directives, Part 2, 
+        item-242 at level 4: text: Clause 28.5.2
+        item-243 at level 4: text: .
+    item-244 at level 2: unspecified: group rich_cell_group_2_2_17
+      item-245 at level 3: inline: group group
+        item-246 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-247 at level 4: text: Clause 21
+        item-248 at level 4: text: .
+    item-249 at level 2: unspecified: group rich_cell_group_2_2_18
+      item-250 at level 3: inline: group group
+        item-251 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-252 at level 4: text: Clause 28.2
+        item-253 at level 4: text:  & 
+        item-254 at level 4: text: Clause 29.2
+        item-255 at level 4: text: .
+    item-256 at level 2: unspecified: group rich_cell_group_2_2_19
+      item-257 at level 3: inline: group group
+        item-258 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-259 at level 4: text: Clause 31
+        item-260 at level 4: text: .
+    item-261 at level 2: unspecified: group rich_cell_group_2_2_20
+      item-262 at level 3: inline: group group
+        item-263 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-264 at level 4: text: Clauses 9.1
+        item-265 at level 4: text:  and 
+        item-266 at level 4: text: 9.4.1
+        item-267 at level 4: text: .
+    item-268 at level 2: unspecified: group rich_cell_group_2_2_21
+      item-269 at level 3: inline: group group
+        item-270 at level 4: text: The symbol % is restricted entir ... ocks. See ISO/IEC Directives, Part 2, 
+        item-271 at level 4: text: Clause 9.4.1
+        item-272 at level 4: text:  & 
+        item-273 at level 4: text: Annex B
+        item-274 at level 4: text: .
+    item-275 at level 2: unspecified: group rich_cell_group_2_2_22
+      item-276 at level 3: inline: group group
+        item-277 at level 4: text: Draft remnants are flagged as in ... tems. See ISO/IEC Directives, Part 2, 
+        item-278 at level 4: text: Clause 4.1.
+    item-279 at level 2: unspecified: group rich_cell_group_2_2_23
+      item-280 at level 3: inline: group group
+        item-281 at level 4: text: See ISO/IEC Directives, Part 2, 
+        item-282 at level 4: text: Clause 9.3.1
+        item-283 at level 4: text: .
+  item-284 at level 1: text: 
