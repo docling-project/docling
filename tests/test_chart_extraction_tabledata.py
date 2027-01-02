@@ -30,6 +30,7 @@ from docling.datamodel.base_models import (
     InputFormat,
     ItemAndImageEnrichmentElement,
     Page,
+    VlmStopReason,
 )
 from docling.datamodel.chart_extraction_options import (
     ChartExtractionModelKind,
@@ -44,7 +45,7 @@ from docling.datamodel.vlm_engine_options import (
 from docling.models.inference_engines.vlm.auto_inline_engine import (
     AutoInlineVlmEngine,
 )
-from docling.models.inference_engines.vlm.base import VlmEngineType
+from docling.models.inference_engines.vlm.base import VlmEngineOutput, VlmEngineType
 from docling.models.stages.chart_extraction.granite_vision import (
     ChartExtractionVlmEngineModel,
     _dataframe_to_tabledata,
@@ -221,7 +222,7 @@ def test_chart_enrichment_runs_only_missing_outputs_after_classification() -> No
 
         def predict_batch(self, inputs):
             self.prompts = [item.prompt for item in inputs]
-            return [type("Output", (), {"text": "```python\npass\n```"})()]
+            return [VlmEngineOutput(text="```python\npass\n```")]
 
         def cleanup(self) -> None:
             pass
@@ -271,7 +272,7 @@ def test_legacy_chart_preset_uses_its_csv_prompt_and_parser() -> None:
 
         def predict_batch(self, inputs):
             self.prompts = [item.prompt for item in inputs]
-            return [type("Output", (), {"text": "Category,Value\nNorth,10"})()]
+            return [VlmEngineOutput(text="Category,Value\nNorth,10")]
 
         def cleanup(self) -> None:
             pass
@@ -357,3 +358,168 @@ def test_chart_crop_uses_configured_scale() -> None:
     assert element is not None
     # 100 x 50 pt chart at the default scale 4
     assert element.image.size == (400, 200)
+
+
+def _make_chart_model(
+    engine: object,
+    *,
+    chart2csv: bool = True,
+    chart2summary: bool = False,
+    chart2code: bool = False,
+) -> ChartExtractionVlmEngineModel:
+    options = ChartExtractionVlmEngineOptions.from_preset(
+        "granite_vision_v4",
+        chart2csv=chart2csv,
+        chart2summary=chart2summary,
+        chart2code=chart2code,
+    )
+    model = ChartExtractionVlmEngineModel.__new__(ChartExtractionVlmEngineModel)
+    model.enabled = True
+    model.options = options
+    model.engine = engine  # type: ignore[assignment]
+    return model
+
+
+def _make_bar_chart_picture(doc: DoclingDocument):
+    picture = doc.add_picture()
+    picture.meta = PictureMeta(
+        classification=PictureClassificationMetaField(
+            predictions=[PictureClassificationPrediction(class_name="bar_chart")]
+        )
+    )
+    return picture
+
+
+def test_chart_extraction_skips_failed_vlm_output_without_empty_description() -> None:
+    """A failed VLM summary call must not stamp an empty description on the chart."""
+
+    class PartialFailureEngine:
+        def predict_batch(self, inputs):
+            return [
+                VlmEngineOutput(
+                    text="Category,Value\nNorth,10",
+                    stop_reason=VlmStopReason.END_OF_SEQUENCE.value,
+                ),
+                VlmEngineOutput(
+                    text="",
+                    stop_reason=VlmStopReason.INFERENCE_ERROR.value,
+                    metadata={"error": "API request failed with status 503"},
+                ),
+                VlmEngineOutput(
+                    text="```python\nplot()\n```",
+                    stop_reason="stop",
+                ),
+            ]
+
+        def cleanup(self) -> None:
+            pass
+
+    model = _make_chart_model(
+        PartialFailureEngine(),
+        chart2csv=True,
+        chart2summary=True,
+        chart2code=True,
+    )
+    doc = DoclingDocument(name="chart")
+    picture = _make_bar_chart_picture(doc)
+    image = Image.new("RGB", (16, 16), "white")
+
+    result = list(
+        model(doc, [ItemAndImageEnrichmentElement(item=picture, image=image)])
+    )
+
+    assert result == [picture]
+    assert picture.meta is not None
+    assert picture.meta.tabular_chart is not None
+    assert picture.meta.tabular_chart.chart_data.num_rows == 2
+    assert picture.meta.description is None
+    assert picture.meta.code is not None
+    assert picture.meta.code.text == "plot()"
+    assert model.is_processable(doc, picture)
+
+
+def test_chart_extraction_skips_content_filtered_and_blank_outputs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Content-filtered, aborted, and blank outputs leave chart metadata unset."""
+    doc = DoclingDocument(name="charts")
+    csv_pic = _make_bar_chart_picture(doc)
+    filtered_pic = _make_bar_chart_picture(doc)
+    blank_pic = _make_bar_chart_picture(doc)
+    image = Image.new("RGB", (16, 16), "white")
+
+    # Test aborted CSV call separately so CSV parser is not invoked on empty text.
+    csv_model = _make_chart_model(
+        type(
+            "AbortCsvEngine",
+            (),
+            {
+                "predict_batch": lambda self, inputs: [
+                    VlmEngineOutput(text="", stop_reason="abort")
+                ],
+                "cleanup": lambda self: None,
+            },
+        )(),
+        chart2csv=True,
+        chart2summary=False,
+    )
+    with caplog.at_level("ERROR"):
+        list(csv_model(doc, [ItemAndImageEnrichmentElement(item=csv_pic, image=image)]))
+    assert csv_pic.meta is not None
+    assert csv_pic.meta.tabular_chart is None
+    assert "Error parsing CSV" not in caplog.text
+    assert "stop_reason=inference_error" in caplog.text
+
+    summary_model = _make_chart_model(
+        type(
+            "SummaryEngine",
+            (),
+            {
+                "predict_batch": lambda self, inputs: [
+                    VlmEngineOutput(text="filtered text", stop_reason="content_filter"),
+                    VlmEngineOutput(text="   \n  ", stop_reason="stop"),
+                ],
+                "cleanup": lambda self: None,
+            },
+        )(),
+        chart2csv=False,
+        chart2summary=True,
+    )
+    list(
+        summary_model(
+            doc,
+            [
+                ItemAndImageEnrichmentElement(item=filtered_pic, image=image),
+                ItemAndImageEnrichmentElement(item=blank_pic, image=image),
+            ],
+        )
+    )
+    assert filtered_pic.meta is not None
+    assert filtered_pic.meta.description is None
+    assert blank_pic.meta is not None
+    assert blank_pic.meta.description is None
+
+
+def test_chart_extraction_preserves_elements_when_predict_batch_raises() -> None:
+    """An exception from predict_batch logs and yields untouched chart elements."""
+
+    class FailingEngine:
+        def predict_batch(self, inputs):
+            raise RuntimeError("CUDA out of memory")
+
+        def cleanup(self) -> None:
+            pass
+
+    model = _make_chart_model(FailingEngine(), chart2csv=True, chart2summary=True)
+    doc = DoclingDocument(name="chart")
+    picture = _make_bar_chart_picture(doc)
+    image = Image.new("RGB", (16, 16), "white")
+
+    result = list(
+        model(doc, [ItemAndImageEnrichmentElement(item=picture, image=image)])
+    )
+
+    assert result == [picture]
+    assert picture.meta is not None
+    assert picture.meta.tabular_chart is None
+    assert picture.meta.description is None
