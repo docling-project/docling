@@ -309,9 +309,13 @@ def describe_rrule(raw: str) -> str | None:
             # Some producers end the rule with a semicolon: FREQ=WEEKLY;BYDAY=MO;
             continue
         key, sep, value = item.partition("=")
-        if not sep or not value:
+        key = key.strip().upper()
+        if not sep or not value or key in parts:
             return None
-        parts[key.strip().upper()] = value.strip()
+        parts[key] = value.strip()
+    # RFC 5545 section 3.3.10 permits only one end condition.
+    if "COUNT" in parts and "UNTIL" in parts:
+        return None
     if not parts.keys() <= _RRULE_PARTS:
         return None
     frequency = _FREQUENCIES.get(parts.get("FREQ", "").upper())
