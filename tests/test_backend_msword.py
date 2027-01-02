@@ -2206,6 +2206,27 @@ def test_nested_hyperlink_at_end_of_outer_link(tmp_path):
     doc = Document()
     para = doc.add_paragraph("See ")
     _hyperlink_with_children(doc, para, [("run", "OUTER "), ("link", "INNER")])
+    outer = para._p[-1]
+    start = etree.Element(qn("w:bookmarkStart"))
+    start.set(qn("w:id"), "7")
+    start.set(qn("w:name"), "mark")
+    outer.insert(0, start)
+    etree.SubElement(outer, qn("w:bookmarkEnd")).set(qn("w:id"), "7")
+
+    path = tmp_path / "case.docx"
+    doc.save(str(path))
+    backend = InputDocument(
+        path_or_stream=path, format=InputFormat.DOCX, backend=MsWordDocumentBackend
+    )._backend
+    content = backend._iter_paragraph_content(backend.docx_obj.paragraphs[0])
+    assert [
+        (text, str(link) if link is not None else None)
+        for text, _format, link in content
+    ] == [
+        ("See ", None),
+        ("OUTER ", "https://example.com/outer"),
+        ("INNER", "https://example.com/inner"),
+    ]
 
     result = _convert_built(doc, tmp_path)
 
@@ -2215,32 +2236,6 @@ def test_nested_hyperlink_at_end_of_outer_link(tmp_path):
         ("INNER", "https://example.com/inner"),
     ]
     assert result.export_to_text() == "See OUTER INNER"
-
-
-def test_hyperlink_with_bookmark_marker_inside(tmp_path):
-    """A bookmark marker inside a link is neither a run nor a nested link, so it
-    is skipped and the link text is kept.
-    """
-    doc = Document()
-    para = doc.add_paragraph("See ")
-    link = etree.SubElement(para._p, qn("w:hyperlink"))
-    r_id = doc.part.relate_to(
-        "https://example.com/outer", RT.HYPERLINK, is_external=True
-    )
-    link.set(qn("r:id"), r_id)
-    start = etree.SubElement(link, qn("w:bookmarkStart"))
-    start.set(qn("w:id"), "7")
-    start.set(qn("w:name"), "mark")
-    run = etree.SubElement(link, qn("w:r"))
-    etree.SubElement(run, qn("w:t")).text = "the docs"
-    etree.SubElement(link, qn("w:bookmarkEnd")).set(qn("w:id"), "7")
-
-    result = _convert_built(doc, tmp_path)
-
-    assert _text_items_with_links(result) == [
-        ("See ", None),
-        ("the docs", "https://example.com/outer"),
-    ]
 
 
 def test_trailing_whitespace_run_keeps_paragraph_formatting(tmp_path):
