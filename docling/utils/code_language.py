@@ -61,6 +61,7 @@ _ALIASES = {
 }
 
 _HINT_PREFIXES = ("language-", "lang-")
+_PRIMARY_HINT_TOKEN_RE = re.compile(r"[^\s,{}:]+")
 
 _SHEBANG_INTERPRETERS = {
     "bash": CodeLanguageLabel.BASH,
@@ -171,6 +172,20 @@ _CONTENT_RULES = (
 )
 
 
+def _lookup_language_token(token: str) -> CodeLanguageLabel:
+    if not token:
+        return CodeLanguageLabel.UNKNOWN
+    for prefix in _HINT_PREFIXES:
+        if token.startswith(prefix):
+            token = token[len(prefix) :]
+            break
+
+    label = _LABEL_BY_VALUE.get(token)
+    if label is not None:
+        return label
+    return _ALIASES.get(token, CodeLanguageLabel.UNKNOWN)
+
+
 def normalize_code_language(hint: str | None) -> CodeLanguageLabel:
     """Resolve an explicit language token to a ``CodeLanguageLabel``.
 
@@ -186,16 +201,24 @@ def normalize_code_language(hint: str | None) -> CodeLanguageLabel:
     if not hint:
         return CodeLanguageLabel.UNKNOWN
 
-    token = hint.strip().lower()
-    for prefix in _HINT_PREFIXES:
-        if token.startswith(prefix):
-            token = token[len(prefix) :]
-            break
+    stripped = hint.strip()
+    if not stripped:
+        return CodeLanguageLabel.UNKNOWN
 
-    label = _LABEL_BY_VALUE.get(token)
-    if label is not None:
-        return label
-    return _ALIASES.get(token, CodeLanguageLabel.UNKNOWN)
+    candidate = stripped[1:].lstrip(".") if stripped.startswith("{") else stripped
+    match = _PRIMARY_HINT_TOKEN_RE.match(candidate)
+    if match is not None:
+        label = _lookup_language_token(match.group(0).lower())
+        if label is not CodeLanguageLabel.UNKNOWN:
+            return label
+
+    for part in stripped.lower().split():
+        if part.startswith(_HINT_PREFIXES):
+            label = _lookup_language_token(part)
+            if label is not CodeLanguageLabel.UNKNOWN:
+                return label
+
+    return CodeLanguageLabel.UNKNOWN
 
 
 def detect_code_language(text: str, hint: str | None = None) -> CodeLanguageLabel:
