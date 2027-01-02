@@ -844,3 +844,154 @@ def test_epub_image_source_that_is_not_a_relative_path_is_not_loaded(
     texts = [t.text for t in doc.texts]
     assert texts[0] == "Start."
     assert texts[-1] == "End."
+
+
+@pytest.mark.parametrize(
+    "chapter_xhtml",
+    [
+        pytest.param(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml">'
+            "<head><title>Hidden Head Title</title><style>p { color: red; }</style></head>"
+            "<body/></html>",
+            id="self-closing-body",
+        ),
+        pytest.param(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml">'
+            "<head><title>Hidden Head Title</title></head>"
+            '<body class="blank" /></html>',
+            id="self-closing-body-with-attrs",
+        ),
+    ],
+)
+def test_epub_self_closing_body_does_not_leak_head(tmp_path: Path, chapter_xhtml: str):
+    """A self-closing ``<body/>`` is empty and must not fall back to the whole XHTML."""
+    container = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<container version="1.0"'
+        ' xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        "<rootfiles>"
+        '<rootfile full-path="OEBPS/content.opf"'
+        ' media-type="application/oebps-package+xml"/>'
+        "</rootfiles></container>"
+    )
+    opf = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"'
+        ' unique-identifier="uid">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        "<dc:title>Blank Page</dc:title></metadata>"
+        "<manifest>"
+        '<item id="c0" href="blank.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>'
+        "</manifest>"
+        '<spine><itemref idref="c0"/><itemref idref="c1"/></spine>'
+        "</package>"
+    )
+    epub_path = tmp_path / "self-closing-body.epub"
+    with zipfile.ZipFile(epub_path, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED
+        z.writestr(zi, "application/epub+zip")
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/blank.xhtml", chapter_xhtml)
+        z.writestr(
+            "OEBPS/ch1.xhtml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml">'
+            "<body><p>Real chapter.</p></body></html>",
+        )
+
+    doc = get_converter().convert(epub_path, raises_on_error=True).document
+    texts = [item.text for item in doc.texts]
+    assert texts == ["Real chapter."]
+
+
+@pytest.mark.parametrize(
+    ("open_tag", "expected_texts"),
+    [
+        pytest.param(
+            '<body data-note="Section > 1">',
+            ["Chapter text."],
+            id="double-quoted-gt",
+        ),
+        pytest.param(
+            "<body data-note='Section > 1'>",
+            ["Chapter text."],
+            id="single-quoted-gt",
+        ),
+        pytest.param(
+            '<body data-url="https://example.com/">',
+            ["Chapter text."],
+            id="trailing-slash-inside-attr",
+        ),
+    ],
+)
+def test_epub_body_tag_with_special_attribute_chars(
+    tmp_path: Path, open_tag: str, expected_texts: list[str]
+):
+    """A literal ``>`` or trailing ``/`` inside a quoted attribute must not break extraction."""
+    container = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<container version="1.0"'
+        ' xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        "<rootfiles>"
+        '<rootfile full-path="OEBPS/content.opf"'
+        ' media-type="application/oebps-package+xml"/>'
+        "</rootfiles></container>"
+    )
+    opf = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"'
+        ' unique-identifier="uid">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        "<dc:title>Body Attrs</dc:title></metadata>"
+        "<manifest>"
+        '<item id="c0" href="ch0.xhtml" media-type="application/xhtml+xml"/>'
+        "</manifest>"
+        '<spine><itemref idref="c0"/></spine>'
+        "</package>"
+    )
+    epub_path = tmp_path / "body-attrs.epub"
+    with zipfile.ZipFile(epub_path, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED
+        z.writestr(zi, "application/epub+zip")
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr(
+            "OEBPS/ch0.xhtml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml">'
+            f"{open_tag}<p>Chapter text.</p></body></html>",
+        )
+
+    doc = get_converter().convert(epub_path, raises_on_error=True).document
+    assert [item.text for item in doc.texts] == expected_texts
+
+
+def test_epub_body_extraction_ignores_body_prefixed_tags():
+    """Tags whose name merely starts with ``body`` must not be matched as ``<body>``."""
+    xhtml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<html xmlns="http://www.w3.org/1999/xhtml">'
+        "<head><bodytext>NOT_BODY</bodytext></head>"
+        "<body><p>Real body.</p></body></html>"
+    )
+    assert EpubDocumentBackend._extract_body_content(xhtml) == "<p>Real body.</p>"
+
+
+def test_epub_body_extraction_edge_cases():
+    """Verify uppercase/whitespace closing tags and fallback when no ``<body>`` exists."""
+    assert (
+        EpubDocumentBackend._extract_body_content(
+            "<HTML><BODY class='c' ><p>Ok</p></BODY ></HTML>"
+        )
+        == "<p>Ok</p>"
+    )
+    fragment = "<p>No body wrapper.</p>"
+    assert EpubDocumentBackend._extract_body_content(fragment) == fragment
+    unclosed = "<html><body><p>No closing tag.</p></html>"
+    assert EpubDocumentBackend._extract_body_content(unclosed) == unclosed
