@@ -430,6 +430,149 @@ def test_table_entries_without_name_and_unnamed_colspec() -> None:
     assert [[cell.text for cell in row] for row in data.grid] == [["X", "Y"]]
 
 
+@pytest.mark.parametrize(
+    ("xml", "expected"),
+    [
+        pytest.param(
+            '<table><tgroup cols="2">'
+            "<thead><row><entry>Metric</entry><entry>Amount</entry></row></thead>"
+            "<tbody><row><entry>Revenue</entry><entry>100</entry></row></tbody>"
+            "</tgroup></table>",
+            [["Metric", "Amount"], ["Revenue", "100"]],
+            id="no-colspecs",
+        ),
+        pytest.param(
+            '<table><tgroup cols="2">'
+            '<colspec colname="c1" colwidth="50pt"/>'
+            "<tbody><row><entry>A</entry><entry>B</entry></row></tbody>"
+            "</tgroup></table>",
+            [["A", "B"]],
+            id="fewer-colspecs-than-cols",
+        ),
+        pytest.param(
+            '<table><tgroup cols="2">'
+            '<colspec colname="c1"/><colspec colname="c2"/>'
+            "<tbody><row><entry>A</entry><entry>B</entry></row></tbody>"
+            "</tgroup></table>",
+            [["A", "B"]],
+            id="omitted-colwidth",
+        ),
+        pytest.param(
+            '<table><tgroup cols="3">'
+            '<colspec colname="c1" colwidth="1*"/>'
+            '<colspec colname="c2" colwidth="2*"/>'
+            '<colspec colname="c3" colwidth="*"/>'
+            "<tbody><row><entry>A</entry><entry>B</entry><entry>C</entry></row></tbody>"
+            "</tgroup></table>",
+            [["A", "B", "C"]],
+            id="proportional-colwidths",
+        ),
+        pytest.param(
+            '<table><tgroup cols="4">'
+            '<colspec colname="c1" colwidth="1in"/>'
+            '<colspec colname="c2" colwidth="2.54cm"/>'
+            '<colspec colname="c3" colwidth="6pc"/>'
+            '<colspec colname="c4" colwidth="6pi"/>'
+            "<tbody><row><entry>A</entry><entry>B</entry><entry>C</entry>"
+            "<entry>D</entry></row></tbody></tgroup></table>",
+            [["A", "B", "C", "D"]],
+            id="standard-cals-units",
+        ),
+        pytest.param(
+            '<table><tgroup cols="2">'
+            '<colspec colname="c1" colwidth="auto"/>'
+            '<colspec colname="c2" colwidth=""/>'
+            "<tbody><row><entry>A</entry><entry>B</entry></row></tbody>"
+            "</tgroup></table>",
+            [["A", "B"]],
+            id="unrecognized-colwidth-fallback",
+        ),
+    ],
+)
+def test_table_optional_colspecs_and_cals_colwidths(
+    xml: str, expected: list[list[str]]
+) -> None:
+    data = XmlTable(xml).parse()
+    assert data is not None
+
+    assert [[cell.text for cell in row] for row in data.grid] == expected
+
+
+def test_table_multiple_tgroups_align_converted_cals_units() -> None:
+    """Different units with the same physical width align without float drift."""
+    xml = (
+        "<table>"
+        '<tgroup cols="3">'
+        '<colspec colname="a" colwidth="2.54cm"/>'
+        '<colspec colname="b" colwidth="72pt"/>'
+        '<colspec colname="c" colwidth="6pc"/>'
+        "<tbody><row><entry>g1a</entry><entry>g1b</entry><entry>g1c</entry></row></tbody>"
+        "</tgroup>"
+        '<tgroup cols="3">'
+        '<colspec colname="d" colwidth="1in"/>'
+        '<colspec colname="e" colwidth="6pi"/>'
+        '<colspec colname="f" colwidth="1in"/>'
+        "<tbody><row><entry>g2a</entry><entry>g2b</entry><entry>g2c</entry></row></tbody>"
+        "</tgroup>"
+        '<tgroup cols="2">'
+        '<colspec colname="g" colwidth="2in"/>'
+        '<colspec colname="h" colwidth="1in"/>'
+        "<tbody><row><entry>g3ab</entry><entry>g3c</entry></row></tbody>"
+        "</tgroup>"
+        "</table>"
+    )
+    data = XmlTable(xml).parse()
+    assert data is not None
+
+    assert (data.num_rows, data.num_cols) == (3, 3)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["g1a", "g1b", "g1c"],
+        ["g2a", "g2b", "g2c"],
+        ["g3ab", "g3ab", "g3c"],
+    ]
+    span_cell = data.grid[2][0]
+    assert (
+        span_cell.col_span,
+        span_cell.start_col_offset_idx,
+        span_cell.end_col_offset_idx,
+    ) == (
+        2,
+        0,
+        2,
+    )
+
+
+def test_table_narrower_first_tgroup_does_not_drop_table() -> None:
+    """A narrower leading tgroup must not fail offset alignment."""
+    xml = (
+        "<table>"
+        '<tgroup cols="1">'
+        '<colspec colname="a" colwidth="50pt"/>'
+        "<tbody><row><entry>g1</entry></row></tbody>"
+        "</tgroup>"
+        '<tgroup cols="2">'
+        '<colspec colname="b" colwidth="50pt"/>'
+        '<colspec colname="c" colwidth="50pt"/>'
+        "<tbody><row><entry>g2a</entry><entry>g2b</entry></row></tbody>"
+        "</tgroup>"
+        "</table>"
+    )
+    data = XmlTable(xml).parse()
+    assert data is not None
+
+    assert (data.num_rows, data.num_cols) == (2, 2)
+    assert [[cell.text for cell in row] for row in data.grid] == [
+        ["g1", "g1"],
+        ["g2a", "g2b"],
+    ]
+    span_cell = data.grid[0][0]
+    assert (
+        span_cell.col_span,
+        span_cell.start_col_offset_idx,
+        span_cell.end_col_offset_idx,
+    ) == (2, 0, 2)
+
+
 def test_table_cell_script_runs_match_stripped_cell_text() -> None:
     """The runs of a rich cell add up to the stripped cell text.
 
