@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 from base64 import b64encode
 from email.headerregistry import HeaderRegistry
 from email.message import EmailMessage
@@ -135,6 +136,19 @@ This is a second paragraph.
         "This is a second paragraph.",
     ]
     assert [item.label for item in text_items[1:]] == [DocItemLabel.TEXT] * 5
+
+
+def test_email_backend_reads_headers_after_utf8_bom() -> None:
+    raw_email = (
+        b"From: sender@example.com\r\nSubject: Quarterly report\r\n\r\nBody text.\r\n"
+    )
+
+    doc = _convert_raw_email(codecs.BOM_UTF8 + raw_email)
+
+    assert (
+        doc.export_to_markdown() == _convert_raw_email(raw_email).export_to_markdown()
+    )
+    assert doc.texts[0].text == "Quarterly report"
 
 
 def _convert_raw_email(raw_email: bytes) -> DoclingDocument:
