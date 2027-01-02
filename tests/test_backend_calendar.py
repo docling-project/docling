@@ -218,6 +218,9 @@ def test_event_times(converter, lines, expected):
         ("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15", "Yearly in March on the 15th"),
         ("FREQ=MONTHLY;BYMONTHDAY=1,-1", "Monthly on the 1st and last day"),
         ("FREQ=DAILY;COUNT=1", "Daily, once"),
+        ("FREQ=DAILY;COUNT=3", "Daily, 3 times"),
+        ("FREQ=DAILY;COUNT=0", None),
+        ("FREQ=WEEKLY;COUNT=-2", None),
         ("FREQ=DAILY;UNTIL=20261231", "Daily, until 2026-12-31"),
         ("FREQ=WEEKLY;WKST=MO;BYDAY=MO", "Weekly on Monday"),
         # Some producers end the rule with a semicolon.
@@ -231,6 +234,13 @@ def test_event_times(converter, lines, expected):
 )
 def test_describe_rrule(rule, expected):
     assert describe_rrule(rule) == expected
+
+
+@pytest.mark.parametrize("rule", ["FREQ=DAILY;COUNT=0", "FREQ=WEEKLY;COUNT=-2"])
+def test_non_positive_count_rrule_stays_raw(converter, rule):
+    raw = _calendar("BEGIN:VEVENT", "SUMMARY:E", f"RRULE:{rule}", "END:VEVENT")
+
+    assert f"Repeats: {rule}" in _texts(_convert(converter, raw).document)
 
 
 @pytest.mark.parametrize(
