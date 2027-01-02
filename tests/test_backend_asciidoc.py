@@ -981,6 +981,62 @@ def test_image_alt_text_becomes_picture_description() -> None:
     assert pictures[2]["meta"]["description"]["text"] == "A queue, two workers"
 
 
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        (",320,200", None),
+        ("Diagram,320,200", "Diagram"),
+        ('"Queue, workers",50%,auto', "Queue, workers"),
+        ("Diagram,,200", "Diagram"),
+        ("2027,100", "2027"),
+        ("Diagram,{w}px,200", "Diagram"),
+        ("Diagram,100,{h}rem", "Diagram"),
+        ('alt="Queue, workers",width=320', "Queue, workers"),
+    ],
+)
+def test_picture_description_excludes_dimensions(
+    attributes: str, expected: str | None
+) -> None:
+    doc = _convert_adoc(f"image::flow.png[{attributes}]\n".encode())
+    picture = doc.export_to_dict()["pictures"][0]
+    if expected is None:
+        assert picture.get("meta") is None
+    else:
+        assert picture["meta"]["description"]["text"] == expected
+    markdown = "<!-- image -->"
+    if expected is not None:
+        markdown += f"\n\n{expected}"
+    assert doc.export_to_markdown() == markdown
+
+
+def test_picture_attribute_boundaries() -> None:
+    doc = _convert_adoc(
+        b"image::flow.png[alt='A, B',320]  \n\n"
+        b'image::flow.png["","",200]\n\n'
+        b'image::flow.png[Diagram,"",200]\n\n'
+        b"image::flow.png[Load at x=3,{width},200]\n\n"
+        b'image::flow.png[Fallback,alt="Load [A]"]\n\n'
+        b"image::flow.png[Fallback,alt='']\n"
+    )
+    assert [
+        pic.get("meta", {}).get("description", {}).get("text")
+        for pic in doc.export_to_dict()["pictures"]
+    ] == ["A, B", None, "Diagram", "Load at x=3", "Load [A]", None]
+
+
+def test_picture_attributes_do_not_redirect_the_image() -> None:
+    picture = AsciiDocBackend._parse_picture("image::flow.png[uri=other.png]")
+    assert picture["uri"] == "flow.png"
+    picture = AsciiDocBackend._parse_picture(
+        'image::flow.png[uri=other.png,type=text,alt="Load [A]"]'
+    )
+    assert picture["uri"] == "flow.png"
+    assert picture["type"] == "picture"
+    picture = AsciiDocBackend._parse_picture(r"image::fig[1].png[Load \[A\]]")
+    assert picture["uri"] == "fig[1].png"
+    assert picture["alt"] == "Load [A]"
+
+
 def test_parse_picture_unterminated_quote_keeps_comma_split() -> None:
     # A quoted value that never closes falls back to the plain comma split, so
     # the attributes after the next comma are still read. The opening quote
