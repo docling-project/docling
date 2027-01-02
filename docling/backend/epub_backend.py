@@ -7,6 +7,7 @@ import posixpath
 import re
 import shutil
 import tempfile
+from html import escape
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -38,6 +39,9 @@ _log = logging.getLogger(__name__)
 # "<" escaped, since XML text cannot hold a literal "<", and must stay as written.
 # An attribute value cannot hold a literal "<" either, but it can hold a ">".
 _START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
+
+# The start of a comment or of a CDATA section.
+_COMMENT_OR_CDATA_START = re.compile(r"<!--|<!\[CDATA\[")
 
 # General purpose bit 11 of a ZIP entry: its name is encoded as UTF-8.
 _ZIP_UTF8_NAME_FLAG = 0x800
@@ -411,6 +415,38 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
 
         return xhtml_data.decode("utf-8")
 
+    @staticmethod
+    def _resolve_comments_and_cdata(xhtml_text: str) -> str:
+        """Remove comments and turn CDATA sections into escaped text.
+
+        A content document is XML, but it is read as HTML from here on. HTML has
+        no CDATA sections, so their text would be lost, and a tag inside either
+        construct, such as a commented-out ``</body>``, would be taken for markup.
+
+        The text is scanned once. It is kept as it is from the first comment or
+        section that is never closed, so many of them cannot cause a rescan each.
+
+        Args:
+            xhtml_text: Text of a content document
+
+        Returns:
+            The same document without comments and CDATA sections
+        """
+        parts: list[str] = []
+        position = 0
+        while start := _COMMENT_OR_CDATA_START.search(xhtml_text, position):
+            is_comment = start.group() == "<!--"
+            terminator = "-->" if is_comment else "]]>"
+            end = xhtml_text.find(terminator, start.end())
+            if end == -1:
+                break
+            parts.append(xhtml_text[position : start.start()])
+            if not is_comment:
+                parts.append(escape(xhtml_text[start.end() : end], quote=False))
+            position = end + len(terminator)
+        parts.append(xhtml_text[position:])
+        return "".join(parts)
+
     @override
     def is_valid(self) -> bool:
         return self.valid
@@ -507,7 +543,9 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
                 xhtml_data = read_member(
                     self.epub_zip, content_file, self.options.max_file_bytes
                 )
-                xhtml_text = self._decode_content_file(xhtml_data)
+                xhtml_text = self._resolve_comments_and_cdata(
+                    self._decode_content_file(xhtml_data)
+                )
 
                 # Extract the body content from the XHTML
                 # Simple extraction - find content between <body> tags
