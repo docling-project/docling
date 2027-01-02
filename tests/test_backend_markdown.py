@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import base64
+import warnings
 from io import BytesIO
 from pathlib import Path
 from threading import Thread
@@ -118,6 +119,103 @@ Here is some content...
         "- This is an open access article under the terms of the Creative Commons Attribution License"
         in pred_md
     )
+
+
+@pytest.mark.parametrize(
+    ("markdown", "expected_substrings"),
+    [
+        pytest.param(
+            '```python\nsep = "____________"\n```\n',
+            ['sep = "____________"'],
+            id="fenced-code-backticks",
+        ),
+        pytest.param(
+            '~~~text\nsep = "____________"\n~~~\n',
+            ['sep = "____________"'],
+            id="fenced-code-tildes",
+        ),
+        pytest.param(
+            '````markdown\n```python\nsep = "____________"\n```\n````\n',
+            ['sep = "____________"'],
+            id="nested-fenced-code",
+        ),
+        pytest.param(
+            '> ```python\n> sep = "____________"\n> ```\n',
+            ['sep = "____________"'],
+            id="blockquote-fenced-code",
+        ),
+        pytest.param(
+            "Use `____________` as delimiter.\n",
+            ["`____________`"],
+            id="inline-code-span",
+        ),
+        pytest.param(
+            "Use ``a ` ____________ b`` here.\n",
+            ["``a ` ____________ b``"],
+            id="double-backtick-code-span",
+        ),
+        pytest.param(
+            "    sep = '____________'\n",
+            ["sep = '____________'"],
+            id="indented-code-block",
+        ),
+        pytest.param(
+            "[Section](https://example.com/a____________b)\n",
+            ["https://example.com/a____________b"],
+            id="inline-link-destination",
+        ),
+        pytest.param(
+            '[Section](<https://example.com/a____________b> "title____________1")\n',
+            ["https://example.com/a____________b"],
+            id="angle-bracket-link-destination",
+        ),
+        pytest.param(
+            "[Section][ref]\n\n[ref]: https://example.com/a____________b\n",
+            ["https://example.com/a____________b"],
+            id="reference-link-destination",
+        ),
+        pytest.param(
+            "See <https://example.com/a____________b> for details.\n",
+            ["https://example.com/a____________b"],
+            id="autolink-destination",
+        ),
+        pytest.param(
+            "```text\n- - - - - - - - - - - keep\n```\n",
+            ["- - - - - - - - - - - keep"],
+            id="fenced-code-leading-dashes",
+        ),
+    ],
+)
+def test_protected_markdown_sequences_are_not_truncated(
+    markdown: str, expected_substrings: list[str]
+) -> None:
+    """Long underscore and leading-dash runs inside code or links stay intact."""
+    converter = get_converter()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        conv_result = converter.convert_string(markdown, format=InputFormat.MD)
+
+    assert conv_result.status == ConversionStatus.SUCCESS
+    assert caught == []
+    pred_md = conv_result.document.export_to_markdown()
+    for expected in expected_substrings:
+        assert expected in pred_md
+    for text_item in conv_result.document.texts:
+        if text_item.hyperlink is not None:
+            assert "____________" in str(text_item.hyperlink)
+
+
+def test_unprotected_long_underscores_in_prose_are_still_shortened() -> None:
+    """Long unescaped underscore runs in plain prose still shorten with a warning."""
+    converter = get_converter()
+    markdown = "Prefix " + "_" * 20 + " Suffix\n"
+
+    with pytest.warns(UserWarning, match="Detected potentially incorrect Markdown"):
+        conv_result = converter.convert_string(markdown, format=InputFormat.MD)
+
+    assert conv_result.status == ConversionStatus.SUCCESS
+    assert conv_result.document.texts[0].text == "Prefix __________ Suffix"
 
 
 def test_convert_list_item_codespan_only():

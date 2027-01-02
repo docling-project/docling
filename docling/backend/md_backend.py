@@ -193,6 +193,283 @@ _CHAR_REFERENCE_PATTERN = re.compile(
     r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);"
 )
 
+_BLOCKQUOTE_PREFIX_RE = re.compile(r"^(?:[ \t]*>[ \t]?)+")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_AUTOLINK_RE = re.compile(
+    r"<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*|[^<>\s@]+@[^<>\s@]+)>"
+)
+
+
+def _strip_blockquote_prefix(line: str) -> str:
+    return _BLOCKQUOTE_PREFIX_RE.sub("", line, count=1)
+
+
+def _match_opening_fence(line: str) -> tuple[str, int] | None:
+    content = _strip_blockquote_prefix(line)
+    match = _FENCE_OPEN_RE.match(content)
+    if match is None:
+        return None
+    fence_seq, info = match.group(1), match.group(2)
+    if fence_seq[0] == "`" and "`" in info:
+        return None
+    return fence_seq[0], len(fence_seq)
+
+
+def _is_closing_fence(line: str, fence_char: str, fence_len: int) -> bool:
+    content = _strip_blockquote_prefix(line)
+    stripped = content.lstrip(" ")
+    if len(content) - len(stripped) > 3:
+        return False
+    count = len(stripped) - len(stripped.lstrip(fence_char))
+    return count >= fence_len and stripped[count:].strip() == ""
+
+
+def _skip_optional_markdown_title(text: str, pos: int) -> int:
+    n = len(text)
+    ws = pos
+    saw_newline = False
+    while ws < n and text[ws] in " \t\r\n":
+        if text[ws] == "\n":
+            if saw_newline:
+                return pos
+            saw_newline = True
+        ws += 1
+    if ws >= n or text[ws] not in ('"', "'", "("):
+        return pos
+    close_ch = ")" if text[ws] == "(" else text[ws]
+    i = ws + 1
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == close_ch:
+            return i + 1
+        if ch == "\n" and i + 1 < n and text[i + 1] == "\n":
+            return pos
+        i += 1
+    return pos
+
+
+def _skip_ws_up_to_one_newline(text: str, pos: int) -> int:
+    n = len(text)
+    saw_newline = False
+    while pos < n and text[pos] in " \t\r\n":
+        if text[pos] == "\n":
+            if saw_newline:
+                break
+            saw_newline = True
+        pos += 1
+    return pos
+
+
+def _match_link_destination_end(
+    text: str, pos: int, *, require_close_paren: bool
+) -> int | None:
+    n = len(text)
+    dest_start = _skip_ws_up_to_one_newline(text, pos)
+    if dest_start >= n:
+        return None
+    if text[dest_start] == "<":
+        i = dest_start + 1
+        while i < n and text[i] not in "<>\n\r":
+            i += 1
+        if i >= n or text[i] != ">" or i == dest_start + 1:
+            return None
+        dest_end = i + 1
+    else:
+        i = dest_start
+        depth = 0
+        while i < n:
+            ch = text[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == " " or ch in "\t\r\n" or ord(ch) < 0x20:
+                break
+            i += 1
+        if i == dest_start:
+            return None
+        dest_end = i
+
+    end = _skip_optional_markdown_title(text, dest_end)
+    if require_close_paren:
+        close_pos = _skip_ws_up_to_one_newline(text, end)
+        if close_pos < n and text[close_pos] == ")":
+            return close_pos + 1
+    return end
+
+
+def _match_ref_link_def_end(text: str, pos: int) -> int | None:
+    n = len(text)
+    spaces = 0
+    while pos + spaces < n and text[pos + spaces] == " " and spaces < 3:
+        spaces += 1
+    label_start = pos + spaces
+    if label_start >= n or text[label_start] != "[":
+        return None
+    close_bracket = text.find("]:", label_start + 1)
+    if close_bracket == -1 or close_bracket == label_start + 1:
+        return None
+    if "\n" in text[label_start + 1 : close_bracket]:
+        return None
+    dest_pos = _skip_ws_up_to_one_newline(text, close_bracket + 2)
+    if dest_pos == close_bracket + 2:
+        return None
+    return _match_link_destination_end(text, dest_pos, require_close_paren=False)
+
+
+def _match_inline_code_span(text: str, pos: int) -> int | None:
+    n = len(text)
+    tick_end = pos
+    while tick_end < n and text[tick_end] == "`":
+        tick_end += 1
+    tick_len = tick_end - pos
+    needle = "`" * tick_len
+    i = tick_end
+    while i < n:
+        found = text.find(needle, i)
+        if found == -1:
+            return None
+        run_end = found + tick_len
+        while run_end < n and text[run_end] == "`":
+            run_end += 1
+        if run_end - found == tick_len:
+            return run_end
+        i = run_end
+    return None
+
+
+def _append_segment(
+    segments: list[tuple[bool, str]], protected: bool, chunk: str
+) -> None:
+    if not chunk:
+        return
+    if segments and segments[-1][0] == protected:
+        segments[-1] = (protected, segments[-1][1] + chunk)
+    else:
+        segments.append((protected, chunk))
+
+
+def _split_inline_protected_segments(text: str) -> list[tuple[bool, str]]:
+    segments: list[tuple[bool, str]] = []
+    n = len(text)
+    plain_start = 0
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "`":
+            span_end = _match_inline_code_span(text, i)
+            if span_end is not None:
+                _append_segment(segments, False, text[plain_start:i])
+                _append_segment(segments, True, text[i:span_end])
+                plain_start = span_end
+                i = span_end
+                continue
+        elif ch == "]" and i + 1 < n and text[i + 1] == "(":
+            dest_end = _match_link_destination_end(
+                text, i + 2, require_close_paren=True
+            )
+            if dest_end is not None:
+                _append_segment(segments, False, text[plain_start : i + 2])
+                _append_segment(segments, True, text[i + 2 : dest_end])
+                plain_start = dest_end
+                i = dest_end
+                continue
+        elif ch == "[" and (i == 0 or text[i - 1] == "\n"):
+            ref_end = _match_ref_link_def_end(text, i)
+            if ref_end is not None:
+                bracket_end = text.find("]:", i + 1) + 2
+                dest_pos = _skip_ws_up_to_one_newline(text, bracket_end)
+                _append_segment(segments, False, text[plain_start:dest_pos])
+                _append_segment(segments, True, text[dest_pos:ref_end])
+                plain_start = ref_end
+                i = ref_end
+                continue
+        elif ch == "<":
+            if text.startswith("<!--", i):
+                comment_end = text.find("-->", i + 4)
+                end = comment_end + 3 if comment_end != -1 else n
+                _append_segment(segments, False, text[plain_start:i])
+                _append_segment(segments, True, text[i:end])
+                plain_start = end
+                i = end
+                continue
+            auto_match = _AUTOLINK_RE.match(text, i)
+            if auto_match is not None:
+                end = auto_match.end()
+                _append_segment(segments, False, text[plain_start:i])
+                _append_segment(segments, True, text[i:end])
+                plain_start = end
+                i = end
+                continue
+        i += 1
+    _append_segment(segments, False, text[plain_start:])
+    return segments
+
+
+def _split_markdown_protected_segments(text: str) -> list[tuple[bool, str]]:
+    """Split Markdown into (protected, chunk) pairs in linear time."""
+    block_segments: list[tuple[bool, str]] = []
+    fence: tuple[str, int] | None = None
+    in_indented = False
+    can_start_indented = True
+    plain_buf: list[str] = []
+
+    def flush_plain() -> None:
+        if plain_buf:
+            for protected, chunk in _split_inline_protected_segments(
+                "".join(plain_buf)
+            ):
+                _append_segment(block_segments, protected, chunk)
+            plain_buf.clear()
+
+    for line in text.splitlines(keepends=True):
+        if fence is not None:
+            flush_plain()
+            _append_segment(block_segments, True, line)
+            if _is_closing_fence(line, fence[0], fence[1]):
+                fence = None
+            continue
+
+        if in_indented:
+            if line.strip() == "" or line.startswith(("    ", "\t")):
+                flush_plain()
+                _append_segment(block_segments, True, line)
+                continue
+            in_indented = False
+            can_start_indented = False
+
+        opened_fence = _match_opening_fence(line)
+        if opened_fence is not None:
+            flush_plain()
+            _append_segment(block_segments, True, line)
+            fence = opened_fence
+            continue
+
+        content = _strip_blockquote_prefix(line)
+        if (
+            can_start_indented
+            and content.startswith(("    ", "\t"))
+            and content.strip()
+        ):
+            flush_plain()
+            _append_segment(block_segments, True, line)
+            in_indented = True
+            continue
+
+        can_start_indented = content.strip() == ""
+        plain_buf.append(line)
+
+    flush_plain()
+    return block_segments
+
 
 def _decode_char_references(text: str) -> str:
     """Decode the HTML character references of a Markdown text, as CommonMark does.
@@ -359,12 +636,22 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
             else:
                 return underscore_sequence
 
-        shortened_text = re.sub(pattern, replace_match, markdown_text)
+        segments = _split_markdown_protected_segments(markdown_text)
+        shortened_parts: list[str] = []
+        changed = False
+        for protected, chunk in segments:
+            if protected:
+                shortened_parts.append(chunk)
+                continue
+            replaced = re.sub(pattern, replace_match, chunk)
+            if len(replaced) != len(chunk):
+                changed = True
+            shortened_parts.append(replaced)
 
-        if len(shortened_text) != len(markdown_text):
+        if changed:
             warnings.warn("Detected potentially incorrect Markdown, correcting...")
 
-        return shortened_text
+        return "".join(shortened_parts)
 
     def _shorten_leading_dash_sequences(
         self, markdown_text: str, max_length: int = 10
@@ -372,12 +659,21 @@ class MarkdownDocumentBackend(DeclarativeDocumentBackend):
         pattern = re.compile(
             rf"^([ \t]*)(?:-\s+){{{max_length + 1},}}-?(?=\S)", re.MULTILINE
         )
-        shortened_text, count = pattern.subn(r"\1- ", markdown_text)
+        segments = _split_markdown_protected_segments(markdown_text)
+        shortened_parts: list[str] = []
+        total_count = 0
+        for protected, chunk in segments:
+            if protected:
+                shortened_parts.append(chunk)
+                continue
+            replaced, count = pattern.subn(r"\1- ", chunk)
+            total_count += count
+            shortened_parts.append(replaced)
 
-        if count > 0:
+        if total_count > 0:
             warnings.warn("Detected potentially incorrect Markdown, correcting...")
 
-        return shortened_text
+        return "".join(shortened_parts)
 
     @override
     def __init__(
