@@ -47,24 +47,16 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
             DocumentLoadError: If the OXR payload cannot be parsed.
         """
         super().__init__(in_doc, path_or_stream, options)
-
-        # Store the converted document or the conversion error in a mutually
-        # exclusive way, so the original failure can chain into DocumentLoadError.
-        self._doc_or_err = self._get_doc_or_err()
-        if isinstance(self._doc_or_err, Exception):
-            _log.warning("%s: %s", self.file.name, self._doc_or_err)
-            raise DocumentLoadError(
-                str(self._doc_or_err) or "The OXR JSON could not be parsed."
-            ) from self._doc_or_err
+        self._doc = self._load_document()
 
     @override
     def is_valid(self) -> bool:
-        """Return whether the OXR payload was converted into a document.
+        """Return whether the backend has a valid document.
 
         Returns:
             True after a successful load.
         """
-        return isinstance(self._doc_or_err, DoclingDocument)
+        return True
 
     @classmethod
     @override
@@ -87,11 +79,14 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
         """
         return {InputFormat.JSON_OXR}
 
-    def _get_doc_or_err(self) -> DoclingDocument | Exception:
-        """Return the converted document or a load error.
+    def _load_document(self) -> DoclingDocument:
+        """Load the OXR payload into a document.
 
         Returns:
-            A document, or an expected load error for the constructor.
+            The converted document.
+
+        Raises:
+            DocumentLoadError: If the payload cannot be parsed.
         """
         try:
             if isinstance(self.path_or_stream, Path):
@@ -107,8 +102,13 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
                 load_local_images=self.options.enable_local_fetch,
                 base_dir=base_dir,
             )
-        except (OSError, ValueError) as e:
-            return e
+        except DocumentLoadError:
+            raise
+        except Exception as e:
+            _log.warning("%s: %s", self.file.name, e)
+            raise DocumentLoadError(
+                str(e) or "The OXR JSON could not be parsed."
+            ) from e
 
     @override
     def convert(self) -> DoclingDocument:
@@ -116,10 +116,5 @@ class OxrJSONBackend(DeclarativeDocumentBackend):
 
         Returns:
             The converted document.
-
-        Raises:
-            Exception: The stored load error.
         """
-        if isinstance(self._doc_or_err, DoclingDocument):
-            return self._doc_or_err
-        raise self._doc_or_err
+        return self._doc

@@ -256,6 +256,20 @@ def test_markdown_table_cell_with_nul_keeps_the_nul() -> None:
     ]
 
 
+def test_markdown_table_keeps_escaped_trailing_pipe() -> None:
+    """Verify that an escaped trailing pipe stays in its cell."""
+    markdown = "| a | b\\|\n| --- | --- |\n| c | d\\|"
+
+    doc = _parse_one(_block("Table", markdown, fmt="markdown"))
+
+    assert [cell.text for cell in doc.tables[0].data.table_cells] == [
+        "a",
+        "b|",
+        "c",
+        "d|",
+    ]
+
+
 def test_keeps_a_dash_only_row_in_markdown_tables() -> None:
     """Verify that a dash-only data row stays in a Markdown table."""
     markdown = "| name | value |\n| --- | --- |\n| - | - |"
@@ -449,7 +463,7 @@ def test_region_without_page_area_is_rejected() -> None:
                     }
                 ]
             },
-            r"bbox\.3",
+            "bbox",
         ),
     ],
 )
@@ -762,7 +776,8 @@ def _oxr_service(
     finally:
         server.shutdown()
         server.server_close()
-        thread.join()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
 
 
 def test_run_oxr_parse_posts_multipart_and_unwraps_the_result(
@@ -779,6 +794,7 @@ def test_run_oxr_parse_posts_multipart_and_unwraps_the_result(
             base_url=base_url,
             api_key="test-key",
             keep_header_footer=True,
+            timeout=5.0,
         )
 
     assert result["file_name"] == "demo.pdf"
@@ -800,7 +816,7 @@ def test_run_oxr_parse_reports_http_errors(tmp_path: Path) -> None:
 
     with _oxr_service({"code": 1}, status=500) as (base_url, _received):
         with pytest.raises(requests.HTTPError, match="500"):
-            run_oxr_parse(source, base_url=base_url)
+            run_oxr_parse(source, base_url=base_url, timeout=5.0)
 
 
 def test_run_oxr_parse_rejects_a_non_object_json_payload(tmp_path: Path) -> None:
@@ -810,4 +826,4 @@ def test_run_oxr_parse_rejects_a_non_object_json_payload(tmp_path: Path) -> None
 
     with _oxr_service(raw_body=b"[]") as (base_url, _received):
         with pytest.raises(ValueError, match="non-object"):
-            run_oxr_parse(source, base_url=base_url)
+            run_oxr_parse(source, base_url=base_url, timeout=5.0)

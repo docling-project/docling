@@ -63,8 +63,9 @@ def _is_oxr_json(content: bytes) -> bool:
     Returns:
         True for an OXR response object without a Docling ``schema_name``.
     """
+    json_content = content.removeprefix(b"\xef\xbb\xbf")
     try:
-        payload = json.loads(content)
+        payload = json.loads(json_content)
     except (json.JSONDecodeError, UnicodeDecodeError):
         payload = None
     else:
@@ -81,9 +82,9 @@ def _is_oxr_json(content: bytes) -> bool:
                 return True
         return False
 
-    if b'"schema_name"' in content:
+    if b'"schema_name"' in json_content:
         return False
-    return b'"outputs"' in content and b'"file_name"' in content
+    return b'"outputs"' in json_content and b'"file_name"' in json_content
 
 
 def _has_oxr_markers(payload: Mapping[str, object]) -> bool:

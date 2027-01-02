@@ -64,6 +64,23 @@ def test_nested_oxr_markers_do_not_select_the_oxr_format(tmp_path: Path) -> None
     result = DocumentConverter().convert(target, raises_on_error=False)
 
     assert result.input.format == InputFormat.JSON_DOCLING
+    assert result.status == ConversionStatus.FAILURE
+
+
+def test_nested_oxr_markers_after_bom_do_not_select_the_oxr_format(
+    tmp_path: Path,
+) -> None:
+    """Verify that BOM-prefixed nested markers do not select OXR."""
+    target = tmp_path / "nested_bom.json"
+    target.write_bytes(
+        b"\xef\xbb\xbf"
+        + json.dumps({"outer": {"outputs": {}, "file_name": "x.pdf"}}).encode()
+    )
+
+    result = DocumentConverter().convert(target, raises_on_error=False)
+
+    assert result.input.format == InputFormat.JSON_DOCLING
+    assert result.status == ConversionStatus.FAILURE
 
 
 def test_oxr_stream_name_selects_the_oxr_format(oxr_path: Path) -> None:

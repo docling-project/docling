@@ -339,7 +339,7 @@ def _markdown_table_cells(line: str) -> list[str]:
     stripped = line.strip()
     if stripped.startswith("|"):
         stripped = stripped[1:]
-    if stripped.endswith("|"):
+    if re.search(r"(?<!\\)\|$", stripped):
         stripped = stripped[:-1]
     return [
         cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)
