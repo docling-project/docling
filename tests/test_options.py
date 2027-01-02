@@ -24,12 +24,18 @@ from docling.datamodel.image_classification_engine_options import (
     ApiKserveV2ImageClassificationEngineOptions,
 )
 from docling.datamodel.pipeline_options import (
+    ApiAsrOptions,
+    ApiVlmOptions,
     EasyOcrOptions,
+    KserveV2OcrOptions,
     NemotronOcrOptions,
     PdfPipelineOptions,
+    PictureDescriptionApiOptions,
     TableFormerMode,
     TesseractCliOcrOptions,
 )
+from docling.datamodel.pipeline_options_vlm_model import ResponseFormat
+from docling.datamodel.vlm_engine_options import ApiVlmEngineOptions, VlmEngineType
 from docling.document_converter import (
     ConversionError,
     DocumentConverter,
@@ -140,6 +146,28 @@ def test_kserve_v2_binary_data_deprecated_alias():
         grpc_use_binary_data=False,
     )
     assert options.use_binary_data is True
+
+
+AUTH_HEADERS = {"Authorization": "Bearer test-token"}
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        PictureDescriptionApiOptions(headers=AUTH_HEADERS),
+        ApiVlmOptions(
+            headers=AUTH_HEADERS, prompt="", response_format=ResponseFormat.MARKDOWN
+        ),
+        ApiAsrOptions(headers=AUTH_HEADERS),
+        ApiVlmEngineOptions(engine_type=VlmEngineType.API, headers=AUTH_HEADERS),
+        KserveV2OcrOptions(url="http://localhost:8080", headers=AUTH_HEADERS),
+        KserveV2OcrOptions(url="localhost:8080", grpc_metadata=AUTH_HEADERS),
+    ],
+    ids=lambda options: type(options).__name__,
+)
+def test_remote_service_credentials_are_not_in_repr(options):
+    assert "test-token" not in repr(options)
+    assert "test-token" in options.model_dump_json()
 
 
 def test_e2e_conversions(test_doc_path):

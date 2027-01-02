@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from docling.datamodel.base_models import (
     ConfidenceReport,
@@ -10,7 +10,13 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
-from docling.datamodel.service.options import ExtractDocumentsOptions
+from docling.datamodel.pipeline_options_vlm_model import ResponseFormat
+from docling.datamodel.service.callbacks import CallbackSpec
+from docling.datamodel.service.options import (
+    ExtractDocumentsOptions,
+    PictureDescriptionApi,
+    VlmModelApi,
+)
 from docling.datamodel.service.requests import (
     AnyHttpSourceRequest,
     AzureBlobSourceRequest,
@@ -53,6 +59,41 @@ FAKE_S3_CREDENTIALS = {
     "access_key": "fake-access-key-for-testing-only",
     "secret_key": "fake-secret-key-for-testing-only",
 }
+
+
+FAKE_AUTH_HEADERS = {"Authorization": "Bearer fake-token-for-testing-only"}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        HttpSourceRequest(url="https://example.com/a.pdf", headers=FAKE_AUTH_HEADERS),
+        CallbackSpec(url="https://example.com/events", headers=FAKE_AUTH_HEADERS),
+        PictureDescriptionApi(url="https://example.com/v1", headers=FAKE_AUTH_HEADERS),
+        VlmModelApi(
+            url="https://example.com/v1",
+            headers=FAKE_AUTH_HEADERS,
+            response_format=ResponseFormat.MARKDOWN,
+        ),
+        S3SourceRequest(
+            endpoint="s3.example.com", bucket="documents", **FAKE_S3_CREDENTIALS
+        ),
+        AzureBlobSourceRequest(
+            account_name="account",
+            container="documents",
+            connection_string="fake-connection-string-for-testing-only",
+        ),
+        GoogleDriveSourceRequest(
+            path_id="folder",
+            refresh_token="fake-refresh-token-for-testing-only",
+            credentials_path="credentials.json",
+        ),
+    ],
+    ids=lambda model: type(model).__name__,
+)
+def test_credentials_are_not_in_repr(model: BaseModel) -> None:
+    assert "for-testing-only" not in repr(model)
+    assert "for-testing-only" in model.model_dump_json()
 
 
 def test_s3_source_and_target_inherit_coordinates() -> None:

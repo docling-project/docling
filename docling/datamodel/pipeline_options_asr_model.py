@@ -100,6 +100,7 @@ class ApiAsrOptions(BaseAsrOptions):
                 "HTTP headers to include in the request. Use for authentication."
             ),
             examples=[{"Authorization": "Bearer TOKEN"}],
+            repr=False,
         ),
     ] = {}
     model: Annotated[

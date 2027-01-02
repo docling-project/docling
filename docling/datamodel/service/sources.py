@@ -85,6 +85,7 @@ class S3Coordinates(BaseModel):
                 "S3 access key. Optional; provide together with secret_key, or omit "
                 "both to use ambient credentials."
             ),
+            repr=False,
         ),
     ] = None
 
@@ -95,6 +96,7 @@ class S3Coordinates(BaseModel):
                 "S3 secret key. Optional; provide together with access_key, or omit "
                 "both to use ambient credentials."
             ),
+            repr=False,
         ),
     ] = None
 
@@ -147,7 +149,10 @@ class AzureBlobCoordinates(BaseModel):
 
     connection_string: Annotated[
         str,
-        Field(description="Azure Storage connection string for authentication"),
+        Field(
+            description="Azure Storage connection string for authentication",
+            repr=False,
+        ),
     ]
 
     blob_prefix: Annotated[
@@ -386,6 +391,7 @@ class GoogleDriveCoordinates(BaseModel):
             description=(
                 "Refresh token for the OAuth 2.0 access, if already pre-generated. One of 'token_path' or 'refresh_token' is required."
             ),
+            repr=False,
         ),
     ]
 

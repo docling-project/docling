@@ -234,7 +234,9 @@ class ApiVlmEngineOptions(BaseVlmEngineOptions):
     )
 
     headers: Dict[str, str] = Field(
-        default_factory=dict, description="HTTP headers for authentication"
+        default_factory=dict,
+        description="HTTP headers for authentication",
+        repr=False,
     )
 
     params: Dict[str, Any] = Field(

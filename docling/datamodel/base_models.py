@@ -67,7 +67,8 @@ class HttpSource(BaseModel):
         dict[str, Any],
         Field(
             description="Additional headers used to fetch the urls, "
-            "e.g. authorization, agent, etc"
+            "e.g. authorization, agent, etc",
+            repr=False,
         ),
     ] = {}
 

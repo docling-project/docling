@@ -11,7 +11,12 @@ from docling.backend.abstract_backend import (
     AbstractDocumentBackend,
     PaginatedDocumentBackend,
 )
-from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    DocumentStream,
+    HttpSource,
+    InputFormat,
+)
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import PipelineOptions
 from docling.document_converter import ConversionError, DocumentConverter, FormatOption
@@ -156,6 +161,31 @@ def test_convert_http_error_status_wout_exception(
     )
     assert result.status == ConversionStatus.FAILURE
     assert result.input.valid is False
+
+
+def test_convert_http_source_error_does_not_log_headers(
+    converter: DocumentConverter, monkeypatch, caplog
+):
+    headers = {"Authorization": "Bearer test-token"}
+    sent_headers = {}
+
+    def fail_to_fetch(source, headers, **kwargs):
+        sent_headers.update(headers)
+        raise ConnectionError("Failed to establish a new connection")
+
+    monkeypatch.setattr(
+        "docling.datamodel.document.resolve_source_to_stream", fail_to_fetch
+    )
+
+    result = converter.convert(
+        HttpSource(url="https://example.com/input.pdf", headers=headers),
+        raises_on_error=False,
+    )
+
+    assert result.status == ConversionStatus.FAILURE
+    assert sent_headers == headers
+    assert "https://example.com/input.pdf" in caplog.text
+    assert "test-token" not in caplog.text
 
 
 def test_convert_all_unreachable_url_does_not_abort_batch(
