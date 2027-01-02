@@ -408,5 +408,11 @@ class LayoutCropVlmModel(BasePageModel):
 
     def __del__(self) -> None:
         engine = self.__dict__.get("engine")
-        if engine is not None:
+        if engine is None:
+            return
+        try:
             engine.cleanup()
+        except Exception as exc:
+            # Module globals such as _log may already be None during interpreter shutdown
+            if _log is not None:
+                _log.warning(f"Error cleaning up layout crop VLM engine: {exc}")
