@@ -311,6 +311,107 @@ def test_stock_plot_keeps_its_series_next_to_the_other_plots(tmp_path: Path):
     assert grid[1][1:] == ["85", "94", "91", "71", "0.126", "0.091"]
 
 
+def _save_bubble_chart_deck(
+    series: list[tuple[str, list[tuple[float, float, float]]]],
+) -> tuple[Any, Any]:
+    """Return a presentation and a bubble chart with titled x and y axes."""
+    from pptx import Presentation
+    from pptx.chart.data import BubbleChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    chart_data = BubbleChartData()
+    for name, points in series:
+        bubble_series = chart_data.add_series(name)
+        for x_value, y_value, size in points:
+            bubble_series.add_data_point(x_value, y_value, size)
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.BUBBLE,
+        Inches(1),
+        Inches(1),
+        Inches(6),
+        Inches(4),
+        chart_data,
+    ).chart
+    chart.has_title = True
+    chart.chart_title.text_frame.text = "Synthetic bubble chart"
+    chart.category_axis.has_title = True
+    chart.category_axis.axis_title.text_frame.text = "X axis"
+    chart.value_axis.has_title = True
+    chart.value_axis.axis_title.text_frame.text = "Y axis"
+    return prs, chart
+
+
+def test_bubble_chart_keeps_x_y_and_size_columns(tmp_path: Path):
+    """Every point keeps its x coordinate, y value and bubble size."""
+    path = tmp_path / "bubble_chart.pptx"
+    prs, _ = _save_bubble_chart_deck(
+        [
+            ("A", [(1, 10, 100), (2, 20, 200), (3, 30, 300)]),
+            ("B", [(4, 40, 400), (5, 50, 500)]),
+        ],
+    )
+    prs.save(path)
+
+    doc = get_converter().convert(path).document
+    pictures = list(doc.pictures)
+    assert len(pictures) == 1
+    picture = pictures[0]
+
+    assert picture.caption_text(doc) == "Synthetic bubble chart"
+    assert _grid(picture) == [
+        ["X axis", "A", "A (size)", "B (X)", "B", "B (size)"],
+        ["1", "10", "100", "4", "40", "400"],
+        ["2", "20", "200", "5", "50", "500"],
+        ["3", "30", "300", "", "", ""],
+    ]
+
+
+def test_bubble_chart_shares_equal_x_values(tmp_path: Path):
+    """Series with the same x values keep one shared coordinate column."""
+    path = tmp_path / "shared_x.pptx"
+    prs, _ = _save_bubble_chart_deck(
+        [
+            ("A", [(1, 10, 100), (2, 20, 200)]),
+            ("B", [(1, 40, 400), (2, 50, 500)]),
+        ],
+    )
+    prs.save(path)
+
+    assert _grid(_only_chart(path)) == [
+        ["X axis", "A", "A (size)", "B", "B (size)"],
+        ["1", "10", "100", "40", "400"],
+        ["2", "20", "200", "50", "500"],
+    ]
+
+
+def test_bubble_series_without_x_cache_does_not_borrow_later_x_values(
+    tmp_path: Path,
+):
+    """A missing first x cache stays blank instead of showing another series' x."""
+    from pptx.oxml.ns import qn
+
+    path = tmp_path / "missing_x.pptx"
+    prs, chart = _save_bubble_chart_deck(
+        [
+            ("A", [(1, 10, 1000), (2, 20, 2000)]),
+            ("B", [(100, 40, 400), (200, 50, 500)]),
+        ],
+    )
+    plot = chart.element.chart.plotArea.find(qn("c:bubbleChart"))
+    first_series = plot.findall(qn("c:ser"))[0]
+    first_series.remove(first_series.find(qn("c:xVal")))
+    prs.save(path)
+
+    assert _grid(_only_chart(path)) == [
+        ["X axis", "A", "A (size)", "B (X)", "B", "B (size)"],
+        ["", "10", "1000", "100", "40", "400"],
+        ["", "20", "2000", "200", "50", "500"],
+    ]
+
+
 @pytest.mark.parametrize(
     ("plot", "label"),
     [
@@ -494,6 +595,36 @@ def _add_value_point(plot: Any, index: int, value: str) -> None:
     num_cache = num_cache.find(qn("c:numCache"))
     point = etree.SubElement(num_cache, qn("c:pt"), idx=str(index))
     etree.SubElement(point, qn("c:v")).text = value
+
+
+def _add_bubble_cache_point(plot: Any, cache: str, index: int, value: str) -> None:
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    num_cache = plot.find(
+        f"{qn('c:ser')}/{qn(f'c:{cache}')}/{qn('c:numRef')}/{qn('c:numCache')}"
+    )
+    assert num_cache is not None
+    point = etree.SubElement(num_cache, qn("c:pt"), idx=str(index))
+    etree.SubElement(point, qn("c:v")).text = value
+
+
+def test_bubble_chart_large_declared_point_counts_add_no_rows(tmp_path: Path):
+    """Large declared counts do not size any of a bubble series' three caches."""
+    from pptx.oxml.ns import qn
+
+    path = tmp_path / "huge_bubble_counts.pptx"
+    prs, chart = _save_bubble_chart_deck([("A", [(1, 10, 100)])])
+    plot = chart.element.chart.plotArea.find(qn("c:bubbleChart"))
+    _set_point_counts(plot, 10**11)
+    for cache, value in (("xVal", "99"), ("yVal", "98"), ("bubbleSize", "97")):
+        _add_bubble_cache_point(plot, cache, 10**9, value)
+    prs.save(path)
+
+    assert _grid(_only_chart(path)) == [
+        ["X axis", "A", "A (size)"],
+        ["1", "10", "100"],
+    ]
 
 
 def test_large_declared_point_count_adds_no_rows(tmp_path: Path):

@@ -2075,6 +2075,31 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         return None
 
     @staticmethod
+    def _x_axis(chart: Any, x_chart: Any) -> Any:
+        """Return the horizontal value axis of an XY plot by its ``c:axId``.
+
+        A bubble plot has two ``c:valAx`` axes. The first ``c:axId`` of the
+        plot names its horizontal axis, as in python-pptx's ``category_axis``
+        property. Matching the id keeps the axes of a secondary plot separate.
+
+        Args:
+            chart: A python-pptx ``Chart`` object.
+            x_chart: The plot element, such as ``c:bubbleChart``.
+
+        Returns:
+            The matching ``c:valAx`` element, or None.
+        """
+        axis_ids = [
+            axis_id.get("val") for axis_id in x_chart.iterchildren(qn("c:axId"))
+        ]
+        if not axis_ids:
+            return None
+        for axis in chart.element.chart.plotArea.xpath("./c:valAx"):
+            if axis_ids[0] in axis.xpath("./c:axId/@val"):
+                return axis
+        return None
+
+    @staticmethod
     def _categories_are_dates(axis: Any, ser: Any) -> bool:
         """Return True when an axis shows its categories as dates.
 
@@ -2147,6 +2172,24 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         count = int(counts[0])
         return {idx: text for idx, text in texts.items() if idx < count}
 
+    def _series_cache_values(self, source: Any, max_rows: int) -> list[str]:
+        """Return one formatted text per cached point of a chart value source.
+
+        Args:
+            source: A ``c:xVal``, ``c:val``, ``c:yVal`` or ``c:bubbleSize``
+                element, or None when the series has no cache.
+            max_rows: The most data rows that the chart table keeps.
+
+        Returns:
+            One value per index, up to the last cached value.
+        """
+        if source is None:
+            return []
+        texts: dict[int, str] = {}
+        for point in source.xpath(".//c:pt"):
+            texts.setdefault(point.idx, self._cell_text(point.value))
+        return chart_points_to_list(self._declared_points(source, texts), max_rows)
+
     def _category_labels(
         self, chart: Any, axis: Any, x_chart: Any, max_rows: int
     ) -> list[str]:
@@ -2199,12 +2242,7 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         """
         is_xy = etree.QName(x_chart).localname in _XY_PLOT_TAGNAMES
         source = ser.find(qn("c:yVal" if is_xy else "c:val"))
-        if source is None:
-            return []
-        texts: dict[int, str] = {}
-        for point in source.xpath(".//c:pt"):
-            texts.setdefault(point.idx, self._cell_text(point.value))
-        return chart_points_to_list(self._declared_points(source, texts), max_rows)
+        return self._series_cache_values(source, max_rows)
 
     def _chart_to_table_data(self, chart: Any, plots: list[Any]) -> Optional[TableData]:
         """Reconstruct a chart's underlying data grid as a TableData.
@@ -2220,6 +2258,13 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
         The categories come from the first plot that has them, and the title of
         that plot's category axis goes in the top-left cell.
 
+        A bubble plot has no categories: each series carries x values in
+        ``c:xVal``, y values in ``c:yVal`` and sizes in ``c:bubbleSize``. The
+        first series' x values head the table under the x-axis title. A series
+        with different x values gets a ``"<name> (X)"`` column immediately
+        before its y column, and every series gets a ``"<name> (size)"``
+        column. Series with the same x values share the first column.
+
         Args:
             chart: A python-pptx ``Chart`` object.
             plots: The chart's plot elements, back-most first.
@@ -2228,14 +2273,26 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
             A TableData, or None if the chart exposes no usable series or no
             populated data row.
         """
-        num_series = sum(len(x_chart.findall(qn("c:ser"))) for x_chart in plots)
-        max_rows = max_chart_data_rows(1 + num_series)
+        num_columns = 1
+        for x_chart in plots:
+            series_count = len(x_chart.findall(qn("c:ser")))
+            if etree.QName(x_chart).localname == "bubbleChart":
+                num_columns += 3 * series_count
+            else:
+                num_columns += series_count
+        max_rows = max_chart_data_rows(num_columns)
         category_levels: list[list[str]] = []
         categories: list[str] = []
         corner = ""
         columns: list[tuple[str, list[str]]] = []
+        first_bubble_series = True
         for x_chart in plots:
-            if not categories and not category_levels:
+            is_bubble = etree.QName(x_chart).localname == "bubbleChart"
+            if is_bubble:
+                if not categories and not category_levels and first_bubble_series:
+                    x_axis = self._x_axis(chart, x_chart)
+                    corner = self._axis_title_text(x_axis) if x_axis is not None else ""
+            elif not categories and not category_levels:
                 axis = self._category_axis(chart, x_chart)
                 ser = x_chart.find(qn("c:ser"))
                 category_levels = read_chart_category_levels(
@@ -2249,6 +2306,27 @@ class MsPowerpointDocumentBackend(DeclarativeDocumentBackend, PaginatedDocumentB
                 names = ser.xpath("./c:tx/c:v/text() | ./c:tx/c:strRef//c:v/text()")
                 name = names[0] if names else ""
                 values = self._series_values(ser, x_chart, max_rows)
+                if is_bubble:
+                    x_values = self._series_cache_values(
+                        ser.find(qn("c:xVal")), max_rows
+                    )
+                    if first_bubble_series and not categories and not category_levels:
+                        categories = x_values
+                    elif x_values != categories:
+                        x_name = f"{name} (X)" if name else "X"
+                        columns.append((x_name, x_values))
+                    first_bubble_series = False
+                    columns.append((name, values))
+                    size_name = f"{name} (size)" if name else "size"
+                    columns.append(
+                        (
+                            size_name,
+                            self._series_cache_values(
+                                ser.find(qn("c:bubbleSize")), max_rows
+                            ),
+                        )
+                    )
+                    continue
                 columns.append((name, values))
 
         if not columns:
