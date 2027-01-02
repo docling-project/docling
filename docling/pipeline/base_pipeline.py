@@ -94,6 +94,10 @@ class BasePipeline(ABC):
         conv_res = ConversionResult(input=in_doc)
         if progress is not None:
             conv_res._progress = progress
+        if self.pipeline_options.document_timeout is not None:
+            conv_res._conversion_deadline = (
+                time.monotonic() + self.pipeline_options.document_timeout
+            )
 
         _log.info(f"Processing document {in_doc.file.name}")
         try:
@@ -181,6 +185,37 @@ class BasePipeline(ABC):
     def _assemble_document(self, conv_res: ConversionResult) -> ConversionResult:
         return conv_res
 
+    def _check_timeout(self, conv_res: ConversionResult, stage_label: str) -> bool:
+        """Return True when the conversion deadline has passed, recording it once."""
+        timeout = self.pipeline_options.document_timeout
+        if timeout is None:
+            return False
+        deadline = conv_res._conversion_deadline
+        if deadline is None:
+            return False
+        now = time.monotonic()
+        if now <= deadline:
+            return False
+        conv_res.status = ConversionStatus.PARTIAL_SUCCESS
+        # Several checks can see the same expired deadline: record it only once.
+        if conv_res.has_timeout_errors():
+            return True
+        elapsed = now - (deadline - timeout)
+        timeout_msg = (
+            f"Document processing timeout during {stage_label}: "
+            f"exceeded {timeout:.3f}s limit after {elapsed:.3f}s."
+        )
+        _log.warning(timeout_msg)
+        conv_res.errors.append(
+            ErrorItem(
+                component_type=DoclingComponentType.PIPELINE,
+                module_name=self.__class__.__name__,
+                error_message=timeout_msg,
+                category=FailureCategory.TIMEOUT,
+            )
+        )
+        return True
+
     def _enrich_document(self, conv_res: ConversionResult) -> ConversionResult:
         if any(
             error.category == FailureCategory.TIMEOUT
@@ -188,17 +223,27 @@ class BasePipeline(ABC):
         ):
             return conv_res
 
+        progress = conv_res._progress
+        timed_out = False
+
         def _prepare_elements(
-            conv_res: ConversionResult, model: GenericEnrichmentModel[Any]
+            conv_res: ConversionResult,
+            model: GenericEnrichmentModel[Any],
+            label: str,
         ) -> Iterable[NodeItem]:
+            nonlocal timed_out
             for doc_element, _level in conv_res.document.iterate_items():
+                if not model.is_processable(doc=conv_res.document, element=doc_element):
+                    continue
+                if self._check_timeout(conv_res, f"enrichment ({label})"):
+                    timed_out = True
+                    return
                 prepared_element = model.prepare_element(
                     conv_res=conv_res, element=doc_element
                 )
                 if prepared_element is not None:
                     yield prepared_element
 
-        progress = conv_res._progress
         with TimeRecorder(conv_res, "doc_enrich", scope=ProfilingScope.DOCUMENT):
             for model in self.enrichment_pipe:
                 step = model.progress_step
@@ -212,9 +257,12 @@ class BasePipeline(ABC):
                 if total_items:
                     progress.enrichment_progress(step, label, 0, total_items)
                 for element_batch in chunkify(
-                    _prepare_elements(conv_res, model),
+                    _prepare_elements(conv_res, model, label),
                     model.elements_batch_size,
                 ):
+                    if self._check_timeout(conv_res, f"enrichment ({label})"):
+                        timed_out = True
+                        break
                     for element in model(
                         doc=conv_res.document, element_batch=element_batch
                     ):  # Must exhaust!
@@ -226,6 +274,11 @@ class BasePipeline(ABC):
                         progress.enrichment_progress(
                             step, label, completed_items, total_items
                         )
+                    if self._check_timeout(conv_res, f"enrichment ({label})"):
+                        timed_out = True
+                        break
+                if timed_out:
+                    break
                 # Items the model could not prepare (e.g. no image) are skipped.
                 if completed_items < total_items:
                     progress.enrichment_progress(step, label, total_items, total_items)

@@ -7,6 +7,7 @@ A stub stands in for the audio and video pipelines, so these tests need no
 speech model. ``test_simple_pipeline_media_asr.py`` runs the real models.
 """
 
+import time
 import zipfile
 from pathlib import Path
 from typing import Optional
@@ -108,13 +109,16 @@ def _convert(
     do_media_conversion: bool = True,
     backend_options: Optional[MsPowerpointBackendOptions] = None,
     keep_media: bool = False,
+    document_timeout: float | None = None,
 ) -> ConversionResult:
     converter = DocumentConverter(
         allowed_formats=[InputFormat.PPTX],
         format_options={
             InputFormat.PPTX: PowerpointFormatOption(
                 pipeline_options=ConvertPipelineOptions(
-                    do_media_conversion=do_media_conversion, keep_media=keep_media
+                    do_media_conversion=do_media_conversion,
+                    keep_media=keep_media,
+                    document_timeout=document_timeout,
                 ),
                 backend_options=backend_options,
             )
@@ -158,6 +162,83 @@ def test_transcript_goes_in_the_track_of_its_media(tmp_path: Path, stub):
     assert transcript.prov[0].charspan == (0, len(_TRANSCRIPT))
     # the media is referenced, not held
     assert track.video is not None and track.video._content is None
+
+
+@pytest.mark.parametrize("another_clip", [False, True])
+def test_document_timeout_during_media_conversion(
+    tmp_path: Path,
+    stub: _StubMediaPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    another_clip: bool,
+) -> None:
+    """Keep the finished transcript, even if the last clip exceeds the deadline."""
+    from pptx.util import Inches
+
+    prs, _, _ = _deck(tmp_path)
+    if another_clip:
+        second = prs.slides.add_slide(prs.slide_layouts[6])
+        clip = tmp_path / "second.mp4"
+        clip.write_bytes(b"another clip")
+        second.shapes.add_movie(
+            str(clip),
+            Inches(1),
+            Inches(2),
+            Inches(4),
+            Inches(2.25),
+            mime_type="video/mp4",
+        )
+    deck = tmp_path / "deck.pptx"
+    prs.save(deck)
+    monkeypatch.setattr(time, "monotonic", lambda: 12.0 if stub.calls else 0.0)
+
+    result = _convert(deck, document_timeout=5.0)
+
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    assert [error.category for error in result.errors] == [FailureCategory.TIMEOUT]
+    assert stub.calls == [("video", "media1.mp4", _MEDIA_BYTES)]
+    doc = result.document
+    [transcript] = _cues(doc, doc.tracks[0])
+    assert transcript.text == _TRANSCRIPT
+    if another_clip:
+        assert doc.tracks[1].children == []
+
+
+@pytest.mark.parametrize("stage", ["load", "setup"])
+def test_document_timeout_before_media_conversion(
+    tmp_path: Path,
+    stub: _StubMediaPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+) -> None:
+    from docling.backend.mspowerpoint_backend import MsPowerpointDocumentBackend
+
+    prs, _, _ = _deck(tmp_path)
+    deck = tmp_path / "deck.pptx"
+    prs.save(deck)
+    now = 0.0
+
+    def load_media(self, location: str) -> bytes:
+        nonlocal now
+        if stage == "load":
+            now += 6.0
+        return _MEDIA_BYTES
+
+    def get_pipeline(self, kind: str) -> _StubMediaPipeline:
+        nonlocal now
+        assert stage == "setup"
+        now += 6.0
+        return stub
+
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    monkeypatch.setattr(MsPowerpointDocumentBackend, "load_media", load_media)
+    monkeypatch.setattr(SimplePipeline, "_get_media_pipeline", get_pipeline)
+
+    result = _convert(deck, document_timeout=5.0)
+
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    assert [error.category for error in result.errors] == [FailureCategory.TIMEOUT]
+    assert stub.calls == []
+    assert "Slide with media" in result.document.export_to_markdown()
 
 
 def test_media_of_a_hidden_shape_stays_hidden(tmp_path: Path, stub):

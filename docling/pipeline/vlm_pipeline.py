@@ -287,7 +287,13 @@ class VlmPipeline(PaginatedPipeline):
         )
         assert isinstance(page_iterator, Generator)
         page_batch: list[Page] = []
-        started_at = time.monotonic()
+        timeout = self.pipeline_options.document_timeout
+        if timeout is not None and conv_res._conversion_deadline is not None:
+            started_at = conv_res._conversion_deadline - timeout
+        else:
+            started_at = time.monotonic()
+            if timeout is not None:
+                conv_res._conversion_deadline = started_at + timeout
 
         try:
             for page_backend in page_iterator:
@@ -435,6 +441,10 @@ class VlmPipeline(PaginatedPipeline):
         processed_pages: int,
         total_pages: int,
     ) -> bool:
+        if any(error.category == FailureCategory.TIMEOUT for error in conv_res.errors):
+            conv_res.status = ConversionStatus.PARTIAL_SUCCESS
+            return True
+
         timeout = self.pipeline_options.document_timeout
         if timeout is None or elapsed <= timeout:
             return False

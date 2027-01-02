@@ -960,17 +960,19 @@ class StandardPdfPipeline(ConvertPipeline):
 
         proc = ProcessingResult(total_expected=total_pages)
         batch_size: int = 32  # drain chunk
-        start_time = time.monotonic()
-        if self.pipeline_options.document_timeout is not None:
-            # Absolute deadline for the whole conversion, so that stages
-            # running after the page loop (e.g. reading-order separator
-            # extraction in _assemble_document) can bound their own work.
-            # Kept on the conversion result because one pipeline instance is
-            # shared by every conversion made through the same
-            # DocumentConverter.
-            conv_res._conversion_deadline = (
-                start_time + self.pipeline_options.document_timeout
-            )
+        timeout = self.pipeline_options.document_timeout
+        if timeout is not None and conv_res._conversion_deadline is not None:
+            start_time = conv_res._conversion_deadline - timeout
+        else:
+            start_time = time.monotonic()
+            if timeout is not None:
+                # Absolute deadline for the whole conversion, so that stages
+                # running after the page loop (e.g. reading-order separator
+                # extraction in _assemble_document and enrichment in
+                # _enrich_document) can bound their own work. Kept on the
+                # conversion result because one pipeline instance is shared by
+                # every conversion made through the same DocumentConverter.
+                conv_res._conversion_deadline = start_time + timeout
         timeout_exceeded = False
         producer_error: list[Exception] = []
         # Keeps preprocessing from rendering pages far ahead of the models (#4705)
