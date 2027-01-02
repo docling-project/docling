@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
-from typing import Final, Optional, Union
+from typing import Final, Optional, TypeVar, Union
 
 from docling_core.types.doc import (
     ContentLayer,
@@ -76,6 +76,15 @@ _TABLE_COLS_ATTR_RE: Final = re.compile(
     r"""[\[,]\s*cols\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\]\s]+))"""
 )
 _COLUMN_SPEC_REPEAT_RE: Final = re.compile(r"(\d+)\*")
+# The header row options of a table: the "%header" and "%noheader" shorthand
+# in the first positional attribute, e.g. "[%header,cols=2]", and the named
+# "options" (or "opts") attribute, e.g. '[options="header"]'.
+_TABLE_HEADER_SHORTHAND_RE: Final = re.compile(r"^\[[\w.#%-]*%(no)?header(?=[%#.,\]])")
+_TABLE_OPTIONS_ATTR_RE: Final = re.compile(
+    r"""[\[,]\s*(?:options|opts)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\]\s]+))"""
+)
+
+_T = TypeVar("_T")
 
 # Cell format specifier that may precede a "|" delimiter, e.g. "^.^h" in
 # "^.^h|Header": span (3*, 2+, .2+, 2.3+), alignment (<, ^, >, .^), style
@@ -306,6 +315,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         next_list_numbers: dict[str, int] = {}
         pending_table_cols: int | None = None
         table_cols: int | None = None
+        # The header row option of the next table (None: not set), and the
+        # first two lines inside the open table, for the implicit header row.
+        pending_table_header: bool | None = None
+        table_header: bool | None = None
+        table_head_lines: list[str] = []
 
         parents: dict[int, Union[GroupItem, None]] = {}
         indents: dict[int, Union[GroupItem, None]] = {}
@@ -335,6 +349,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             line = block
             stripped_line = line.strip()
+            self._note_table_head_line(
+                table_head_lines, stripped_line, in_delimited_table
+            )
             # A line right below a list item is more of its text, not a paragraph.
             item_text_open = item_text_open and self._wrap_item(last_list_item, line)
             if item_text_open or (
@@ -362,6 +379,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 pending_table_cols = (
                     self._table_column_count(stripped_line) or pending_table_cols
                 )
+                pending_table_header = self._table_header_option(
+                    stripped_line, pending_table_header
+                )
                 continue
 
             list_start, pending_list_start = self._take_list_start(
@@ -369,6 +389,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             )
             block_table_cols, pending_table_cols = self._take_list_start(
                 line, pending_table_cols
+            )
+            block_table_header, pending_table_header = self._take_list_start(
+                line, pending_table_header
             )
 
             # Title
@@ -486,6 +509,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         caption_data,
                         self._get_current_parent(parents),
                         table_cols,
+                        self._has_header_row(
+                            table_header, table_head_lines, in_delimited_table
+                        ),
                     )
                     caption_data = []
                     in_table = False
@@ -496,6 +522,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     in_table = True
                     in_delimited_table = True
                     table_cols = block_table_cols
+                    table_header = block_table_header
+                    table_head_lines = []
 
             elif self._is_table_line(line):  # within a table
                 in_table = True
@@ -563,6 +591,9 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 caption_data,
                 self._get_current_parent(parents),
                 table_cols,
+                self._has_header_row(
+                    table_header, table_head_lines, in_delimited_table
+                ),
             )
         elif caption_data:
             # A block title never followed by a floating element must still
@@ -999,8 +1030,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @classmethod
     def _take_list_start(
-        cls, line: str, pending_list_start: int | None
-    ) -> tuple[int | None, int | None]:
+        cls, line: str, pending_list_start: _T | None
+    ) -> tuple[_T | None, _T | None]:
         """Return the list start that applies to this line, and the one to keep.
 
         Block attributes apply to the next block, past blank lines and its
@@ -1381,6 +1412,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         caption_data: list[str],
         parent: NodeItem | None,
         num_cols: int | None = None,
+        header_row: bool = True,
     ) -> None:
         if not table_data:
             return
@@ -1392,8 +1424,65 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 text=text, label=DocItemLabel.CAPTION, hyperlink=hyperlink
             )
 
-        data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols)
+        data = AsciiDocBackend._populate_table_as_grid(table_data, num_cols, header_row)
         doc.add_table(data=data, parent=parent, caption=caption)
+
+    @staticmethod
+    def _table_header_option(attribute_line: str, pending: bool | None) -> bool | None:
+        """Read the header row option of a table attribute line.
+
+        Returns:
+            True for "header", False for "noheader", else ``pending``.
+        """
+        shorthand = _TABLE_HEADER_SHORTHAND_RE.match(attribute_line)
+        if shorthand is not None:
+            return shorthand.group(1) is None
+        named = _TABLE_OPTIONS_ATTR_RE.search(attribute_line)
+        if named is None:
+            return pending
+        value = next(group for group in named.groups() if group is not None)
+        options = {option.strip() for option in value.split(",")}
+        if "header" in options:
+            return True
+        if "noheader" in options:
+            return False
+        return pending
+
+    @staticmethod
+    def _note_table_head_line(
+        head_lines: list[str], stripped_line: str, in_delimited_table: bool
+    ) -> None:
+        """Keep the lines inside a delimited table that decide its header row.
+
+        These are the first two lines and, after a blank second line, the
+        first line that is not blank.
+        """
+        if not in_delimited_table or stripped_line == "|===":
+            return
+        if len(head_lines) < 2:
+            head_lines.append(stripped_line)
+        elif len(head_lines) == 2 and head_lines[1] == "" and stripped_line:
+            head_lines.append(stripped_line)
+
+    @staticmethod
+    def _has_header_row(
+        header_option: bool | None, head_lines: list[str], delimited: bool
+    ) -> bool:
+        """Decide whether the first row of a table is a header row.
+
+        The "header" or "noheader" option decides. Without one, Asciidoctor
+        makes the first row a header row when the first line inside the
+        table is not empty and the second line is empty, unless the line
+        after the blank lines continues a cell instead of opening one. A table
+        without "|===" delimiters keeps its first row as the header row.
+        """
+        if not delimited:
+            return True
+        if header_option is not None:
+            return header_option
+        if len(head_lines) < 2 or head_lines[0] == "" or head_lines[1] != "":
+            return False
+        return len(head_lines) == 2 or AsciiDocBackend._is_table_line(head_lines[2])
 
     @staticmethod
     def _table_column_count(attribute_line: str) -> int | None:
@@ -1484,12 +1573,14 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         cls,
         table_data: list[list[_TableCellSource]],
         num_cols: int | None = None,
+        header_row: bool = True,
     ) -> TableData:
         """Place each cell on the grid, with its spans.
 
         A cell takes the first column of its row that no cell to its left and
         no rowspan from a row above already covers. A rowspan is cut at the
-        last row of the table, and a colspan at its last column.
+        last row of the table, and a colspan at its last column. The cells of
+        the first row are column headers only when ``header_row`` is set.
         """
         rows = cls._group_table_rows(table_data, num_cols)
         num_rows = len(rows)
@@ -1517,7 +1608,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                         end_row_offset_idx=row_idx + row_span,
                         start_col_offset_idx=col_idx,
                         end_col_offset_idx=col_idx + col_span,
-                        column_header=row_idx == 0,
+                        column_header=header_row and row_idx == 0,
                         row_header=False,
                     )
                 )

@@ -278,6 +278,53 @@ def test_blank_line_inside_table_does_not_split_it() -> None:
         assert table.caption_text(doc) == "Formats"
 
 
+@pytest.mark.parametrize(
+    "src, header_row",
+    [
+        # No option and no blank line after the first line: no header row.
+        (b"|===\n|Ann |30\n|Bob |40\n|===\n", False),
+        # A blank line after the first line: an implicit header row.
+        (b"|===\n|Name |Age\n\n|Eve |70\n|===\n", True),
+        # The first line is blank, so it is not an implicit header row.
+        (b"|===\n\n|Ann |30\n\n|Bob |40\n|===\n", False),
+        # The line after the blank line continues the first cell, so the first
+        # row does not end at the first line: not an implicit header row.
+        (b"|===\n|Ann\n\nLee |30\n|Bob |40\n|===\n", False),
+        # The header option, in shorthand and named form.
+        (b"[%header]\n|===\n|Name |Age\n|Eve |70\n|===\n", True),
+        (b'[%autowidth%header,cols="1,1"]\n|===\n|Name |Age\n|Eve |70\n|===\n', True),
+        (b'[cols="1,1",options="header"]\n|===\n|Name |Age\n|Eve |70\n|===\n', True),
+        (b"[opts=header]\n.Ages\n|===\n|Name |Age\n|Eve |70\n|===\n", True),
+        # The noheader option, also over an implicit header row.
+        (b"[%noheader]\n|===\n|Ann |30\n|Bob |40\n|===\n", False),
+        (b'[options="noheader"]\n|===\n|Ann |30\n\n|Bob |40\n|===\n', False),
+    ],
+)
+def test_first_table_row_is_a_header_only_when_asciidoctor_makes_it_one(
+    src: bytes, header_row: bool
+) -> None:
+    # Asciidoctor makes the first row a header row only with the "header"
+    # option, or when the first line inside the table is followed by a blank
+    # line; "noheader" turns it off. The first row was always a header row,
+    # so data such as "Ann | 30" became column names.
+    doc = _convert_adoc(src)
+    assert len(doc.tables) == 1
+    cells = doc.tables[0].data.table_cells
+    first_row = [cell for cell in cells if cell.start_row_offset_idx == 0]
+    assert [cell.column_header for cell in first_row] == [header_row, header_row]
+    assert not any(cell.column_header for cell in cells if cell.start_row_offset_idx)
+
+
+def test_header_option_applies_only_to_its_table() -> None:
+    doc = _convert_adoc(
+        b"[%header]\n|===\n|Name |Age\n|Eve |70\n|===\n\n|===\n|Ann |30\n|Bob |40\n|===\n"
+    )
+    assert [
+        [cell.column_header for cell in table.data.table_cells][:2]
+        for table in doc.tables
+    ] == [[True, True], [False, False]]
+
+
 def test_wrapped_cell_text_stays_in_its_cell() -> None:
     # A line without a leading "|" inside a table continues the cell above it.
     # It used to end the table: the line was dropped and the rows after it
