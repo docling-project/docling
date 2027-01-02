@@ -380,6 +380,12 @@ options = TesseractCliOcrOptions(lang=["eng"], embed_render_dpi=False)
 docling convert --ocr-engine tesseract --ocr-lang eng --ocr-option embed_render_dpi=false scan.pdf
 ```
 
+### Tesseract CLI time limit
+
+Docling stops a `tesseract` call that takes more than 300 seconds. The page stays in the
+document, but its text can be incomplete: the conversion status is `PARTIAL_SUCCESS`, and
+`ConversionResult.errors` gives the page number.
+
 ## OcrMac
 
 The engine's own vocabulary, in its own codes, is listed in
