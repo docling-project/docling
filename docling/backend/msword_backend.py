@@ -241,6 +241,10 @@ _VISIBLE_NUMBERING_FORMATS: Final[frozenset[str]] = frozenset(
         "japaneseCounting",
         "decimalFullWidth",
         "decimalEnclosedCircle",
+        "taiwaneseCounting",
+        "taiwaneseCountingThousand",
+        "taiwaneseDigital",
+        "ideographLegalTraditional",
     }
 )
 """OOXML numFmt values that produce visible list/heading markers."""
@@ -420,6 +424,7 @@ def _int_to_roman_marker(value: int) -> str:
 # (macOS) for a probe document, as noted on each helper.
 _CJK_DIGITS: Final[str] = "一二三四五六七八九"
 _CHINESE_LEGAL_DIGITS: Final[str] = "壹贰叁肆伍陆柒捌玖"
+_TRADITIONAL_LEGAL_DIGITS: Final[str] = "壹貳參肆伍陸柒捌玖"
 _CHINESE_COUNTING_POSITIONAL_DIGITS: Final[str] = "\u25cb" + _CJK_DIGITS
 _IDEOGRAPH_DIGITAL_DIGITS: Final[str] = "\u3007" + _CJK_DIGITS
 _FULLWIDTH_DIGITS: Final[str] = "".join(chr(0xFF10 + digit) for digit in range(10))
@@ -502,7 +507,9 @@ def _int_to_chinese_counting_marker(value: int) -> str:
     return text
 
 
-def _int_to_chinese_counting_thousand_marker(value: int) -> str:
+def _int_to_chinese_counting_thousand_marker(
+    value: int, myriad: str = "万", zero: str = "\u3007"
+) -> str:
     """Render chineseCountingThousand the way Word does.
 
     Word writes 10-19 as 十 ... 十九 and every other ten with its digit
@@ -510,11 +517,12 @@ def _int_to_chinese_counting_thousand_marker(value: int) -> str:
     (101 -> 一百〇一). The ECMA-376 text lists U+96F6 as the zero and its
     example shows 一十 for 10; Word's output is used here because it is what
     document authors see. Values from 1,000,000 render empty, as in Word.
+    taiwaneseCountingThousand passes its own ``myriad`` and ``zero``.
     """
     if value < 0:
         return str(value)
     if value == 0:
-        return "\u3007"
+        return zero
     if value >= _CJK_GROUPED_NUMBER_LIMIT:
         return ""
     if 10 <= value <= 19:
@@ -523,17 +531,20 @@ def _int_to_chinese_counting_thousand_marker(value: int) -> str:
         value,
         digits=_CJK_DIGITS,
         units=("", "十", "百", "千"),
-        myriad="万",
-        zero="\u3007",
+        myriad=myriad,
+        zero=zero,
     )
 
 
-def _int_to_chinese_legal_marker(value: int) -> str:
+def _int_to_chinese_legal_marker(
+    value: int, digits: str = _CHINESE_LEGAL_DIGITS
+) -> str:
     """Render chineseLegalSimplified (壹, 贰, ..., 壹拾, 壹佰零壹).
 
     Digits and units follow ECMA-376; 10 keeps its leading 壹. Ten thousand is
     U+842C as rendered by Word ([MS-OI29500] 2.1.548 q), not the U+4E07 of the
     standard. Values from 1,000,000 render empty, as in Word.
+    ideographLegalTraditional passes its own ``digits``.
     """
     if value < 0:
         return str(value)
@@ -543,7 +554,7 @@ def _int_to_chinese_legal_marker(value: int) -> str:
         return ""
     return _int_to_chinese_grouped_marker(
         value,
-        digits=_CHINESE_LEGAL_DIGITS,
+        digits=digits,
         units=("", "拾", "佰", "仟"),
         myriad="萬",
         zero="零",
@@ -613,6 +624,16 @@ _CJK_ENUM_FORMATTERS: Final[dict[str, Callable[[int], str]]] = {
     ),
     "decimalEnclosedCircle": lambda value: _int_to_sequence_marker(
         value, _ENCLOSED_CIRCLE_NUMBERS
+    ),
+    "taiwaneseCounting": _int_to_chinese_counting_marker,
+    "taiwaneseCountingThousand": lambda value: _int_to_chinese_counting_thousand_marker(
+        value, myriad="萬", zero="零"
+    ),
+    "taiwaneseDigital": lambda value: _int_to_positional_marker(
+        value, _CHINESE_COUNTING_POSITIONAL_DIGITS
+    ),
+    "ideographLegalTraditional": lambda value: _int_to_chinese_legal_marker(
+        value, _TRADITIONAL_LEGAL_DIGITS
     ),
 }
 """East Asian ``w:numFmt`` values mapped to their counter renderers."""

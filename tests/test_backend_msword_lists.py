@@ -422,6 +422,86 @@ _EAST_ASIAN_MARKERS: dict[str, tuple[str, ...]] = {
         "壹萬零伍",
         "壹拾萬",
     ),
+    # As chineseCounting, with U+25CB as the zero.
+    "taiwaneseCounting": (
+        "一",
+        "九",
+        "十",
+        "十一",
+        "十九",
+        "二十",
+        "二十一",
+        "九十九",
+        "一\u25cb\u25cb",
+        "一\u25cb一",
+        "一一\u25cb",
+        "九九九",
+        "一\u25cb\u25cb\u25cb",
+        "一\u25cb\u25cb一",
+        "一\u25cb\u25cb\u25cb\u25cb",
+        "一\u25cb\u25cb\u25cb五",
+        "一\u25cb\u25cb\u25cb\u25cb\u25cb",
+    ),
+    # As chineseCountingThousand, with 零 as the zero and 萬 for ten thousand.
+    "taiwaneseCountingThousand": (
+        "一",
+        "九",
+        "十",
+        "十一",
+        "十九",
+        "二十",
+        "二十一",
+        "九十九",
+        "一百",
+        "一百零一",
+        "一百一十",
+        "九百九十九",
+        "一千",
+        "一千零一",
+        "一萬",
+        "一萬零五",
+        "一十萬",
+    ),
+    # Digit substitution with U+25CB.
+    "taiwaneseDigital": (
+        "一",
+        "九",
+        "一\u25cb",
+        "一一",
+        "一九",
+        "二\u25cb",
+        "二一",
+        "九九",
+        "一\u25cb\u25cb",
+        "一\u25cb一",
+        "一一\u25cb",
+        "九九九",
+        "一\u25cb\u25cb\u25cb",
+        "一\u25cb\u25cb一",
+        "一\u25cb\u25cb\u25cb\u25cb",
+        "一\u25cb\u25cb\u25cb五",
+        "一\u25cb\u25cb\u25cb\u25cb\u25cb",
+    ),
+    # As chineseLegalSimplified, with the traditional digits.
+    "ideographLegalTraditional": (
+        "壹",
+        "玖",
+        "壹拾",
+        "壹拾壹",
+        "壹拾玖",
+        "貳拾",
+        "貳拾壹",
+        "玖拾玖",
+        "壹佰",
+        "壹佰零壹",
+        "壹佰壹拾",
+        "玖佰玖拾玖",
+        "壹仟",
+        "壹仟零壹",
+        "壹萬",
+        "壹萬零伍",
+        "壹拾萬",
+    ),
     # No zero inside a number; 一 omitted before 十, 百 and a leading 千, kept
     # as 一万 and as 一千 after a 万 group (Word renders; ECMA-376 shows only
     # the pattern to 二十一).
@@ -575,6 +655,17 @@ _EXTRA_EAST_ASIAN_CASES: list[tuple[str, int, str]] = [
     ("chineseLegalSimplified", 1000000, ""),
     ("japaneseCounting", 1000000, ""),
     ("chineseCounting", 1000000, "一\u25cb\u25cb\u25cb\u25cb\u25cb\u25cb"),
+    # Taiwanese formats.
+    ("taiwaneseCounting", 0, "\u25cb"),
+    ("taiwaneseCountingThousand", 0, "零"),
+    ("taiwaneseDigital", 0, "\u25cb"),
+    ("ideographLegalTraditional", 0, "零"),
+    ("taiwaneseCounting", 1234, "一二三四"),
+    ("taiwaneseCountingThousand", 12345, "一萬二千三百四十五"),
+    ("ideographLegalTraditional", 1234, "壹仟貳佰參拾肆"),
+    ("ideographLegalTraditional", 5678, "伍仟陸佰柒拾捌"),
+    ("taiwaneseCountingThousand", 1000000, ""),
+    ("ideographLegalTraditional", 1000000, ""),
 ]
 
 
@@ -652,6 +743,16 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
     add_numbering("600", "601", [("chineseLegalSimplified", "%1、", 1)])
     add_numbering("700", "701", [("ideographTraditional", "%1.", 1)])
     add_numbering("800", "801", [("japaneseCounting", "%1", 100)])
+    # Taiwanese regulations number points with 一、 and sub-points in parentheses.
+    add_numbering(
+        "900",
+        "901",
+        [
+            ("taiwaneseCountingThousand", "%1、", 10),
+            ("taiwaneseCountingThousand", "\uff08%2\uff09", 1),
+        ],
+    )
+    add_numbering("1000", "1001", [("ideographLegalTraditional", "%1、", 2)])
 
     def add_item(text: str, num_id: str, ilvl_val: int = 0):
         paragraph = doc.add_paragraph(text, style="List Paragraph")
@@ -675,6 +776,11 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
     add_item("legal two", "601")
     add_item("stem one", "701")
     add_item("japanese hundred", "801")
+    add_item("taiwanese ten", "901", 0)
+    add_item("taiwanese sub one", "901", 1)
+    add_item("taiwanese sub two", "901", 1)
+    add_item("taiwanese eleven", "901", 0)
+    add_item("traditional legal two", "1001")
 
     docx_path = tmp_path / "east_asian_num_fmt_markers.docx"
     doc.save(str(docx_path))
@@ -704,6 +810,11 @@ def test_list_markers_follow_east_asian_num_fmt_end_to_end(tmp_path):
         ("legal two", "贰、", True),
         ("stem one", "甲.", True),
         ("japanese hundred", "百", True),
+        ("taiwanese ten", "十、", True),
+        ("taiwanese sub one", "\uff08一\uff09", True),
+        ("taiwanese sub two", "\uff08二\uff09", True),
+        ("taiwanese eleven", "十一、", True),
+        ("traditional legal two", "貳、", True),
     ]
 
 
