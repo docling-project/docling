@@ -1388,6 +1388,9 @@ PictureDescriptionVlmEngineOptions.register_preset(stage_model_specs.PICTURE_DES
 # Register CodeFormula presets
 CodeFormulaVlmOptions.register_preset(stage_model_specs.CODE_FORMULA_CODEFORMULAV2)
 CodeFormulaVlmOptions.register_preset(stage_model_specs.CODE_FORMULA_GRANITE_DOCLING)
+CodeFormulaVlmOptions.register_preset(
+    stage_model_specs.CODE_FORMULA_GRANITE_DOCLING_V2_500M
+)
 
 # =============================================================================
 # MODULE-LEVEL DEFAULTS FOR NEW PRESET SYSTEM

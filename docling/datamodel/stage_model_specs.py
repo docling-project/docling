@@ -2140,6 +2140,22 @@ CODE_FORMULA_GRANITE_DOCLING = StageModelPreset(
     default_engine_type=VlmEngineType.AUTO_INLINE,
 )
 
+CODE_FORMULA_GRANITE_DOCLING_V2_500M = StageModelPreset(
+    preset_id="granite_docling_v2_500m",
+    name="Granite-Docling-v2-500M-Formula",
+    description=(
+        "IBM Granite Docling v2 500M doclang model for formula extraction "
+        "(494M parameters). Formulas only: a code crop keeps its extracted text."
+    ),
+    model_spec=VlmModelSpec(
+        **GRANITE_DOCLING_V2_500M_MODEL_SPEC_BASE,
+        prompt="",
+        response_format=ResponseFormat.DOCLANG,
+    ),
+    scale=2.0,
+    default_engine_type=VlmEngineType.AUTO_INLINE,
+)
+
 # -----------------------------------------------------------------------------
 # CHANDRA / DOTS VLM_CONVERT PRESETS
 # -----------------------------------------------------------------------------

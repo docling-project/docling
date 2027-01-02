@@ -7,6 +7,7 @@ This module provides a runtime-agnostic code and formula extraction stage that c
 any VLM runtime (Transformers, MLX, API, etc.) through the unified runtime interface.
 """
 
+import html
 import logging
 import re
 from collections.abc import Iterable
@@ -27,6 +28,7 @@ from PIL import Image
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import ItemAndImageEnrichmentElement
 from docling.datamodel.pipeline_options import CodeFormulaVlmOptions
+from docling.datamodel.pipeline_options_vlm_model import ResponseFormat
 from docling.datamodel.progress import EnrichmentStep
 from docling.models.base_model import BaseItemAndImageEnrichmentModel
 from docling.models.inference_engines.vlm import (
@@ -186,6 +188,26 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
         else:
             return input_string, None
 
+    @staticmethod
+    def _parse_doclang(text: str, label: str) -> Optional[str]:
+        """The content of a DocLang reply's single ``<formula>`` or ``<code>`` element.
+
+        DocLang models (Granite Docling v2) answer a crop with a whole document,
+        for example ``<doclang><formula><location value="0"/>...LaTeX...</formula>
+        </doclang>``, the content as XML text or in a CDATA section. Returns None
+        when the reply holds no element of the expected kind (the model read the
+        crop as text, a table or a figure), so the caller keeps the text it has.
+        """
+        match = re.search(
+            rf"<{label}\b[^>]*>(.*?)(?:</{label}>|</doclang>|$)", text, flags=re.DOTALL
+        )
+        if match is None:
+            return None
+        content = re.sub(r"<location\b[^>]*/>", "", match.group(1)).strip()
+        cdata = re.fullmatch(r"<!\[CDATA\[(.*?)\]\]>", content, flags=re.DOTALL)
+        content = cdata.group(1) if cdata else html.unescape(content)
+        return content.strip() or None
+
     def _get_code_language_enum(self, value: Optional[str]) -> CodeLanguageLabel:
         """Convert a string to a CodeLanguageLabel enum member.
 
@@ -298,6 +320,14 @@ class CodeFormulaVlmModel(BaseItemAndImageEnrichmentModel):
             _log.error(f"Error processing code/formula batch: {e}")
             # Keep the text the backend already extracted instead of erasing it.
             yield from elements
+            return
+
+        if self.options.model_spec.response_format == ResponseFormat.DOCLANG:
+            for item, output_text, label in zip(elements, outputs, labels):
+                content = self._parse_doclang(output_text, label)
+                if content is not None:
+                    item.text = content
+                yield item
             return
 
         # Post-process outputs
