@@ -1426,6 +1426,28 @@ def test_block_title_blank_line_separates_paragraphs() -> None:
     assert "Body text." in texts
 
 
+@pytest.mark.parametrize(
+    ("block", "label"),
+    [
+        (b"|===\n|Name |Age\n|Ada |36\n|===", DocItemLabel.TABLE),
+        (b"image::map.png[]", DocItemLabel.PICTURE),
+    ],
+)
+def test_floating_block_keeps_the_paragraphs_on_either_side(
+    block: bytes, label: DocItemLabel
+) -> None:
+    doc = _convert_adoc(b"Before.\n" + block + b"\nAfter.\n")
+
+    assert [item.label for item, _ in doc.iterate_items()] == [
+        DocItemLabel.PARAGRAPH,
+        label,
+        DocItemLabel.PARAGRAPH,
+    ]
+    assert [item.text for item in doc.texts] == ["Before.", "After."]
+    markdown = doc.export_to_markdown()
+    assert markdown.startswith("Before.") and markdown.endswith("After.")
+
+
 def test_text_before_block_title_is_not_merged_with_text_after() -> None:
     # Plain text followed by a block title and more text on the next line:
     # the pre-title paragraph must be emitted before the title, not merged
