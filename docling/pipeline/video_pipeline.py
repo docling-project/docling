@@ -45,6 +45,7 @@ from docling.pipeline.asr_transcriber import (
     _AsrModelFactory,
     _keep_media,
     _merge_into_sentences,
+    _stream_to_temp_file,
 )
 from docling.pipeline.base_pipeline import BasePipeline
 from docling.utils.profiling import ProfilingScope, TimeRecorder
@@ -183,9 +184,7 @@ class VideoPipeline(BasePipeline):
 
         if isinstance(path_or_stream, BytesIO):
             suffix = Path(conv_res.input.file.name).suffix or ".mp4"
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
-                f.write(path_or_stream.getvalue())
-                temp_video = Path(f.name)
+            temp_video = _stream_to_temp_file(path_or_stream, suffix)
             video_path = temp_video
         elif isinstance(path_or_stream, Path):
             video_path = path_or_stream
