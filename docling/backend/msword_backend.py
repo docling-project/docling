@@ -2387,24 +2387,21 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         In OOXML, outlineLvl is 0-indexed: 0-8 are heading levels 1-9 and 9 is
         the "body text" sentinel. This method returns the 1-indexed value
         (outlineLvl + 1), so heading levels are 1-9 and body text is 10.
+
+        A style that does not set it inherits it through ``basedOn``, as in
+        Word: a custom style based on Heading 2 is at level 2.
         """
-        if style is None:
-            return None
-
-        style_elem = style.element
-        if style_elem is None:
-            return None
-
-        # Look for outlineLvl in the style's paragraph properties
-        outline_elem = style_elem.find(f".//{_W_NS_CLARK}outlineLvl")
-        if outline_elem is not None:
-            val = outline_elem.get(f"{_W_NS_CLARK}val")
-            if val is not None:
-                try:
-                    # Convert 0-indexed outlineLvl to 1-indexed heading level
-                    return int(val) + 1
-                except ValueError:
-                    pass
+        for chain_style in self._get_style_chain(style):
+            outline_elem = chain_style.element.find(f".//{_W_NS_CLARK}outlineLvl")
+            if outline_elem is not None:
+                val = outline_elem.get(f"{_W_NS_CLARK}val")
+                if val is not None:
+                    try:
+                        # Convert 0-indexed outlineLvl to 1-indexed heading level
+                        return int(val) + 1
+                    except ValueError:
+                        pass
+                return None
         return None
 
     def _get_heading_and_level(self, style_label: str) -> tuple[str, int | None]:
