@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -900,7 +901,9 @@ class MacroHandlerMixin:
                                     ) from _PYPDFIUM2_IMPORT_ERROR
                                 with (
                                     pypdfium2_lock,
-                                    pypdfium2.PdfDocument(img_full_path) as pdf,
+                                    closing(
+                                        pypdfium2.PdfDocument(img_full_path)
+                                    ) as pdf,
                                 ):
                                     bitmap = pdf[0].render(scale=2)
                                     pil_image = bitmap.to_pil().copy()

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from docling_core.types.doc.document import ImageRef
@@ -354,7 +355,7 @@ class TectonicEngine(RenderEngine):
             try:
                 import pypdfium2 as pdfium
 
-                with pypdfium2_lock, pdfium.PdfDocument(pdf_file) as pdf:
+                with pypdfium2_lock, closing(pdfium.PdfDocument(pdf_file)) as pdf:
                     bitmap = pdf[0].render(scale=300 / 72)
                     pil_image = bitmap.to_pil().copy()
                     bitmap.close()
