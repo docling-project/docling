@@ -664,7 +664,8 @@ class ReadingOrderModel:
 
             assert size is not None, "Page size is not initialized."
 
-            out_doc.add_page(page_no=page_no, size=size)
+            page_item = out_doc.add_page(page_no=page_no, size=size)
+            page_item.ocr_orientation = page.predictions.ocr_orientation
 
         skippable_cids = {
             cid
