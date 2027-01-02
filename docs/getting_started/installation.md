@@ -84,6 +84,9 @@ The following table summarizes the extras available in the `docling` package. Th
 | `ocrmac` | Installs the OcrMac OCR engine. |
 | `htmlrender` | Installs dependencies for HTML page rendering in the HTML backend. |
 | `rapidocr` | Installs the [RapidOCR](https://github.com/RapidAI/RapidOCR) OCR engine with [onnxruntime](https://github.com/microsoft/onnxruntime/) backend. |
+| `onnxruntime` | Installs [onnxruntime](https://github.com/microsoft/onnxruntime/) for running models on ONNX Runtime. |
+| `remote-serving` | Installs the Triton gRPC client for running models on a remote inference server. |
+| `xbrl` | Installs Arelle for XBRL financial reports. See [Supported formats](../usage/supported_formats.md). |
 
 For Nemotron OCR, install `docling-slim[feat-ocr-nemotron]` alongside `docling` as shown below.
 
