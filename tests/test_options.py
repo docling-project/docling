@@ -35,11 +35,13 @@ from docling.document_converter import (
     DocumentConverter,
     PdfFormatOption,
 )
+from docling.exceptions import AcceleratorDeviceNotAvailableError
 from docling.models.factories import get_ocr_factory
 from docling.models.stages.ocr.easyocr_model import EasyOcrModel
 from docling.models.stages.ocr.nemotron_ocr_model import NemotronOcrModel
 from docling.models.stages.ocr.tesseract_ocr_cli_model import TesseractOcrCliModel
 from docling.pipeline.legacy_standard_pdf_pipeline import LegacyStandardPdfPipeline
+from docling.utils.accelerator_utils import decide_device
 
 
 @pytest.fixture
@@ -75,12 +77,14 @@ def test_accelerator_options():
     ao2 = AcceleratorOptions(num_threads=2, device=AcceleratorDevice.MPS)
     ao3 = AcceleratorOptions(num_threads=3, device=AcceleratorDevice.CUDA)
     ao4 = AcceleratorOptions(num_threads=4, device=AcceleratorDevice.XPU)
+    ao_vulkan = AcceleratorOptions(device=AcceleratorDevice.VULKAN)
     assert ao2.num_threads == 2
     assert ao2.device == AcceleratorDevice.MPS
     assert ao3.num_threads == 3
     assert ao3.device == AcceleratorDevice.CUDA
     assert ao4.num_threads == 4
     assert ao4.device == AcceleratorDevice.XPU
+    assert ao_vulkan.device == AcceleratorDevice.VULKAN
 
     # Use envvars (regular + alternative) and default values
     os.environ["OMP_NUM_THREADS"] = "1"
@@ -121,6 +125,60 @@ def test_accelerator_options():
     ao7 = AcceleratorOptions()
     assert ao7.num_threads == 4
     assert ao7.device == AcceleratorDevice.AUTO
+
+
+def test_decide_device_vulkan(monkeypatch):
+    import torch
+
+    from docling.datamodel.object_detection_engine_options import (
+        TransformersObjectDetectionEngineOptions,
+    )
+    from docling.datamodel.stage_model_specs import EngineModelConfig
+    from docling.models.inference_engines.object_detection.transformers_engine import (
+        TransformersObjectDetectionEngine,
+    )
+    from docling.utils import accelerator_utils
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    monkeypatch.setattr(torch.xpu, "is_available", lambda: False)
+    monkeypatch.setattr(accelerator_utils, "_vulkan_available", lambda: True)
+
+    assert decide_device("auto", [AcceleratorDevice.VULKAN]) == "vulkan"
+    assert decide_device("auto") == "cpu"
+    assert decide_device("auto", [AcceleratorDevice.CPU]) == "cpu"
+    assert decide_device("vulkan") == "vulkan"
+    with pytest.raises(AcceleratorDeviceNotAvailableError):
+        decide_device("vulkan", [AcceleratorDevice.CPU, AcceleratorDevice.CUDA])
+
+    engine = TransformersObjectDetectionEngine(
+        options=TransformersObjectDetectionEngineOptions(),
+        model_config=EngineModelConfig(repo_id="docling-project/docling-layout-heron"),
+        accelerator_options=AcceleratorOptions(device=AcceleratorDevice.AUTO),
+    )
+    assert engine._resolve_device() == torch.device("vulkan")
+
+    monkeypatch.setattr(accelerator_utils, "_vulkan_available", lambda: False)
+    assert decide_device("auto", [AcceleratorDevice.VULKAN]) == "cpu"
+    with pytest.raises(AcceleratorDeviceNotAvailableError):
+        decide_device("vulkan")
+
+
+def test_vulkan_available(monkeypatch):
+    import importlib.util
+    import sys
+    import types
+
+    from docling.utils.accelerator_utils import _vulkan_available
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert not _vulkan_available()
+
+    fake_torchvulkan = types.ModuleType("torchvulkan")
+    fake_torchvulkan.is_available = lambda: True
+    monkeypatch.setitem(sys.modules, "torchvulkan", fake_torchvulkan)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert _vulkan_available()
 
 
 def test_kserve_v2_binary_data_deprecated_alias():

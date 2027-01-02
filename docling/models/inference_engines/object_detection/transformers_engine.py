@@ -80,6 +80,7 @@ class TransformersObjectDetectionEngine(HfObjectDetectionEngineBase):
                 AcceleratorDevice.CUDA,
                 AcceleratorDevice.MPS,
                 AcceleratorDevice.XPU,
+                AcceleratorDevice.VULKAN,
             ],
         )
 
@@ -90,6 +91,8 @@ class TransformersObjectDetectionEngine(HfObjectDetectionEngineBase):
             return torch.device("mps")
         elif device_str == AcceleratorDevice.XPU.value:
             return torch.device("xpu")
+        elif device_str == AcceleratorDevice.VULKAN.value:
+            return torch.device("vulkan")
         else:
             return torch.device("cpu")
 
