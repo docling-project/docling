@@ -236,12 +236,15 @@ class PatentUsptoDocumentBackend(DeclarativeDocumentBackend):
                 # The stream has already been read to the end to hash it, so
                 # rewind or every line of the patent reads as empty.
                 self.path_or_stream.seek(0)
-                while line := self.path_or_stream.readline().decode("utf-8"):
+                first_line = True
+                while raw_line := self.path_or_stream.readline():
+                    line = raw_line.decode("utf-8-sig" if first_line else "utf-8")
+                    first_line = False
                     if line.startswith("<!DOCTYPE") or line.rstrip("\r\n") == "PATN":
                         self._set_parser(line)
                     self.patent_content += line
             elif isinstance(self.path_or_stream, Path):
-                with open(self.path_or_stream, encoding="utf-8") as file_obj:
+                with open(self.path_or_stream, encoding="utf-8-sig") as file_obj:
                     while line := file_obj.readline():
                         if line.startswith("<!DOCTYPE") or line == "PATN\n":
                             self._set_parser(line)

@@ -1201,10 +1201,24 @@ class _DocumentConversionInput(BaseModel):
     def _has_doclang_root_element(content_str: str) -> bool:
         """Return whether XML content starts with a DocLang root element."""
         content_str = re.sub(r"<!--(.*?)-->", "", content_str, flags=re.DOTALL)
-        content_str = content_str.lstrip()
+        content_str = content_str.lstrip().lstrip("\ufeff").lstrip()
         if re.match(r"<\?xml", content_str):
             content_str = re.sub(r"<\?xml[^>]*\?>", "", content_str, count=1).lstrip()
         return re.match(r"<\s*doclang\b", content_str, re.IGNORECASE) is not None
+
+    @staticmethod
+    def _extract_xml_doctype(content_str: str) -> Optional[str]:
+        """Return the first complete <!DOCTYPE ...> declaration in XML content."""
+        needle = "<!doctype"
+        lower = content_str.lower()
+        pos = 0
+        while (start := lower.find(needle, pos)) != -1:
+            decl_start = start + len(needle)
+            if decl_start < len(content_str) and content_str[decl_start].isspace():
+                end = content_str.find(">", decl_start)
+                return content_str[start : end + 1] if end != -1 else None
+            pos = decl_start
+        return None
 
     @staticmethod
     def _guess_from_content(
@@ -1226,9 +1240,8 @@ class _DocumentConversionInput(BaseModel):
             ):
                 return InputFormat.XML_XBRL
 
-            match_doctype = re.search(r"<!DOCTYPE [^>]+>", content_str)
-            if match_doctype:
-                xml_doctype = match_doctype.group()
+            xml_doctype = _DocumentConversionInput._extract_xml_doctype(content_str)
+            if xml_doctype is not None:
                 if InputFormat.XML_USPTO in formats and any(
                     item in xml_doctype.lower()
                     for item in (
@@ -1254,7 +1267,7 @@ class _DocumentConversionInput(BaseModel):
                 input_format = InputFormat.XML_DOCLANG
 
         elif mime == "text/plain":
-            content_str = content.decode("utf-8", errors="replace")
+            content_str = content.decode("utf-8-sig", errors="replace")
             if InputFormat.XML_USPTO in formats and content_str.startswith(
                 ("PATN\r\n", "PATN\n")
             ):
