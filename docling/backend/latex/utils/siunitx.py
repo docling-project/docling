@@ -121,8 +121,11 @@ _POWERS_AFTER_UNIT = {"squared": "^2", "cubed": "^3"}
 # These only change the look of a literal unit, as in \mathrm{kg}.
 _FORMATTING = frozenset(("text", "textrm", "mathrm", "rm"))
 
-# A macro such as \metre, a slash, a power such as ^2, or literal text such as "kg".
-_UNIT_TOKEN = re.compile(r"\\[A-Za-z]+|/|\^?[^\\\s~,{}^/]+")
+# Keep the exponent of \raiseto with its macro so it applies to the next unit.
+_UNIT_TOKEN = re.compile(
+    r"\\raiseto\s*\{\s*(?P<power>[+-]?\d+(?:\.\d+)?)\s*\}"
+    r"|\\[A-Za-z]+|/|\^?[^\\\s~,{}^/]+"
+)
 
 # \DeclareSIUnit\molar{M} or \DeclareSIUnit[options]{\molar}{M}, where the
 # definition can have one level of nested braces.
@@ -160,7 +163,11 @@ def unit_to_text(source: str, units: dict[str, str]) -> str:
     text = ""
     next_separator = ""
     next_power = ""
-    for token in _UNIT_TOKEN.findall(source.replace("^{", "^").replace("_{", "_")):
+    for match in _UNIT_TOKEN.finditer(source.replace("^{", "^").replace("_{", "_")):
+        if (power := match.group("power")) is not None:
+            next_power = "^" + power
+            continue
+        token = match.group()
         name = token.removeprefix("\\")
         is_macro = name != token
         if is_macro and name in _FORMATTING:
