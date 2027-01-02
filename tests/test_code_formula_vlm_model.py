@@ -11,13 +11,16 @@ from docling_core.types.doc import (
 )
 from docling_core.types.doc.labels import CodeLanguageLabel
 from PIL import Image
+from pydantic import AnyUrl
 
 from docling.backend.image_backend import ImageDocumentBackend
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import (
+    ApiImageRequestResult,
     InputFormat,
     ItemAndImageEnrichmentElement,
     Page,
+    VlmStopReason,
 )
 from docling.datamodel.document import ConversionResult, InputDocument
 from docling.datamodel.pipeline_options import CodeFormulaVlmOptions
@@ -201,3 +204,112 @@ def test_the_crop_margin_follows_the_option(tmp_path, expansion_factor):
     scale = model.images_scale
     assert width == pytest.approx(400 * (1 + 2 * expansion_factor) * scale, abs=2)
     assert height == pytest.approx(50 * (1 + 2 * expansion_factor) * scale, abs=2)
+
+
+def test_inference_error_outputs_keep_the_extracted_text():
+    """Per-item INFERENCE_ERROR results must keep original text and language."""
+    options = CodeFormulaVlmOptions.from_preset("codeformulav2")
+    model = CodeFormulaVlmModel(
+        enabled=False,
+        enable_remote_services=False,
+        artifacts_path=None,
+        options=options,
+        accelerator_options=AcceleratorOptions(),
+    )
+    model.enabled = True
+
+    class _PartialErrorEngine(BaseVlmEngine):
+        def initialize(self) -> None:
+            self._initialized = True
+
+        def predict_batch(
+            self, input_batch: list[VlmEngineInput]
+        ) -> list[VlmEngineOutput]:
+            return [
+                VlmEngineOutput(
+                    text=r"a ^ { 2 } + b ^ { 2 } = c ^ { 2 }",
+                    stop_reason=VlmStopReason.END_OF_SEQUENCE.value,
+                ),
+                VlmEngineOutput(
+                    text="",
+                    stop_reason=VlmStopReason.INFERENCE_ERROR.value,
+                    metadata={"error": "HTTP 503"},
+                ),
+                VlmEngineOutput(
+                    text="",
+                    stop_reason="abort",
+                    metadata={"error": "request aborted"},
+                ),
+            ]
+
+    model.engine = _PartialErrorEngine(options=options.engine_options)
+
+    doc = DoclingDocument(name="test")
+    enriched_formula = doc.add_text(label=DocItemLabel.FORMULA, text="?")
+    failed_formula = doc.add_text(label=DocItemLabel.FORMULA, text="E = mc^2")
+    failed_code = doc.add_code(
+        text="print('hi')", code_language=CodeLanguageLabel.PYTHON
+    )
+    image = Image.new("RGB", (32, 16))
+    batch = [
+        ItemAndImageEnrichmentElement(item=item, image=image)
+        for item in (enriched_formula, failed_formula, failed_code)
+    ]
+
+    result = list(model(doc, batch))
+
+    assert result == [enriched_formula, failed_formula, failed_code]
+    assert enriched_formula.text == r"a ^ { 2 } + b ^ { 2 } = c ^ { 2 }"
+    assert failed_formula.text == "E = mc^2"
+    assert failed_code.text == "print('hi')"
+    assert failed_code.code_language == CodeLanguageLabel.PYTHON
+
+
+def test_api_engine_inference_error_keeps_the_extracted_text(monkeypatch):
+    """Remote API failures reported via ApiVlmEngine keep existing code/formula text."""
+
+    def _failing_api_image_request(**_kwargs):
+        return ApiImageRequestResult(
+            text="",
+            num_tokens=0,
+            stop_reason=VlmStopReason.INFERENCE_ERROR,
+            error="HTTP 500: upstream error",
+        )
+
+    monkeypatch.setattr(
+        "docling.models.inference_engines.vlm.api_openai_compatible_engine.api_image_request",
+        _failing_api_image_request,
+    )
+    options = CodeFormulaVlmOptions.from_preset(
+        "codeformulav2",
+        engine_options=ApiVlmEngineOptions(
+            engine_type=VlmEngineType.API,
+            url=AnyUrl("http://localhost:8000/v1/chat/completions"),
+            params={"model": "codeformulav2"},
+        ),
+    )
+    model = CodeFormulaVlmModel(
+        enabled=True,
+        enable_remote_services=True,
+        artifacts_path=None,
+        options=options,
+        accelerator_options=AcceleratorOptions(),
+    )
+
+    doc = DoclingDocument(name="test")
+    formula = doc.add_text(label=DocItemLabel.FORMULA, text="x + y = z")
+    code = doc.add_code(
+        text="def f(): return 1", code_language=CodeLanguageLabel.PYTHON
+    )
+    image = Image.new("RGB", (32, 16))
+    batch = [
+        ItemAndImageEnrichmentElement(item=item, image=image)
+        for item in (formula, code)
+    ]
+
+    result = list(model(doc, batch))
+
+    assert result == [formula, code]
+    assert formula.text == "x + y = z"
+    assert code.text == "def f(): return 1"
+    assert code.code_language == CodeLanguageLabel.PYTHON
