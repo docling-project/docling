@@ -27,6 +27,12 @@ from docling_core.types.doc import (
 from pydantic import AnyUrl
 
 from docling.backend.abstract_backend import DeclarativeDocumentBackend
+from docling.backend.asciidoc_attributes import (
+    INTRINSIC_ATTRIBUTES,
+    RESTORE_MARKS,
+    apply_attribute_entry,
+    substitute_attributes,
+)
 from docling.backend.utils.hyperlink import parse_hyperlink
 from docling.backend.utils.image_resource_loader import ImageResourceLoader
 from docling.backend.utils.table_spans import (
@@ -314,6 +320,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             parents[i] = None
             indents[i] = None
 
+        attributes = self._header_attributes(self.lines)
+
         for block in self._iter_blocks(self.lines):
             if not isinstance(block, str):
                 pending_list_start = None
@@ -335,10 +343,31 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             line = block
             stripped_line = line.strip()
+
+            # Attribute entries set or unset a document attribute; they are
+            # never body content.
+            is_attribute_entry = apply_attribute_entry(stripped_line, attributes)
+
+            # Every other line has its attribute references replaced before
+            # its text is used.
+            text_line = substitute_attributes(line, attributes)
+            paragraph_line = substitute_attributes(line, attributes, protect_marks=True)
+
             # A line right below a list item is more of its text, not a paragraph.
-            item_text_open = item_text_open and self._wrap_item(last_list_item, line)
-            if item_text_open or (
-                in_delimited_table and self._continue_table(table_data, line)
+            item_text_open = (
+                item_text_open
+                and not is_attribute_entry
+                and self._wrap_item(last_list_item, line, text_line)
+            )
+            # Table rows are split into cells before references are replaced, so
+            # a value containing "|" (e.g. "{vbar}") stays cell text.
+            if (
+                is_attribute_entry
+                or item_text_open
+                or (
+                    in_delimited_table
+                    and self._continue_table(table_data, line, attributes)
+                )
             ):
                 continue
 
@@ -373,7 +402,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             # Title
             if self._is_title(line):
-                item = self._parse_title(line)
+                item = self._parse_title(text_line)
                 level = item["level"]
 
                 parents[level] = doc.add_text(
@@ -390,7 +419,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                     text_data=text_data,
                     parent=self._get_current_parent(parents),
                 )
-                item = self._parse_section_header(line)
+                item = self._parse_section_header(text_line)
                 level = item["level"]
 
                 ancestor = next(
@@ -407,7 +436,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             # Lists
             elif self._is_list_item(line):
                 _log.debug(f"line: {line}")
-                item = self._parse_list_item(line)
+                item = self._parse_list_item(text_line)
                 _log.debug(f"parsed list-item: {item}")
 
                 level = self._get_current_level(parents)
@@ -499,7 +528,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             elif self._is_table_line(line):  # within a table
                 in_table = True
-                table_data.append(self._parse_table_cells(line))
+                table_data.append(self._table_cells(line, attributes))
 
             elif in_table and not self._is_table_line(line):  # end of table
                 self._add_table_if_nonempty(
@@ -513,7 +542,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             elif self._is_picture(line):
                 caption_data, in_list, last_list_item = self._add_picture_item(
                     doc=doc,
-                    line=line,
+                    line=text_line,
                     caption_data=caption_data,
                     in_list=in_list,
                     last_list_item=last_list_item,
@@ -523,7 +552,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
             # Caption
             elif self._is_caption(line) and len(caption_data) == 0:
-                item = self._parse_caption(line)
+                item = self._parse_caption(text_line)
                 caption_data.append(item["text"])
 
             elif len(line.strip()) > 0 and len(caption_data) > 0:
@@ -536,7 +565,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 caption_data = self._flush_caption_as_paragraph(
                     doc, caption_data, parent
                 )
-                item = self._parse_text(line)
+                item = self._parse_text(paragraph_line)
                 text_data.append(item["text"])
 
             elif len(line.strip()) == 0:
@@ -548,7 +577,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 )
 
             elif len(line.strip()) > 0:  # allow multiline texts
-                item = self._parse_text(line)
+                item = self._parse_text(paragraph_line)
                 text_data.append(item["text"])
 
         text_data = self._flush_text_data(
@@ -572,6 +601,37 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             )
 
         return doc
+
+    @classmethod
+    def _header_attributes(cls, lines: list[str]) -> dict[str, str]:
+        """Collect the attributes set in the document header.
+
+        Header attributes apply to the whole document, including the document
+        title above them ("= {product} Guide" followed by ":product: Widget").
+        The header is the document title with the lines that follow it up to
+        the first blank line, plus any attribute entries and comments above
+        the title.
+        """
+        attributes = dict(INTRINSIC_ATTRIBUTES)
+        seen_title = False
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                if seen_title:
+                    break
+                continue
+            if cls._is_line_comment(line):
+                continue
+            if not seen_title and cls._is_title(line):
+                seen_title = True
+                continue
+            if apply_attribute_entry(stripped, attributes):
+                continue
+            if not seen_title:
+                # Content before any title: the document has no header.
+                break
+            # Author and revision lines of the header.
+        return attributes
 
     @staticmethod
     def _get_current_level(parents):
@@ -944,8 +1004,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         )
 
     @classmethod
-    def _wrap_item(cls, item: ListItem | None, line: str) -> bool:
-        """Add a line right below a list item to its text, if it is more of it."""
+    def _wrap_item(cls, item: ListItem | None, line: str, text_line: str) -> bool:
+        """Add a line right below a list item to its text, if it is more of it.
+
+        `text_line` is `line` with its attribute references replaced.
+        """
         stripped_line = line.strip()
         if (
             item is None
@@ -959,7 +1022,7 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
             or cls._is_caption(line)
         ):
             return False
-        item.text = item.orig = cls._join_lines([item.text, stripped_line])
+        item.text = item.orig = cls._join_lines([item.text, text_line.strip()])
         return True
 
     @classmethod
@@ -1077,12 +1140,19 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         if len(text_data) == 0:
             return []
         text = AsciiDocBackend._join_lines(text_data)
-        runs = AsciiDocBackend._parse_inline(text, bold=bold)
+        runs = [
+            replace(run, text=run.text.translate(RESTORE_MARKS))
+            for run in AsciiDocBackend._parse_inline(text, bold=bold)
+        ]
         if not any(
             run.bold != bold or run.italic or run.code or run.hyperlink for run in runs
         ):
             doc.add_text(
-                text="".join(run.text for run in runs) if bold else text,
+                text=(
+                    "".join(run.text for run in runs)
+                    if bold
+                    else text.translate(RESTORE_MARKS)
+                ),
                 label=DocItemLabel.PARAGRAPH,
                 parent=parent,
                 formatting=Formatting(bold=True) if bold else None,
@@ -1316,7 +1386,10 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
 
     @classmethod
     def _continue_table(
-        cls, table_data: list[list[_TableCellSource]], line: str
+        cls,
+        table_data: list[list[_TableCellSource]],
+        line: str,
+        attributes: dict[str, str],
     ) -> bool:
         """Consume a blank, wrapped or indented row line in a table, else return False.
 
@@ -1326,14 +1399,24 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         if stripped == "|===" or cls._is_table_line(line):
             return False
         if cls._is_table_line(stripped):
-            table_data.append(cls._parse_table_cells(stripped))
+            table_data.append(cls._table_cells(stripped, attributes))
         elif stripped and not table_data:
             return False
         elif stripped:
-            head, *cells = cls._parse_table_cells(f"| {stripped}")
+            head, *cells = cls._table_cells(f"| {stripped}", attributes)
             table_data[-1][-1].text = f"{table_data[-1][-1].text} {head.text}".strip()
             table_data[-1].extend(cells)
         return True
+
+    @classmethod
+    def _table_cells(
+        cls, line: str, attributes: dict[str, str]
+    ) -> list[_TableCellSource]:
+        """Split a table line into its cells and resolve attribute references."""
+        cells = cls._parse_table_cells(line)
+        for cell in cells:
+            cell.text = substitute_attributes(cell.text, attributes)
+        return cells
 
     @staticmethod
     def _parse_table_cells(line: str) -> list[_TableCellSource]:
