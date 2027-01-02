@@ -64,8 +64,8 @@ _LISTING_DELIMITER_RE = re.compile(r"-{4,}")
 # hyphen run would otherwise open a listing block.
 _SETEXT_TITLE_RE = re.compile(r"(?!\.).*[^\W_].*")
 _SETEXT_LEVEL1_UNDERLINE_RE = re.compile(r"-+")
-# Block metadata (an attribute or anchor line, or a comment) may sit between a
-# block boundary and the section title it applies to.
+# Bracketed block attributes and comments may sit between a block boundary and
+# the section title they apply to. Attribute entries are checked separately.
 _BLOCK_METADATA_RE = re.compile(r"\[.*\]|//.*")
 # The "start" attribute of an ordered list, e.g. "[start=4]" or
 # "[loweralpha,start=4]", sets the number of its first item.
@@ -600,8 +600,8 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
                 return True
         return False
 
-    @staticmethod
-    def _is_setext_section_title(lines: list[str], i: int) -> bool:
+    @classmethod
+    def _is_setext_section_title(cls, lines: list[str], i: int) -> bool:
         """Do `lines[i]` and `lines[i + 1]` form a hyphen-underlined section title?
 
         Asciidoctor tests for a section title only where a block starts, so the
@@ -612,7 +612,11 @@ class AsciiDocBackend(DeclarativeDocumentBackend):
         underline = lines[i + 1].rstrip()
         previous = lines[i - 1].strip() if i > 0 else ""
         return (
-            (previous == "" or _BLOCK_METADATA_RE.fullmatch(previous) is not None)
+            (
+                previous == ""
+                or _BLOCK_METADATA_RE.fullmatch(previous) is not None
+                or cls._is_block_metadata(previous)
+            )
             and _BLOCK_METADATA_RE.fullmatch(title.strip()) is None
             and _SETEXT_TITLE_RE.fullmatch(title) is not None
             and _SETEXT_LEVEL1_UNDERLINE_RE.fullmatch(underline) is not None
