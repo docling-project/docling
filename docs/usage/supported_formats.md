@@ -43,6 +43,8 @@ byte order. The XML backend receives the original bytes.
 
 In HTML, a `<span>` with a non-empty `data-math-tex` attribute produces a formula
 item from the attribute value. The span can contain a visible preview.
+A MathML `<math>` element with an `application/x-tex` annotation produces a
+formula item from the annotation.
 
 HTML tables support omitted end tags for `<thead>`, `<tbody>`, `<tfoot>`, and
 `<colgroup>` at table group boundaries.
