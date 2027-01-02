@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>文档转换 · Docling</title>
+    <link rel="stylesheet" href="./workspace.css">
+    <script src="./workspace.js" defer></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner">
+        <a class="brand" href="./" aria-label="Docling 文档工作台">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>Docling</span>
+        </a>
+        <div class="header-tools">
+          <a class="text-button nav-link" href="./provenance.html">语义溯源</a>
+          <a class="text-button nav-link" href="./ocr.html">OCR 对照</a>
+          <a class="text-button nav-link" href="./semantic.html">语义分片</a>
+          <span id="service" class="service" data-state="checking" role="status">正在连接本地服务</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="intro">
+        <h1>文档转换</h1>
+        <p>上传文档，提取文字、表格和版面结构。</p>
+      </div>
+
+      <div class="workspace-grid">
+        <section class="panel input-panel" aria-labelledby="input-title">
+          <div class="panel-heading">
+            <h2 id="input-title">输入文档</h2>
+          </div>
+          <form id="convert-form">
+            <div id="dropzone" class="dropzone">
+              <span class="upload-icon" aria-hidden="true"><i></i></span>
+              <button class="file-picker" id="pick-file" type="button">点击选择或拖入文件</button>
+              <span class="hint">PDF、图片、Word、Excel、PPT、HTML</span>
+            </div>
+            <input id="file" type="file" hidden>
+            <div id="selection" class="selection" hidden>
+              <div class="file-mark" aria-hidden="true"></div>
+              <div class="file-details">
+                <strong id="file-name"></strong>
+                <span id="file-size" class="hint"></span>
+              </div>
+              <button id="remove-file" class="text-button" type="button">移除</button>
+            </div>
+
+            <div class="options">
+              <h3>识别设置</h3>
+              <label class="option-row">
+                <span>识别图片中的文字 <small>OCR</small></span>
+                <input id="ocr" type="checkbox" checked>
+              </label>
+              <label class="option-row">
+                <span>重建表格结构</span>
+                <input id="tables" type="checkbox" checked>
+              </label>
+              <details>
+                <summary>高级设置</summary>
+                <label class="option-row">
+                  <span>对整页执行 OCR</span>
+                  <input id="force-ocr" type="checkbox" aria-describedby="force-ocr-hint">
+                </label>
+                <p id="force-ocr-hint" class="hint option-hint">适合扫描件，或默认识别漏掉截图文字时使用。</p>
+                <label class="range-label" for="page-range">PDF 页码范围</label>
+                <input id="page-range" type="text" placeholder="例如 1-5，留空处理全部页面" maxlength="24" aria-describedby="input-error">
+              </details>
+            </div>
+
+            <p id="input-error" class="error" role="alert" hidden></p>
+            <button class="primary" id="convert" type="submit" disabled>开始转换 <span aria-hidden="true">→</span></button>
+          </form>
+        </section>
+
+        <section class="panel result-panel" aria-labelledby="result-title">
+          <div class="panel-heading result-heading">
+            <h2 id="result-title">转换结果</h2>
+            <span id="result-status" class="result-status" data-state="idle">等待上传</span>
+          </div>
+
+          <div id="result-empty" class="empty-result">
+            <div class="document-stack" aria-hidden="true">
+              <i class="back-sheet"></i>
+              <div class="sheet"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <p id="empty-title">转换结果将在这里显示</p>
+            <span id="empty-hint" class="hint">可以预览和下载 Markdown 或 JSON。</span>
+          </div>
+
+          <div id="task" class="task" hidden>
+            <div class="task-heading">
+              <div>
+                <strong id="task-status" role="status">正在提交任务</strong>
+                <p id="task-detail" class="hint">正在上传文档</p>
+              </div>
+              <span id="elapsed" class="elapsed" aria-label="已用时间">00:00</span>
+            </div>
+            <progress id="task-indicator" aria-label="转换进行中"></progress>
+            <button id="stop-waiting" type="button" class="text-button">停止等待</button>
+            <button id="resume-waiting" type="button" class="text-button" hidden>继续查看进度</button>
+          </div>
+
+          <div id="result" class="result" hidden>
+            <div class="result-toolbar">
+              <div role="group" aria-label="结果格式" class="formats">
+                <button type="button" data-format="md" aria-pressed="true">Markdown</button>
+                <button type="button" data-format="json" aria-pressed="false">JSON</button>
+              </div>
+              <button id="download" class="text-button" type="button">下载</button>
+            </div>
+            <p id="result-note" class="hint" hidden></p>
+            <pre id="preview" tabindex="0" aria-label="转换结果预览"></pre>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
