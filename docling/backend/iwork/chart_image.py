@@ -30,12 +30,15 @@ import zipfile
 from collections.abc import Callable, Sequence
 from io import BytesIO
 from pathlib import Path
-from tempfile import mkdtemp
 from xml.sax.saxutils import escape
 
 from PIL import Image
 
-from docling.backend.docx.drawingml.utils import crop_whitespace, render_pdf_page_as_pil
+from docling.backend.docx.drawingml.utils import (
+    crop_whitespace,
+    make_libreoffice_temp_dir,
+    render_pdf_page_as_pil,
+)
 from docling.backend.iwork.content import Chart, ChartKind, ChartSeries, Geometry
 
 _log = logging.getLogger(__name__)
@@ -207,7 +210,7 @@ def render_chart(
     if document is None:
         return None
 
-    temp_dir = Path(mkdtemp())
+    temp_dir = make_libreoffice_temp_dir()
     try:
         input_path = temp_dir / "chart.docx"
         output_path = temp_dir / "chart.pdf"
