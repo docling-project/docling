@@ -40,34 +40,13 @@ _FALLBACK_ENCODING: str = "cp1252"
 # cp1252, latin-1 and KOI8-R score 0.00, Shift-JIS and GBK 0.26 to 0.29.
 _UTF8_DAMAGE_THRESHOLD: float = 0.5
 
+# The bytes that are not ASCII.
+_HIGH_BYTES: Final[bytes] = bytes(range(0x80, 0x100))
+
 _SET_ENCODING_HINT = (
     "Set the `encoding` backend option (for example "
     '`MarkdownBackendOptions(encoding="shift_jis")`) to decode it explicitly.'
 )
-
-
-def _utf8_sequence_length(raw: bytes, start: int) -> int:
-    """Length of the well-formed UTF-8 sequence at ``start``, or 0 if there is none."""
-    lead = raw[start]
-    if 0xC2 <= lead <= 0xDF:
-        length = 2
-    elif 0xE0 <= lead <= 0xEF:
-        length = 3
-    elif 0xF0 <= lead <= 0xF4:
-        length = 4
-    else:
-        return 0
-
-    chunk = raw[start : start + length]
-    if len(chunk) != length:
-        return 0
-    try:
-        # Python's own validator, so overlong forms and surrogates are rejected
-        # without restating the rules here.
-        chunk.decode("utf-8")
-    except UnicodeDecodeError:
-        return 0
-    return length
 
 
 def _utf8_high_byte_coverage(raw: bytes) -> float:
@@ -78,22 +57,16 @@ def _utf8_high_byte_coverage(raw: bytes) -> float:
     scores near 0, because its high bytes form no sequences at all. That
     separates damage, which must be reported, from an encoding we can guess.
     """
-    high = 0
-    covered = 0
-    index = 0
-    while index < len(raw):
-        if raw[index] < 0x80:
-            index += 1
-            continue
-        length = _utf8_sequence_length(raw, index)
-        if length:
-            high += length
-            covered += length
-            index += length
-        else:
-            high += 1
-            index += 1
-    return covered / high if high else 0.0
+    high = len(raw) - len(raw.translate(None, _HIGH_BYTES))
+    if not high:
+        return 0.0
+    # Python's own validator, so overlong forms and surrogates are rejected
+    # without restating the rules here. surrogateescape turns each byte that is
+    # not in a well-formed sequence into one lone surrogate, and encoding with
+    # "ignore" drops those again, so what is left is the ASCII bytes and the
+    # well-formed sequences.
+    valid = raw.decode("utf-8", "surrogateescape").encode("utf-8", "ignore")
+    return (len(valid) - (len(raw) - high)) / high
 
 
 def _decode_bytes(raw: bytes, encoding: Optional[str] = None) -> str:
