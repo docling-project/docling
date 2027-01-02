@@ -398,7 +398,7 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
 
     @staticmethod
     def _decode_content_file(xhtml_data: bytes) -> str:
-        """Decode a content document, honouring a UTF-16 byte order mark.
+        """Decode a content document, honouring a UTF-8 or UTF-16 byte order mark.
 
         Args:
             xhtml_data: Raw bytes of a content document as stored in the archive
@@ -409,7 +409,7 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         if xhtml_data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
             return xhtml_data.decode("utf-16")
 
-        return xhtml_data.decode("utf-8")
+        return xhtml_data.decode("utf-8-sig")
 
     @override
     def is_valid(self) -> bool:
