@@ -2010,7 +2010,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1."
+      "marker": "1.1"
     },
     {
       "self_ref": "#/texts/68",
@@ -2069,7 +2069,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.2."
+      "marker": "1.2"
     },
     {
       "self_ref": "#/texts/71",
@@ -2138,7 +2138,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "2.1."
+      "marker": "2.1"
     },
     {
       "self_ref": "#/texts/74",
@@ -2222,7 +2222,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "2.2."
+      "marker": "2.2"
     },
     {
       "self_ref": "#/texts/78",
@@ -2268,7 +2268,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "3.1."
+      "marker": "3.1"
     },
     {
       "self_ref": "#/texts/80",
@@ -2464,7 +2464,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1."
+      "marker": "1.1"
     },
     {
       "self_ref": "#/texts/90",
@@ -2485,7 +2485,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1.1."
+      "marker": "1.1.1"
     },
     {
       "self_ref": "#/texts/91",
@@ -2506,7 +2506,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.2."
+      "marker": "1.2"
     },
     {
       "self_ref": "#/texts/92",
@@ -2563,7 +2563,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1."
+      "marker": "1"
     },
     {
       "self_ref": "#/texts/95",
@@ -2588,7 +2588,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1."
+      "marker": "1.1"
     },
     {
       "self_ref": "#/texts/96",
@@ -2609,7 +2609,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1.1."
+      "marker": "1.1.1"
     },
     {
       "self_ref": "#/texts/97",
@@ -2630,7 +2630,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.2."
+      "marker": "1.2"
     },
     {
       "self_ref": "#/texts/98",
@@ -2684,7 +2684,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1."
+      "marker": "1"
     },
     {
       "self_ref": "#/texts/101",
@@ -2705,7 +2705,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.1."
+      "marker": "1.1"
     },
     {
       "self_ref": "#/texts/102",
@@ -2726,7 +2726,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "1.2."
+      "marker": "1.2"
     },
     {
       "self_ref": "#/texts/103",
@@ -2751,7 +2751,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "2."
+      "marker": "2"
     },
     {
       "self_ref": "#/texts/104",
@@ -2772,7 +2772,7 @@
         "script": "baseline"
       },
       "enumerated": true,
-      "marker": "2.1."
+      "marker": "2.1"
     }
   ],
   "pictures": [],

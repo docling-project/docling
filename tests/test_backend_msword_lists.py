@@ -332,6 +332,92 @@ def test_list_markers_follow_num_fmt_end_to_end(tmp_path):
     ]
 
 
+def test_decimal_list_markers_follow_lvl_text(tmp_path):
+    """A decimal level's marker is the one its ``w:lvlText`` shows in Word.
+
+    Word replaces each ``%N`` in ``lvlText`` with the counter of level N and
+    keeps the rest of the text. A decimal level whose ``lvlText`` is ``%2)``
+    shows ``1)``, not ``A.1.``, and ``%1.%2`` shows ``1.1``, not ``1.1.``.
+    The fourth level of Word's default multilevel list (``%4.``) shows ``1.``.
+    """
+
+    doc = Document()
+    numbering = doc.part.numbering_part.element
+
+    def add_numbering(num_id: str, levels: list[tuple[str, str]]) -> None:
+        abstract_num = OxmlElement("w:abstractNum")
+        abstract_num.set(qn("w:abstractNumId"), num_id)
+        for ilvl, (num_fmt, lvl_text) in enumerate(levels):
+            lvl = OxmlElement("w:lvl")
+            lvl.set(qn("w:ilvl"), str(ilvl))
+            for tag, value in (
+                ("w:start", "1"),
+                ("w:numFmt", num_fmt),
+                ("w:lvlText", lvl_text),
+            ):
+                element = OxmlElement(tag)
+                element.set(qn("w:val"), value)
+                lvl.append(element)
+            abstract_num.append(lvl)
+        numbering.append(abstract_num)
+        num = OxmlElement("w:num")
+        num.set(qn("w:numId"), num_id)
+        ref = OxmlElement("w:abstractNumId")
+        ref.set(qn("w:val"), num_id)
+        num.append(ref)
+        numbering.append(num)
+
+    def add_item(text: str, num_id: str, ilvl_val: int) -> None:
+        paragraph = doc.add_paragraph(text, style="List Paragraph")
+        num_pr = OxmlElement("w:numPr")
+        for tag, value in (("w:ilvl", str(ilvl_val)), ("w:numId", num_id)):
+            element = OxmlElement(tag)
+            element.set(qn("w:val"), value)
+            num_pr.append(element)
+        paragraph._element.get_or_add_pPr().append(num_pr)
+
+    add_numbering("710", [("upperLetter", "%1."), ("decimal", "%2)")])
+    add_numbering(
+        "720",
+        [
+            ("decimal", "%1."),
+            ("lowerLetter", "%2."),
+            ("lowerRoman", "%3."),
+            ("decimal", "%4."),
+        ],
+    )
+    add_numbering("730", [("decimal", "%1"), ("decimal", "%1.%2")])
+
+    add_item("sensor data", "710", 0)
+    add_item("hourly readings", "710", 1)
+    add_item("daily averages", "710", 1)
+    add_item("step", "720", 0)
+    add_item("sub step", "720", 1)
+    add_item("sub sub step", "720", 2)
+    add_item("fourth level", "720", 3)
+    add_item("section", "730", 0)
+    add_item("subsection", "730", 1)
+
+    converted = _convert_docx(doc, tmp_path)
+    markers = [
+        (item.text, item.marker)
+        for item, _ in converted.iterate_items()
+        if isinstance(item, ListItem)
+    ]
+
+    assert markers == [
+        ("sensor data", "A."),
+        ("hourly readings", "1)"),
+        ("daily averages", "2)"),
+        ("step", "1."),
+        ("sub step", "a."),
+        ("sub sub step", "i."),
+        ("fourth level", "1."),
+        ("section", "1"),
+        ("subsection", "1.1"),
+    ]
+
+
 # Expected strings are the markers Microsoft Word 16.112 (macOS) renders for a
 # level with the given ``w:numFmt`` and ``w:start``. Character sets are from
 # ECMA-376-1:2016 §17.18.59; the rule each format follows is noted inline.

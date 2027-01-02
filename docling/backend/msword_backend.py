@@ -2133,15 +2133,13 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             self.list_counters[key] = 0
 
     def _build_enum_marker(self, numid: int, ilvl: int) -> str:
-        """Build enumeration marker from the lvlText template (e.g. 'Proposal %1:').
+        """Build the enumeration marker that Word shows for a list level.
 
-        Uses ``lvlText`` when it contains a text prefix/suffix beyond simple
-        placeholders and separators. The same path is also taken when the
-        level's ``w:numFmt`` is letter/roman/decimalZero even if ``lvlText``
-        only has placeholders plus punctuation (e.g. ``%2)`` → ``a)``): without
-        that guard those non-decimal levels used to fall through to the
-        hierarchical decimal form (``1.a.``). Plain decimal markers still use
-        the default ``1.2.3.`` fallback.
+        Word replaces each ``%N`` in ``lvlText`` with the counter of level N,
+        formatted with that level's ``w:numFmt``, and keeps the rest of the
+        text: ``%2)`` shows ``1)`` and ``%1.%2`` shows ``1.1``. The
+        hierarchical ``1.2.3.`` form is only a fallback for a level whose
+        ``lvlText`` has no ``%N`` placeholder.
         """
         lvl_element = self._get_level_element(numid, ilvl)
         namespaces = _OOXML_NAMESPACES
@@ -2155,35 +2153,29 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             if nf is not None:
                 num_fmt = nf.get(self.XML_KEY)
 
-        # Use lvlText as template when it contains %N placeholders alongside
-        # non-trivial text (e.g. "Proposal %1:", "Table %1"), or when numFmt
-        # is not plain decimal so the suffix in "%1)" / "(%1)" must be kept.
-        # Skip when lvlText is a bare bullet symbol like "o" or "•".
+        # A bare bullet symbol like "o" or "•" has no placeholder and is skipped.
         if lvl_text and re.search(r"%\d+", lvl_text):
-            stripped = re.sub(r"%\d+", "", lvl_text)
-            stripped = stripped.strip(" .)(:[]")
-            if stripped or num_fmt in _NON_DECIMAL_NUMBERING_FORMATS:
-                # Resolve each placeholder level's numFmt once. The current
-                # level already has ``num_fmt``; other %N levels would otherwise
-                # re-traverse numbering.xml inside re.sub via _get_level_num_fmt.
-                fmt_by_lvl: dict[int, str | None] = {}
-                for match in re.finditer(r"%(\d+)", lvl_text):
-                    lvl_idx = int(match.group(1)) - 1
-                    if lvl_idx in fmt_by_lvl:
-                        continue
-                    if lvl_idx == ilvl:
-                        fmt_by_lvl[lvl_idx] = num_fmt
-                    else:
-                        fmt_by_lvl[lvl_idx] = self._get_level_num_fmt(numid, lvl_idx)
+            # Resolve each placeholder level's numFmt once. The current
+            # level already has ``num_fmt``; other %N levels would otherwise
+            # re-traverse numbering.xml inside re.sub via _get_level_num_fmt.
+            fmt_by_lvl: dict[int, str | None] = {}
+            for match in re.finditer(r"%(\d+)", lvl_text):
+                lvl_idx = int(match.group(1)) - 1
+                if lvl_idx in fmt_by_lvl:
+                    continue
+                if lvl_idx == ilvl:
+                    fmt_by_lvl[lvl_idx] = num_fmt
+                else:
+                    fmt_by_lvl[lvl_idx] = self._get_level_num_fmt(numid, lvl_idx)
 
-                def _replace(match, _fmts=fmt_by_lvl):
-                    lvl_idx = int(match.group(1)) - 1
-                    counter = self.list_counters.get((numid, lvl_idx))
-                    if counter is None:
-                        counter = self._get_start_value(numid, lvl_idx)
-                    return _format_enum_counter(counter, _fmts.get(lvl_idx))
+            def _replace(match, _fmts=fmt_by_lvl):
+                lvl_idx = int(match.group(1)) - 1
+                counter = self.list_counters.get((numid, lvl_idx))
+                if counter is None:
+                    counter = self._get_start_value(numid, lvl_idx)
+                return _format_enum_counter(counter, _fmts.get(lvl_idx))
 
-                return re.sub(r"%(\d+)", _replace, lvl_text)
+            return re.sub(r"%(\d+)", _replace, lvl_text)
 
         # Fallback: default hierarchical '1.2.3.' pattern
         parts = []
