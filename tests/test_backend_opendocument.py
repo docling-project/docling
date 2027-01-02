@@ -2058,6 +2058,42 @@ def test_odt_mime_detection_without_extension(odt_path: Path):
     assert res.input.format == InputFormat.ODT
 
 
+def _save_odf_template(source: Path, tmp_path: Path, suffix: str) -> Path:
+    template = OdfDocument(source)
+    template.mimetype += "-template"
+    path = tmp_path / f"{source.stem}{suffix}"
+    template.save(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "suffix"),
+    [("odt_path", ".ott"), ("ods_path", ".ots"), ("odp_path", ".otp")],
+)
+def test_odf_template_conversion(
+    request: pytest.FixtureRequest, tmp_path: Path, fixture_name: str, suffix: str
+) -> None:
+    source: Path = request.getfixturevalue(fixture_name)
+    template = _save_odf_template(source, tmp_path, suffix)
+    converter = DocumentConverter()
+    expected = converter.convert(source).document
+    assert expected.texts or expected.tables
+
+    actual = converter.convert(template).document
+    assert actual.model_dump(exclude={"origin"}) == expected.model_dump(
+        exclude={"origin"}
+    )
+
+
+def test_odp_rejects_text_template(odt_path: Path, tmp_path: Path) -> None:
+    template = _save_odf_template(odt_path, tmp_path, ".ott")
+    in_doc = InputDocument.model_construct(
+        file=template, document_hash="0" * 64, format=InputFormat.ODP
+    )
+    with pytest.raises(RuntimeError, match="Expected an OpenDocument 'presentation'"):
+        OdpDocumentBackend(in_doc, template)
+
+
 def test_invalid_odf_document_type(tmp_path: Path, odt_path: Path):
     in_doc = InputDocument(
         path_or_stream=odt_path,
