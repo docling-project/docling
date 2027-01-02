@@ -16,7 +16,10 @@ from docling.backend.docling_parse_backend import (
     ThreadedDoclingParsePageBackend,
 )
 from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.datamodel.backend_options import ThreadedDoclingParseBackendOptions
+from docling.datamodel.backend_options import (
+    PdfBackendOptions,
+    ThreadedDoclingParseBackendOptions,
+)
 from docling.datamodel.base_models import ConversionStatus, FailureCategory, InputFormat
 from docling.datamodel.document import ConversionResult
 from docling.datamodel.pipeline_options import NativePdfPipelineOptions
@@ -120,6 +123,21 @@ def test_native_pipeline_extracts_native_bitmaps_as_pictures():
     assert all(len(picture.prov) == 1 for picture in doc.pictures)
 
 
+def test_native_pipeline_keeps_picture_images_with_explicit_backend_options():
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.PDF: NativePdfFormatOption(
+                pipeline_options=NativePdfPipelineOptions(),
+                backend_options=PdfBackendOptions(do_char_normalization=False),
+            )
+        }
+    )
+    doc = converter.convert(PICTURE_PDF).document
+
+    assert len(doc.pictures) > 0
+    assert all(picture.image is not None for picture in doc.pictures)
+
+
 def test_native_pipeline_can_skip_picture_images():
     doc = _convert(PICTURE_PDF, generate_picture_images=False).document
 
@@ -159,6 +177,29 @@ def test_native_format_option_parses_with_all_but_one_cpu_thread():
         )
     )
     assert format_option.backend_options.parser_threads == 3
+
+
+def test_native_format_option_fills_unset_backend_options_from_the_pipeline():
+    format_option = NativePdfFormatOption(
+        pipeline_options=NativePdfPipelineOptions(
+            parser_threads=3, generate_page_images=False, images_scale=2.0
+        ),
+        backend_options=PdfBackendOptions(password="1234"),
+    )
+
+    backend_options = format_option.backend_options
+    assert backend_options.password.get_secret_value() == "1234"
+    assert backend_options.parser_threads == 3
+    assert backend_options.include_bitmap_images is True
+    assert backend_options.render_pages is False
+    assert backend_options.render_scale == 2.0
+
+    # A field the caller sets on the backend options wins over the pipeline options.
+    format_option = NativePdfFormatOption(
+        pipeline_options=NativePdfPipelineOptions(parser_threads=3),
+        backend_options=ThreadedDoclingParseBackendOptions(parser_threads=5),
+    )
+    assert format_option.backend_options.parser_threads == 5
 
 
 def test_native_pipeline_restores_document_order(monkeypatch):
