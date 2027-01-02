@@ -631,3 +631,116 @@ def test_picture_child_text_is_normalized_like_body_text() -> None:
 
     child = doc.pictures[0].children[0].resolve(doc)
     assert child.text == 'field "view"'
+
+
+def _key_value_doc(specs: list[tuple[int, DocItemLabel, str, tuple[float, ...]]]):
+    """Convert one key-value region holding the given text children."""
+    clusters = [_cluster(cid, label, bbox) for cid, label, _, bbox in specs]
+    region_cluster = _cluster(1, DocItemLabel.KEY_VALUE_REGION, (0, 0, 300, 300))
+    region_cluster.children = clusters
+    region = ContainerElement(
+        label=DocItemLabel.KEY_VALUE_REGION,
+        id=1,
+        page_no=1,
+        cluster=region_cluster,
+    )
+    children = [
+        TextElement(label=label, id=cid, text=text, page_no=1, cluster=cluster)
+        for (cid, label, text, _), cluster in zip(specs, clusters)
+    ]
+    return ReadingOrderModel(ReadingOrderOptions())(
+        _conversion_result([region, *children])
+    )
+
+
+def test_key_value_region_keeps_each_key_beside_its_value() -> None:
+    doc = _key_value_doc(
+        [
+            (2, DocItemLabel.TEXT, "Born", (10, 10, 60, 20)),
+            (
+                3,
+                DocItemLabel.TEXT,
+                "Augusta Ada Byron 10 December 1815",
+                (100, 10, 250, 40),
+            ),
+            (4, DocItemLabel.TEXT, "Died", (10, 50, 60, 60)),
+            (5, DocItemLabel.TEXT, "27 November 1852", (100, 50, 250, 60)),
+        ]
+    )
+
+    region = next(g for g in doc.groups if g.label == GroupLabel.KEY_VALUE_AREA)
+    assert [child.resolve(doc).text for child in region.children] == [
+        "Born Augusta Ada Byron 10 December 1815",
+        "Died 27 November 1852",
+    ]
+
+
+def test_key_value_tall_box_does_not_join_the_keys_of_later_rows() -> None:
+    doc = _key_value_doc(
+        [
+            (2, DocItemLabel.TEXT, "Name", (10, 12, 60, 22)),
+            (3, DocItemLabel.TEXT, "Ada Lovelace, Countess", (100, 10, 250, 70)),
+            (4, DocItemLabel.TEXT, "Title", (10, 35, 60, 45)),
+            (5, DocItemLabel.TEXT, "Born", (10, 58, 60, 68)),
+        ]
+    )
+
+    assert [item.text for item in doc.texts] == [
+        "Name Ada Lovelace, Countess",
+        "Title",
+        "Born",
+    ]
+
+
+def test_key_value_row_merges_only_plain_text() -> None:
+    doc = _key_value_doc(
+        [
+            (2, DocItemLabel.TEXT, "Married", (10, 10, 60, 20)),
+            (3, DocItemLabel.CHECKBOX_SELECTED, "", (100, 10, 110, 20)),
+        ]
+    )
+
+    assert [item.label for item in doc.texts] == [
+        DocItemLabel.TEXT,
+        DocItemLabel.CHECKBOX_SELECTED,
+    ]
+    assert doc.texts[0].text == "Married"
+
+
+def test_key_value_text_of_several_lines_is_not_a_key() -> None:
+    doc = _key_value_doc(
+        [
+            (2, DocItemLabel.TEXT, "John Doe 81 Brown Street", (10, 10, 150, 60)),
+            (3, DocItemLabel.TEXT, "10 March 2023", (200, 12, 300, 24)),
+            (4, DocItemLabel.TEXT, "Account Type:", (10, 80, 60, 90)),
+            (5, DocItemLabel.TEXT, "Current Account", (100, 80, 200, 90)),
+        ]
+    )
+
+    assert [item.text for item in doc.texts] == [
+        "John Doe 81 Brown Street",
+        "10 March 2023",
+        "Account Type: Current Account",
+    ]
+
+
+def test_empty_key_value_region_is_kept() -> None:
+    doc = _key_value_doc([])
+
+    assert [group.label for group in doc.groups] == [GroupLabel.KEY_VALUE_AREA]
+
+
+def test_key_value_key_of_two_lines_keeps_its_value() -> None:
+    doc = _key_value_doc(
+        [
+            (2, DocItemLabel.TEXT, "Died", (10, 10, 60, 22)),
+            (3, DocItemLabel.TEXT, "4 July 1934", (100, 10, 250, 22)),
+            (4, DocItemLabel.TEXT, "Cause of death", (10, 30, 60, 54)),
+            (5, DocItemLabel.TEXT, "Aplastic anaemia", (100, 30, 250, 42)),
+        ]
+    )
+
+    assert [item.text for item in doc.texts] == [
+        "Died 4 July 1934",
+        "Cause of death Aplastic anaemia",
+    ]
