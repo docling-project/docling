@@ -95,6 +95,30 @@ def test_e2e_invalid_csv_conversions():
         converter.convert(csv_inconsistent_header)
 
 
+@pytest.mark.parametrize(
+    "delimiter", [";", "\t", "|"], ids=["semicolon", "tab", "pipe"]
+)
+def test_delimiter_guess_uses_body_when_header_has_more_commas(delimiter: str) -> None:
+    csv_text = (
+        f"West, region{delimiter}East, region\n10{delimiter}20\n30{delimiter}40\n"
+    )
+    result = get_converter().convert(
+        DocumentStream(name="ambiguous.csv", stream=BytesIO(csv_text.encode())),
+        raises_on_error=True,
+    )
+    assert result.status == ConversionStatus.SUCCESS
+    table = result.document.tables[0].data
+    assert (table.num_rows, table.num_cols) == (3, 2)
+    assert [cell.text for cell in table.table_cells] == [
+        "West, region",
+        "East, region",
+        "10",
+        "20",
+        "30",
+        "40",
+    ]
+
+
 def test_quoted_newline_in_first_field():
     """A quoted field spanning several lines must not break delimiter sniffing.
 
