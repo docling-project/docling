@@ -73,6 +73,7 @@ Useful `PdfPipelineOptions` / base fields:
 | `heading_hierarchy_options` | Infer section-header levels; off by default (see below) |
 | `script_position_options` | Mark superscript and subscript runs; off by default |
 | `use_reading_order_separators` | Use visible PDF rules as reading-order signals; on by default |
+| `use_ruled_table_grids` | Make tables follow the closed grids of rules drawn round their cells; off by default |
 | `images_scale` / `generate_page_images` | Control rasterization |
 | `accelerator_options` | Pick device / thread count |
 | `document_timeout` | Set the processing time limit in seconds. Teardown can wait for PDF pages already claimed by the threaded parser. |
