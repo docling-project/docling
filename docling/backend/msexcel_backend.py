@@ -156,10 +156,11 @@ _EXCEL_DATE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
     r"|[ :/.,()-]",
     re.IGNORECASE,
 )
-# The weekday codes of the East Asian versions of Excel, outside quoted or
-# escaped literals and bracketed tags. ``am/pm`` and ``a/p`` are not weekdays.
+# The weekday codes of the East Asian versions of Excel and the end of a section,
+# outside quoted or escaped literals and bracketed tags. ``am/pm`` and ``a/p`` are
+# not weekdays.
 _EXCEL_WEEKDAY_CODE_RE: Final[re.Pattern[str]] = re.compile(
-    r'"[^"]*"|\\.|\[[^\]]*\]|(?P<weekday>aaaa?)',
+    r'"[^"]*"|\\.|\[[^\]]*\]|(?P<weekday>aaaa?)|(?P<section_end>;)',
     re.IGNORECASE,
 )
 # An elapsed-time format such as ``[h]:mm:ss``: a bracketed total, then the
@@ -262,12 +263,16 @@ def _cell_value(cell: Cell | MergedCell) -> Any:
     number (``46391``).
     """
     value = cell.value
+    # ``from_excel`` reads a number from 0 to 1 as a time, in both date systems.
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 1:
         return value
     number_format = cell.number_format
-    if "aaa" not in number_format.lower() or not any(
-        match["weekday"] for match in _EXCEL_WEEKDAY_CODE_RE.finditer(number_format)
-    ):
+    if "aaa" not in number_format.lower():
+        return value
+    # Positive numbers use the first section. openpyxl also looks for date codes
+    # only there.
+    tokens = _EXCEL_WEEKDAY_CODE_RE.finditer(number_format)
+    if next((t.lastgroup for t in tokens if t.lastgroup), None) != "weekday":
         return value
     try:
         return from_excel(value, cell.parent.parent.epoch)

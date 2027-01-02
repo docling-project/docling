@@ -1999,10 +1999,13 @@ def test_xlsx_weekday_cells_are_not_serial_numbers(
         (datetime(2027, 1, 4), "aaa", "Mon"),
         (datetime(2027, 1, 5), "aaaa", "Tuesday"),
         (datetime(2027, 1, 6), "\\(aaa\\)", "(Wed)"),
-        # A language tag is not supported, but the date is kept.
+        (datetime(2027, 1, 9), '"; "aaa', "; Sat"),
+        # Language tags and sections are not supported, but the date is kept.
         (datetime(2027, 1, 7), "[$-411]aaa", "2027-01-07 00:00:00"),
+        (datetime(2027, 1, 8), "aaa;;", "2027-01-08 00:00:00"),
         # Numbers stay numbers.
         (5, '0" aaa"', "5 aaa"),
+        (5, "0;aaa", "5"),
         (0, "aaa", "0"),
         (-3, "aaa", "-3"),
         (9_999_999, "aaa", "9999999"),
