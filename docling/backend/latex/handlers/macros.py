@@ -47,6 +47,7 @@ from docling.backend.latex.utils.latex_context import (
 from docling.backend.latex.utils.text import iter_child_nodelists
 from docling.backend.utils.image import normalize_image_for_png
 from docling.utils.image_utils import open_image
+from docling.utils.locks import pypdfium2_lock
 
 if TYPE_CHECKING:
     from typing import Any
@@ -897,11 +898,13 @@ class MacroHandlerMixin:
                                     raise ImportError(
                                         _PYPDFIUM2_INSTALL_HINT
                                     ) from _PYPDFIUM2_IMPORT_ERROR
-                                pdf = pypdfium2.PdfDocument(img_full_path)
-                                page = pdf[0]
-                                pil_image = page.render(scale=2).to_pil()
-                                page.close()
-                                pdf.close()
+                                with (
+                                    pypdfium2_lock,
+                                    pypdfium2.PdfDocument(img_full_path) as pdf,
+                                ):
+                                    bitmap = pdf[0].render(scale=2)
+                                    pil_image = bitmap.to_pil().copy()
+                                    bitmap.close()
                                 dpi = 144
                                 _log.debug(
                                     f"Rendered PDF image {img_path}: {pil_image.size}"

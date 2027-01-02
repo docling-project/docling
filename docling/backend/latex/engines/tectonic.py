@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import threading
 from pathlib import Path
 
 from docling_core.types.doc.document import ImageRef
@@ -15,9 +14,9 @@ from PIL import Image, ImageChops
 
 from docling.backend.latex.engines.base import RenderEngine
 from docling.backend.latex.utils.encoding import decode_latex_content
+from docling.utils.locks import pypdfium2_lock
 
 _log = logging.getLogger(__name__)
-_PYPDFIUM2_LOCK = threading.Lock()
 
 
 def _crop_whitespace(
@@ -355,11 +354,10 @@ class TectonicEngine(RenderEngine):
             try:
                 import pypdfium2 as pdfium
 
-                with _PYPDFIUM2_LOCK:
-                    with pdfium.PdfDocument(pdf_file) as pdf:
-                        page = pdf[0]
-                        pil_image = page.render(scale=300 / 72).to_pil()
-                        page.close()
+                with pypdfium2_lock, pdfium.PdfDocument(pdf_file) as pdf:
+                    bitmap = pdf[0].render(scale=300 / 72)
+                    pil_image = bitmap.to_pil().copy()
+                    bitmap.close()
 
                 # Auto-crop the generous border added by standalone,
                 # keeping a small padding (10px) for clean margins.
