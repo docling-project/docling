@@ -15,8 +15,12 @@ from docling.datamodel.spatial import (
     has_positive_area,
     ordered_bounding_box,
 )
+from docling.utils.borderless_tables import find_aligned_columns
 
 _log = logging.getLogger(__name__)
+
+# Share of a word that must be in a cluster.
+MIN_WORD_OVERLAP = 0.8
 
 
 class UnionFind:
@@ -126,6 +130,10 @@ class LayoutPostprocessor:
     WRAPPER_TYPES = CONTAINER_TYPES.union(TABLE_TYPES)
     SPECIAL_TYPES = WRAPPER_TYPES.union({DocItemLabel.PICTURE})
 
+    # Labels the layout model gives to the body and the header of a table that it
+    # did not recognize.
+    BORDERLESS_TABLE_SOURCES = {DocItemLabel.TEXT, DocItemLabel.SECTION_HEADER}
+
     CONFIDENCE_THRESHOLDS = {
         DocItemLabel.CAPTION: 0.5,
         DocItemLabel.FOOTNOTE: 0.5,
@@ -181,6 +189,8 @@ class LayoutPostprocessor:
     def postprocess(self) -> list[Cluster]:
         """Main processing pipeline."""
         self.regular_clusters = self._process_regular_clusters()
+        if self.options.recover_borderless_tables:
+            self.special_clusters += self._find_borderless_tables()
         self.special_clusters = self._process_special_clusters()
 
         # Remove regular clusters that are included in wrappers
@@ -293,6 +303,94 @@ class LayoutPostprocessor:
             clusters = self._remove_overlapping_clusters(clusters, "regular")
 
         return clusters
+
+    def _find_borderless_tables(self) -> list[Cluster]:
+        """Make table clusters from text clusters whose lines are set in columns.
+
+        The text clusters become children of the new tables, as for any other
+        table, so they do not show up as text again.
+        """
+        if self.options.skip_cell_assignment:
+            return []
+
+        structured = [
+            c
+            for c in self.special_clusters
+            if c.confidence >= self.CONFIDENCE_THRESHOLDS[c.label]
+        ]
+        text_clusters = [
+            c
+            for c in self.regular_clusters
+            if c.label in self.BORDERLESS_TABLE_SOURCES
+            and not any(c.bbox.intersection_over_self(s.bbox) > 0 for s in structured)
+        ]
+        words = self._words_by_cluster(text_clusters)
+
+        tables: list[Cluster] = []
+        next_id = (
+            max((c.id for c in self.all_clusters + self.regular_clusters), default=0)
+            + 1
+        )
+        for cluster in text_clusters:
+            if cluster.label != DocItemLabel.TEXT:
+                continue
+            found = find_aligned_columns(words[cluster.id])
+            if found is None:
+                continue
+
+            # The layout model often takes the header line for a section header.
+            parts = [cluster]
+            parts += [
+                c
+                for c in text_clusters
+                if c is not cluster
+                and found.is_header_distance(c.bbox.b)
+                and found.fits_header(words[c.id])
+            ]
+            tables.append(
+                Cluster(
+                    id=next_id + len(tables),
+                    label=DocItemLabel.TABLE,
+                    bbox=BoundingBox.enclosing_bbox([c.bbox for c in parts]),
+                    confidence=cluster.confidence,
+                )
+            )
+        return tables
+
+    def _words_by_cluster(self, clusters: list[Cluster]) -> dict[int, list[TextCell]]:
+        """The words of each cluster, or its own cells if it has no matching words.
+
+        A text line cell can run over the gutters of a tight table. Pages with OCR
+        text have no words that match their cells.
+        """
+        words_by_cluster = {cluster.id: cluster.cells for cluster in clusters}
+        parsed_page = self.page.parsed_page
+        if parsed_page is None or not parsed_page.word_cells or not clusters:
+            return words_by_cluster
+
+        page_height = parsed_page.dimension.height
+        page_words = [
+            word.model_copy(update={"rect": word.rect.to_top_left_origin(page_height)})
+            for word in parsed_page.word_cells
+        ]
+        boxes = [word.rect.to_bounding_box() for word in page_words]
+        # Index the words one time. SegmentedPdfPage.get_cells_in_bbox walks all
+        # words of the page for each call.
+        index = BoundingBoxSpatialIndex()
+        for i, box in enumerate(boxes):
+            index.insert(i, box)
+
+        for cluster in clusters:
+            if any(cell.from_ocr for cell in cluster.cells):
+                continue
+            words = [
+                page_words[i]
+                for i in sorted(index.intersection(cluster.bbox))
+                if boxes[i].intersection_over_self(cluster.bbox) > MIN_WORD_OVERLAP
+            ]
+            if words:
+                words_by_cluster[cluster.id] = words
+        return words_by_cluster
 
     def _process_special_clusters(self) -> list[Cluster]:
         special_clusters = [
