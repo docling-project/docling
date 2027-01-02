@@ -32,6 +32,7 @@ from docling.backend.utils.table_spans import (
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
+from docling.utils.code_language import detect_code_language
 from docling.utils.text_decoding import UTF8_BOM_ENCODING
 
 _log = logging.getLogger(__name__)
@@ -159,7 +160,14 @@ class BoxNoteDocumentBackend(DeclarativeDocumentBackend):
         elif node_type == "code_block":
             code = self._plain_text(content)
             if code:
-                doc.add_code(text=code, parent=parent)
+                language = (node.get("attrs") or {}).get("language")
+                doc.add_code(
+                    text=code,
+                    parent=parent,
+                    code_language=detect_code_language(
+                        code, hint=language if isinstance(language, str) else None
+                    ),
+                )
         elif node_type == "table":
             self._add_table(content, doc, parent)
         elif node_type == "image":

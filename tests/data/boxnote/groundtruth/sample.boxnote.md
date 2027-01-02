@@ -16,7 +16,7 @@ We shipped a **new** parser. See the [docs](https://example.com/docs) for detail
 
 ~~Old caveat~~
 
-```
+```python
 print("hello")
 ```
 

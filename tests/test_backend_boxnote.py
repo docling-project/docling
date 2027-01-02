@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc import DocItemLabel
+from docling_core.types.doc import CodeItem, CodeLanguageLabel, DocItemLabel
 
 from docling.datamodel.base_models import (
     ConversionStatus,
@@ -334,3 +334,29 @@ def test_empty_leading_paragraph_keeps_the_following_paragraph_in_order():
     doc = get_converter().convert(_boxnote_stream(payload)).document
 
     assert [text.text for text in doc.texts if text.text] == ["Inner", "After"]
+
+
+def _code_block(attrs: object, text: str = "x = 1") -> dict:
+    block: dict = {"type": "code_block", "content": [{"type": "text", "text": text}]}
+    if attrs is not None:
+        block["attrs"] = attrs
+    return {"doc": {"type": "doc", "content": [block]}}
+
+
+@pytest.mark.parametrize(
+    ("attrs", "expected"),
+    [
+        ({"language": "python"}, CodeLanguageLabel.PYTHON),
+        ({"language": "js"}, CodeLanguageLabel.JAVASCRIPT),
+        ({"language": "not-a-language"}, CodeLanguageLabel.UNKNOWN),
+        ({"language": None}, CodeLanguageLabel.UNKNOWN),
+        ({"language": 3}, CodeLanguageLabel.UNKNOWN),
+        (None, CodeLanguageLabel.UNKNOWN),
+    ],
+)
+def test_code_block_language_is_kept(attrs, expected):
+    doc = get_converter().convert(_boxnote_stream(_code_block(attrs))).document
+
+    code = doc.texts[0]
+    assert isinstance(code, CodeItem)
+    assert code.code_language == expected

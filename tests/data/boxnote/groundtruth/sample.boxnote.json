@@ -1,6 +1,6 @@
 {
   "schema_name": "DoclingDocument",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "name": "sample",
   "origin": {
     "mimetype": "application/vnd.box.boxnote",
@@ -401,7 +401,7 @@
       "captions": [],
       "references": [],
       "footnotes": [],
-      "code_language": "unknown"
+      "code_language": "Python"
     },
     {
       "self_ref": "#/texts/16",
