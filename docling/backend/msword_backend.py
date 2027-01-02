@@ -2918,18 +2918,37 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             tag_name = etree.QName(child).localname
 
             if tag_name == "sdt":
+                sdt_run_elements = list(_SDT_CONTENT_RUNS_XPATH(child))
                 runs = [
                     run
-                    for run in (
-                        Run(r_el, paragraph) for r_el in _SDT_CONTENT_RUNS_XPATH(child)
-                    )
+                    for run in (Run(r_el, paragraph) for r_el in sdt_run_elements)
                     if _is_shown(run)
                 ]
                 text = "".join(t for run in runs for t in run._r.xpath("./w:t/text()"))
                 if len(text) == 0:
                     continue
 
-                content.append((text, _get_format(runs[0]) if runs else None, None))
+                # A content control can wrap a hyperlink: keep the link target when
+                # the whole control text belongs to that one link.
+                hyperlink_target = None
+                if with_format:
+                    links = [
+                        link_el
+                        for link_el in child.iter()
+                        if etree.QName(link_el).localname == "hyperlink"
+                    ]
+                    if len(links) == 1 and sdt_run_elements == [
+                        run_el
+                        for run_el in links[0].iter()
+                        if etree.QName(run_el).localname == "r"
+                    ]:
+                        hyperlink_target = self._get_hyperlink_target(
+                            Hyperlink(links[0], paragraph)
+                        )
+
+                content.append(
+                    (text, _get_format(runs[0]) if runs else None, hyperlink_target)
+                )
                 continue
 
             if tag_name not in {"r", "hyperlink"}:
