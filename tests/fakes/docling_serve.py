@@ -26,15 +26,21 @@ cannot drift into being a second copy of the API.
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import zipfile
 from dataclasses import dataclass, field
 from itertools import count
 from typing import Any
 
 from docling_core.types.doc import DoclingDocument
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    Response as FastAPIResponse,
+)
 from pydantic import BaseModel
 
 from docling.datamodel.base_models import ConversionStatus
@@ -44,12 +50,16 @@ from docling.datamodel.service.responses import (
     DocumentArtifactItem,
     ExportDocumentResponse,
     HealthCheckResponse,
+    PresignedUrlConvertDocumentResponse,
     PresignedUrlConvertResponse,
     TaskStatusResponse,
 )
 from docling.datamodel.service.tasks import TaskType
 
 DEFAULT_MARKDOWN = "# Fake service result\n\nConverted by the in-process fake.\n"
+_STORAGE_TARGET_KINDS = frozenset(
+    {"s3", "azure_blob", "google_cloud_storage", "google_drive"}
+)
 
 
 def _as_wire(model: BaseModel) -> Any:
@@ -142,6 +152,14 @@ class FakeDoclingServe:
 
     def _result(self, task: FakeTask) -> BaseModel:
         """The result envelope the client expects for the requested target."""
+        if task.target_kind in _STORAGE_TARGET_KINDS:
+            failed = task.terminal_status is ConversionStatus.FAILURE
+            return PresignedUrlConvertDocumentResponse(
+                num_converted=1,
+                num_succeeded=0 if failed else 1,
+                num_failed=1 if failed else 0,
+                processing_time=0.25,
+            )
         if task.target_kind == "presigned_url":
             failed = task.terminal_status is ConversionStatus.FAILURE
             return PresignedUrlConvertResponse(
@@ -232,10 +250,21 @@ class FakeDoclingServe:
         # chosen model directly avoids FastAPI filtering fields against a
         # response_model that cannot describe every branch.
         @router.get("/v1/result/{task_id}")
-        async def result(task_id: str) -> JSONResponse:
+        async def result(task_id: str) -> FastAPIResponse:
             task = self.tasks.get(task_id)
             if task is None:
                 return JSONResponse({"detail": "task not found"}, status_code=404)
+            if task.target_kind == "zip":
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("result.md", task.markdown)
+                return FastAPIResponse(
+                    content=buf.getvalue(),
+                    media_type="application/zip",
+                    headers={
+                        "Content-Disposition": f'attachment; filename="{task.task_id}.zip"'
+                    },
+                )
             return JSONResponse(_as_wire(self._result(task)))
 
         @router.get("/artifacts/{task_id}/{kind}")

@@ -311,6 +311,14 @@ class RawServiceResult:
     filename: str | None = None
 
 
+SubmitEachResult: TypeAlias = (
+    ConvertDocumentResponse
+    | PresignedUrlConvertDocumentResponse
+    | PresignedUrlConvertResponse
+    | RawServiceResult
+)
+
+
 @dataclass(slots=True)
 class ConversionItem:
     source: SourceType
@@ -1677,17 +1685,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         ordered: bool = False,
         *,
         target: SubmitTarget | None = None,
-    ) -> Iterator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ]
-    ]:
+    ) -> Iterator[tuple[ConversionItem, SubmitEachResult | Exception]]:
         """Yield one outcome per submitted item.
 
         `target=None` uses the same auto-target behavior as `submit()`: the client
@@ -1710,17 +1708,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         ordered: bool = False,
         *,
         target: SubmitTarget | None = None,
-    ) -> Iterator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ]
-    ]:
+    ) -> Iterator[tuple[ConversionItem, SubmitEachResult | Exception]]:
         warnings.warn(
             "submit_and_retrieve_many() is deprecated; use submit_and_retrieve_each().",
             DeprecationWarning,
@@ -2869,17 +2857,7 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         max_in_flight: int,
         ordered: bool,
         target: SubmitTarget | None = None,
-    ) -> Iterator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ]
-    ]:
+    ) -> Iterator[tuple[ConversionItem, SubmitEachResult | Exception]]:
         self._ensure_sync_bridge_allowed()
         return self._iterate_submit_and_retrieve_many_sync(
             item_list=item_list,
@@ -2894,27 +2872,9 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
         max_in_flight: int,
         ordered: bool,
         target: SubmitTarget | None = None,
-    ) -> Iterator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ]
-    ]:
+    ) -> Iterator[tuple[ConversionItem, SubmitEachResult | Exception]]:
         async def run() -> AsyncGenerator[
-            tuple[
-                ConversionItem,
-                (
-                    ConvertDocumentResponse
-                    | PresignedUrlConvertDocumentResponse
-                    | PresignedUrlConvertResponse
-                    | Exception
-                ),
-            ],
+            tuple[ConversionItem, SubmitEachResult | Exception],
             None,
         ]:
             # Drive the fan-out through the native async client so the sync batch
@@ -3085,6 +3045,12 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
                             response=outcome,
                             descriptor=metadata.descriptor,
                             limits=resolved.limits,
+                        )
+                    elif isinstance(
+                        outcome, (PresignedUrlConvertDocumentResponse, RawServiceResult)
+                    ):
+                        raise TypeError(
+                            "Conversion submission returned an unexpected result type."
                         )
                     else:
                         result = self._build_conversion_result(

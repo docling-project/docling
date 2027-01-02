@@ -15,19 +15,32 @@ document, the status, the exception type -- not the exact bytes exchanged.
 
 from __future__ import annotations
 
+import io
 import ipaddress
+import zipfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 import docling.service_client.client as client_module
 from docling.datamodel.base_models import ConversionStatus
-from docling.datamodel.service.targets import InBodyTarget, PresignedUrlTarget
+from docling.datamodel.service.responses import PresignedUrlConvertDocumentResponse
+from docling.datamodel.service.targets import (
+    AzureBlobTarget,
+    GoogleCloudStorageTarget,
+    GoogleDriveTarget,
+    InBodyTarget,
+    PresignedUrlTarget,
+    S3Target,
+    ZipTarget,
+)
 from docling.service_client import (
     AsyncDoclingServiceClient,
     ConversionError,
     DoclingServiceClient,
+    RawServiceResult,
     ServiceUnavailableError,
 )
 from docling.service_client.client import ConversionItem, StatusWatcherKind
@@ -611,3 +624,150 @@ def test_submit_batch_requires_exactly_one_of_target_or_targets(client):
             target=PresignedUrlTarget(),
             targets=[PresignedUrlTarget()],
         )
+
+
+def _storage_target_cases():
+    return [
+        pytest.param(
+            S3Target(
+                endpoint="s3.example.org",
+                access_key="key",
+                secret_key="secret",
+                bucket="output",
+                key_prefix="converted/",
+            ),
+            "s3",
+            id="s3",
+        ),
+        pytest.param(
+            AzureBlobTarget(
+                account_name="acct",
+                container="converted",
+                connection_string="UseDevelopmentStorage=true",
+                blob_prefix="done/",
+            ),
+            "azure_blob",
+            id="azure_blob",
+        ),
+        pytest.param(
+            GoogleCloudStorageTarget(bucket="converted", key_prefix="done/"),
+            "google_cloud_storage",
+            id="gcs",
+        ),
+        pytest.param(
+            GoogleDriveTarget(
+                path_id="folder-123",
+                refresh_token="refresh-tok",
+                credentials_path="/tmp/creds.json",
+            ),
+            "google_drive",
+            id="google_drive",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("target", "expected_kind"), _storage_target_cases())
+def test_submit_and_retrieve_each_returns_counts_result_for_storage_targets(
+    client: DoclingServiceClient,
+    service: FakeService,
+    target,
+    expected_kind: str,
+) -> None:
+    items = [
+        ConversionItem(source="https://example.com/a.pdf", metadata="a"),
+        ConversionItem(source="https://example.com/b.pdf", metadata="b"),
+    ]
+
+    pairs = list(client.submit_and_retrieve_each(items, target=target, ordered=True))
+
+    assert [item.metadata for item, _ in pairs] == ["a", "b"]
+    for _, result in pairs:
+        assert isinstance(result, PresignedUrlConvertDocumentResponse)
+        assert result.num_converted == 1
+        assert result.num_succeeded == 1
+        assert result.num_failed == 0
+    submits = service.requests_for("POST", r"/v1/convert/source/async")
+    assert len(submits) == 2
+    assert all(req.json()["target"]["kind"] == expected_kind for req in submits)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("target", "expected_kind"), _storage_target_cases())
+async def test_async_submit_and_retrieve_each_returns_counts_result_for_storage_targets(
+    async_client_kwargs: dict[str, object],
+    service: FakeService,
+    target,
+    expected_kind: str,
+) -> None:
+    items = [
+        ConversionItem(source="https://example.com/a.pdf", metadata="a"),
+        ConversionItem(source="https://example.com/b.pdf", metadata="b"),
+    ]
+
+    async with AsyncDoclingServiceClient(**async_client_kwargs) as remote:
+        pairs = [
+            pair
+            async for pair in remote.submit_and_retrieve_each(
+                items, target=target, ordered=True
+            )
+        ]
+
+    assert [item.metadata for item, _ in pairs] == ["a", "b"]
+    for _, result in pairs:
+        assert isinstance(result, PresignedUrlConvertDocumentResponse)
+        assert result.num_converted == 1
+        assert result.num_succeeded == 1
+        assert result.num_failed == 0
+    submits = service.requests_for("POST", r"/v1/convert/source/async")
+    assert len(submits) == 2
+    assert all(req.json()["target"]["kind"] == expected_kind for req in submits)
+
+
+def test_submit_and_retrieve_each_returns_raw_zip_result_for_zip_target(
+    client: DoclingServiceClient,
+    tmp_path: Path,
+) -> None:
+    sample = tmp_path / "local.pdf"
+    sample.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    items = [
+        ConversionItem(source=SOURCE, metadata="url"),
+        ConversionItem(source=sample, metadata="file"),
+    ]
+
+    pairs = list(
+        client.submit_and_retrieve_each(items, target=ZipTarget(), ordered=True)
+    )
+
+    assert [item.metadata for item, _ in pairs] == ["url", "file"]
+    for _, result in pairs:
+        assert isinstance(result, RawServiceResult)
+        assert result.content_type == "application/zip"
+        assert result.filename is not None and result.filename.endswith(".zip")
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            assert "Fake service result" in archive.read("result.md").decode("utf-8")
+
+
+@pytest.mark.anyio
+async def test_async_submit_and_retrieve_each_returns_raw_zip_result_for_zip_target(
+    async_client_kwargs: dict[str, object],
+) -> None:
+    items = [
+        ConversionItem(source="https://example.com/a.pdf", metadata="a"),
+        ConversionItem(source="https://example.com/b.pdf", metadata="b"),
+    ]
+
+    async with AsyncDoclingServiceClient(**async_client_kwargs) as remote:
+        pairs = [
+            pair
+            async for pair in remote.submit_and_retrieve_each(
+                items, target=ZipTarget(), ordered=True
+            )
+        ]
+
+    assert [item.metadata for item, _ in pairs] == ["a", "b"]
+    for _, result in pairs:
+        assert isinstance(result, RawServiceResult)
+        assert result.content_type == "application/zip"
+        assert result.filename is not None and result.filename.endswith(".zip")
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            assert "Fake service result" in archive.read("result.md").decode("utf-8")

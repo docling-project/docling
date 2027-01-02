@@ -63,6 +63,7 @@ from docling.datamodel.service.sources import GoogleDriveCoordinates
 from docling.datamodel.service.targets import (
     AzureBlobTarget,
     GoogleCloudStorageTarget,
+    GoogleDriveTarget,
     InBodyTarget,
     PresignedUrlTarget,
     S3Target,
@@ -74,6 +75,7 @@ from docling.service_client import (
     ChunkerKind,
     ConversionItem,
     DoclingServiceClient,
+    RawServiceResult,
 )
 from docling.service_client.exceptions import (
     ArtifactDownloadError,
@@ -4788,3 +4790,141 @@ async def test_async_client_stamps_accept_extraction_version_header() -> None:
             client._async_client.headers[ACCEPT_EXTRACTION_VERSION_HEADER]
             == EXTRACTION_RESULT_VERSION
         )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param(
+            S3Target(
+                endpoint="s3.example.org",
+                access_key="a",
+                secret_key="b",
+                bucket="output",
+            ),
+            id="s3",
+        ),
+        pytest.param(
+            AzureBlobTarget(
+                account_name="acct",
+                container="converted",
+                connection_string="UseDevelopmentStorage=true",
+            ),
+            id="azure_blob",
+        ),
+        pytest.param(
+            GoogleCloudStorageTarget(bucket="converted"),
+            id="gcs",
+        ),
+        pytest.param(
+            GoogleDriveTarget(
+                path_id="folder-1",
+                refresh_token="refresh",
+                credentials_path="/tmp/creds.json",
+            ),
+            id="google_drive",
+        ),
+    ],
+)
+async def test_async_submit_and_retrieve_each_dispatches_storage_target_result(
+    target,
+) -> None:
+    counts_payload = PresignedUrlConvertDocumentResponse(
+        num_converted=1,
+        num_succeeded=1,
+        num_partially_succeeded=0,
+        num_failed=0,
+        processing_time=0.5,
+    )
+
+    def handler(method: str, url: str, **kw: object) -> httpx.Response:
+        if "/v1/convert/source/async" in url:
+            return httpx.Response(
+                200,
+                json=_status_response("task-storage", "pending").model_dump(
+                    mode="json"
+                ),
+            )
+        if "/v1/status/poll/" in url:
+            return httpx.Response(
+                200,
+                json=_status_response("task-storage", "success").model_dump(
+                    mode="json"
+                ),
+            )
+        if "/v1/result/" in url:
+            return httpx.Response(
+                200,
+                json=counts_payload.model_dump(mode="json"),
+            )
+        raise AssertionError(f"Unexpected request: {method} {url}")
+
+    async with _make_async_http_client(
+        handler,
+        status_watcher=client_module.StatusWatcherKind.POLLING,
+        poll_server_wait=0.01,
+        poll_client_interval=0.01,
+    ) as client:
+        outcomes = [
+            outcome
+            async for outcome in client.submit_and_retrieve_each(
+                [ConversionItem(source="https://example.org/doc.pdf", metadata="doc")],
+                target=target,
+            )
+        ]
+
+    assert len(outcomes) == 1
+    item, result = outcomes[0]
+    assert item.metadata == "doc"
+    assert isinstance(result, PresignedUrlConvertDocumentResponse)
+    assert result == counts_payload
+
+
+@pytest.mark.anyio
+async def test_async_submit_and_retrieve_each_dispatches_zip_target_result() -> None:
+    zip_bytes = b"PK\x03\x04fake-zip-payload"
+
+    def handler(method: str, url: str, **kw: object) -> httpx.Response:
+        if "/v1/convert/source/async" in url:
+            return httpx.Response(
+                200,
+                json=_status_response("task-zip", "pending").model_dump(mode="json"),
+            )
+        if "/v1/status/poll/" in url:
+            return httpx.Response(
+                200,
+                json=_status_response("task-zip", "success").model_dump(mode="json"),
+            )
+        if "/v1/result/" in url:
+            return httpx.Response(
+                200,
+                content=zip_bytes,
+                headers={
+                    "content-type": "application/zip",
+                    "content-disposition": 'attachment; filename="doc.zip"',
+                },
+            )
+        raise AssertionError(f"Unexpected request: {method} {url}")
+
+    async with _make_async_http_client(
+        handler,
+        status_watcher=client_module.StatusWatcherKind.POLLING,
+        poll_server_wait=0.01,
+        poll_client_interval=0.01,
+    ) as client:
+        outcomes = [
+            outcome
+            async for outcome in client.submit_and_retrieve_each(
+                [ConversionItem(source="https://example.org/doc.pdf", metadata="zip")],
+                target=ZipTarget(),
+            )
+        ]
+
+    assert len(outcomes) == 1
+    item, result = outcomes[0]
+    assert item.metadata == "zip"
+    assert isinstance(result, RawServiceResult)
+    assert result.content == zip_bytes
+    assert result.content_type == "application/zip"
+    assert result.filename == "doc.zip"

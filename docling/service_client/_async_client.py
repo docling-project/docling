@@ -95,6 +95,7 @@ from docling.service_client.client import (
     SingleExtractSource,
     SourceType,
     StatusWatcherKind,
+    SubmitEachResult,
     SubmitTarget,
     _BaseDoclingServiceClient,
     _is_storage_target,
@@ -669,18 +670,7 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
         ordered: bool = False,
         *,
         target: SubmitTarget | None = None,
-    ) -> AsyncGenerator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ],
-        None,
-    ]:
+    ) -> AsyncGenerator[tuple[ConversionItem, SubmitEachResult | Exception], None]:
         assert self._async_client is not None, "client not open — use async with"
         max_in_flight = self._validate_concurrency(
             max_in_flight,
@@ -691,11 +681,7 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             _idx: int,
             item: ConversionItem,
             async_client: httpx.AsyncClient,
-        ) -> (
-            ConvertDocumentResponse
-            | PresignedUrlConvertDocumentResponse
-            | PresignedUrlConvertResponse
-        ):
+        ) -> SubmitEachResult:
             resolved = self._resolve_options(
                 options=item.options,
                 max_num_pages=None,
@@ -750,8 +736,20 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
                     max_in_flight=max_in_flight,
                 )
             )
+            if isinstance(effective_target, ZipTarget):
+                return await self._fetch_raw_result(
+                    task_id=initial_status.task_id,
+                    last_status=terminal_status,
+                    async_client=async_client,
+                )
             if isinstance(effective_target, PresignedUrlTarget):
                 return await self._fetch_presigned_result(
+                    task_id=initial_status.task_id,
+                    last_status=terminal_status,
+                    async_client=async_client,
+                )
+            if _is_storage_target(effective_target):
+                return await self._fetch_presigned_document_result(
                     task_id=initial_status.task_id,
                     last_status=terminal_status,
                     async_client=async_client,
@@ -763,16 +761,7 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             )
 
         buffered_results: dict[
-            int,
-            tuple[
-                ConversionItem,
-                (
-                    ConvertDocumentResponse
-                    | PresignedUrlConvertDocumentResponse
-                    | PresignedUrlConvertResponse
-                    | Exception
-                ),
-            ],
+            int, tuple[ConversionItem, SubmitEachResult | Exception]
         ] = {}
         next_ordered_index = 0
 
@@ -782,12 +771,7 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
             async_client=self._async_client,
             max_in_flight=max_in_flight,
         ):
-            normalized: (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            )
+            normalized: SubmitEachResult | Exception
             if isinstance(outcome, BaseException):
                 normalized = self._normalize_exception(outcome)
             else:
@@ -809,18 +793,7 @@ class AsyncDoclingServiceClient(_BaseDoclingServiceClient):
         ordered: bool = False,
         *,
         target: SubmitTarget | None = None,
-    ) -> AsyncGenerator[
-        tuple[
-            ConversionItem,
-            (
-                ConvertDocumentResponse
-                | PresignedUrlConvertDocumentResponse
-                | PresignedUrlConvertResponse
-                | Exception
-            ),
-        ],
-        None,
-    ]:
+    ) -> AsyncGenerator[tuple[ConversionItem, SubmitEachResult | Exception], None]:
         warnings.warn(
             "submit_and_retrieve_many() is deprecated; use submit_and_retrieve_each().",
             DeprecationWarning,
