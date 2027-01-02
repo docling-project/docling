@@ -59,6 +59,11 @@ class AlignedColumns:
     line_pitch: float
     bbox: BoundingBox
 
+    def is_header_distance(self, bottom: float) -> bool:
+        """Whether a block that ends at `bottom` is right above the table."""
+        distance = self.bbox.t - bottom
+        return -self.line_pitch / 2 <= distance <= MAX_HEADER_DISTANCE * self.line_pitch
+
     def fits_header(self, cells: Iterable[TextCell]) -> bool:
         """Whether `cells` are one or two lines set in these columns."""
         lines = _group_lines(_to_words(cells))
@@ -66,13 +71,7 @@ class AlignedColumns:
             return False
 
         words = [word for line in lines for word in line]
-        bottom = max(word.bottom for word in words)
-        distance = self.bbox.t - bottom
-        if (
-            not -self.line_pitch / 2
-            <= distance
-            <= MAX_HEADER_DISTANCE * (self.line_pitch)
-        ):
+        if not self.is_header_distance(max(word.bottom for word in words)):
             return False
 
         filled = set()

@@ -217,6 +217,10 @@ def _parsed_page(
     words: list[tuple[BoundingBox, str]], lines: list[tuple[BoundingBox, str]]
 ) -> Page:
     page_box = BoundingBox(l=0, t=842, r=595, b=0, coord_origin=CoordOrigin.BOTTOMLEFT)
+    # As the backend does, give the words a bottom-left origin.
+    word_cells = _cells(words)
+    for cell in word_cells:
+        cell.rect = cell.rect.to_bottom_left_origin(842)
     page = Page(page_no=1, size=Size(width=595, height=842))
     page.parsed_page = SegmentedPdfPage(
         dimension=PdfPageGeometry(
@@ -230,7 +234,7 @@ def _parsed_page(
             trim_bbox=page_box,
         ),
         char_cells=[],
-        word_cells=_cells(words),
+        word_cells=word_cells,
         textline_cells=_cells(lines),
         has_words=True,
         has_lines=True,
