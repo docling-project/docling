@@ -50,6 +50,11 @@ from pydantic import (
 from requests.utils import get_environ_proxies, select_proxy
 
 from docling.backend.noop_backend import NoOpBackend
+from docling.backend.utils.archive_limits import (
+    ArchiveLimitError,
+    ArchiveLimits,
+    check_archive_limits,
+)
 from docling.backend.utils.image_resource_loader import resolve_public_addresses
 from docling.datamodel.base_models import (
     ConfidenceReport,
@@ -174,6 +179,9 @@ HTTP_RETRY_BACKOFF_BASE_SECONDS = 1.0
 TRANSPORT_RETRYABLE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES = 512 * 1024 * 1024
+DEFAULT_MAX_BUNDLE_FILE_BYTES = DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES
+DEFAULT_MAX_BUNDLE_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+DEFAULT_MAX_BUNDLE_MEMBERS = 10_000
 # Limits for the text of a request validation error from the server.
 MAX_ERROR_DETAIL_ENTRIES = 10
 MAX_ERROR_DETAIL_CHARS = 2000
@@ -2740,7 +2748,19 @@ class DoclingServiceClient(_BaseDoclingServiceClient):
 
     @staticmethod
     def _safe_extract_zip(bundle_zip: zipfile.ZipFile, base_dir: Path) -> None:
-        # Guard against zip-slip even though bundles originate from our service.
+        # Guard against zip-slip and unbounded expansion even though bundles
+        # originate from our service.
+        limits = ArchiveLimits(
+            max_file_bytes=DEFAULT_MAX_BUNDLE_FILE_BYTES,
+            max_total_bytes=DEFAULT_MAX_BUNDLE_TOTAL_BYTES,
+            max_member_count=DEFAULT_MAX_BUNDLE_MEMBERS,
+        )
+        try:
+            check_archive_limits(bundle_zip, limits)
+        except ArchiveLimitError as exc:
+            raise ArtifactDownloadError(
+                f"Resource bundle exceeds extraction limits: {exc}"
+            ) from exc
         base_resolved = base_dir.resolve()
         for member in bundle_zip.namelist():
             target = (base_dir / member).resolve()

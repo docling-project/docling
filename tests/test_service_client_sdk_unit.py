@@ -3579,6 +3579,42 @@ def test_convert_rejects_private_artifact_url_by_default(tmp_path: Path) -> None
     assert "non-public URL" in result.errors[0].error_message
 
 
+def test_safe_extract_zip_rejects_excessive_members_and_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("doc.json", b"{}")
+        zf.writestr("artifacts/a.png", b"A" * 1024)
+        zf.writestr("artifacts/b.png", b"B" * 1024)
+    buf.seek(0)
+
+    monkeypatch.setattr(
+        "docling.service_client.client.DEFAULT_MAX_BUNDLE_MEMBERS", 2, raising=False
+    )
+    with zipfile.ZipFile(buf) as zf, pytest.raises(
+        ArtifactDownloadError, match="limits|members|exceed"
+    ):
+        DoclingServiceClient._safe_extract_zip(zf, tmp_path / "out")
+
+    buf.seek(0)
+    monkeypatch.setattr(
+        "docling.service_client.client.DEFAULT_MAX_BUNDLE_MEMBERS", 10_000, raising=False
+    )
+    monkeypatch.setattr(
+        "docling.service_client.client.DEFAULT_MAX_BUNDLE_TOTAL_BYTES",
+        512,
+        raising=False,
+    )
+    with zipfile.ZipFile(buf) as zf, pytest.raises(
+        ArtifactDownloadError, match="limits|exceed"
+    ):
+        DoclingServiceClient._safe_extract_zip(zf, tmp_path / "out2")
+
+
 # ---------------------------------------------------------------------------
 # AsyncDoclingServiceClient — unit tests
 # ---------------------------------------------------------------------------
