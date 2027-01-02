@@ -35,6 +35,7 @@ from docling.models.base_model import BaseItemAndImageEnrichmentModel
 from docling.models.inference_engines.vlm import (
     BaseVlmEngine,
     VlmEngineInput,
+    VlmEngineOutput,
     VlmEngineType,
     create_vlm_engine,
 )
@@ -265,16 +266,12 @@ class ChartExtractionVlmEngineModel(BaseItemAndImageEnrichmentModel):
                 _log.warning(f"Error cleaning up chart extraction engine: {exc}")
 
 
-def _output_inference_error(output: object) -> Optional[str]:
+def _output_inference_error(output: VlmEngineOutput) -> Optional[str]:
     """Return an error reason if a VLM engine output indicates a failed call."""
-    metadata = getattr(output, "metadata", None)
-    error = metadata.get("error") if isinstance(metadata, dict) else None
+    error = output.metadata.get("error")
     if error:
         return str(error)
-    raw_stop_reason = getattr(output, "stop_reason", None)
-    if raw_stop_reason is None:
-        return None
-    stop_reason = normalize_stop_reason(raw_stop_reason)
+    stop_reason = normalize_stop_reason(output.stop_reason)
     if stop_reason in (
         VlmStopReason.INFERENCE_ERROR,
         VlmStopReason.CONTENT_FILTERED,

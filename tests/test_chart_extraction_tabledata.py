@@ -222,7 +222,7 @@ def test_chart_enrichment_runs_only_missing_outputs_after_classification() -> No
 
         def predict_batch(self, inputs):
             self.prompts = [item.prompt for item in inputs]
-            return [type("Output", (), {"text": "```python\npass\n```"})()]
+            return [VlmEngineOutput(text="```python\npass\n```")]
 
         def cleanup(self) -> None:
             pass
@@ -272,7 +272,7 @@ def test_legacy_chart_preset_uses_its_csv_prompt_and_parser() -> None:
 
         def predict_batch(self, inputs):
             self.prompts = [item.prompt for item in inputs]
-            return [type("Output", (), {"text": "Category,Value\nNorth,10"})()]
+            return [VlmEngineOutput(text="Category,Value\nNorth,10")]
 
         def cleanup(self) -> None:
             pass
