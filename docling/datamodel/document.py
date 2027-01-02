@@ -57,6 +57,7 @@ from docling.backend.abstract_backend import (
 )
 from docling.backend.utils.archive_limits import ArchiveLimitError, read_member
 from docling.backend.utils.tar_limits import open_tar_gz
+from docling.backend.utils.zip_names import open_zip
 from docling.datamodel.backend_options import (
     BackendOptions,
     MetsGbsBackendOptions,
@@ -783,7 +784,7 @@ class _DocumentConversionInput(BaseModel):
             if format is None:
                 path_or_stream = obj if isinstance(obj, Path) else obj.stream
                 try:
-                    with zipfile.ZipFile(path_or_stream) as archive:
+                    with open_zip(path_or_stream) as archive:
                         members = [
                             info
                             for info in archive.infolist()
