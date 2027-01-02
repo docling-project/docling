@@ -87,6 +87,38 @@ pipeline_options = PdfPipelineOptions(
 )
 ```
 
+Docling sets ONNX Runtime's `cudnn_conv_algo_search` to `DEFAULT` for this
+engine. The RapidOCR default, `EXHAUSTIVE`, searches the convolution algorithms
+again for each new input shape. Recognition runs one text-line crop at a time,
+so the shape changes on almost each call. On an L4 GPU with one 1224x1584 page
+and `lang=["japan"]`, the search made CUDA slower than the CPU
+([#4167](https://github.com/docling-project/docling/issues/4167)):
+
+| Device                         | Seconds per page |
+| ------------------------------ | ---------------- |
+| CPU                            | 2.7              |
+| CUDA, `EXHAUSTIVE` search      | 11.6             |
+| CUDA, `DEFAULT` search         | 1.7              |
+
+To use a different value, set
+`"EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search"` in
+`RapidOcrOptions.rapidocr_params`.
+
+There are two different fallback cases:
+
+- If Docling cannot find the requested device, it does not fall back. For
+  example, `AcceleratorDevice.CUDA` on a host where PyTorch does not detect
+  CUDA raises `AcceleratorDeviceNotAvailableError` before RapidOCR starts. Use
+  `AcceleratorDevice.AUTO` to let Docling select the best available device.
+- If Docling selects CUDA but ONNX Runtime cannot load its CUDA execution
+  provider (for example, `onnxruntime-gpu` is not installed, or it was built
+  for a different CUDA or cuDNN version), RapidOCR logs a warning and runs on
+  the CPU execution provider. The conversion continues.
+
+With `AcceleratorDevice.AUTO` on Windows, the ONNX Runtime backend also uses
+DirectML when `DmlExecutionProvider` is available
+(`pip install onnxruntime-directml`).
+
 The Torch backend can be enabled instead with:
 
 ```py
