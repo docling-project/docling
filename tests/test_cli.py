@@ -883,6 +883,76 @@ def test_cli_html_fetches_local_images_per_input(tmp_path):
     _assert_markdown_embeds_png(output / "second.md", second_png)
 
 
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("people.csv", "الاسم,المدينة\nأحمد,دبي\n"),
+        ("people.md", "# الاسم\n\nأحمد من دبي\n"),
+        ("people.adoc", "= الاسم\n\nأحمد من دبي\n"),
+        (
+            "people.ics",
+            "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:1\n"
+            "DTSTART:20260105T090000Z\nSUMMARY:أحمد من دبي\n"
+            "END:VEVENT\nEND:VCALENDAR\n",
+        ),
+    ],
+)
+def test_cli_text_encoding_decodes_legacy_text(tmp_path, name, content):
+    source = tmp_path / name
+    source.write_bytes(content.encode("cp1256"))
+    output = tmp_path / "out"
+
+    result = runner.invoke(
+        app,
+        [
+            str(source),
+            "--to",
+            "md",
+            "--output",
+            str(output),
+            "--text-encoding",
+            "cp1256",
+        ],
+    )
+
+    assert result.exit_code == 0
+    converted = (output / "people.md").read_text(encoding="utf-8")
+    assert "أحمد" in converted
+    assert "دبي" in converted
+
+
+def test_cli_text_encoding_keeps_pipeline_options(tmp_path, monkeypatch):
+    source = tmp_path / "input.md"
+    source.write_text("text")
+
+    result, captured = _invoke_cli_with_fake_converter(
+        monkeypatch,
+        [
+            str(source),
+            "--output",
+            str(tmp_path / "out"),
+            "--enrich-picture-classes",
+            "--text-encoding",
+            "cp1256",
+        ],
+    )
+
+    assert result.exit_code == 0
+    markdown_option = captured["format_options"][InputFormat.MD]
+    assert markdown_option.backend_options.encoding == "cp1256"
+    assert markdown_option.pipeline_options.do_picture_classification
+
+
+def test_cli_rejects_unknown_text_encoding(tmp_path):
+    source = tmp_path / "input.csv"
+    source.write_text("a,b\n1,2\n")
+
+    result = runner.invoke(app, [str(source), "--text-encoding", "not-a-codec"])
+
+    assert result.exit_code == 2
+    assert "not-a-codec" in strip_ansi(result.output)
+
+
 def test_cli_latex_reads_included_files_next_to_the_source(tmp_path):
     """Files pulled in with \\input are read from the source's own directory."""
     source = tmp_path / "paper"

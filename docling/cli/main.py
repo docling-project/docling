@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
+import codecs
 import datetime
 import json
 import logging
@@ -82,9 +83,13 @@ from docling.datamodel.asr_preset_registry import (
     _resolve_asr_preset,
 )
 from docling.datamodel.backend_options import (
+    AsciiDocBackendOptions,
+    CalendarBackendOptions,
+    CsvBackendOptions,
     EpubBackendOptions,
     HTMLBackendOptions,
     LatexBackendOptions,
+    MarkdownBackendOptions,
     PdfBackendOptions,
     ThreadedDoclingParseBackendOptions,
 )
@@ -980,6 +985,19 @@ def convert(  # noqa: C901
             help="Fetch image resources referenced by HTML and EPUB inputs. Choose none, local, remote, or all.",
         ),
     ] = HtmlImageFetchMode.NONE,
+    text_encoding: Annotated[
+        str | None,
+        typer.Option(
+            "--text-encoding",
+            metavar="NAME",
+            help=(
+                "Character encoding of CSV, Markdown, AsciiDoc, and iCalendar inputs, "
+                "as a Python codec name such as cp1256 or shift_jis. By default, "
+                "a byte-order mark is used if present, then UTF-8 is tried, "
+                "then cp1252."
+            ),
+        ),
+    ] = None,
     pipeline: Annotated[
         ProcessingPipeline | None,
         typer.Option(
@@ -1578,7 +1596,10 @@ def convert(  # noqa: C901
     from docling.backend.pdf_backend import PdfDocumentBackend
     from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
     from docling.document_converter import (
+        AsciiDocFormatOption,
         AudioFormatOption,
+        CalendarFormatOption,
+        CsvFormatOption,
         DocumentConverter,
         EpubFormatOption,
         ExcelFormatOption,
@@ -1704,6 +1725,14 @@ def convert(  # noqa: C901
         parsed_headers = headers_t.validate_json(headers)
 
     parsed_page_range = _parse_page_range(page_range) or DEFAULT_PAGE_RANGE
+
+    if text_encoding is not None:
+        try:
+            codecs.lookup(text_encoding)
+        except LookupError as error:
+            raise typer.BadParameter(
+                str(error), param_hint="--text-encoding"
+            ) from error
 
     parsed_html_image_headers: dict[str, str] | None = None
     if html_image_headers is not None:
@@ -2220,6 +2249,29 @@ def convert(  # noqa: C901
                 InputFormat.PDF: pdf_format_option,
                 InputFormat.IMAGE: image_format_option,
             }
+
+        if text_encoding is not None:
+            text_format_options: dict[InputFormat, FormatOption] = {
+                InputFormat.CSV: CsvFormatOption(
+                    backend_options=CsvBackendOptions(encoding=text_encoding)
+                ),
+                InputFormat.MD: MarkdownFormatOption(
+                    backend_options=MarkdownBackendOptions(encoding=text_encoding)
+                ),
+                InputFormat.ASCIIDOC: AsciiDocFormatOption(
+                    backend_options=AsciiDocBackendOptions(encoding=text_encoding)
+                ),
+                InputFormat.CALENDAR: CalendarFormatOption(
+                    backend_options=CalendarBackendOptions(encoding=text_encoding)
+                ),
+            }
+            for input_format, text_option in text_format_options.items():
+                # Keep the pipeline options already set for the format.
+                if input_format in format_options:
+                    text_option.pipeline_options = format_options[
+                        input_format
+                    ].pipeline_options
+                format_options[input_format] = text_option
 
         # Set ASR options
         asr_pipeline_options = AsrPipelineOptions(
