@@ -32,7 +32,7 @@ from enum import Enum
 from io import BytesIO
 from pathlib import Path, PurePath
 from typing import IO, TYPE_CHECKING, Any, TypeAlias, TypeVar
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 
 import httpx
 from docling_core.types.doc import DoclingDocument, ImageRef, PictureItem
@@ -178,6 +178,11 @@ DEFAULT_MAX_ARTIFACT_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_ERROR_DETAIL_ENTRIES = 10
 MAX_ERROR_DETAIL_CHARS = 2000
 MAX_ARTIFACT_DOWNLOAD_REDIRECTS = 5
+
+# An RFC 5987 extended value, ``filename*=charset'language'percent-encoded``.
+_EXTENDED_FILENAME = re.compile(
+    r"filename\*=(?P<charset>[\w!#$%&+^`{}~-]+)'[^']*'(?P<value>[^;\s]+)"
+)
 
 _STORAGE_TARGET_TYPES = (
     S3Target,
@@ -864,6 +869,18 @@ class _BaseDoclingServiceClient:
         disposition = headers.get("content-disposition")
         if disposition is None:
             return None
+        # RFC 6266: ``filename*`` takes precedence over ``filename``, which
+        # servers send as an ASCII fallback for a non-ASCII name.
+        extended = _EXTENDED_FILENAME.search(disposition)
+        if extended is not None:
+            try:
+                return unquote(
+                    extended.group("value"),
+                    encoding=extended.group("charset"),
+                    errors="strict",
+                )
+            except (LookupError, UnicodeDecodeError):
+                pass
         match = re.search(r'filename="?(?P<name>[^";]+)"?', disposition)
         if match is None:
             return None

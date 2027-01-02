@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path, PurePath
 from types import MethodType, SimpleNamespace
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -74,6 +75,7 @@ from docling.service_client import (
     ChunkerKind,
     ConversionItem,
     DoclingServiceClient,
+    RawServiceResult,
 )
 from docling.service_client.exceptions import (
     ArtifactDownloadError,
@@ -1463,6 +1465,88 @@ def test_submit_url_forwards_request_headers() -> None:
     assert captured["path"] == "/v1/convert/source/async"
     assert captured["header_tenant"] == "tenant-a"
     assert captured["header_api"] == "base-key"
+
+
+def _raw_result_filename(tmp_path: Path, disposition: str) -> str | None:
+    sample = tmp_path / "sample.pdf"
+    sample.write_bytes(b"%PDF-1.4\n")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/convert/file/async":
+            return httpx.Response(
+                200, json=_status_response("task-1", "pending").model_dump(mode="json")
+            )
+        if request.url.path == "/v1/status/poll/task-1":
+            return httpx.Response(
+                200, json=_status_response("task-1", "success").model_dump(mode="json")
+            )
+        assert request.url.path == "/v1/result/task-1"
+        return httpx.Response(
+            200,
+            content=b"PK\x05\x06" + b"\x00" * 18,
+            headers={
+                "content-type": "application/zip",
+                "content-disposition": disposition,
+            },
+        )
+
+    with DoclingServiceClient(
+        url=TEST_BASE_URL, status_watcher="polling", poll_server_wait=0.01
+    ) as client:
+        client._http_client.close()
+        client._http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        job = client.submit(
+            source=sample,
+            options=ConvertDocumentsRequestOptions(),
+            target=ZipTarget(),
+        )
+        result = job.result(timeout=10)
+
+    assert isinstance(result, RawServiceResult)
+    return result.filename
+
+
+@pytest.mark.parametrize(
+    ("disposition", "expected"),
+    [
+        pytest.param(
+            'attachment; filename="converted_docs.zip"; '
+            f"filename*=UTF-8''{quote('报告.zip')}",
+            "报告.zip",
+            id="extended-after-ascii-fallback",
+        ),
+        pytest.param(
+            f"attachment; filename*=UTF-8''{quote('résumé.zip')}",
+            "résumé.zip",
+            id="extended-only",
+        ),
+        pytest.param(
+            "attachment; filename*=iso-8859-1'fr'caf%E9.zip",
+            "café.zip",
+            id="extended-latin-1",
+        ),
+        pytest.param(
+            "attachment; filename=\"report.zip\"; filename*=UTF-8''%FF.zip",
+            "report.zip",
+            id="undecodable-extended",
+        ),
+        pytest.param(
+            "attachment; filename=\"report.zip\"; filename*=x-unknown''r%E9port.zip",
+            "report.zip",
+            id="unknown-charset",
+        ),
+        pytest.param('attachment; filename="report.zip"', "report.zip", id="ascii"),
+    ],
+)
+def test_raw_result_filename_prefers_rfc5987_value(
+    tmp_path: Path, disposition: str, expected: str
+) -> None:
+    """``filename*`` takes precedence over the ASCII ``filename`` (RFC 6266).
+
+    Docling Serve sends a non-ASCII archive name as ``filename*`` and an ASCII
+    fallback as ``filename``. A ``filename*`` that cannot be decoded is ignored.
+    """
+    assert _raw_result_filename(tmp_path, disposition) == expected
 
 
 def test_submit_file_forwards_request_headers(tmp_path: Path) -> None:
