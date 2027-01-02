@@ -364,6 +364,8 @@ def api_image_request_streaming(
     so one failing page does not abort the document.
     """
     img_io = BytesIO()
+    image = image.copy()
+    image = image.convert("RGBA")
     good_image = True
     try:
         image.save(img_io, "PNG")
