@@ -191,6 +191,7 @@ nav:
     - 🗂️ More integrations:
       - "Arconia": integrations/arconia.md
       - "Cloudera": integrations/cloudera.md
+      - "complydoc": integrations/complydoc.md
       - "DocETL": integrations/docetl.md
       - "Kotaemon": integrations/kotaemon.md
       - "OpenContracts": integrations/opencontracts.md
