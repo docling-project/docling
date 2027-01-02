@@ -2236,9 +2236,7 @@ class HTMLDocumentBackend(DeclarativeDocumentBackend):
                 table_cell, find_parent_annotation=True
             ).normalize_whitespace()
             if not annotations:
-                is_rich = bool(
-                    item for item in children if item.name in {"img", "input"}
-                )
+                is_rich = has_input or has_image or has_custom_checkbox
             elif len(annotations) == 1:
                 anno: AnnotatedText = annotations[0]
                 is_rich = (
