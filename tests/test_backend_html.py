@@ -22,6 +22,7 @@ from docling_core.types.doc import (
     ImageRefMode,
     PictureItem,
     RichTableCell,
+    TableCell,
 )
 from docling_core.types.doc.document import ContentLayer
 from docling_core.utils.settings import settings
@@ -3849,3 +3850,72 @@ def test_details_in_table_cell_stays_in_the_cell(details: str):
     assert markdown.count("Run it twice") == 1
     assert "exampleRun" not in markdown
     assert markdown.rstrip().endswith("After the table")
+
+
+@pytest.mark.parametrize(
+    "cell_html",
+    [
+        "<span>   </span>",
+        "<b></b>",
+        "<p>   </p>",
+        "<footer>   </footer>",
+        "<details></details>",
+    ],
+    ids=["span", "bold", "paragraph", "footer", "details"],
+)
+def test_empty_wrapped_table_cell_is_not_rich(cell_html: str) -> None:
+    raw_html = f"<table><tr><td>{cell_html}</td><td>Value</td></tr></table>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(raw_html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(raw_html))
+    assert backend.soup is not None
+    cells = backend.soup.find_all("td")
+    assert len(cells) == 2
+    assert backend._is_rich_table_cell(cells[0]) is False
+
+    doc = backend.convert()
+    assert len(doc.tables) == 1
+    first_cell = doc.tables[0].data.table_cells[0]
+    assert type(first_cell) is TableCell
+    assert not isinstance(first_cell, RichTableCell)
+    assert first_cell.text == ""
+    assert doc.groups == []
+    assert doc.export_to_markdown() == "|    | Value   |\n|----|---------|"
+
+
+@pytest.mark.parametrize(
+    ("cell_html", "expected_kind"),
+    [
+        ('<img src="icon.png">', "picture"),
+        ('<input type="checkbox" checked>', "checkbox"),
+        ('<span class="checkbox" aria-checked="true"></span>', "checkbox"),
+    ],
+    ids=["img", "input-checkbox", "custom-checkbox"],
+)
+def test_empty_media_or_checkbox_table_cell_remains_rich(
+    cell_html: str, expected_kind: str
+) -> None:
+    raw_html = f"<table><tr><td>{cell_html}</td><td>Value</td></tr></table>".encode()
+    in_doc = InputDocument(
+        path_or_stream=BytesIO(raw_html),
+        format=InputFormat.HTML,
+        backend=HTMLDocumentBackend,
+        filename="test",
+    )
+    backend = HTMLDocumentBackend(in_doc=in_doc, path_or_stream=BytesIO(raw_html))
+    assert backend.soup is not None
+    first_td = backend.soup.find("td")
+    assert first_td is not None
+    assert backend._is_rich_table_cell(first_td) is True
+
+    doc = backend.convert()
+    first_cell = doc.tables[0].data.table_cells[0]
+    assert isinstance(first_cell, RichTableCell)
+    if expected_kind == "picture":
+        assert len(doc.pictures) == 1
+    else:
+        assert any(item.label == DocItemLabel.CHECKBOX_SELECTED for item in doc.texts)
