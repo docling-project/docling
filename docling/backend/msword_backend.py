@@ -1136,6 +1136,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         # an XPath lookup over the styles part in python-docx, and styles do
         # not change during conversion.
         self._style_chain_cache: dict[Any, tuple[CharacterStyle, ...]] = {}
+        self._numbering_level_cache: dict[tuple[int, int], _NumberingLevel] = {}
         self._last_paragraph_content: (
             tuple[Any, list[tuple[str, Formatting | None, AnyUrl | Path | None]]] | None
         ) = None
@@ -1270,6 +1271,7 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             # Reset mappings for a fresh conversion pass
             self.paragraph_comment_map.clear()
             self.paragraph_to_items.clear()
+            self._numbering_level_cache.clear()
             self._deferred_empty_paragraphs.clear()
             doc, _ = self._walk_linear(self.docx_obj.element.body, doc)
             self._add_header_footer(self.docx_obj, doc)
@@ -1916,6 +1918,17 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
         return level.lvl if level is not None else None
 
     def _get_numbering_level(self, numid: int, ilvl: int) -> _NumberingLevel | None:
+        """Reuse the level definition across items, including instance overrides."""
+        key = (numid, ilvl)
+        level = self._numbering_level_cache.get(key)
+        if level is None:
+            level = self._resolve_numbering_level(numid, ilvl)
+            # Only retain levels that exist. A template can refer to missing levels.
+            if level is not None:
+                self._numbering_level_cache[key] = level
+        return level
+
+    def _resolve_numbering_level(self, numid: int, ilvl: int) -> _NumberingLevel | None:
         """Find a level of a numbering instance, following linked numbering styles.
 
         The ``w:lvlOverride`` of the instance for the level can contain a
@@ -2164,8 +2177,8 @@ class MsWordDocumentBackend(DeclarativeDocumentBackend):
             stripped = stripped.strip(" .)(:[]")
             if stripped or num_fmt in _NON_DECIMAL_NUMBERING_FORMATS:
                 # Resolve each placeholder level's numFmt once. The current
-                # level already has ``num_fmt``; other %N levels would otherwise
-                # re-traverse numbering.xml inside re.sub via _get_level_num_fmt.
+                # level already has ``num_fmt``; read other formats once even
+                # when a placeholder occurs more than once.
                 fmt_by_lvl: dict[int, str | None] = {}
                 for match in re.finditer(r"%(\d+)", lvl_text):
                     lvl_idx = int(match.group(1)) - 1
