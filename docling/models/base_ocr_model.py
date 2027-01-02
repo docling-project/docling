@@ -162,6 +162,9 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
     """
 
     DEFAULT_DILATION_SIZE = 20
+    # Switch from Python loop to vectorized NumPy filtering/overlap checks once
+    # a page has enough connected shapes to amortize array construction.
+    SHAPE_SPATIAL_INDEX_THRESHOLD = 32
 
     # A rule, an underline or a table border is at least this many times longer than it
     # is thick; anything stubbier may be part of an outlined glyph. Measured on the test
@@ -391,6 +394,39 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             return True  # a degenerate segment is a line by construction
         return max(bbox.width, bbox.height) / thickness >= cls.RULE_LIKE_ASPECT_RATIO
 
+    @classmethod
+    def _build_shape_matcher(
+        cls, raw_shapes: list[BoundingBox]
+    ) -> tuple[
+        list[BoundingBox], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None
+    ]:
+        """Prepare non-rule shapes and optional vectorized coordinates for overlap checks."""
+        if len(raw_shapes) <= cls.SHAPE_SPATIAL_INDEX_THRESHOLD:
+            return [s for s in raw_shapes if not cls._is_rule_like(s)], None
+
+        coords = np.array([(s.l, s.t, s.r, s.b) for s in raw_shapes], dtype=np.float64)
+        left, top, right, bottom = (
+            coords[:, 0],
+            coords[:, 1],
+            coords[:, 2],
+            coords[:, 3],
+        )
+        width = right - left
+        height = np.abs(top - bottom)
+        thickness = np.minimum(width, height)
+        positive = thickness > 0
+        aspect = np.maximum(width, height) / np.where(positive, thickness, 1.0)
+        keep_indices = np.flatnonzero(positive & (aspect < cls.RULE_LIKE_ASPECT_RATIO))
+        non_rule_shapes = [raw_shapes[int(i)] for i in keep_indices]
+        if not non_rule_shapes:
+            return [], None
+        return non_rule_shapes, (
+            left[keep_indices],
+            top[keep_indices],
+            right[keep_indices],
+            bottom[keep_indices],
+        )
+
     def _find_pdf_aware_layout_ocr_rects(self, page: Page) -> list[BoundingBox]:
         r"""
         Compute the OCR rects from the layout clusters of a programmatic PDF.
@@ -451,10 +487,12 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             for i, bbox in enumerate(backend.get_bitmap_rects()):
                 non_text_index.insert(i, bbox)
 
-        # Page shape geometry, read at most once and only if some cluster turns out to
-        # carry both text and shapes. Reading it is costly on chart-heavy pages, and
-        # the overwhelming majority of text clusters never need it.
-        shape_boxes: list[BoundingBox] | None = None
+        # Filtered non-rule page shapes (and vectorized bounds for large pages),
+        # built at most once when a cluster carries both text and shapes.
+        non_rule_shapes: list[BoundingBox] | None = None
+        shape_coords: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = (
+            None
+        )
 
         # Collect the non-eliminated cluster bboxes
         ocr_rects: list[BoundingBox] = []
@@ -501,14 +539,27 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
             ):
                 continue  # no shapes here, so the text layer accounts for everything
 
-            if shape_boxes is None:
-                shape_boxes = backend.get_connected_shape_bounding_boxes() or []
+            if non_rule_shapes is None:
+                raw_shapes = backend.get_connected_shape_bounding_boxes() or []
+                non_rule_shapes, shape_coords = self._build_shape_matcher(raw_shapes)
 
-            for shape in shape_boxes:
-                if not self._boxes_touch(shape, cluster_bbox):
-                    continue
-                if self._is_rule_like(shape):
-                    continue
+            if shape_coords is not None:
+                nr_l, nr_t, nr_r, nr_b = shape_coords
+                touch_mask = (
+                    (nr_l <= cluster_bbox.r)
+                    & (cluster_bbox.l <= nr_r)
+                    & (nr_t <= cluster_bbox.b)
+                    & (cluster_bbox.t <= nr_b)
+                )
+                candidate_shapes: Iterable[BoundingBox] = (
+                    non_rule_shapes[int(i)] for i in np.flatnonzero(touch_mask)
+                )
+            else:
+                candidate_shapes = (
+                    s for s in non_rule_shapes if self._boxes_touch(s, cluster_bbox)
+                )
+
+            for shape in candidate_shapes:
                 # Judge only the part of the shape that lies inside the cluster. A
                 # connected shape can reach far beyond it -- an outlined glyph fused
                 # with a page-wide fill, say -- and text under the fill elsewhere on
@@ -543,34 +594,35 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         4. Compute the coverage as the ratio of white pixels in the image to the page area.
         5. Return the coverage and the discovered bboxes.
         """
-        image = Image.new(
-            "1", (round(size.width), round(size.height))
-        )  # '1' mode is binary
+        if _SCIPY_IMPORT_ERROR is not None:
+            raise ImportError(_INSTALL_HINT) from _SCIPY_IMPORT_ERROR
 
-        # Draw all bitmap rects into a binary image
+        rect_list = list(rects)
+        width, height = round(size.width), round(size.height)
+        if not rect_list or width <= 0 or height <= 0:
+            return (0.0, [])
+
+        # Draw in 8-bit grayscale (0/1) so cv2.dilate and scipy.ndimage.label avoid
+        # converting a 1-bit image to boolean and then casting to uint8.
+        image = Image.new("L", (width, height), 0)
         draw = ImageDraw.Draw(image)
-        for rect in rects:
+        for rect in rect_list:
             x0, y0, x1, y1 = rect.as_tuple()
             x0, y0, x1, y1 = round(x0), round(y0), round(x1), round(y1)
             draw.rectangle([(x0, y0), (x1, y1)], fill=1)
 
-        np_image = np.array(image)
-
-        if _SCIPY_IMPORT_ERROR is not None:
-            raise ImportError(_INSTALL_HINT) from _SCIPY_IMPORT_ERROR
+        np_image = np.asarray(image)
 
         if dilation_size > 0:
             # Grow the rects by dilation_size / 2 pixels in all directions.
             kernel = np.ones((dilation_size, dilation_size), dtype=np.uint8)
             if CV2_INSTALLED:
-                np_image = cv2.dilate(
-                    (np_image > 0).astype(np.uint8), kernel, iterations=1
-                )
+                np_image = cv2.dilate(np_image, kernel, iterations=1)
             else:
-                np_image = binary_dilation(np_image > 0, structure=kernel)
+                np_image = binary_dilation(np_image, structure=kernel)
 
         # Find the connected components
-        labeled_image, _ = label(np_image > 0)  # Label white regions
+        labeled_image, _ = label(np_image)  # Label white regions
 
         # Find enclosing bounding boxes for each connected component.
         slices = find_objects(labeled_image)
@@ -591,7 +643,7 @@ class BaseOcrModel(BasePageModel, BaseModelWithOptions):
         bounding_boxes = self._drop_contained_rects(bounding_boxes)
 
         # Compute area fraction on page covered by bitmaps
-        area_frac = np.sum(np_image > 0) / (size.width * size.height)
+        area_frac = int(np.count_nonzero(np_image)) / (size.width * size.height)
         return (area_frac, bounding_boxes)  # fraction covered  # boxes
 
     @staticmethod
