@@ -92,7 +92,8 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
     successful sniff must also parse as a complete record: a line cut inside a
     quoted field can otherwise mistake its content for a delimiter. Retrying
     with a sample that closes the quote recovers those. A first line holding
-    several candidate delimiters is also checked against the sample.
+    several candidate delimiters, or sniffed as `:`, is also checked against
+    the sample.
     `read_sample` is only called on those paths.
 
     Raises csv.Error if neither can be detected.
@@ -113,6 +114,19 @@ def _sniff_dialect(head: str, read_sample: Callable[[], str]) -> type[csv.Dialec
             if len(header) < 2:
                 raise csv.Error("the sniffed ':' does not split the header")
         return dialect
+
+    # A key-value line such as `Account: 12345678`, common before the header
+    # of bank and other exports, sniffs as `:` on its own. Colon-separated
+    # files are rare, so keep `:` only if the sample agrees, and otherwise take
+    # the sample's delimiter.
+    if dialect.delimiter == ":":
+        try:
+            sample_dialect = csv.Sniffer().sniff(read_sample(), _DELIMITERS)
+        except csv.Error:
+            return dialect
+        if sample_dialect.delimiter == ":":
+            return dialect
+        return _with_delimiter(dialect, sample_dialect)
 
     # A line holding more than one candidate delimiter is ambiguous on its own:
     # the sniffer then picks the first one in its preference order, e.g. `,`
