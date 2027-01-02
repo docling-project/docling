@@ -1750,6 +1750,10 @@ def test_format_excel_value_matches_excel_display() -> None:
         == "2024-01-02 00:00:00"
     )
     assert _format_excel_value(12.5, "General") == "12.5"
+    assert _format_excel_value(-7.0, "General") == "-7"
+    assert _format_excel_value(1e16, "General") == "1e+16"
+    assert _format_excel_value(2024.0, '"$"#,##0.00') == "$2,024.00"
+    assert _format_excel_value(3.0, "0.0") == "3.0"
     assert _format_excel_value(1, "\\1\\.0#") == "1"
 
 
@@ -2009,6 +2013,29 @@ def test_xlsx_keeps_excel_number_formats(tmp_path: Path) -> None:
     assert "12.5" not in cells
     assert "0.1" not in cells
     assert "2025-02-01 00:00:00" not in cells
+
+
+def test_xlsx_whole_numbers_stored_with_decimal_point(tmp_path: Path) -> None:
+    """Apache POI stores 2024 as ``2024.0``; Excel displays both as 2024."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Year", "Article", "Weight"])
+    sheet.append([2024, 12345678, 2.5])
+    path = tmp_path / "poi_numbers.xlsx"
+    workbook.save(path)
+    _rewrite_sheet_xml(path, "<v>2024</v>", "<v>2024.0</v>")
+    _rewrite_sheet_xml(path, "<v>12345678</v>", "<v>1.2345678E7</v>")
+
+    document = get_converter().convert(path).document
+
+    assert [cell.text for cell in document.tables[0].data.table_cells] == [
+        "Year",
+        "Article",
+        "Weight",
+        "2024",
+        "12345678",
+        "2.5",
+    ]
 
 
 def test_emf_images_in_xlsx(libreoffice_available):
