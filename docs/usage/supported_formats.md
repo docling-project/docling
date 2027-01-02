@@ -72,6 +72,12 @@ text in `<footer>` elements is retained in the furniture content layer. Default
 Markdown exports omit this layer; include `ContentLayer.FURNITURE` in
 `included_content_layers` to export it.
 
+An email text part that declares no charset, or declares US-ASCII, and is not
+valid UTF-8 is read with the charset that its HTML `<meta>` tag declares. Without
+such a declaration, it is read with the same rules as other text files: a
+byte-order mark names the encoding, and otherwise the part is read as
+Windows-1252 and a warning is logged.
+
 Email conversion also reads the calendar parts of a message, such as meeting
 invitations, cancellations and attached `.ics` files. Their events are added under
 a "Calendar" heading after the body, with the same fields as iCalendar input. An

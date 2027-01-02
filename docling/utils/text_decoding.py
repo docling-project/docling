@@ -96,6 +96,36 @@ def _utf8_high_byte_coverage(raw: bytes) -> float:
     return covered / high if high else 0.0
 
 
+def guess_encoding(raw: bytes) -> Optional[str]:
+    """Name the encoding to read bytes with that declare none and are not UTF-8.
+
+    The rules are those of `decode_text`: a byte-order mark names the encoding,
+    and otherwise the bytes are read as cp1252. Bytes that do not decode with
+    the encoding of their mark, that read as damaged UTF-8, or that are not
+    valid cp1252 get no encoding.
+
+    Args:
+        raw: The bytes, which must not be valid UTF-8.
+
+    Returns:
+        The encoding, or None if the bytes have none of these encodings.
+    """
+    for bom, bom_encoding in _BOM_ENCODINGS:
+        if raw.startswith(bom):
+            try:
+                raw.decode(bom_encoding)
+            except UnicodeDecodeError:
+                return None
+            return bom_encoding
+    if _utf8_high_byte_coverage(raw) >= _UTF8_DAMAGE_THRESHOLD:
+        return None
+    try:
+        raw.decode(_FALLBACK_ENCODING)
+    except UnicodeDecodeError:
+        return None
+    return _FALLBACK_ENCODING
+
+
 def _decode_bytes(raw: bytes, encoding: Optional[str] = None) -> str:
     if encoding is not None:
         try:

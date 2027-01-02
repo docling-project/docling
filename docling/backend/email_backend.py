@@ -36,6 +36,7 @@ from docling.datamodel.backend_options import EmailBackendOptions, HTMLBackendOp
 from docling.datamodel.base_models import FormatToExtensions, InputFormat
 from docling.datamodel.document import InputDocument
 from docling.exceptions import DocumentLoadError
+from docling.utils.text_decoding import guess_encoding
 
 # mail-parser is only installed by the `format-email` extra, but
 # DocumentConverter imports every backend eagerly. Importing it at module load
@@ -65,6 +66,17 @@ try:  # pragma: no cover - import-time guard
     _OXMSG_AVAILABLE = True
 except ImportError as e:  # pragma: no cover - import-time guard
     _OXMSG_IMPORT_ERROR = e
+
+# beautifulsoup4 reads the charset that the <meta> tag of an HTML body declares.
+# It ships in the `format-email` extra through `format-html`, so guard the import
+# for the same slim-install reason as mailparser above.
+_BS4_AVAILABLE: bool = False
+try:  # pragma: no cover - import-time guard
+    from bs4.dammit import EncodingDetector
+
+    _BS4_AVAILABLE = True
+except ImportError:  # pragma: no cover - import-time guard
+    pass
 
 _log = logging.getLogger(__name__)
 
@@ -104,6 +116,10 @@ _CALENDAR_ENTRIES = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
 _CALENDAR_LABELS = ("X-WR-CALNAME", "NAME", "X-WR-CALDESC", "DESCRIPTION")
 # The delimiter mailparser puts between the parts of its whole-message body.
 _MAILPARSER_BODY_DELIMITER = "\n--- mail_boundary ---\n"
+# A charset that a ``<meta>`` tag can declare writes this text as ASCII bytes.
+_ASCII_PROBE = "<meta>"
+# Python codecs that write ASCII text as ASCII bytes but do not name a charset.
+_NOT_CHARSETS = frozenset({"charmap", "idna", "raw-unicode-escape", "unicode-escape"})
 
 
 @dataclass(frozen=True)
@@ -126,10 +142,13 @@ def _get_param(part: Message, name: str) -> str:
 
 
 def _is_plain_text_body(part: Message, inside_attachment: bool) -> bool:
-    """Tell whether mailparser adds a ``text/plain`` part to ``text_plain``.
+    """Tell whether mailparser reads a text part as body text.
+
+    mailparser adds such a ``text/plain`` part to ``text_plain`` and such a
+    ``text/html`` part to ``text_html``.
 
     Args:
-        part: The ``text/plain`` part.
+        part: The ``text/plain`` or ``text/html`` part.
         inside_attachment: Whether an enclosing part is an attachment.
 
     Returns:
@@ -156,11 +175,35 @@ def _get_plain_text_flows(message: Message) -> list[bool | None]:
         has ``delsp=yes``.
     """
     flows: list[bool | None] = []
+    for part in _get_text_body_parts(message, "text/plain"):
+        if _get_param(part, "format") == "flowed":
+            flows.append(_get_param(part, "delsp") == "yes")
+        else:
+            flows.append(None)
+    return flows
+
+
+def _get_text_body_parts(message: Message, *content_types: str) -> list[Message]:
+    """Return the body parts of the given types that mailparser reads as text.
+
+    A part is a body part when it has content and it is not an attachment or a
+    named part inside an attachment container.
+
+    Args:
+        message: The parsed message.
+        content_types: The content types to return, such as ``text/plain``.
+
+    Returns:
+        The parts in message order.
+    """
+    parts: list[Message] = []
     attachment_descendants: set[Message] = set()
     for part in message.walk():
         inside_attachment = part in attachment_descendants
-        children = part.get_payload()
-        if isinstance(children, list):
+        # is_multipart() does not decode: get_payload() on a text part decodes
+        # it with its charset label, which raises for a label with a NUL byte.
+        if part.is_multipart():
+            children = part.get_payload()
             disposition = part.get_content_disposition()
             if (
                 inside_attachment
@@ -172,16 +215,113 @@ def _get_plain_text_flows(message: Message) -> list[bool | None]:
                 )
             continue
         if (
-            part.get_content_type() != "text/plain"
-            or not _is_plain_text_body(part, inside_attachment)
-            or not part.get_payload(decode=True)
+            part.get_content_type() in content_types
+            and _is_plain_text_body(part, inside_attachment)
+            and part.get_payload(decode=True)
         ):
+            parts.append(part)
+    return parts
+
+
+def _charset_codec(name: str) -> str | None:
+    """Return the codec name of ``name`` if it names a charset for HTML.
+
+    The name can come from the message, so any Python codec name is possible.
+    Only a charset that writes ASCII text as ASCII bytes can be declared in a
+    ``<meta>`` tag, which leaves out UTF-16 and UTF-32. Python codecs that pass
+    that test but do not name a charset, such as ``unicode_escape``, are left
+    out too.
+
+    Args:
+        name: The charset name.
+
+    Returns:
+        The codec name, or None if the name does not name such a charset.
+    """
+    try:
+        codec = codecs.lookup(name).name
+        if codec in _NOT_CHARSETS:
+            return None
+        if _ASCII_PROBE.encode(codec) != _ASCII_PROBE.encode("ascii"):
+            return None
+    except (LookupError, ValueError):
+        # ValueError includes UnicodeError, and a name holding a NUL byte.
+        return None
+    return codec
+
+
+def _declared_html_charset(payload: bytes) -> str | None:
+    """Return the charset that the ``<meta>`` tag of an HTML part declares.
+
+    Args:
+        payload: The bytes of the HTML part.
+
+    Returns:
+        The codec name, or None if there is no usable declaration.
+    """
+    if not _BS4_AVAILABLE:
+        return None
+    declared = EncodingDetector.find_declared_encoding(payload, is_html=True)
+    return _charset_codec(declared) if declared else None
+
+
+def _label_undeclared_charset_parts(message: Message) -> bool:
+    """Label text body parts that declare no charset but are not UTF-8.
+
+    mailparser reads a part without a charset, or labelled US-ASCII, as UTF-8
+    and replaces every byte it cannot decode. An HTML part gets the charset of
+    its ``<meta>`` tag; any other part gets the guess of `decode_text` for text
+    files. A part for which neither applies keeps its label.
+
+    Args:
+        message: The parsed message.
+
+    Returns:
+        True if a label changed, so that the message must be parsed again.
+    """
+    changed = False
+    for part in _get_text_body_parts(message, "text/plain", "text/html"):
+        label = _get_param(part, "charset")
+        if label:
+            try:
+                if codecs.lookup(label).name != "ascii":
+                    continue
+            except (LookupError, ValueError):
+                continue  # an unknown label is not replaced
+        payload = part.get_payload(decode=True)
+        if not isinstance(payload, bytes):
             continue
-        if _get_param(part, "format") == "flowed":
-            flows.append(_get_param(part, "delsp") == "yes")
+        try:
+            payload.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
         else:
-            flows.append(None)
-    return flows
+            continue  # mailparser reads UTF-8 correctly
+        charset = (
+            _declared_html_charset(payload)
+            if part.get_content_type() == "text/html"
+            else None
+        )
+        if charset is not None:
+            try:
+                payload.decode(charset)
+            except ValueError:  # UnicodeDecodeError, or UnicodeError from a codec
+                # The sender named the charset, so another one is not guessed.
+                continue
+        else:
+            charset = guess_encoding(payload)
+            if charset is None:
+                continue
+            _log.warning(
+                "Email text part declares no charset and is not UTF-8; "
+                "decoded it as %s.",
+                charset,
+            )
+        # set_param adds a second parameter beside an empty one.
+        part.del_param("charset")
+        part.set_param("charset", charset)
+        changed = True
+    return changed
 
 
 def _unflow(text: str, delsp: bool) -> str:
@@ -372,6 +512,8 @@ class EmailDocumentBackend(DeclarativeDocumentBackend):
             if self.is_msg:
                 raw, self._msg_sender_fallback = self._msg_to_rfc822_bytes(raw)
             self.mail = mailparser.parse_from_bytes(raw)
+            if _label_undeclared_charset_parts(self.mail.message):
+                self.mail.parse()
 
             self.valid = self.mail is not None
         except ImportError:

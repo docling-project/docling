@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling Contributors
 # SPDX-License-Identifier: MIT
 
-"""Tests for :func:`docling.utils.text_decoding.decode_text`."""
+"""Tests for :mod:`docling.utils.text_decoding`."""
 
 import codecs
 from io import BytesIO
@@ -9,7 +9,7 @@ from io import BytesIO
 import pytest
 
 from docling.exceptions import DocumentLoadError
-from docling.utils.text_decoding import decode_text
+from docling.utils.text_decoding import decode_text, guess_encoding
 
 
 def test_explicit_utf8_drops_leading_bom_like_autodetect() -> None:
@@ -77,3 +77,30 @@ def test_other_encodings_still_read_the_mark_as_content() -> None:
 def test_unknown_encoding_is_reported() -> None:
     with pytest.raises(DocumentLoadError):
         decode_text(BytesIO(b"# Title\nHello"), encoding="not-a-codec")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("caf\u00e9 \u2013 50 \u20ac".encode("cp1252"), "cp1252"),
+        # Damaged UTF-8 is not guessed as another encoding.
+        ("caf\u00e9 r\u00e9sum\u00e9".encode() + b"\xff", None),
+        # cp1252 does not define 0x81.
+        (b"50 \x80 \x81", None),
+        # A byte-order mark names the encoding.
+        ("caf\u00e9".encode("utf-16"), "utf-16"),
+        ("caf\u00e9".encode("utf-32"), "utf-32"),
+        # Bytes that do not decode with the encoding of their mark get none.
+        (codecs.BOM_UTF16_LE + b"c\x00a", None),
+    ],
+    ids=[
+        "cp1252",
+        "damaged-utf-8",
+        "not-cp1252",
+        "utf-16-bom",
+        "utf-32-bom",
+        "bad-bom",
+    ],
+)
+def test_guess_encoding(raw: bytes, expected: str | None) -> None:
+    assert guess_encoding(raw) == expected
