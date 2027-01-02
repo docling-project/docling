@@ -672,6 +672,20 @@ def test_billed_empty_answer_keeps_usage_and_length_stop(tmp_path, extraction_ht
     assert "no content" in error.error_message and "length" in error.error_message
 
 
+def test_repetition_stop_with_valid_json_is_partial_success(tmp_path, extraction_http):
+    """A repetition stop keeps the parsed data but is not a full success."""
+    from docling.datamodel.base_models import ConversionStatus, VlmStopReason
+
+    _, response = extraction_http
+    _answer(response, '{"total": 42}', "repetition")
+    result = _extract_pages(tmp_path, page_range=(2, 2))
+    [item] = result.items
+    assert result.status == ConversionStatus.PARTIAL_SUCCESS
+    metadata = item.inference_metadata
+    assert metadata is not None and metadata.stop_reason == VlmStopReason.REPETITION
+    assert item.extracted_data == {"total": 42} and not item.errors
+
+
 @pytest.mark.parametrize("text", ["", "not json", '{"total": 42}'])
 def test_filtered_answer_reports_filter_before_parsing(tmp_path, extraction_http, text):
     from docling.datamodel.base_models import VlmStopReason

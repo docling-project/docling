@@ -561,7 +561,11 @@ class ExtractionVlmPipeline(BaseExtractionPipeline):
             or (
                 item.inference_metadata is not None
                 and item.inference_metadata.stop_reason
-                in {VlmStopReason.LENGTH, VlmStopReason.STOP_SEQUENCE}
+                in {
+                    VlmStopReason.LENGTH,
+                    VlmStopReason.STOP_SEQUENCE,
+                    VlmStopReason.REPETITION,
+                }
             )
             for item in ext_res.items
         ):
