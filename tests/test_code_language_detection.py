@@ -128,6 +128,20 @@ def test_detection_stays_linear_on_large_input(text):
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("[" * 25_000, id="unclosed-deep-array"),
+        pytest.param("[" * 25_000 + "]" * 25_000, id="deep-nested-array"),
+        pytest.param('{"a":' * 25_000 + "1" + "}" * 25_000, id="deep-nested-object"),
+    ],
+)
+def test_deeply_nested_json_does_not_raise_recursion_error(text):
+    # Untrusted code blocks with deeply nested JSON brackets must not crash
+    # conversion with RecursionError in json.loads().
+    assert detect_code_language(text) == CodeLanguageLabel.UNKNOWN
+
+
+@pytest.mark.parametrize(
     "hint, expected",
     [
         ("python", CodeLanguageLabel.PYTHON),

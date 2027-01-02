@@ -261,6 +261,9 @@ def _looks_like_json(text: str) -> bool:
         return False
     try:
         json.loads(stripped)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Deeply nested brackets in untrusted code blocks can exceed Python's
+        # recursion limit inside json.loads(); treat them as unknown instead of
+        # crashing document conversion.
         return False
     return True
