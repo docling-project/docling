@@ -66,6 +66,16 @@ class HierarchicalChunkerOptions(BaseChunkerOptions):
 
     chunker: Literal[ChunkerType.HIERARCHICAL] = ChunkerType.HIERARCHICAL
 
+    always_emit_headings: Annotated[
+        bool,
+        Field(
+            description=(
+                "Emit chunks for headings that have no body text of their own, "
+                "so such headings are present in the chunk output."
+            ),
+        ),
+    ] = False
+
 
 class HybridChunkerOptions(BaseChunkerOptions):
     """Configuration options for the HybridChunker."""

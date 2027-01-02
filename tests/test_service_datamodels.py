@@ -10,6 +10,7 @@ from docling.datamodel.base_models import (
     PageConfidenceScores,
     QualityGrade,
 )
+from docling.datamodel.service.chunking import HierarchicalChunkerOptions
 from docling.datamodel.service.options import ExtractDocumentsOptions
 from docling.datamodel.service.requests import (
     AnyHttpSourceRequest,
@@ -654,3 +655,23 @@ def test_confidence_report_tolerant_to_pages_none() -> None:
     restored = ConfidenceReport.model_validate(legacy_payload)
     assert restored.parse_score == 0.85
     assert restored.pages == {}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({}, False),
+        ({"always_emit_headings": False}, False),
+        ({"always_emit_headings": True}, True),
+    ],
+)
+def test_hierarchical_chunker_options_always_emit_headings_round_trip(
+    payload: dict, expected: bool
+) -> None:
+    options = HierarchicalChunkerOptions.model_validate(payload)
+
+    assert options.always_emit_headings is expected
+    restored = HierarchicalChunkerOptions.model_validate(
+        options.model_dump(mode="json")
+    )
+    assert restored.always_emit_headings is expected
