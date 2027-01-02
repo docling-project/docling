@@ -56,6 +56,7 @@ from docling.models.postprocessing.reading_order_rb import (
     ReadingOrderPredictor,
     SeparatorElement,
     build_page_separators,
+    column_gutter_separators,
 )
 from docling.utils.form_fields import text_slots, without_whitespace
 from docling.utils.profiling import ProfilingScope, TimeRecorder
@@ -1163,6 +1164,21 @@ class ReadingOrderModel:
                             category=FailureCategory.TIMEOUT,
                         )
                     )
+            # Column gutters are not visible rules, so `use_page_separators` does
+            # not control them: without its gutter, a split region is read as both
+            # headings, then both columns.
+            for page in conv_res.pages:
+                if page.size is None or not page._column_gutters:
+                    continue
+                page_separators.extend(
+                    column_gutter_separators(
+                        page_no=page.page_no,
+                        page_size=page.size,
+                        gutters=page._column_gutters,
+                        first_cid=-1
+                        - sum(s.page_no == page.page_no for s in page_separators),
+                    )
+                )
             assembled_by_ref = {
                 self._element_ref(element): element
                 for element in conv_res.assembled.elements
