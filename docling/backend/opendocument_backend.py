@@ -611,7 +611,24 @@ def _odf_hides_text(odf_obj: OdfDocument, element: Any) -> bool:
     Writer saves the Hidden font effect as ``text:display="none"`` in the text
     properties of a paragraph or character style. The first style in the
     parent chain that sets it decides.
+
+    A Hidden Text field hides its own text, and a Hidden Paragraph field hides
+    the paragraph it is in. Writer saves the result of their condition as
+    ``text:is-hidden``.
     """
+    if element.tag == "text:hidden-text":
+        return element.get_attribute("text:is-hidden") is True
+    if element.tag in ("text:p", "text:h"):
+        hidden_field = "text:hidden-paragraph[@text:is-hidden='true']"
+        fields = element.get_elements(f"descendant::{hidden_field}")
+        # Leave out the fields of the paragraphs in a note or a text box.
+        if fields and len(fields) > len(
+            element.get_elements(
+                f"descendant::text:p//{hidden_field}"
+                f" | descendant::text:h//{hidden_field}"
+            )
+        ):
+            return True
     family = _ODF_TEXT_STYLE_FAMILIES.get(element.tag)
     style_name = element.attributes.get("text:style-name")
     seen: set[str] = set()
@@ -2267,9 +2284,10 @@ class OdtDocumentBackend(_OdfBaseBackend):
         """Remove the hidden text that has no content layer of its own.
 
         The text paths for list items, table cells and notes read text that
-        Writer hides (``text:display="none"``) as shown text. A hidden span is
-        removed. So is a hidden paragraph or heading in a list item, a table
-        cell or a note; any other one is kept and goes to the invisible layer.
+        Writer hides (``text:display="none"`` or a hidden field) as shown text.
+        A hidden span or Hidden Text field is removed. So is a hidden paragraph
+        or heading in a list item, a table cell or a note; any other one is kept
+        and goes to the invisible layer.
         """
         body = self.odf_obj.body if root is None else root
         for paragraph in body.get_elements("descendant::text:p | descendant::text:h"):
@@ -2281,7 +2299,9 @@ class OdtDocumentBackend(_OdfBaseBackend):
                 is not None
             ):
                 Element.delete(paragraph)
-        for span in body.get_elements("descendant::text:span | descendant::text:a"):
+        for span in body.get_elements(
+            "descendant::text:span | descendant::text:a | descendant::text:hidden-text"
+        ):
             if not _odf_hides_text(self.odf_obj, span):
                 continue
             paragraph = span.get_element(
