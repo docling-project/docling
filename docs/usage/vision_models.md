@@ -30,6 +30,9 @@ For running Docling using local models with the `VlmPipeline`:
 
     Docling gives an error if you combine `--vlm-model` with a different `--pipeline` value.
 
+    Set `--document-timeout SECONDS` to limit VLM processing time per PDF or image.
+    The pipeline checks the limit after each page batch.
+
 === "Python"
 
     See also the example [minimal_vlm_pipeline.py](./../examples/minimal_vlm_pipeline.py).

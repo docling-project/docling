@@ -2419,3 +2419,101 @@ def test_form_fields_with_doctags_are_rejected_before_reading_inputs(
     )
     assert result.exit_code == 2  # usage error, not the missing-input abort
     assert "--extract-form-fields cannot be combined" in strip_ansi(result.output)
+
+
+def test_cli_document_timeout_reaches_vlm_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = "./tests/data/pdf/sources/2305.03393v1-pg9.pdf"
+    result, captured = _invoke_cli_with_fake_converter(
+        monkeypatch,
+        [
+            source,
+            "--pipeline",
+            "vlm",
+            "--document-timeout",
+            "5",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    format_options = captured["format_options"]
+    assert format_options[InputFormat.PDF].pipeline_options.document_timeout == 5
+    assert format_options[InputFormat.IMAGE].pipeline_options.document_timeout == 5
+
+
+def test_cli_document_timeout_stops_vlm_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI VLM options make VlmPipeline stop with a timeout error."""
+    import time
+    from pathlib import PurePath
+    from types import SimpleNamespace
+
+    from docling_core.types.doc import DoclingDocument
+
+    from docling.datamodel.base_models import ConversionStatus, FailureCategory
+    from docling.datamodel.progress import ProgressReporter
+    from docling.datamodel.settings import DocumentLimits, settings
+    from docling.pipeline.vlm_pipeline import VlmPipeline
+    from tests.test_vlm_pipeline_streaming import (
+        _PredictDoctags,
+        _StreamingBackend,
+        _Tracker,
+    )
+
+    source = "./tests/data/pdf/sources/2305.03393v1-pg9.pdf"
+    result, captured = _invoke_cli_with_fake_converter(
+        monkeypatch,
+        [
+            source,
+            "--pipeline",
+            "vlm",
+            "--vlm-model",
+            "granite_docling",
+            "--document-timeout",
+            "0.01",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    cli_options = captured["format_options"][InputFormat.PDF].pipeline_options
+
+    class _SlowPredict(_PredictDoctags):
+        def __call__(self, conv_res, pages):
+            for page in super().__call__(conv_res, pages):
+                time.sleep(0.05)
+                yield page
+
+    monkeypatch.setattr(settings.perf, "page_batch_size", 1)
+    tracker = _Tracker()
+    # Build the pipeline without __init__ so that no VLM weights load.
+    pipeline = VlmPipeline.__new__(VlmPipeline)
+    pipeline.pipeline_options = cli_options
+    pipeline.force_backend_text = cli_options.force_backend_text
+    pipeline.build_pipe = [_SlowPredict()]
+    pipeline.enrichment_pipe = []
+    conv_res = SimpleNamespace(
+        input=SimpleNamespace(
+            _backend=_StreamingBackend([1, 2, 3], tracker, None),
+            file=PurePath("test.pdf"),
+            limits=DocumentLimits(),
+            page_count=3,
+        ),
+        errors=[],
+        document=DoclingDocument(name=""),
+        pages=[],
+        status=ConversionStatus.STARTED,
+        timings={},
+        _progress=ProgressReporter(),
+    )
+    pipeline._build_document(conv_res)
+
+    assert conv_res.status == ConversionStatus.PARTIAL_SUCCESS
+    timeouts = [e for e in conv_res.errors if e.category == FailureCategory.TIMEOUT]
+    assert len(timeouts) == 1
+    assert "exceeded 0.010s limit" in timeouts[0].error_message
+    assert [page.page_no for page in conv_res.pages] == [1]
