@@ -59,7 +59,7 @@ Works on macOS, Linux, and Windows, with support for both x86_64 and arm64 archi
     uv add torch==2.2.2 torchvision==0.17.2 docling
 
     # For pip users
-    pip install "docling[mac_intel]"
+    pip install docling torch==2.2.2 torchvision==0.17.2
 
     # For Poetry users
     poetry add docling
