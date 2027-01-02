@@ -10,7 +10,7 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import defusedxml.ElementTree as ET
 from defusedxml.common import DefusedXmlException
@@ -253,6 +253,7 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
         max_total_bytes = self.options.max_total_bytes
         max_file_bytes = self.options.max_file_bytes
         max_member_count = self.options.max_member_count
+        target_root = target_dir.resolve()
 
         try:
             for member in self.epub_zip.infolist():
@@ -263,23 +264,36 @@ class EpubDocumentBackend(DeclarativeDocumentBackend):
                     )
                     return False
 
-                # Check uncompressed size
-                if member.file_size > max_file_bytes:
+                dest_path = (target_root / member.filename.replace("\\", "/")).resolve()
+                if not dest_path.is_relative_to(target_root):
                     _log.warning(
-                        f"EPUB member {member.filename} exceeds size limit "
-                        f"({member.file_size} > {max_file_bytes} bytes)"
+                        f"EPUB member {member.filename} resolves outside target directory"
                     )
                     return False
 
-                total_bytes += member.file_size
-                if total_bytes > max_total_bytes:
+                if member.is_dir() or dest_path == target_root:
+                    dest_path.mkdir(parents=True, exist_ok=True)
+                    continue
+
+                # Read through read_member() so decompressed bytes are bounded
+                # against both the per-file cap and the remaining total budget.
+                member_limit = min(max_file_bytes, max_total_bytes - total_bytes)
+                try:
+                    data = read_member(self.epub_zip, member, member_limit)
+                except ArchiveLimitError as exc:
+                    _log.warning("EPUB extraction limit exceeded: %s", exc)
+                    return False
+                except BadZipFile as exc:
                     _log.warning(
-                        f"EPUB archive exceeds total size limit ({max_total_bytes} bytes)"
+                        "EPUB member %s failed integrity check during extraction: %s",
+                        member.filename,
+                        exc,
                     )
                     return False
 
-                # Extract the member
-                self.epub_zip.extract(member, target_dir)
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_bytes(data)
+                total_bytes += len(data)
 
             _log.debug(
                 f"Successfully extracted {member_count} members ({total_bytes} bytes)"
